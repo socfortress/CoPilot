@@ -116,6 +116,24 @@ def test_tick_fails_open_when_the_indexer_errors():
     asyncio.run(go())
 
 
+def test_tick_builds_talon_handoffs_when_asked():
+    store = CorrelationStore(InMemoryObjectStore())
+
+    async def go():
+        result = await run_tick(facts=_two_alerts(), identities={}, corpus=_corpus(), es=_FakeES(hits=4), store=store, policy=_ALL_BANDS, run_id="tick-h", build_handoffs=True)
+        assert result.incident_count == 1 and result.hunted == 1
+        assert len(result.handoffs) == 1
+        handoff = result.handoffs[0]
+        assert handoff["schema"] == "correlation.handoff.v1"
+        assert handoff["run_id"] == "tick-h"
+        assert handoff["followup"]["searches_with_hits"] == 1
+        # default: no hand-offs built
+        plain = await run_tick(facts=_two_alerts(), identities={}, corpus=_corpus(), es=_FakeES(), store=store, policy=_ALL_BANDS, run_id="tick-h2")
+        assert plain.handoffs == []
+
+    asyncio.run(go())
+
+
 def test_tick_is_repeatable_each_call_is_its_own_run():
     store = CorrelationStore(InMemoryObjectStore())
 

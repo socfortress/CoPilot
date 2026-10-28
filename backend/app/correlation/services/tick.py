@@ -39,7 +39,9 @@ from app.correlation.services.collect import collect_alert_facts
 from app.correlation.services.followup import ALERT_INDEX_PATTERN
 from app.correlation.services.followup import FollowupRun
 from app.correlation.services.followup import run_followups
+from app.correlation.services.handoff import build_handoff
 from app.correlation.services.persistence import CorrelationStore
+from app.correlation.services.persistence import new_run_id
 
 
 @dataclass(frozen=True)
@@ -59,6 +61,8 @@ class TickResult:
     #: Of those hunted, how many had any follow-up hits.
     with_hits: int
     customers: List[str]
+    #: The Talon hand-off payloads for the hunted incidents, when ``build_handoffs`` was set.
+    handoffs: List[Dict[str, Any]] = field(default_factory=list)
 
 
 async def run_tick(
@@ -73,15 +77,19 @@ async def run_tick(
     indices: str = ALERT_INDEX_PATTERN,
     run_id: Optional[str] = None,
     now: Optional[datetime] = None,
+    build_handoffs: bool = False,
     **correlate_kwargs: Any,
 ) -> TickResult:
     """Correlate ``facts``, hunt around the incidents worth it, and persist the run.
 
     ``noise`` is the trailing-baseline noise model for a one-minute tick (without it the model is
-    built from this batch, which is right for a replay). ``**correlate_kwargs`` passes through the
-    engine's policies (group/link/score). Returns a small summary; the run is in the store.
+    built from this batch, which is right for a replay). ``build_handoffs`` also returns the Talon
+    hand-off payload for each hunted incident (the engine prepares it; it never calls Talon).
+    ``**correlate_kwargs`` passes through the engine's policies (group/link/score). Returns a small
+    summary; the run is in the store.
     """
     correlation = correlate(facts, identities, noise=noise, **correlate_kwargs)
+    rid = run_id or new_run_id(now)
 
     followups: Dict[int, FollowupRun] = {}
     for incident in correlation.incidents:
@@ -99,12 +107,18 @@ async def run_tick(
         except Exception as exc:  # fail open: one incident's hunt must not sink the tick
             logger.warning(f"correlation tick: follow-up hunt for incident {incident.id} failed: {type(exc).__name__}: {exc}")
 
-    rid = await store.save_run(correlation, run_id=run_id, followups=followups, now=now)
+    handoffs: List[Dict[str, Any]] = []
+    if build_handoffs:
+        for incident in correlation.incidents:
+            if incident.id in followups:
+                handoffs.append(build_handoff(incident, correlation.scores.get(incident.id), followup=followups[incident.id], run_id=rid))
+
+    rid = await store.save_run(correlation, run_id=rid, followups=followups, now=now)
     hunted = len(followups)
     with_hits = sum(1 for run in followups.values() if run.with_hits)
     customers = sorted({i.customer_code for i in correlation.incidents})
     logger.info(f"correlation tick {rid}: {len(correlation.incidents)} incidents, hunted {hunted}, {with_hits} with hits, customers {customers}")
-    return TickResult(rid, len(correlation.incidents), hunted, with_hits, customers)
+    return TickResult(rid, len(correlation.incidents), hunted, with_hits, customers, handoffs)
 
 
 async def collect_and_run_tick(
