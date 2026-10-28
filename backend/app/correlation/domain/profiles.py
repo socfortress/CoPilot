@@ -256,6 +256,46 @@ AUDITD = SourceProfile(
     priority=6,
 )
 
+#: Tetragon (Cilium eBPF) — the SOCFortress Linux endpoint standard. Its ``process_exec`` /
+#: ``process_kprobe`` / ``process_exit`` events carry the binary that ran, its parent binary,
+#: and a unique ``exec_id`` per execution (and the parent's) — the Linux analogue of a Sysmon
+#: process GUID, so it gives Linux the same strong process-lineage linking Windows has. Comes
+#: through a Wazuh agent (WAZUH_AGENT supplies the host/ip). ``arguments`` and ``uid`` are
+#: context, not pivots. Fields confirmed on the lab stream (``data_process_exec_process_binary``,
+#: ``_parent_binary``, ``_process_exec_id``, ``_process_parent_exec_id``, and the kprobe/exit
+#: parallels).
+TETRAGON = SourceProfile(
+    name="tetragon",
+    family=Family.ENDPOINT,
+    requires_any=(
+        "data_process_exec_process_binary",
+        "data_process_kprobe_process_binary",
+        "data_process_exit_process_binary",
+        "data_process_exec_process_exec_id",
+    ),
+    fields=(
+        # process_exec — a process started
+        FieldRule("data_process_exec_process_binary", EntityType.IMAGE),
+        FieldRule("data_process_exec_parent_binary", EntityType.IMAGE, Role.PARENT),
+        FieldRule("data_process_exec_process_exec_id", EntityType.PROCESS),
+        FieldRule("data_process_exec_process_parent_exec_id", EntityType.PROCESS, Role.PARENT),
+        # process_kprobe — a hooked syscall (file, network, capability)
+        FieldRule("data_process_kprobe_process_binary", EntityType.IMAGE),
+        FieldRule("data_process_kprobe_parent_binary", EntityType.IMAGE, Role.PARENT),
+        FieldRule("data_process_kprobe_process_exec_id", EntityType.PROCESS),
+        FieldRule("data_process_kprobe_process_parent_exec_id", EntityType.PROCESS, Role.PARENT),
+        # process_exit — a process ended
+        FieldRule("data_process_exit_process_binary", EntityType.IMAGE),
+        FieldRule("data_process_exit_process_exec_id", EntityType.PROCESS),
+    ),
+    actor_fields=(
+        "data_process_exec_process_binary",
+        "data_process_kprobe_process_binary",
+        "data_process_exit_process_binary",
+    ),
+    priority=10,
+)
+
 OFFICE365 = SourceProfile(
     name="office365",
     family=Family.CLOUD,
@@ -359,6 +399,7 @@ BUILTIN_PROFILES: Tuple[SourceProfile, ...] = (
     WAZUH_WINDOWS,
     WAZUH_SYSLOG,
     AUDITD,
+    TETRAGON,
     OFFICE365,
     SURICATA,
     CISCO_FIREWALL,

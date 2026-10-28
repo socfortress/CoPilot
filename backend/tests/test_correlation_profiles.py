@@ -4,12 +4,14 @@ from app.correlation.domain.engine import correlate
 from app.correlation.domain.entities import EntityType
 from app.correlation.domain.entities import Role
 from app.correlation.domain.extract import extract
+from app.correlation.domain.linking import LinkType
 from app.correlation.domain.profiles import Family
 from tests.correlation_fixtures import auditd_execve_event
 from tests.correlation_fixtures import facts
 from tests.correlation_fixtures import office365_audit_event
 from tests.correlation_fixtures import suricata_alert_event
 from tests.correlation_fixtures import sysmon_eid1_event
+from tests.correlation_fixtures import tetragon_exec_event
 
 
 def test_sysmon_eid1_yields_host_user_process_image_hash_and_attack():
@@ -59,6 +61,41 @@ def test_auditd_execve_yields_host_and_exe_as_image_and_actor():
     images = alert.values(EntityType.IMAGE)
     assert images and any("curl" in img.lower() for img in images)
     assert alert.actor and "curl" in alert.actor.lower()  # exe is the actor the noise model keys on
+
+
+def test_tetragon_exec_yields_host_binary_process_lineage_and_attack():
+    alert = extract(facts(tetragon_exec_event(), title="TETRAGON SHELL DOWNLOAD", asset="k8s-node-1", search_id="tetra-shell-001"))
+    assert alert.family is Family.ENDPOINT
+    assert "tetragon" in alert.profiles
+    assert any("k8s-node-1" in h for h in alert.values(EntityType.HOST))  # from the Wazuh agent
+    assert any("bash" in img.lower() for img in alert.values(EntityType.IMAGE))
+    assert alert.actor and "bash" in alert.actor.lower()
+    # the exec_id is a process-instance id (namespaced), and the parent's is read too
+    assert alert.values(EntityType.PROCESS, Role.SUBJECT) == ["tetragon:azhzLW5vZGUtMQ==:118220309478929:3909299"]
+    assert alert.values(EntityType.PROCESS, Role.PARENT) == ["tetragon:azhzLW5vZGUtMQ==:118220308000000:3909000"]
+    assert alert.tactics == frozenset({"Execution"})
+    assert alert.techniques == frozenset({"T1059.004"})
+
+
+def test_tetragon_exec_id_gives_linux_process_lineage_linking():
+    # a child process (B) whose parent exec_id is the parent's (A) exec_id links by lineage
+    parent = facts(
+        tetragon_exec_event(data_process_exec_process_binary="/usr/bin/bash"),
+        title="TETRAGON BASH", asset="k8s-node-1", search_id="tetra-bash-001", alert_id=1, copilot_alert_id=1,
+    )
+    child = facts(
+        tetragon_exec_event(
+            rule_id="100211",
+            data_process_exec_process_binary="/usr/bin/curl",
+            data_process_exec_process_exec_id="azhzLW5vZGUtMQ==:118220400000000:3909400",
+            data_process_exec_process_parent_exec_id="azhzLW5vZGUtMQ==:118220309478929:3909299",  # == parent's own exec_id
+        ),
+        title="TETRAGON CURL", asset="k8s-node-1", search_id="tetra-curl-001", alert_id=2, copilot_alert_id=2,
+    )
+    result = correlate([parent, child], {})
+    assert len(result.incidents) == 1
+    link_types = {link.type for link in result.incidents[0].links}
+    assert LinkType.PROCESS_LINEAGE in link_types
 
 
 def test_the_four_realistic_sources_flow_through_the_whole_pipeline():
