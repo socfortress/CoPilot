@@ -33,6 +33,7 @@ class IncidentSummaryOut(BaseModel):
     schema_version: Optional[int] = None
     run_id: Optional[str] = None
     incident_id: int
+    fingerprint: Optional[str] = None
     customer_code: Optional[str] = None
     first_seen: Optional[str] = None
     last_seen: Optional[str] = None

@@ -20,6 +20,7 @@ from typing import Dict
 from typing import List
 from typing import Optional
 
+from app.correlation.domain.fingerprint import incident_fingerprint
 from app.correlation.domain.groups import RepeatGroup
 from app.correlation.domain.linking import Incident
 from app.correlation.domain.linking import Link
@@ -27,7 +28,8 @@ from app.correlation.domain.scoring import IncidentScore
 
 #: Bump when the incident/group/link/score record shape changes (see module docstring).
 #:   1: initial — incident + groups + links + score + copilot_alert_ids
-SCHEMA_VERSION = 1
+#:   2: + fingerprint (stable cross-run incident identity)
+SCHEMA_VERSION = 2
 
 
 def _iso(value: datetime) -> str:
@@ -122,6 +124,7 @@ def incident_record(
         "schema_version": SCHEMA_VERSION,
         "run_id": run_id,
         "incident_id": incident.id,
+        "fingerprint": incident_fingerprint(incident),
         "customer_code": incident.customer_code,
         "first_seen": _iso(incident.first_seen),
         "last_seen": _iso(incident.last_seen),
@@ -152,6 +155,7 @@ def incident_summary(record: Dict[str, Any]) -> Dict[str, Any]:
         "schema_version": record.get("schema_version"),
         "run_id": record.get("run_id"),
         "incident_id": record.get("incident_id"),
+        "fingerprint": record.get("fingerprint"),
         "customer_code": record.get("customer_code"),
         "first_seen": record.get("first_seen"),
         "last_seen": record.get("last_seen"),
