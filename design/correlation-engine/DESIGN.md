@@ -51,13 +51,19 @@ backend/app/correlation/
     followup.py        choose related searches (explicit > story > forward-tactic) + enrichment candidates
     pivot.py           Lucene entity-scope clause across every source's fields + time window
     serialize.py       incident/group/link/score -> JSON-safe records (+ SCHEMA_VERSION)
+    narrative.py       one-sentence incident summary + headline + ATT&CK coverage (matrix-free)
+    fingerprint.py     stable corr-<hex> identity for an incident's shape (cross-run continuity)
+    coverage.py        corpus coverage analyzer over the correlation: blocks
     engine.py          correlate(): the whole pipeline over a batch
   services/          I/O — DB, indexer, object store
     ingest.py          a processed gl-events doc -> AlertFacts
     identity_source.py build IdentityGraph from agents + wazuh-states-inventory-* + EDR rosters
     collect.py         read processed gl-events, fetch originals, build facts
     followup.py        build_corpus (rules_cache + MITRE), run_followups (scope + run, fail open)
+    handoff.py         build_handoff: the bounded Talon hand-off payload for one incident
+    tick.py            run_tick: collect -> correlate -> hunt -> (hand-off) -> persist
     persistence.py     schema-free MinIO store for incidents + follow-up runs
+  routes/ + schema/  read-only REST surface at /api/correlation (runs, incidents)
 ```
 
 The domain layer imports nothing from services; services compose the domain and own every
@@ -213,12 +219,16 @@ reuses CoPilot's data-store session with the same retry/backoff and miss-as-None
 - **Run modes**: a **replay** over a history window (noise from the batch) and a **scheduler
   tick** over the last interval (noise from the trailing baseline). Both call `correlate`, then
   `run_followups` per incident worth it (band ≥ Medium), then `CorrelationStore.save_run`.
-- **REST surface** (planned, branch 1316, admin/analyst, tenant-checked like every
-  `{customer_code}` route): `GET /correlation/{cc}/runs`, `.../runs/{run_id}/incidents`,
-  `.../incidents/{id}` — thin reads over the store, with the usual `scoped_customer_codes`
-  guard. No write route: the engine writes, the UI reads.
+- **REST surface** (built — `routes/correlation.py`, wired in `copilot.py`; admin/analyst,
+  every `{customer_code}` route tenant-checked): `GET /api/correlation/{cc}/runs`,
+  `.../runs/{run_id}`, `.../runs/{run_id}/incidents`, `.../incidents/{id}` — thin reads over the
+  store (an injectable `ObjectStore`, so tests are hermetic). No write route: the engine writes,
+  the UI reads.
 - **Hand-off to Talon**: an incident at/over the escalation band, with its follow-up hits, is
   the context Talon is handed — the engine decides *what* to investigate; Talon investigates.
+  `services/handoff.py:build_handoff` builds that bounded payload (`correlation.handoff.v1`), and
+  `run_tick(build_handoffs=True)` returns one per hunted incident. The engine prepares it; it
+  never calls Talon (a guardrail).
 
 ## 9. Non-negotiables
 
@@ -235,8 +245,26 @@ reuses CoPilot's data-store session with the same retry/backoff and miss-as-None
 ## 10. Tests
 
 `backend/tests/test_correlation_*.py` (run the files explicitly — `-k correlation` pulls
-unrelated files that error at import on a pre-existing sniffio/anyio quirk). 91 tests, hermetic
+unrelated files that error at import on a pre-existing sniffio/anyio quirk). 129 tests, hermetic
 (no DB, no network): the indexer and object store are faked. `correlation_support.py` builds
-events in the flat shape the SOCFortress pipelines produce. Realistic fixtures that replicate
-true log structures (a genuine Sysmon EventID 1, O365, Suricata, auditd) exercise both the
-rules and the engine without live volume.
+events in the flat shape the SOCFortress pipelines produce; `correlation_fixtures.py` replicates
+true log structures (a genuine Sysmon EventID 1, Tetragon process_exec, O365, Suricata, auditd)
+so profiles, extraction and lineage are exercised without live volume.
+
+## 11. Sources and the continuous-enhancement modules
+
+**Source profiles** (`domain/profiles.py`), by endpoint standard: **Windows — Sysmon** (the
+Windows event log via Wazuh); **Linux — Tetragon** (Cilium eBPF: `process_exec`/`kprobe`/`exit`,
+with `exec_id` giving Linux the same process-lineage linking Sysmon's process GUID gives Windows)
+and **auditd** (secondary; `data_audit_exe` as the actor). Network/cloud (Suricata, Cisco, pfSense,
+Office 365) and EDR (Sophos, Trellix) are supported but secondary. Adding a source is one more
+`SourceProfile`; the `PROCESS` normalizer accepts both a Sysmon GUID and a namespaced Tetragon
+`exec_id`.
+
+**Modules added after the core pipeline** (all pure unless noted): `narrative.py` (incident
+narrative, headline, ATT&CK `mitre_coverage` — matrix-free, kill-chain ordered), `fingerprint.py`
+(`corr-<hex>` shape identity for cross-run continuity, persisted on the record as schema v2),
+`coverage.py` (corpus coverage over the `correlation:` blocks — a morning-review/API artifact),
+`services/handoff.py` (the Talon hand-off payload), `services/tick.py` (the orchestration, with
+an optional hand-off step), and the `routes/`+`schema/` read API. Every one is covered by
+`test_correlation_*.py` and keeps the suite green.
