@@ -12,6 +12,8 @@ from tests.correlation_fixtures import office365_audit_event
 from tests.correlation_fixtures import suricata_alert_event
 from tests.correlation_fixtures import sysmon_eid1_event
 from tests.correlation_fixtures import tetragon_exec_event
+from tests.correlation_fixtures import tetragon_kprobe_event
+from tests.correlation_fixtures import windows_logon_4624_event
 
 
 def test_sysmon_eid1_yields_host_user_process_image_hash_and_attack():
@@ -96,6 +98,37 @@ def test_tetragon_exec_id_gives_linux_process_lineage_linking():
     assert len(result.incidents) == 1
     link_types = {link.type for link in result.incidents[0].links}
     assert LinkType.PROCESS_LINEAGE in link_types
+
+
+def test_tetragon_kprobe_reads_binary_and_exec_id():
+    alert = extract(facts(tetragon_kprobe_event(), title="TETRAGON SHADOW READ", asset="k8s-node-1", search_id="tetra-shadow-001"))
+    assert alert.family is Family.ENDPOINT
+    assert "tetragon" in alert.profiles
+    assert any("cat" in img.lower() for img in alert.values(EntityType.IMAGE))
+    assert alert.actor and "cat" in alert.actor.lower()
+    assert alert.values(EntityType.PROCESS, Role.SUBJECT) == ["tetragon:azhzLW5vZGUtMQ==:118220500000000:3910001"]
+    assert alert.tactics == frozenset({"Credential Access"})
+
+
+def test_windows_4624_logon_yields_target_user_logon_session_and_source_ip():
+    alert = extract(facts(windows_logon_4624_event(), title="WINDOWS LOGON", asset="WS-01", search_id="logon-4624-001"))
+    assert alert.family is Family.ENDPOINT and "wazuh_windows" in alert.profiles
+    assert any("ws-01" in h for h in alert.values(EntityType.HOST))
+    assert "jdoe" in alert.values(EntityType.USER, Role.TARGET)
+    assert alert.values(EntityType.LOGON, Role.TARGET) == ["0x5b2a1c"]  # the session this logon created
+    assert "10.0.0.88" in alert.values(EntityType.IP, Role.SOURCE)  # where the logon came from
+
+
+def test_a_4624_logon_links_to_a_sysmon_process_in_that_session():
+    # the Security log's targetLogonId == a Sysmon process's logonId -> LOGON_SESSION strong link
+    logon = facts(windows_logon_4624_event(), title="WINDOWS LOGON", asset="WS-01", search_id="logon-4624-001", alert_id=1, copilot_alert_id=1)
+    proc = facts(
+        sysmon_eid1_event(data_win_eventdata_logonId="0x5b2a1c"),
+        title="SUSPICIOUS POWERSHELL", asset="WS-01", search_id="susp-ps-001", alert_id=2, copilot_alert_id=2,
+    )
+    result = correlate([logon, proc], {})
+    assert len(result.incidents) == 1
+    assert LinkType.LOGON_SESSION in {link.type for link in result.incidents[0].links}
 
 
 def test_the_four_realistic_sources_flow_through_the_whole_pipeline():

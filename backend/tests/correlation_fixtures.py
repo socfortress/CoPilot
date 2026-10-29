@@ -130,6 +130,52 @@ def tetragon_exec_event(**overrides: Any) -> Dict[str, Any]:
     return event
 
 
+def tetragon_kprobe_event(**overrides: Any) -> Dict[str, Any]:
+    """A Tetragon process_kprobe event — a hooked syscall (here, a sensitive file read)."""
+    event = {
+        "agent_id": "052",
+        "agent_name": "k8s-node-1",
+        "agent_ip": "10.0.1.20",
+        "rule_id": "100305",
+        "rule_level": "9",
+        "rule_description": "Tetragon: sensitive file read (/etc/shadow)",
+        "rule_mitre_tactic": "Credential Access",
+        "rule_mitre_id": "T1003.008",
+        "data_process_kprobe_function_name": "security_file_permission",
+        "data_process_kprobe_action": "KPROBE_ACTION_POST",
+        "data_process_kprobe_args": "/etc/shadow",
+        "data_process_kprobe_process_binary": "/usr/bin/cat",
+        "data_process_kprobe_process_arguments": "/etc/shadow",
+        "data_process_kprobe_process_exec_id": "azhzLW5vZGUtMQ==:118220500000000:3910001",
+        "data_process_kprobe_parent_binary": "/usr/bin/bash",
+    }
+    event.update(overrides)
+    return event
+
+
+def windows_logon_4624_event(**overrides: Any) -> Dict[str, Any]:
+    """A Windows Security 4624 (successful logon) event, decoded by the Wazuh agent."""
+    event = {
+        "agent_id": "017",
+        "agent_name": "WS-01",
+        "agent_ip": "10.0.0.5",
+        "rule_id": "60106",
+        "rule_level": "3",
+        "rule_description": "Windows logon success",
+        "data_win_system_eventID": "4624",
+        "data_win_system_channel": "Security",
+        "data_win_system_computer": "WS-01.corp.example",
+        "data_win_eventdata_targetUserName": "jdoe",
+        "data_win_eventdata_targetDomainName": "CORP",
+        "data_win_eventdata_targetLogonId": "0x5b2a1c",
+        "data_win_eventdata_logonType": "10",
+        "data_win_eventdata_ipAddress": "10.0.0.88",
+        "data_win_eventdata_workstationName": "JUMPHOST",
+    }
+    event.update(overrides)
+    return event
+
+
 def auditd_execve_event(**overrides: Any) -> Dict[str, Any]:
     """A Linux auditd execve record, decoded by the Wazuh agent (``data.audit.*``)."""
     event = {
