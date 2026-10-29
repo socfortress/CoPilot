@@ -117,3 +117,23 @@ def test_enrichment_search_is_skipped_when_the_incident_lacks_its_pivot_entity()
     run = asyncio.run(run_followups(_FakeES(), incident, corpus))
     enrich = [r for r in run.results if r.candidate.source == "enrichment"]
     assert len(enrich) == 1 and enrich[0].error and enrich[0].hits == 0
+
+
+def test_run_followups_runs_a_tetragon_enrichment_search_scoped_to_the_linux_host():
+    # the Linux (Tetragon) enrichment path end to end: an authored process_exec search, scoped to the host.
+    from tests.correlation_fixtures import tetragon_exec_event
+
+    seed = raw_rule("tetra-rule-001", query="data_process_exec_process_binary:*", product=["linux"], data_source=["Tetragon"])
+    seed["correlation"] = {"enrichment_searches": [
+        {"name": "All process exec on this host", "query": "data_process_exec_process_binary:*", "pivot_on": ["host"], "window": "2h"},
+    ]}
+    corpus = build_corpus([seed], resolver)
+    facts = AlertFacts(1, "acme", "TETRAGON EXEC", datetime(2026, 10, 1, 10), tetragon_exec_event(), asset_name="k8s-node-1", search_id="tetra-rule-001")
+    incident = correlate([facts], {}).incidents[0]
+    es = _FakeES(hits=6)
+
+    run = asyncio.run(run_followups(es, incident, corpus, sample_size=1))
+    enrich = [r for r in run.results if r.candidate.source == "enrichment"]
+    assert len(enrich) == 1 and enrich[0].hits == 6
+    assert enrich[0].query.startswith("(data_process_exec_process_binary:*) AND (")
+    assert 'agent_name:"k8s-node-1"' in enrich[0].query  # scoped to the Linux host, not fleet-wide
