@@ -14,7 +14,9 @@ from app.correlation.domain.engine import correlate
 from app.correlation.domain.entities import AlertFacts
 from app.correlation.routes.correlation import _scope_read
 from app.correlation.routes.correlation import correlation_router
+from app.correlation.routes.correlation import get_corpus
 from app.correlation.routes.correlation import get_store
+from app.correlation.services.followup import build_corpus
 from app.correlation.services.persistence import CorrelationStore
 from app.correlation.services.persistence import InMemoryObjectStore
 from app.middleware.customer_access import verify_customer_code_access
@@ -87,6 +89,28 @@ def test_triage_endpoint_returns_the_worklist():
     rows = resp.json()
     assert rows and rows[0]["incident_id"] == 0
     assert "groups" not in rows[0]  # light summaries, ranked
+
+
+def test_coverage_endpoint_summarizes_the_corpus():
+    app = FastAPI()
+    app.include_router(correlation_router, prefix="/correlation")
+    app.dependency_overrides[_scope_read] = lambda: None
+    corpus = build_corpus(
+        [
+            {"id": "r1", "name": "R1", "graylog": {"query": "data_win_system_eventID:1"}, "tags": {},
+             "correlation": {"enrichment_searches": [{"name": "s", "query": "q", "pivot_on": ["host"]}]}},
+            {"id": "r2", "name": "R2", "graylog": {"query": "data_win_system_eventID:1"}, "tags": {},
+             "correlation": {"related_rules": [{"id": "r1"}]}},
+        ],
+        lambda ids: [],
+    )
+    app.dependency_overrides[get_corpus] = lambda: corpus
+    resp = TestClient(app).get("/correlation/coverage")
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["total_rules"] == 2
+    assert data["with_enrichment_searches"] == 1 and data["with_related_rules"] == 1
+    assert data["pivot_counts"] == {"host": 1}
 
 
 def test_every_tenant_route_is_scope_and_tenant_guarded():

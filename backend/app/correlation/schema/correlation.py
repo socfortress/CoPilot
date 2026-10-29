@@ -9,6 +9,7 @@ from ``serialize.py``). ``extra="ignore"`` keeps a reader tolerant of a newer st
 
 from __future__ import annotations
 
+from typing import Dict
 from typing import List
 from typing import Optional
 
@@ -46,3 +47,20 @@ class IncidentSummaryOut(BaseModel):
     band: Optional[str] = None
     copilot_alert_ids: List[int] = []
     followup_hits: Optional[int] = None
+
+
+class CoverageOut(BaseModel):
+    """Corpus-coverage summary over the correlation blocks (deployment-wide)."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    total_rules: int
+    with_related_rules: int
+    with_enrichment_searches: int
+    with_both: int
+    with_neither: int
+    total_related_rules: int
+    total_enrichment_searches: int
+    expensive_rules: int
+    pivot_counts: Dict[str, int]
+    window_counts: Dict[str, int]

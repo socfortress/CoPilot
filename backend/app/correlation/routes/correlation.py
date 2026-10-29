@@ -24,12 +24,18 @@ from fastapi import HTTPException
 from fastapi import Security
 
 from app.auth.utils import AuthHandler
+from app.correlation.domain.coverage import corpus_coverage
+from app.correlation.domain.coverage import coverage_dict
+from app.correlation.domain.followup import CorpusRule
 from app.correlation.domain.triage import rank_summaries
+from app.correlation.schema.correlation import CoverageOut
 from app.correlation.schema.correlation import IncidentSummaryOut
 from app.correlation.schema.correlation import RunManifestOut
+from app.correlation.services.followup import build_corpus
 from app.correlation.services.persistence import CorrelationStore
 from app.correlation.services.persistence import MinioObjectStore
 from app.middleware.customer_access import verify_customer_code_access
+from loguru import logger
 
 correlation_router = APIRouter()
 
@@ -42,6 +48,31 @@ _READ = [Security(_scope_read), Depends(verify_customer_code_access)]
 def get_store() -> CorrelationStore:
     """The correlation store the routes read. Overridden in tests with an in-memory object store."""
     return CorrelationStore(MinioObjectStore())
+
+
+async def get_corpus() -> Dict[str, CorpusRule]:
+    """The CoPilot Searches corpus (with its correlation blocks), built from the shared rules
+    cache via the auth-scope sidestep. Deployment-wide; degrades to an empty corpus if the cache
+    is unavailable. Overridden in tests."""
+    try:
+        from app.integrations.copilot_searches.services.copilot_searches import rules_cache
+        from app.integrations.copilot_searches.services.detection_catalog import _resolve_tactics_for_mitre_ids
+
+        await rules_cache.ensure_fresh_nonblocking()
+        return build_corpus(rules_cache.get_all_rules(), _resolve_tactics_for_mitre_ids)
+    except Exception as exc:  # the catalog cache loads from GitHub; never fail the read over it
+        logger.warning(f"correlation coverage: corpus unavailable ({type(exc).__name__}: {exc}); reporting empty")
+        return {}
+
+
+@correlation_router.get(
+    "/coverage",
+    response_model=CoverageOut,
+    description="Deployment-wide coverage of the correlation: blocks across the CoPilot Searches corpus.",
+    dependencies=[Security(_scope_read)],
+)
+async def coverage(corpus: Dict[str, CorpusRule] = Depends(get_corpus)) -> Dict[str, Any]:
+    return coverage_dict(corpus_coverage(corpus))
 
 
 @correlation_router.get(
