@@ -80,6 +80,15 @@ def test_get_incident_full_record_and_404():
     assert client.get("/correlation/acme/runs/run-1/incidents/999").status_code == 404
 
 
+def test_triage_endpoint_returns_the_worklist():
+    client = _client_over(_seeded())
+    resp = client.get("/correlation/acme/runs/run-1/triage")
+    assert resp.status_code == 200
+    rows = resp.json()
+    assert rows and rows[0]["incident_id"] == 0
+    assert "groups" not in rows[0]  # light summaries, ranked
+
+
 def test_every_tenant_route_is_scope_and_tenant_guarded():
     # structural guarantee: the guards the test overrides are really wired on every route.
     for route in correlation_router.routes:

@@ -2,6 +2,7 @@
 
 from app.correlation.domain.engine import correlate
 from app.correlation.domain.scoring import Band
+from app.correlation.domain.triage import rank_summaries
 from app.correlation.domain.triage import triage_queue
 from tests.correlation_support import alert
 from tests.correlation_support import wazuh_event
@@ -57,3 +58,20 @@ def test_equal_urgency_breaks_ties_oldest_first():
     # same band + score -> the earlier first_seen comes first
     assert queue[0]["score"] == queue[1]["score"] and queue[0]["band"] == queue[1]["band"]
     assert queue[0]["first_seen"] <= queue[1]["first_seen"]
+
+
+def test_rank_summaries_orders_stored_rows_and_does_not_mutate():
+    rows = [
+        {"incident_id": 0, "band": "low", "score": 10, "first_seen": "2026-10-01T09:00:00"},
+        {"incident_id": 1, "band": "critical", "score": 80, "first_seen": "2026-10-01T10:00:00"},
+        {"incident_id": 2, "band": "high", "score": 55, "first_seen": "2026-10-01T08:00:00"},
+        {"incident_id": 3, "band": "high", "score": 55, "first_seen": "2026-10-01T07:00:00"},
+    ]
+    ranked = rank_summaries(rows)
+    assert [r["incident_id"] for r in ranked] == [1, 3, 2, 0]  # critical, then high oldest-first, then low
+    assert [r["incident_id"] for r in rows] == [0, 1, 2, 3]  # input unchanged
+
+
+def test_rank_summaries_tolerates_missing_band_or_score():
+    rows = [{"incident_id": 0, "score": 5, "first_seen": "x"}, {"incident_id": 1, "band": "high", "score": 50, "first_seen": "y"}]
+    assert [r["incident_id"] for r in rank_summaries(rows)] == [1, 0]

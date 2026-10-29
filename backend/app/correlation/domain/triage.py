@@ -51,3 +51,21 @@ def triage_queue(correlation: Correlation) -> List[Dict[str, Any]]:
         )
     rows.sort(key=lambda r: (-_BAND_RANK.get(r["band"], -1), -(r["score"] or 0), r["first_seen"], r["incident_id"]))
     return rows
+
+
+def rank_summaries(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Order stored incident-summary rows into the worklist, most urgent first.
+
+    The same ordering as ``triage_queue`` (band, then score, then oldest, then id), but over the
+    light summary dicts the store holds — so the REST layer can rank a persisted run without
+    rebuilding the incidents. Returns a new list; the inputs are not mutated.
+    """
+    return sorted(
+        rows,
+        key=lambda r: (
+            -_BAND_RANK.get(r.get("band"), -1),
+            -(r.get("score") or 0),
+            r.get("first_seen") or "",
+            r.get("incident_id") or 0,
+        ),
+    )

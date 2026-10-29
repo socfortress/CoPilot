@@ -24,6 +24,7 @@ from fastapi import HTTPException
 from fastapi import Security
 
 from app.auth.utils import AuthHandler
+from app.correlation.domain.triage import rank_summaries
 from app.correlation.schema.correlation import IncidentSummaryOut
 from app.correlation.schema.correlation import RunManifestOut
 from app.correlation.services.persistence import CorrelationStore
@@ -74,6 +75,16 @@ async def get_run(customer_code: str, run_id: str, store: CorrelationStore = Dep
 )
 async def list_incidents(customer_code: str, run_id: str, store: CorrelationStore = Depends(get_store)) -> List[Dict[str, Any]]:
     return await store.list_incidents(customer_code, run_id)
+
+
+@correlation_router.get(
+    "/{customer_code}/runs/{run_id}/triage",
+    response_model=List[IncidentSummaryOut],
+    description="A run's incidents as the analyst worklist: most urgent first (band, score, oldest).",
+    dependencies=_READ,
+)
+async def triage(customer_code: str, run_id: str, store: CorrelationStore = Depends(get_store)) -> List[Dict[str, Any]]:
+    return rank_summaries(await store.list_incidents(customer_code, run_id))
 
 
 @correlation_router.get(
