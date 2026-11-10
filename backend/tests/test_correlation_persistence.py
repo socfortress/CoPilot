@@ -96,6 +96,20 @@ def test_group_record_names_the_detection_and_its_alerts():
     assert rec["copilot_alert_ids"] and all(isinstance(i, int) for i in rec["copilot_alert_ids"])
 
 
+def test_group_record_carries_a_representative_raw_log():
+    # Each detection node ships one real log inline (the most recent occurrence's event), so an
+    # analyst can see what fired without leaving the tab, plus the alert id it came from.
+    result = _two_alert_correlation()
+    group = result.incidents[0].groups[0]
+    rec = group_record(group)
+    ev = rec["sample_event"]
+    assert isinstance(ev, dict) and ev
+    assert ev["agent_name"] == "WS-01"  # the original (un-normalized) event, as ingested
+    assert "rule_mitre_id" in ev and "data_win_system_eventID" in ev
+    assert ev["_copilot_alert_id"] in {5001, 5002}  # links straight to the real CoPilot alert
+    assert json.loads(json.dumps(rec)) == rec  # JSON-safe for the store
+
+
 def test_link_record_flattens_type_strength_and_time():
     link = Link(0, 1, LinkType.PROCESS_LINEAGE, "{guid}", at(minutes=10))
     assert link_record(link) == {

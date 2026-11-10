@@ -137,3 +137,32 @@ def test_run_followups_runs_a_tetragon_enrichment_search_scoped_to_the_linux_hos
     assert len(enrich) == 1 and enrich[0].hits == 6
     assert enrich[0].query.startswith("(data_process_exec_process_binary:*) AND (")
     assert 'agent_name:"k8s-node-1"' in enrich[0].query  # scoped to the Linux host, not fleet-wide
+
+
+def test_summarize_keeps_the_whole_matched_document():
+    # A follow-up hunt's hit is the real log, inspectable in full -- not a curated projection.
+    from app.correlation.services.followup import _MAX_SAMPLE_VALUE
+    from app.correlation.services.followup import _summarize
+
+    hit = {
+        "_index": "wazuh-alerts-4.x-2026.11.10",
+        "_id": "abc123",
+        "_source": {
+            "timestamp": "2026-11-10T12:00:00Z",
+            "agent_name": "ws-01",
+            "data_win_eventdata_commandLine": "powershell -enc ZQBjAGgAbwA=",
+            "data_win_eventdata_hashes": "SHA256=DEAD",
+            "nested": {"a": 1},
+            "big": "x" * (_MAX_SAMPLE_VALUE + 50),
+        },
+    }
+    doc = _summarize(hit)
+    # every source field survives -- the full log
+    assert doc["agent_name"] == "ws-01"
+    assert doc["data_win_eventdata_commandLine"].startswith("powershell -enc")
+    assert doc["data_win_eventdata_hashes"] == "SHA256=DEAD"
+    # index/id carried for provenance
+    assert doc["_index"].startswith("wazuh-alerts") and doc["_id"] == "abc123"
+    # nested structures stringified (flat, JSON-safe table), pathological values clipped
+    assert isinstance(doc["nested"], str) and '"a": 1' in doc["nested"]
+    assert len(doc["big"]) == _MAX_SAMPLE_VALUE + 1 and doc["big"].endswith("…")

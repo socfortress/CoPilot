@@ -14,6 +14,7 @@ or malformed one must not sink the rest of the hunt.
 from __future__ import annotations
 
 import asyncio
+import json
 import re
 from dataclasses import dataclass
 from dataclasses import field
@@ -63,9 +64,20 @@ def _parse_duration(value: str) -> int:
 #: string ES resolves server-side -- never a long index list, which overflows the HTTP line).
 ALERT_INDEX_PATTERN = "*,-.*,-_*,-gl-events*,-wazuh-monitoring-*,-wazuh-statistics-*,-wazuh-states-*,-wazuh-vulnerabilities-*,-security-auditlog-*"
 
-#: Fields a sample hit is summarised by -- never the whole document.
-_SAMPLE_FIELDS = ("timestamp", "agent_name", "rule_id", "rule_description", "rule_level",
-                  "data_win_eventdata_user", "data_office365_UserId", "data_win_eventdata_image")
+#: A sample hit keeps its whole matched document now (flattened, each value length-bounded), so a
+#: follow-up hunt's hits are inspectable as real logs rather than a handful of fields. Bounded by
+#: ``sample_size`` (a few per search); the UI picks its own headline fields to lead with.
+_MAX_SAMPLE_VALUE = 4000
+
+
+def _clip(value: Any) -> Any:
+    """JSON-safe and length-bounded: nested structures are stringified, long strings truncated,
+    so one pathological field (a base64 blob, a stack trace) can't bloat the stored run."""
+    if isinstance(value, (list, dict)):
+        value = json.dumps(value, ensure_ascii=False, default=str)
+    if isinstance(value, str) and len(value) > _MAX_SAMPLE_VALUE:
+        return value[:_MAX_SAMPLE_VALUE] + "…"
+    return value
 
 
 def _list(value) -> List[str]:
@@ -160,8 +172,13 @@ class FollowupRun:
 
 
 def _summarize(hit: Mapping[str, Any]) -> dict:
-    source = hit.get("_source", {})
-    return {"_index": hit.get("_index"), **{f: source[f] for f in _SAMPLE_FIELDS if f in source}}
+    """The full matched document (flattened, values clipped) plus its index and id, so the hunt's
+    hits are the real logs an analyst can inspect, not a curated projection of them."""
+    source = hit.get("_source", {}) or {}
+    doc = {k: _clip(v) for k, v in source.items()}
+    doc["_index"] = hit.get("_index")
+    doc["_id"] = hit.get("_id")
+    return doc
 
 
 async def run_followups(

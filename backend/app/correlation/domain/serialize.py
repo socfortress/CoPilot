@@ -14,6 +14,7 @@ File Analysis's ``ENGINE_VERSION``.
 
 from __future__ import annotations
 
+import json
 from datetime import datetime
 from typing import Any
 from typing import Dict
@@ -39,6 +40,40 @@ def _iso(value: datetime) -> str:
 
 def _sorted_strs(values) -> List[str]:
     return sorted(str(v) for v in values)
+
+
+_MAX_EVENT_VALUE = 4000
+
+
+def _clip_event(value: Any) -> Any:
+    """JSON-safe and length-bounded, like the follow-up hunt's samples: nested structures are
+    stringified and long strings truncated, so one raw log can't bloat the stored incident."""
+    if isinstance(value, (list, dict)):
+        value = json.dumps(value, ensure_ascii=False, default=str)
+    if isinstance(value, str) and len(value) > _MAX_EVENT_VALUE:
+        return value[:_MAX_EVENT_VALUE] + "…"
+    return value
+
+
+def _sample_event(group: RepeatGroup) -> Optional[Dict[str, Any]]:
+    """One representative raw log for the detection: the most recent occurrence's original event,
+    flattened and value-clipped.
+
+    The incident deliberately doesn't keep every alert document (see ``group_record``), but one
+    real log per detection lets an analyst see *what fired* without leaving the tab. The full set
+    lives on the CoPilot alerts the node links to (``copilot_alert_ids``); ``_copilot_alert_id``
+    names the alert this particular log came from so the UI can link straight to it.
+    """
+    if not group.alerts:
+        return None
+    latest = group.alerts[-1]  # alerts are kept in seen_at order, so the last is the most recent
+    event = getattr(latest.facts, "event", None) or {}
+    doc: Dict[str, Any] = {k: _clip_event(v) for k, v in event.items()}
+    if not doc:
+        return None
+    if latest.facts.copilot_alert_id is not None:
+        doc["_copilot_alert_id"] = latest.facts.copilot_alert_id
+    return doc
 
 
 def _copilot_alert_ids(group: RepeatGroup) -> List[int]:
@@ -80,6 +115,7 @@ def group_record(group: RepeatGroup) -> Dict[str, Any]:
         "techniques": _sorted_strs(group.techniques),
         "seeds": _sorted_strs(s.value for s in group.seeds),
         "copilot_alert_ids": _copilot_alert_ids(group),
+        "sample_event": _sample_event(group),
     }
 
 
