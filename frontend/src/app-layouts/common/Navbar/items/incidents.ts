@@ -10,8 +10,6 @@ import { parentMenuItem, routerLinkItem } from "./helpers"
 export const incidentsItem: MenuMixedOption = parentMenuItem("Incidents", "Incidents", IncidentManagementIcon, [
 	routerLinkItem("Alert Sources & Exclusions", "IncidentManagement-Sources"),
 	routerLinkItem("Alerts", "IncidentManagement-Alerts"),
-	// Deterministic cross-alert linking + scoring + follow-up hunt over CoPilot Searches (#1316).
-	routerLinkItem("Correlation Engine", "Correlation"),
 	routerLinkItem("Cases", "IncidentManagement-Cases"),
 	// What portal users asked the SOC (#1305): answered from the case or alert it is on.
 	routerLinkItem("Customer Questions", "IncidentManagement-CustomerQuestions"),

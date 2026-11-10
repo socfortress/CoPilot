@@ -8,7 +8,6 @@ import { auditRoutes } from "./audit"
 import { authRoutes } from "./auth"
 import { connectorsRoutes } from "./connectors"
 import { coreRoutes } from "./core"
-import { correlationRoutes } from "./correlation"
 import { customersRoutes } from "./customers"
 import { dashboardsRoutes } from "./dashboards"
 import { detectionCatalogRoutes } from "./detection-catalog"
@@ -44,7 +43,6 @@ export const routes: RouteRecordRaw[] = [
 	...dashboardsRoutes,
 	...incidentManagementRoutes,
 	...socManagementRoutes,
-	...correlationRoutes,
 	...analystRoutes,
 	...detectionCatalogRoutes,
 	...threatIntelRoutes,

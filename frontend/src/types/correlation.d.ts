@@ -55,6 +55,12 @@ export interface CorrelationGroup {
 	techniques: string[]
 	seeds: string[]
 	copilot_alert_ids: number[]
+	/**
+	 * One representative raw log that fired this detection (the most recent occurrence's full
+	 *  event, flattened and value-clipped), plus `_copilot_alert_id` linking to the real alert.
+	 *  The full set of logs lives on the alerts in `copilot_alert_ids`.
+	 */
+	sample_event?: Record<string, unknown> | null
 }
 
 export interface CorrelationLink {

@@ -23,20 +23,11 @@
 					<span v-if="followupHits > 0" class="corr-hits">
 						<Icon name="carbon:search" :size="12" />{{ followupHits }} hunt {{ followupHits === 1 ? "hit" : "hits" }}
 					</span>
-					<n-tooltip trigger="hover">
-						<template #trigger>
-							<button class="corr-open" @click="openInEngine">
-								<Icon name="carbon:launch" :size="13" />
-							</button>
-						</template>
-						Open the full incident in the Correlation Engine
-					</n-tooltip>
 				</div>
 				<p v-if="singleAlert" class="corr-summary">
 					This alert fired <b>{{ incident.group_count }}</b> correlated
 					{{ incident.group_count === 1 ? "detection" : "detections" }} on
-					<b>{{ (incident.subjects || []).join(", ") }}</b
-					><template v-if="spanLabel"> over <b>{{ spanLabel }}</b></template>.
+					<b>{{ (incident.subjects || []).join(", ") }}</b><template v-if="spanLabel"> over <b>{{ spanLabel }}</b></template>.
 				</p>
 				<p v-else class="corr-summary">
 					This alert is one of <b>{{ distinctAlertIds.length }}</b> alerts across
@@ -44,8 +35,8 @@
 					<b>{{ (incident.subjects || []).join(", ") }}</b>, fused into one incident<template
 						v-if="spanLabel"
 					>
-						over <b>{{ spanLabel }}</b></template
-					>.
+						over <b>{{ spanLabel }}</b>
+					</template>.
 				</p>
 
 				<!-- Kill chain + view toggle -->
@@ -104,15 +95,36 @@
 						</CardKV>
 						<CardKV embedded>
 							<template #key>alerts</template>
-							<template #value>{{ selected.group.copilot_alert_ids.map(id => "#" + id).join("  ") }}</template>
+							<template #value>{{ selected.group.copilot_alert_ids.map(id => `#${id}`).join("  ") }}</template>
 						</CardKV>
+					</div>
+					<!-- the real log that fired this detection (the full set lives on the alert) -->
+					<div v-if="selected.group.sample_event" class="ins-log">
+						<button class="corr-log-head" @click="toggleLog(`node:${selected.group.id}`)">
+							<Icon
+								:name="openLogs.has(`node:${selected.group.id}`) ? 'carbon:chevron-down' : 'carbon:chevron-right'"
+								:size="12"
+								class="corr-log-chev"
+							/>
+							<span class="corr-log-title">Raw log that fired this detection</span>
+							<span class="corr-log-count">{{ logRows(selected.group.sample_event).length }} fields</span>
+						</button>
+						<div v-if="openLogs.has(`node:${selected.group.id}`)" class="corr-log-body">
+							<button class="corr-log-copy" @click="copyLog(selected.group.sample_event)">
+								<Icon name="carbon:copy" :size="11" />Copy JSON
+							</button>
+							<div v-for="row in logRows(selected.group.sample_event)" :key="row.k" class="corr-log-row">
+								<span class="corr-log-k">{{ row.k }}</span>
+								<span class="corr-log-v">{{ row.v }}</span>
+							</div>
+						</div>
 					</div>
 				</div>
 			</transition>
 
 			<!-- The graph -->
 			<div class="corr-graphwrap">
-				<div class="corr-graph" :style="{ width: layout.width + 'px', height: layout.height + 'px' }">
+				<div class="corr-graph" :style="{ width: `${layout.width}px`, height: `${layout.height}px` }">
 					<!-- curved connectors -->
 					<svg class="corr-edges" :width="layout.width" :height="layout.height">
 						<path
@@ -135,7 +147,7 @@
 							selected: selected?.group.id === n.group.id,
 							generic: isGeneric(n.group)
 						}"
-						:style="{ left: n.x + 'px', top: n.y + 'px', '--tac': tacticColor(n.tactic) }"
+						:style="{ left: `${n.x}px`, top: `${n.y}px`, '--tac': tacticColor(n.tactic) }"
 						@click="selectNode(n)"
 					>
 						<span class="cnode-rail" />
@@ -209,17 +221,30 @@
 								<template #value><span class="hunt-query">{{ h.query }}</span></template>
 							</CardKV>
 							<div v-if="(h.samples || []).length" class="flex flex-col gap-1.5">
-								<span class="hunts-samples-label">Matched events · {{ h.samples.length }}</span>
-								<CardEntity v-for="(s, si) in h.samples.slice(0, 5)" :key="si" size="small" embedded>
-									<template #default>
-										<div class="flex flex-col gap-1">
-											<div v-for="(v, k) in sampleFields(s)" :key="k" class="sample-kv">
-												<span class="sample-k">{{ k }}</span>
-												<span class="sample-v">{{ v }}</span>
-											</div>
+								<span class="hunts-samples-label">
+									Matched logs<template v-if="h.hits > h.samples.length">
+										· showing {{ h.samples.length }} of {{ h.hits }}</template>
+								</span>
+								<div v-for="(s, si) in h.samples" :key="si" class="corr-log">
+									<button class="corr-log-head" @click="toggleLog(`${h.rule_id}:${si}`)">
+										<Icon
+											:name="openLogs.has(`${h.rule_id}:${si}`) ? 'carbon:chevron-down' : 'carbon:chevron-right'"
+											:size="12"
+											class="corr-log-chev"
+										/>
+										<span class="corr-log-title">{{ logHeadline(s) }}</span>
+										<span class="corr-log-count">{{ logRows(s).length }} fields</span>
+									</button>
+									<div v-if="openLogs.has(`${h.rule_id}:${si}`)" class="corr-log-body">
+										<button class="corr-log-copy" @click="copyLog(s)">
+											<Icon name="carbon:copy" :size="11" />Copy JSON
+										</button>
+										<div v-for="row in logRows(s)" :key="row.k" class="corr-log-row">
+											<span class="corr-log-k">{{ row.k }}</span>
+											<span class="corr-log-v">{{ row.v }}</span>
 										</div>
-									</template>
-								</CardEntity>
+									</div>
+								</div>
 							</div>
 						</div>
 					</n-collapse-item>
@@ -264,12 +289,10 @@
 
 <script setup lang="ts">
 import type { CorrelationGroup, CorrelationIncident, CorrelationLink } from "@/types/correlation.d"
-import { NCollapse, NCollapseItem, NSpin, NTooltip } from "naive-ui"
+import { NCollapse, NCollapseItem, NSpin, NTooltip, useMessage } from "naive-ui"
 import { computed, nextTick, onBeforeMount, ref } from "vue"
-import { useRouter } from "vue-router"
 import Api from "@/api"
 import Badge from "@/components/common/Badge.vue"
-import CardEntity from "@/components/common/cards/CardEntity.vue"
 import CardKV from "@/components/common/cards/CardKV.vue"
 import Icon from "@/components/common/Icon.vue"
 
@@ -297,30 +320,58 @@ const LINK_META: Record<string, { label: string; priority: number; strong: boole
 
 // ATT&CK tactic ordering so the kill chain reads left-to-right as the attack progresses.
 const TACTIC_ORDER = [
-	"Reconnaissance", "Resource Development", "Initial Access", "Execution", "Persistence",
-	"Privilege Escalation", "Defense Evasion", "Credential Access", "Discovery",
-	"Lateral Movement", "Collection", "Command and Control", "Exfiltration", "Impact"
+	"Reconnaissance",
+"Resource Development",
+"Initial Access",
+"Execution",
+"Persistence",
+	"Privilege Escalation",
+"Defense Evasion",
+"Credential Access",
+"Discovery",
+	"Lateral Movement",
+"Collection",
+"Command and Control",
+"Exfiltration",
+"Impact"
 ]
 // A colour per tactic family (SOC palette hues); unknown tactics fall back to neutral.
 const TACTIC_COLOR: Record<string, string> = {
-	Reconnaissance: "#6366f1", "Resource Development": "#7c6df0", "Initial Access": "#8b5cf6",
-	Execution: "#a855f7", Persistence: "#c026d3", "Privilege Escalation": "#db2777",
-	"Defense Evasion": "#e11d48", "Credential Access": "#ef4444", Discovery: "#f97316",
-	"Lateral Movement": "#f59e0b", Collection: "#ca8a04", "Command and Control": "#65a30d",
-	Exfiltration: "#dc2626", Impact: "#b91c1c"
+	Reconnaissance: "#6366f1",
+"Resource Development": "#7c6df0",
+"Initial Access": "#8b5cf6",
+	Execution: "#a855f7",
+Persistence: "#c026d3",
+"Privilege Escalation": "#db2777",
+	"Defense Evasion": "#e11d48",
+"Credential Access": "#ef4444",
+Discovery: "#f97316",
+	"Lateral Movement": "#f59e0b",
+Collection: "#ca8a04",
+"Command and Control": "#65a30d",
+	Exfiltration: "#dc2626",
+Impact: "#b91c1c"
 }
 const TACTIC_ICON: Record<string, string> = {
-	Reconnaissance: "carbon:search", "Resource Development": "carbon:tools", "Initial Access": "carbon:login",
-	Execution: "carbon:play-filled-alt", Persistence: "carbon:pin-filled", "Privilege Escalation": "carbon:up-to-top",
-	"Defense Evasion": "carbon:view-off", "Credential Access": "carbon:password", Discovery: "carbon:map",
-	"Lateral Movement": "carbon:arrows-horizontal", Collection: "carbon:archive",
-	"Command and Control": "carbon:satellite", Exfiltration: "carbon:data-share", Impact: "carbon:fire"
+	Reconnaissance: "carbon:search",
+"Resource Development": "carbon:tools",
+"Initial Access": "carbon:login",
+	Execution: "carbon:play-filled-alt",
+Persistence: "carbon:pin-filled",
+"Privilege Escalation": "carbon:up-to-top",
+	"Defense Evasion": "carbon:view-off",
+"Credential Access": "carbon:password",
+Discovery: "carbon:map",
+	"Lateral Movement": "carbon:arrows-horizontal",
+Collection: "carbon:archive",
+	"Command and Control": "carbon:satellite",
+Exfiltration: "carbon:data-share",
+Impact: "carbon:fire"
 }
 
-const router = useRouter()
+const message = useMessage()
 const loading = ref(false)
 const incident = ref<CorrelationIncident | null>(null)
-const runId = ref<string | null>(null)
 
 const band = computed(() => incident.value?.score?.band || "low")
 const score = computed(() => incident.value?.score?.score ?? "—")
@@ -331,7 +382,9 @@ const followupHits = computed(() => incident.value?.followup?.with_hits ?? 0)
 // the summary also reads "this alert fired N detections" rather than "one of N alerts".
 const distinctAlertIds = computed(() => {
 	const s = new Set<number>()
-	for (const g of incident.value?.groups || []) for (const id of g.copilot_alert_ids || []) s.add(id)
+	for (const g of incident.value?.groups || []) {
+		for (const id of g.copilot_alert_ids || []) s.add(id)
+	}
 	return [...s]
 })
 const singleAlert = computed(() => distinctAlertIds.value.length <= 1)
@@ -358,28 +411,56 @@ const visibleHunts = computed(() => (showAllHunts.value ? followups.value : foll
 // Auto-expand the first hunt that actually found something.
 const firstHitName = computed(() => followups.value.find(h => h.hits > 0)?.rule_id || null)
 
-// Pull the most useful fields out of a matched-event sample for a compact preview.
-const SAMPLE_KEYS = [
-	"data_win_system_eventID", "data_win_eventdata_image", "data_win_eventdata_commandLine",
-	"data_win_eventdata_targetImage", "data_win_eventdata_targetFilename", "data_win_eventdata_queryName",
-	"data_win_eventdata_scriptBlockText", "data_win_eventdata_parentImage", "data_win_eventdata_user",
-	"data_process_exec_process_binary", "data_process_exec_process_arguments", "agent_name"
+// A matched log — a follow-up hunt's hit, or the raw event that fired a detection — is shown in
+// full: a one-line headline, expandable to every field. The backend now keeps the whole document,
+// so this is the real log, not a projection. Expansion state is a set of string ids.
+const openLogs = ref<Set<string>>(new Set())
+function toggleLog(id: string) {
+	const next = new Set(openLogs.value)
+	if (next.has(id)) next.delete(id)
+	else next.add(id)
+	openLogs.value = next
+}
+
+// Fields to lead the one-line headline with: what happened, best-effort across Windows/Linux shapes.
+const HEADLINE_WHAT = [
+	"rule_description",
+"data_win_eventdata_commandLine",
+"data_win_eventdata_image",
+	"data_win_eventdata_targetFilename",
+"data_win_eventdata_queryName",
+	"data_process_exec_process_binary",
+"data_process_exec_process_arguments",
+"full_log"
 ]
-function sampleFields(s: Record<string, unknown>): Record<string, string> {
-	const out: Record<string, string> = {}
-	for (const k of SAMPLE_KEYS) {
-		const v = s[k]
-		if (v != null && v !== "") out[k.replace(/^data_win_(eventdata|system)_/, "").replace(/^data_/, "")] = String(v).slice(0, 160)
+function logHeadline(doc: Record<string, unknown>): string {
+	const t = (doc.timestamp ?? doc["@timestamp"] ?? "") as string
+	const who = (doc.agent_name ?? doc.data_win_system_computer ?? doc.data_win_eventdata_user ?? "") as string
+	const whatKey = HEADLINE_WHAT.find(k => doc[k] != null && doc[k] !== "")
+	const what = whatKey ? String(doc[whatKey]) : ""
+	return [t ? fmtTime(t) : "", who, what].filter(Boolean).join("  ·  ").slice(0, 160) || "log entry"
+}
+
+interface LogRow {
+	k: string
+	v: string
+}
+// Every field, non-empty, meta keys (_index / _id / _copilot_alert_id) sorted last, values stringified.
+function logRows(doc: Record<string, unknown> | null | undefined): LogRow[] {
+	if (!doc) return []
+	return Object.entries(doc)
+		.filter(([, v]) => v != null && v !== "")
+		.map(([k, v]) => ({ k, v: typeof v === "object" ? JSON.stringify(v) : String(v) }))
+		.sort((a, b) => (a.k.startsWith("_") ? 1 : 0) - (b.k.startsWith("_") ? 1 : 0) || a.k.localeCompare(b.k))
+}
+
+function copyLog(doc: Record<string, unknown>) {
+	try {
+		navigator.clipboard?.writeText(JSON.stringify(doc, null, 2))
+		message.success("Log copied to clipboard")
+	} catch {
+		message.warning("Couldn't copy the log")
 	}
-	if (Object.keys(out).length === 0) {
-		for (const [k, v] of Object.entries(s)) {
-			if (v != null && typeof v !== "object") {
-				out[k] = String(v).slice(0, 160)
-				if (Object.keys(out).length >= 4) break
-			}
-		}
-	}
-	return out
 }
 
 function fmtTime(s?: string | null): string {
@@ -486,7 +567,6 @@ const layout = computed(() => {
 	if (!inc) return { nodes: [] as LaidNode[], edges: [] as { d: string; strong: boolean }[], width: 0, height: 0 }
 
 	const groups = [...(inc.groups || [])].sort((a, b) => (a.first_seen || "").localeCompare(b.first_seen || ""))
-	const order = new Map(groups.map((g, i) => [g.id, i]))
 
 	const bestLink = new Map<string, CorrelationLink>()
 	for (const l of inc.links || []) {
@@ -495,28 +575,33 @@ const layout = computed(() => {
 		if (!prev || (LINK_META[l.type]?.priority ?? 0) > (LINK_META[prev.type]?.priority ?? 0)) bestLink.set(k, l)
 	}
 
+	// Each detection hangs off the earliest, most-strongly-linked earlier one. groups is sorted by
+	// time, so the array index is the time order (earlier = smaller index); no separate order map.
 	const parent = new Map<number, { id: number; type: string }>()
-	for (const g of groups) {
-		const myIdx = order.get(g.id)!
+	groups.forEach((g, myIdx) => {
 		let best: { id: number; type: string; prio: number; idx: number } | null = null
-		for (const other of groups) {
-			if (other.id === g.id) continue
-			const oIdx = order.get(other.id)!
-			if (oIdx >= myIdx) continue
+		groups.forEach((other, oIdx) => {
+			if (other.id === g.id || oIdx >= myIdx) return
 			const k = g.id < other.id ? `${g.id}:${other.id}` : `${other.id}:${g.id}`
 			const link = bestLink.get(k)
-			if (!link) continue
+			if (!link) return
 			const prio = LINK_META[link.type]?.priority ?? 0
 			// Prefer the strongest link; among equals attach to the EARLIEST such node, so a hub
 			// detection collects its related ones as siblings (flat) rather than a deep chain.
-			if (!best || prio > best.prio || (prio === best.prio && oIdx < best.idx)) best = { id: other.id, type: link.type, prio, idx: oIdx }
-		}
+			if (!best || prio > best.prio || (prio === best.prio && oIdx < best.idx)) {
+				best = { id: other.id, type: link.type, prio, idx: oIdx }
+			}
+		})
 		if (best) parent.set(g.id, { id: best.id, type: best.type })
-	}
+	})
 
 	const byId = new Map(groups.map(g => [g.id, g]))
 	// When hiding telemetry, a kept node re-parents to its nearest kept ancestor.
-	const isHidden = (id: number) => hideTelemetry.value && isGeneric(byId.get(id)!)
+	const isHidden = (id: number) => {
+		if (!hideTelemetry.value) return false
+		const g = byId.get(id)
+		return g ? isGeneric(g) : false
+	}
 	const effParent = (id: number) => {
 		let p = parent.get(id)
 		while (p && isHidden(p.id)) p = parent.get(p.id)
@@ -528,9 +613,12 @@ const layout = computed(() => {
 		if (isHidden(g.id)) continue
 		const p = effParent(g.id)
 		if (p) {
-			if (!children.has(p.id)) children.set(p.id, [])
-			children.get(p.id)!.push(g.id)
-		} else roots.push(g.id)
+			const kids = children.get(p.id) ?? []
+			kids.push(g.id)
+			children.set(p.id, kids)
+		} else {
+			roots.push(g.id)
+		}
 	}
 
 	// pre-order DFS -> flat, indexed nodes
@@ -538,12 +626,16 @@ const layout = computed(() => {
 	const idxOf = new Map<number, number>()
 	let maxDepth = 0
 	const walk = (id: number, depth: number) => {
-		const g = byId.get(id)!
+		const g = byId.get(id)
+		if (!g) return
 		const index = nodes.length
 		idxOf.set(id, index)
 		maxDepth = Math.max(maxDepth, depth)
 		nodes.push({
-			group: g, index, depth, parentIndex: null,
+			group: g,
+			index,
+			depth,
+			parentIndex: null,
 			linkType: parent.get(id)?.type ?? null,
 			tactic: g.tactics?.[0] ?? null,
 			current: isThisAlert(g),
@@ -582,7 +674,8 @@ const layout = computed(() => {
 		})
 
 	return {
-		nodes, edges,
+		nodes,
+edges,
 		width: PAD_X * 2 + maxDepth * INDENT + 360,
 		height: PAD_Y * 2 + nodes.length * ROW_H
 	}
@@ -596,20 +689,12 @@ const linkSummary = computed(() => {
 		.sort((a, b) => Number(b.strong) - Number(a.strong) || b.count - a.count)
 })
 
-function openInEngine() {
-	router.push({
-		name: "Correlation",
-		query: { customer: props.customerCode, run: runId.value ?? undefined, incident: String(incident.value?.incident_id ?? "") }
-	})
-}
-
 onBeforeMount(async () => {
 	loading.value = true
 	try {
 		const res = await Api.correlation.incidentForAlert(props.customerCode, props.alertId)
 		if (res.data?.found) {
 			incident.value = res.data.incident
-			runId.value = res.data.run_id
 		}
 	} catch {
 		incident.value = null
@@ -656,12 +741,6 @@ onBeforeMount(async () => {
 		color: var(--success-color); background: color-mix(in srgb, var(--success-color) 12%, transparent);
 		border: 1px solid color-mix(in srgb, var(--success-color) 35%, transparent);
 		padding: 2px 8px; border-radius: 999px;
-	}
-	.corr-open {
-		display: flex; align-items: center; justify-content: center; width: 26px; height: 26px;
-		border-radius: var(--border-radius); border: 1px solid var(--border-color); background: var(--bg-color);
-		color: var(--text-color-secondary); cursor: pointer; transition: all 0.15s;
-		&:hover { color: var(--primary-color); border-color: var(--primary-color); }
 	}
 	.corr-summary {
 		margin: 7px 0 0; font-size: 12.5px; color: var(--text-color-secondary);
@@ -842,6 +921,56 @@ onBeforeMount(async () => {
 .ins-enter-active, .ins-leave-active { transition: opacity 0.18s, transform 0.18s; }
 .ins-enter-from, .ins-leave-to { opacity: 0; transform: translateY(-4px); }
 
+/* ---- full-log view (hunt matches + the raw event behind a detection) ---- */
+.ins-log { padding: 0 11px 11px; }
+.corr-log {
+	border: 1px solid var(--border-color);
+	border-radius: 7px;
+	background: var(--bg-secondary-color);
+	overflow: hidden;
+}
+.corr-log-head {
+	display: flex; align-items: center; gap: 7px; width: 100%; padding: 7px 9px;
+	border: none; background: transparent; cursor: pointer; text-align: left;
+	color: var(--text-color-base);
+	&:hover { background: color-mix(in srgb, var(--primary-color) 6%, transparent); }
+	.corr-log-chev { color: var(--text-color-secondary); flex-shrink: 0; }
+	.corr-log-title {
+		flex: 1; min-width: 0; font-size: 11.5px; line-height: 1.4;
+		white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+		font-family: var(--font-family-mono, monospace);
+	}
+	.corr-log-count {
+		flex-shrink: 0; font-size: 10px; font-weight: 600; color: var(--text-color-tertiary, var(--text-color-secondary));
+		background: var(--bg-color); border: 1px solid var(--border-color); padding: 0 6px; border-radius: 999px;
+	}
+}
+.corr-log-body {
+	border-top: 1px solid var(--border-color);
+	padding: 8px 9px; max-height: 340px; overflow: auto;
+	background: var(--bg-color);
+}
+.corr-log-copy {
+	display: inline-flex; align-items: center; gap: 4px; margin-bottom: 7px;
+	font-size: 10.5px; font-weight: 500; color: var(--text-color-secondary);
+	background: var(--bg-secondary-color); border: 1px solid var(--border-color);
+	padding: 2px 8px; border-radius: 6px; cursor: pointer;
+	&:hover { color: var(--primary-color); border-color: var(--primary-color); }
+}
+.corr-log-row {
+	display: grid; grid-template-columns: minmax(130px, 220px) 1fr; gap: 10px;
+	padding: 2px 0; font-size: 11px; line-height: 1.5; border-bottom: 1px solid color-mix(in srgb, var(--border-color) 40%, transparent);
+	&:last-child { border-bottom: none; }
+	.corr-log-k {
+		color: var(--text-color-secondary); font-family: var(--font-family-mono, monospace);
+		word-break: break-all;
+	}
+	.corr-log-v {
+		color: var(--text-color-base); font-family: var(--font-family-mono, monospace);
+		word-break: break-word; white-space: pre-wrap;
+	}
+}
+
 /* ---- follow-up hunts ---- */
 .corr-hunts {
 	margin: 0 12px 10px;
@@ -868,12 +997,6 @@ onBeforeMount(async () => {
 		font-size: 10.5px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em;
 		color: var(--text-color-tertiary, var(--text-color-secondary));
 	}
-	.sample-kv { display: flex; gap: 10px; font-size: 11.5px; min-width: 0; }
-	.sample-k {
-		flex-shrink: 0; min-width: 116px; color: var(--text-color-secondary);
-		font-family: var(--font-family-mono, monospace);
-	}
-	.sample-v { font-family: var(--font-family-mono, monospace); word-break: break-all; }
 	.hunts-more {
 		width: 100%; padding: 6px; border: none; border-top: 1px solid var(--border-color);
 		background: transparent; color: var(--primary-color); font-size: 11.5px; font-weight: 600; cursor: pointer;
