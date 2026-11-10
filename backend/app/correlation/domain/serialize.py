@@ -21,10 +21,13 @@ from typing import Dict
 from typing import List
 from typing import Optional
 
+from app.correlation.domain.entities import EntityType
 from app.correlation.domain.fingerprint import incident_fingerprint
 from app.correlation.domain.groups import RepeatGroup
 from app.correlation.domain.linking import Incident
 from app.correlation.domain.linking import Link
+from app.correlation.domain.pivot import ENTITY_FIELDS
+from app.correlation.domain.pivot import escape_lucene
 from app.correlation.domain.scoring import IncidentScore
 
 #: Bump when the incident/group/link/score record shape changes (see module docstring).
@@ -144,6 +147,34 @@ def incident_copilot_alert_ids(incident: Incident) -> List[int]:
     return sorted(ids)
 
 
+# The entity types the UI offers as launchpad pivots, in the order they read on an incident.
+_PIVOT_TYPES = ((EntityType.HOST, "host"), (EntityType.USER, "user"), (EntityType.IP, "ip"))
+
+
+def incident_pivots(incident: Incident) -> List[Dict[str, str]]:
+    """Host/user/IP pivots for the incident: each a ``{type, value, query}`` the UI turns into a
+    jump to Event Search scoped to that entity.
+
+    ``query`` matches the value across every field a source could hold it in (``ENTITY_FIELDS`` —
+    the same lists the follow-up hunt scopes by), so the pivot finds the host/user/address whatever
+    the source names it, not just one field. Values are the normalized ones the engine fused on
+    (lowercased host/user), which the indices' analyzed fields still match case-insensitively.
+    """
+    out: List[Dict[str, str]] = []
+    for entity_type, label in _PIVOT_TYPES:
+        fields = ENTITY_FIELDS.get(entity_type, ())
+        if not fields:
+            continue
+        values = {v for group in incident.groups for v in group.values(entity_type)}
+        if entity_type is EntityType.HOST:
+            # a host named only in the subject (resolved by name, not seen in a field) still pivots
+            values |= {g.subject.split(":", 1)[1] for g in incident.groups if g.subject.startswith("host:")}
+        for value in sorted(v for v in values if v):
+            clause = "(" + " OR ".join(f'{field}:"{escape_lucene(value)}"' for field in fields) + ")"
+            out.append({"type": label, "value": value, "query": clause})
+    return out
+
+
 def incident_record(
     incident: Incident,
     score: Optional[IncidentScore] = None,
@@ -171,6 +202,7 @@ def incident_record(
         "tactics": _sorted_strs(incident.tactics),
         "families": _sorted_strs(f.value for f in incident.families),
         "copilot_alert_ids": incident_copilot_alert_ids(incident),
+        "pivots": incident_pivots(incident),
         "groups": [group_record(g) for g in incident.groups],
         "links": [link_record(link) for link in incident.links],
         "score": score_record(score) if score is not None else None,

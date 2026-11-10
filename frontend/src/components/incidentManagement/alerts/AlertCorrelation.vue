@@ -53,6 +53,19 @@
 					</button>
 				</div>
 
+				<!-- Pivot the incident's entities into Event Search, scoped to that host/user/address. -->
+				<div v-if="pivots.length" class="corr-pivots">
+					<span class="corr-pivots-label"><Icon name="carbon:search" :size="11" />Pivot to Events</span>
+					<button v-for="p in pivots" :key="`${p.type}:${p.value}`" class="corr-pivot" @click="pivotToEvents(p)">
+						<Icon :name="pivotIcon(p.type)" :size="11" class="corr-pivot-ico" />
+						<span class="corr-pivot-v">{{ p.value }}</span>
+						<Icon name="carbon:arrow-up-right" :size="10" class="corr-pivot-go" />
+					</button>
+					<button v-if="morePivots" class="corr-pivot-more" @click="showAllPivots = !showAllPivots">
+						{{ showAllPivots ? "fewer" : `+${(incident.pivots?.length || 0) - PIVOT_LIMIT}` }}
+					</button>
+				</div>
+
 				<!-- Actions on the whole correlated incident (all its alerts), not just this one. -->
 				<AlertCorrelationActions
 					:alert-ids="distinctAlertIds"
@@ -296,13 +309,14 @@
 </template>
 
 <script setup lang="ts">
-import type { CorrelationGroup, CorrelationIncident, CorrelationLink } from "@/types/correlation.d"
+import type { CorrelationGroup, CorrelationIncident, CorrelationLink, CorrelationPivot } from "@/types/correlation.d"
 import { NCollapse, NCollapseItem, NSpin, NTooltip, useMessage } from "naive-ui"
 import { computed, nextTick, onBeforeMount, ref } from "vue"
 import Api from "@/api"
 import Badge from "@/components/common/Badge.vue"
 import CardKV from "@/components/common/cards/CardKV.vue"
 import Icon from "@/components/common/Icon.vue"
+import { useNavigation } from "@/composables/useNavigation"
 import AlertCorrelationActions from "./AlertCorrelationActions.vue"
 
 const props = defineProps<{
@@ -401,6 +415,28 @@ const distinctAlertIds = computed(() => {
 	return [...s]
 })
 const singleAlert = computed(() => distinctAlertIds.value.length <= 1)
+
+// The incident's host/user/IP entities, each a one-click jump to Event Search scoped to it (the
+// backend ships a ready query that matches the value across every source's field names).
+const { routeEventSearch } = useNavigation()
+const PIVOT_LIMIT = 8
+const PIVOT_ICON: Record<string, string> = {
+	host: "carbon:bare-metal-server",
+	user: "carbon:user",
+	ip: "carbon:network-3"
+}
+const showAllPivots = ref(false)
+const pivots = computed(() => {
+	const all = incident.value?.pivots || []
+	return showAllPivots.value ? all : all.slice(0, PIVOT_LIMIT)
+})
+const morePivots = computed(() => (incident.value?.pivots?.length || 0) > PIVOT_LIMIT)
+function pivotIcon(type: string): string {
+	return PIVOT_ICON[type] || "carbon:tag"
+}
+function pivotToEvents(p: CorrelationPivot) {
+	routeEventSearch({ customer_code: props.customerCode, query: p.query }).navigate()
+}
 
 // Optionally drop the event-id-only telemetry nodes so only the named detections remain.
 const hideTelemetry = ref(false)
@@ -775,6 +811,40 @@ onBeforeMount(async () => {
 			padding: 2px 9px; border-radius: 999px; cursor: pointer; transition: all 0.15s;
 			&:hover { color: var(--primary-color); border-color: var(--primary-color); }
 		}
+	}
+}
+
+/* ---- entity pivots (jump to Event Search) ---- */
+.corr-pivots {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px;
+	margin-top: 11px;
+	padding-top: 11px;
+	border-top: 1px solid var(--border-color);
+
+	.corr-pivots-label {
+		display: inline-flex; align-items: center; gap: 4px;
+		font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em;
+		color: var(--text-color-tertiary, var(--text-color-secondary)); margin-right: 2px;
+	}
+	.corr-pivot {
+		display: inline-flex; align-items: center; gap: 5px;
+		font-size: 11px; font-family: var(--font-family-mono, monospace);
+		color: var(--text-color-base); background: var(--bg-color);
+		border: 1px solid var(--border-color); padding: 2px 8px; border-radius: 999px;
+		cursor: pointer; transition: all 0.15s;
+		.corr-pivot-ico { color: var(--text-color-secondary); }
+		.corr-pivot-go { color: var(--text-color-tertiary, var(--text-color-secondary)); opacity: 0.6; }
+		&:hover {
+			border-color: var(--primary-color); color: var(--primary-color);
+			.corr-pivot-ico, .corr-pivot-go { color: var(--primary-color); opacity: 1; }
+		}
+	}
+	.corr-pivot-more {
+		font-size: 10.5px; font-weight: 600; color: var(--primary-color);
+		background: transparent; border: none; cursor: pointer; padding: 2px 4px;
 	}
 }
 

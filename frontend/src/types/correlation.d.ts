@@ -97,6 +97,16 @@ export interface CorrelationFollowup {
 	results: CorrelationFollowupResult[]
 }
 
+/**
+ * A host/user/IP the incident is about, with a ready Lucene query that matches it across every
+ *  source's field names — the UI turns each into a scoped jump to Event Search.
+ */
+export interface CorrelationPivot {
+	type: "host" | "user" | "ip"
+	value: string
+	query: string
+}
+
 export interface CorrelationIncident {
 	schema_version: number
 	run_id?: string | null
@@ -112,6 +122,7 @@ export interface CorrelationIncident {
 	tactics: string[]
 	families: string[]
 	copilot_alert_ids: number[]
+	pivots?: CorrelationPivot[]
 	groups: CorrelationGroup[]
 	links: CorrelationLink[]
 	score?: CorrelationScore | null

@@ -17,6 +17,7 @@ from app.correlation.domain.linking import Strength
 from app.correlation.domain.scoring import score_incident
 from app.correlation.domain.serialize import SCHEMA_VERSION
 from app.correlation.domain.serialize import group_record
+from app.correlation.domain.serialize import incident_record
 from app.correlation.domain.serialize import incident_copilot_alert_ids
 from app.correlation.domain.serialize import incident_record
 from app.correlation.domain.serialize import incident_summary
@@ -107,6 +108,22 @@ def test_group_record_carries_a_representative_raw_log():
     assert ev["agent_name"] == "WS-01"  # the original (un-normalized) event, as ingested
     assert "rule_mitre_id" in ev and "data_win_system_eventID" in ev
     assert ev["_copilot_alert_id"] in {5001, 5002}  # links straight to the real CoPilot alert
+    assert json.loads(json.dumps(rec)) == rec  # JSON-safe for the store
+
+
+def test_incident_record_exposes_entity_pivots():
+    # host/user/IP pivots the UI turns into a scoped jump to Event Search, each with a query that
+    # matches the entity across every source's field names.
+    result = _two_alert_correlation()
+    rec = incident_record(result.incidents[0])
+    pivots = rec["pivots"]
+    assert isinstance(pivots, list) and pivots
+    host = next((p for p in pivots if p["type"] == "host"), None)
+    assert host is not None
+    assert host["value"] == "ws-01"  # normalized (lowercase), matched case-insensitively by the index
+    assert 'agent_name:"ws-01"' in host["query"]  # matches across source field names
+    assert host["query"].startswith("(") and " OR " in host["query"]
+    assert all(isinstance(p[k], str) for p in pivots for k in ("type", "value", "query"))
     assert json.loads(json.dumps(rec)) == rec  # JSON-safe for the store
 
 
