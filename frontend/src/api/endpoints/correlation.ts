@@ -3,8 +3,7 @@ import type {
 	CorrelationCoverage,
 	CorrelationIncident,
 	CorrelationIncidentSummary,
-	CorrelationRunManifest,
-	CorrelationSimulateResult
+	CorrelationRunManifest
 } from "@/types/correlation.d"
 import { HttpClient } from "../http-client"
 
@@ -38,9 +37,5 @@ export default {
 	/** The correlation incident this alert is part of (its fused siblings, links, score), or found=false. */
 	incidentForAlert(customerCode: string, alertId: number) {
 		return HttpClient.get<CorrelationAlertIncident>(`${BASE}/${customerCode}/alert/${alertId}`)
-	},
-	/** DEMO (admin): fabricate a realistic incident, run the engine, persist a run. */
-	simulate(customerCode: string) {
-		return HttpClient.post<CorrelationSimulateResult>(`${BASE}/${customerCode}/simulate`)
 	}
 }

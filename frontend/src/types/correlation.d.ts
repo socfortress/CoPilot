@@ -142,14 +142,6 @@ export interface CorrelationCoverage {
 	window_counts: Record<string, number>
 }
 
-export interface CorrelationSimulateResult {
-	run_id: string
-	customer_code: string
-	incident_count: number
-	incident_ids: number[]
-	followup_hunts: number
-}
-
 export interface CorrelationAlertIncident {
 	found: boolean
 	run_id: string | null

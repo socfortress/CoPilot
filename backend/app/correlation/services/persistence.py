@@ -329,26 +329,24 @@ class CorrelationStore:
         return await self.store.get_json(self._manifest_key(customer_code, run_id))
 
     async def list_incidents(self, customer_code: str, run_id: str) -> List[Dict[str, Any]]:
-        """The light summary rows for a run's incidents, by incident id."""
+        """The light summary rows for a run's incidents, by incident id.
+
+        The summaries are fetched concurrently: a run can hold many incidents and each is its own
+        object, so loading them one at a time made ``find_incident_for_alert`` (which scans run after
+        run) crawl as runs accumulate.
+        """
         prefix = f"{self._run_prefix(customer_code, run_id)}incidents/"
         keys = [k for k in await self.store.list_prefix(prefix) if k.endswith(".sum.json")]
-        rows: List[Dict[str, Any]] = []
-        for key in keys:
-            row = await self.store.get_json(key)
-            if row:
-                rows.append(row)
+        rows = [row for row in await asyncio.gather(*(self.store.get_json(k) for k in keys)) if row]
         rows.sort(key=lambda r: r.get("incident_id", 0))
         return rows
 
     async def list_runs(self, customer_code: str) -> List[Dict[str, Any]]:
-        """Every run manifest for a customer, newest first (run ids sort chronologically)."""
+        """Every run manifest for a customer, newest first (run ids sort chronologically). The
+        manifests are fetched concurrently (one object each)."""
         prefix = f"{customer_code}/runs/"
         keys = [k for k in await self.store.list_prefix(prefix) if k.endswith("/manifest.json")]
-        manifests: List[Dict[str, Any]] = []
-        for key in keys:
-            manifest = await self.store.get_json(key)
-            if manifest:
-                manifests.append(manifest)
+        manifests = [m for m in await asyncio.gather(*(self.store.get_json(k) for k in keys)) if m]
         manifests.sort(key=lambda m: m.get("run_id", ""), reverse=True)
         return manifests
 

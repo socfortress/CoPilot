@@ -12,7 +12,6 @@ from fastapi.testclient import TestClient
 
 from app.correlation.domain.engine import correlate
 from app.correlation.domain.entities import AlertFacts
-from app.correlation.routes.correlation import _scope_admin
 from app.correlation.routes.correlation import _scope_read
 from app.correlation.routes.correlation import correlation_router
 from app.correlation.routes.correlation import get_corpus
@@ -121,6 +120,4 @@ def test_every_tenant_route_is_scope_and_tenant_guarded():
             continue
         deps = [d.call for d in route.dependant.dependencies]
         assert verify_customer_code_access in deps, f"{route.path} missing tenant check"
-        # Every tenant route carries a role guard. Read routes use _scope_read; the admin-only
-        # simulate (demo seed) route uses the stricter _scope_admin — either satisfies the guarantee.
-        assert _scope_read in deps or _scope_admin in deps, f"{route.path} missing scope check"
+        assert _scope_read in deps, f"{route.path} missing scope check"

@@ -987,19 +987,6 @@ onBeforeMount(async () => {
 		gap: 8px 16px;
 		padding: 11px;
 	}
-	.ins-kv {
-		display: flex; flex-direction: column; gap: 2px; min-width: 0;
-		span {
-			font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em;
-			color: var(--text-color-tertiary, var(--text-color-secondary));
-		}
-		b { font-size: 12.5px; font-weight: 500; word-break: break-word; }
-		code {
-			font-family: var(--font-family-mono, monospace); font-size: 11.5px; color: var(--text-color-base);
-			word-break: break-all;
-		}
-		.font-mono { font-family: var(--font-family-mono, monospace); }
-	}
 }
 .ins-enter-active, .ins-leave-active { transition: opacity 0.18s, transform 0.18s; }
 .ins-enter-from, .ins-leave-to { opacity: 0; transform: translateY(-4px); }
@@ -1097,16 +1084,4 @@ onBeforeMount(async () => {
 	font-size: 10.5px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em;
 	color: var(--text-color-tertiary, var(--text-color-secondary)); margin-right: 2px;
 }
-.corr-chip {
-	font-size: 11px; padding: 1px 8px; border-radius: 999px; background: var(--bg-color);
-	border: 1px solid var(--border-color); color: var(--text-color-secondary);
-	&.strong { color: var(--success-color); border-color: color-mix(in srgb, var(--success-color) 40%, transparent); }
-}
-.corr-factor { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; }
-.corr-factor-pts {
-	font-weight: 700; font-family: var(--font-family-mono, monospace);
-	&.pos { color: var(--success-color); }
-	&.neg { color: var(--error-color); }
-}
-.corr-factor-name { color: var(--text-color-secondary); }
 </style>
