@@ -12,6 +12,7 @@ import connectors from "./endpoints/connectors"
 import copilotAction from "./endpoints/copilot-action"
 import copilotMCP from "./endpoints/copilot-mcp"
 import copilotSearches from "./endpoints/copilot-searches"
+import correlation from "./endpoints/correlation"
 import customerPortal from "./endpoints/customer-portal"
 import customerWaf from "./endpoints/customer-waf"
 import customers from "./endpoints/customers"
@@ -99,6 +100,7 @@ export default {
 	networkConnectors,
 	notifications,
 	copilotSearches,
+	correlation,
 	detectionCatalog,
 	fileAnalysis,
 	cloudSecurityAssessment,
