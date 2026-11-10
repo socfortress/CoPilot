@@ -63,7 +63,11 @@
 					</div>
 				</template>
 				<div :class="fullWidth ? 'p-0 pt-3' : 'p-6 pt-3'">
-					<AlertCorrelation :alert-id="alert.id" :customer-code="alert.customer_code" />
+					<AlertCorrelation
+						:alert-id="alert.id"
+						:customer-code="alert.customer_code"
+						@updated="getAlert(alert.id)"
+					/>
 				</div>
 			</n-tab-pane>
 			<n-tab-pane name="TryMcp" display-directive="show:lazy">

@@ -52,6 +52,14 @@
 						{{ hideTelemetry ? "Show all events" : "Hide telemetry" }}
 					</button>
 				</div>
+
+				<!-- Actions on the whole correlated incident (all its alerts), not just this one. -->
+				<AlertCorrelationActions
+					:alert-ids="distinctAlertIds"
+					:customer-code="props.customerCode"
+					:primary-alert-id="props.alertId"
+					@updated="emit('updated')"
+				/>
 			</header>
 
 			<!-- Node inspector (sticky; click a card to open) -->
@@ -295,10 +303,15 @@ import Api from "@/api"
 import Badge from "@/components/common/Badge.vue"
 import CardKV from "@/components/common/cards/CardKV.vue"
 import Icon from "@/components/common/Icon.vue"
+import AlertCorrelationActions from "./AlertCorrelationActions.vue"
 
 const props = defineProps<{
 	alertId: number
 	customerCode: string
+}>()
+const emit = defineEmits<{
+	// An incident-level action changed an alert (status/assignee), so the alert view should refetch.
+	(e: "updated"): void
 }>()
 
 const EngineIcon = "carbon:assembly-cluster"
