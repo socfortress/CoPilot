@@ -15,6 +15,31 @@ from app.incidents.schema.incident_alert import CreateAlertRequest
 from app.incidents.schema.incident_alert import IndexNamesResponse
 
 
+def _parse_hits_tolerant(hits: List[dict], index: str) -> List[AlertPayloadItem]:
+    """Parse gl-events hits one at a time, skipping any that don't validate instead of dropping
+    the whole batch.
+
+    A single un-parseable event — most often a Graylog *aggregation* event, which carries no
+    per-message ``origin_context`` and so fails ``AlertPayloadItem`` validation — used to make the
+    batch comprehension raise, and the caller's ``except`` discarded **every** alert in the index
+    (an index with one aggregation event collected nothing). Isolating each hit means a bad event
+    costs only itself; the collectable (filter) alerts beside it still flow through.
+    """
+    items: List[AlertPayloadItem] = []
+    skipped = 0
+    for hit in hits:
+        try:
+            items.append(AlertPayloadItem(**hit))
+        except Exception:
+            skipped += 1
+    if skipped:
+        logger.warning(
+            f"alert collection: skipped {skipped}/{len(hits)} un-collectable gl-event(s) in '{index}' "
+            f"(no per-message origin_context, e.g. aggregation events); collected {len(items)}",
+        )
+    return items
+
+
 async def get_graylog_event_indices() -> IndexNamesResponse:
     """
     Get the Graylog event indices. Get the Graylog event indices for the Graylog events.
@@ -64,7 +89,7 @@ async def fetch_alerts_for_index(es_client, index, query):
     # Close the scroll context
     await es_client.clear_scroll(scroll_id=scroll_id)
 
-    return [AlertPayloadItem(**hit) for hit in hits]
+    return _parse_hits_tolerant(hits, index)
 
 
 async def fetch_alerts_batch(es_client, index: str, query: dict, batch_size: int = 100) -> Tuple[List[AlertPayloadItem], int]:
@@ -93,7 +118,7 @@ async def fetch_alerts_batch(es_client, index: str, query: dict, batch_size: int
 
         logger.info(f"Fetched {len(hits)} alerts from index {index}. Total available: {total}")
 
-        return [AlertPayloadItem(**hit) for hit in hits], total
+        return _parse_hits_tolerant(hits, index), total
     except Exception as e:
         logger.error(f"Error fetching alerts from index {index}: {e}")
         return [], 0
