@@ -352,6 +352,21 @@ class CorrelationStore:
         manifests.sort(key=lambda m: m.get("run_id", ""), reverse=True)
         return manifests
 
+    async def find_incident_for_alert(self, customer_code: str, alert_id: int, max_runs: int = 25) -> Optional[Dict[str, Any]]:
+        """The most recent incident that contains ``alert_id``, as the full record plus its ``run_id``
+        — for surfacing correlation back on the alert it fused. Scans a customer's runs newest-first
+        (a later run supersedes an earlier correlation of the same alert); ``None`` when none link it."""
+        for manifest in (await self.list_runs(customer_code))[:max_runs]:
+            run_id = manifest.get("run_id")
+            if not run_id:
+                continue
+            for summary in await self.list_incidents(customer_code, run_id):
+                if alert_id in (summary.get("copilot_alert_ids") or []):
+                    record = await self.load_incident(customer_code, run_id, summary.get("incident_id"))
+                    if record is not None:
+                        return {"run_id": run_id, "incident": record}
+        return None
+
     # deletes ---------------------------------------------------------------
     async def delete_run(self, customer_code: str, run_id: str) -> int:
         """Remove a whole run (manifest + every incident + summary). Returns objects removed."""

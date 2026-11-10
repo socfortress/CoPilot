@@ -133,3 +133,53 @@ async def get_incident(
     if record is None:
         raise HTTPException(status_code=404, detail="incident not found")
     return record
+
+
+@correlation_router.get(
+    "/{customer_code}/alert/{alert_id}",
+    description="The correlation incident this alert is part of (its fused siblings, links and score), or found=false. Surfaces correlation back on the alert it belongs to.",
+    dependencies=_READ,
+)
+async def incident_for_alert(
+    customer_code: str,
+    alert_id: int,
+    store: CorrelationStore = Depends(get_store),
+) -> Dict[str, Any]:
+    hit = await store.find_incident_for_alert(customer_code, alert_id)
+    if hit is None:
+        return {"found": False, "run_id": None, "incident": None}
+    return {"found": True, "run_id": hit["run_id"], "incident": hit["incident"]}
+
+
+#: Admin only: the simulate route writes (it runs the engine and persists a run). Everything else
+#: here is read-only. The engine is still the only writer; this just seeds its input.
+_scope_admin = AuthHandler().require_any_scope("admin")
+
+
+@correlation_router.post(
+    "/{customer_code}/simulate",
+    description="DEMO (admin only): fabricate a realistic multi-alert incident, run the real engine over it (correlate + follow-up hunt), and persist a run so the UI has something to show.",
+    dependencies=[Security(_scope_admin), Depends(verify_customer_code_access)],
+)
+async def simulate(
+    customer_code: str,
+    store: CorrelationStore = Depends(get_store),
+    corpus: Dict[str, CorpusRule] = Depends(get_corpus),
+) -> Dict[str, Any]:
+    from app.correlation.services.demo import simulate_incident
+
+    es = None
+    try:
+        from app.connectors.wazuh_indexer.utils.universal import create_wazuh_indexer_client_async
+
+        es = await create_wazuh_indexer_client_async("Wazuh-Indexer")
+    except Exception as exc:  # the hunt is best-effort; the incident still persists without it
+        logger.warning(f"correlation simulate: indexer unavailable, hunt skipped ({type(exc).__name__}: {exc})")
+    try:
+        return await simulate_incident(customer_code, store, corpus, es=es)
+    finally:
+        if es is not None:
+            try:
+                await es.close()
+            except Exception:
+                pass
