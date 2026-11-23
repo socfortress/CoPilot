@@ -56,6 +56,9 @@ class AuditAction(str, Enum):
     CUSTOMER_USER_INVITE = "customer_user.invite"
     CUSTOMER_USER_TOTP_RESET = "customer_user.totp_reset"
     CUSTOMER_USER_PASSWORD_RESET = "customer_user.password_reset"
+    # A portal user made read-only on one of their customers, or allowed to change data again,
+    # by a SOC admin or a customer admin (#1312)
+    CUSTOMER_USER_READ_ONLY_UPDATE = "customer_user.read_only_update"
     # A user's own two-factor authentication, set up or turned off from their profile (#1298)
     USER_TOTP_ENABLE = "user.totp_enable"
     USER_TOTP_DISABLE = "user.totp_disable"
@@ -75,6 +78,11 @@ class AuditAction(str, Enum):
     ARTIFACT_COLLECT = "artifact.collect"
     COPILOT_ACTION_INVOKE = "response.copilot_action_invoke"
     SYSMON_CONFIG_DEPLOY = "response.sysmon_deploy"
+    # Sysmon-health rollout to a Windows group: sensor-health rules, watchdog/reload scripts, agent.conf wodles.
+    SYSMON_HEALTH_APPLY = "response.sysmon_health_apply"
+    # This CoPilot's default Sysmon config replaced (it pre-fills "Add new Configuration"). The row identifies the
+    # config by its sha256 and size; the XML itself is never stored.
+    SYSMON_CONFIG_DEFAULT_SAVE = "response.sysmon_default_save"
 
     # Cases
     CASE_CREATE = "case.create"
@@ -114,6 +122,10 @@ class AuditAction(str, Enum):
     SOC_REQUEST_CREATE = "soc_request.create"
     SOC_REQUEST_ANSWER = "soc_request.answer"
     SOC_REQUEST_SETTINGS_UPDATE = "soc_request.settings_update"
+    # Threat Intel enrichment of IOCs in the Customer Portal (#1318): a lookup that reached
+    # VirusTotal or OpenCTI (failure when no source answered), and the per-customer switch.
+    IOC_ENRICHMENT_LOOKUP = "ioc_enrichment.lookup"
+    IOC_ENRICHMENT_SETTINGS_UPDATE = "ioc_enrichment.settings_update"
 
     # Talon v2 chat action proposals, decided and run in CoPilot (talon-analyst M5-11). A
     # quarantine run this way also records RESPONSE_QUARANTINE, from its own route.
@@ -140,6 +152,14 @@ class AuditAction(str, Enum):
     TALON_OPS_MUTE = "talon_ops.mute"
     TALON_OPS_REOPEN = "talon_ops.reopen"
     TALON_OPS_RUN = "talon_ops.run"
+    # The per-customer Talon portal chat settings (talon-analyst D97, PC-3): an admin's change, or
+    # the chat turned off because the customer's AI reports were, with the old and new values.
+    TALON_PORTAL_CHAT_UPDATE = "talon_portal_chat.update"
+
+    # What the SOC records about a customer (talon-analyst D98), with the old and new values
+    CUSTOMER_KNOWLEDGE_CREATE = "customer_knowledge.create"
+    CUSTOMER_KNOWLEDGE_UPDATE = "customer_knowledge.update"
+    CUSTOMER_KNOWLEDGE_DELETE = "customer_knowledge.delete"
 
     # SOCFortress UBA per customer (#1241)
     UBA_MODE_CHANGE = "uba.mode_change"

@@ -14,7 +14,14 @@ own status, source, day and tags — see ALERT_ROWS_A in portal_overview_seed.py
      time read in its own offset, a reversed range refused with a 422;
   C) the portal user never sees customer B, even when asking for it by code;
   D) a tag-restricted analyst: the page and `total_filtered` agree (the count used to
-     ignore tag RBAC and count every alert of the customer).
+     ignore tag RBAC and count every alert of the customer);
+  E) severity (#1322): any of several levels, an alert with no severity counted under the
+     deployment default (DEFAULT_ALERT_SEVERITY) as every other read path does, combined
+     with the other criteria, an unknown level refused with a 422. The seed has no
+     severities: SEVERITIES sets them on its alerts here;
+  F) #1331: UNASSIGNED (NULL or empty assignee), several statuses at once, escalated and
+     linked to a case both ways, all combined, and none of them leaking B's alerts.
+     ASSIGNEES and ESCALATED are set here; the case links are the seed's (LINKED).
 
 Every expectation is computed from the seed's own rows, not written out by hand.
 Exits non-zero when a check fails.
@@ -33,6 +40,7 @@ os.environ.setdefault("JWT_SECRET", "e2e-test-secret-not-the-default")
 import httpx  # noqa: E402
 from sqlalchemy import delete  # noqa: E402
 from sqlalchemy import select  # noqa: E402
+from sqlalchemy import update  # noqa: E402
 from sqlalchemy.ext.asyncio import AsyncSession  # noqa: E402
 
 from app.auth.models.users import User  # noqa: E402
@@ -40,6 +48,7 @@ from app.auth.models.users import UserCustomerAccess  # noqa: E402
 from app.auth.models.users import UserTagAccess  # noqa: E402
 from app.auth.utils import AuthHandler  # noqa: E402
 from app.db.db_session import async_engine  # noqa: E402
+from app.incidents.models import Alert  # noqa: E402
 from app.incidents.models import AlertTag  # noqa: E402
 from app.incidents.models import TagAccessSettings  # noqa: E402
 from tests.e2e.customer_portal_overview_e2e import build_app  # noqa: E402
@@ -49,11 +58,22 @@ from tests.e2e.portal_overview_seed import PASSWORD  # noqa: E402
 from tests.e2e.portal_overview_seed import PORTAL_USER  # noqa: E402
 from tests.e2e.portal_overview_seed import TAG_PHISHING  # noqa: E402
 from tests.e2e.portal_overview_seed import TAG_VIP  # noqa: E402
+from tests.e2e.portal_overview_seed import alert_name  # noqa: E402
 from tests.e2e.portal_overview_seed import alert_rows  # noqa: E402
 from tests.e2e.portal_overview_seed import cleanup  # noqa: E402
 from tests.e2e.portal_overview_seed import seed  # noqa: E402
 
 TAG_ANALYST = "e2e_ov_tag_analyst"
+
+# Stored severities by alert index: None is "the source gave none" (NULL), which reads as
+# the deployment default. B's Critical alert must never reach A's portal user.
+SEVERITIES = {CUST_A: ["Critical", "High", None, "Low", None, "Medium"], CUST_B: ["Critical"]}
+# Assignees ("" must read as unassigned, like NULL) and escalation, by alert index. B's
+# first alert is escalated and linked to B's case: it must never reach A's user.
+ASSIGNEES = {CUST_A: ["analyst1", None, "", "analyst2", None, "analyst1"], CUST_B: ["analyst1"]}
+ESCALATED = {CUST_A: [False, True, False, True, False, False], CUST_B: [True]}
+# The seed links A's alerts 0 and 1 to A's first case (and B's alert 0 to B's case).
+LINKED = {alert_name(CUST_A, 0), alert_name(CUST_A, 1)}
 
 results = []
 
@@ -63,12 +83,50 @@ def check(name, passed, detail=""):
     print(f"  {'PASS' if passed else 'FAIL'}  {name}" + (f"  [{detail}]" if detail else ""))
 
 
-def expected(rows, title=None, status=None, source=None, asset=None, tags=None, day_from=None, day_to=None):
+def state_of(table, name):
+    """A seeded alert's value in ASSIGNEES or ESCALATED."""
+    for code, values in table.items():
+        for i, value in enumerate(values):
+            if alert_name(code, i) == name:
+                return value
+    raise KeyError(name)
+
+
+def effective_severity(name, default):
+    """What ``severity_of`` reads for a seeded alert: its stored level, else the default."""
+    for code, levels in SEVERITIES.items():
+        for i, level in enumerate(levels):
+            if alert_name(code, i) == name:
+                return level or default
+    return default
+
+
+def expected(
+    rows,
+    title=None,
+    status=None,
+    source=None,
+    asset=None,
+    tags=None,
+    day_from=None,
+    day_to=None,
+    severity=None,
+    default="High",
+    statuses=None,
+    unassigned=False,
+    escalated=None,
+    linked=None,
+):
     """The names of the seeded rows a query must return, newest first like the API."""
     return [
         row["name"]
         for row in reversed(rows)
         if (title is None or title.lower() in row["name"].lower())
+        and (severity is None or effective_severity(row["name"], default) in severity)
+        and (statuses is None or row["status"] in statuses)
+        and (not unassigned or not state_of(ASSIGNEES, row["name"]))
+        and (escalated is None or state_of(ESCALATED, row["name"]) is escalated)
+        and (linked is None or (row["name"] in LINKED) is linked)
         and (status is None or row["status"] == status)
         and (source is None or row["source"] == source)
         and (asset is None or asset in row["assets"])
@@ -125,8 +183,24 @@ async def remove_tag_analyst(settings_id, previous):
         await s.commit()
 
 
+async def set_alert_states():
+    """The severities, assignees and escalation the seed does not set."""
+    async with AsyncSession(async_engine) as s:
+        for code, levels in SEVERITIES.items():
+            for i, level in enumerate(levels):
+                await s.execute(
+                    update(Alert)
+                    .where(Alert.customer_code == code, Alert.alert_name == alert_name(code, i))
+                    .values(severity=level, assigned_to=ASSIGNEES[code][i], escalated=ESCALATED[code][i]),
+                )
+        await s.commit()
+
+
 async def main():
     await seed()
+    await set_alert_states()
+    previous_default = os.environ.get("DEFAULT_ALERT_SEVERITY")
+    os.environ["DEFAULT_ALERT_SEVERITY"] = "High"
     rows_a = alert_rows("A")
     days = sorted({row["day"] for row in rows_a})
 
@@ -215,9 +289,97 @@ async def main():
                 headers=analyst,
                 tags=[TAG_PHISHING],
             )
+            await expect(
+                "a severity whose slice includes hidden alerts returns the visible ones only",
+                [name for name in expected(rows_a, severity=["High"]) if name in vip_only],
+                headers=analyst,
+                severity=["High"],
+            )
         finally:
             await remove_tag_analyst(settings_id, previous)
 
+        print("\n=== E) severity (#1322) ===")
+        await expect("one level", expected(rows_a, severity=["Critical"]), severity=["Critical"])
+        await expect(
+            "several levels match any of them",
+            expected(rows_a, severity=["Critical", "Low"]),
+            severity=["Critical", "Low"],
+        )
+        await expect(
+            "the default level includes the alerts whose source gave none",
+            expected(rows_a, severity=["High"]),
+            severity=["High"],
+        )
+        check(
+            "the default slice is larger than the stored High alerts alone",
+            len(expected(rows_a, severity=["High"])) == 1 + SEVERITIES[CUST_A].count(None),
+        )
+        await expect(
+            "with the other criteria (AND)",
+            expected(rows_a, severity=["High", "Low"], status="OPEN"),
+            severity=["High", "Low"],
+            status="OPEN",
+        )
+        await expect("B's Critical alert never reaches A's user", expected(rows_a, severity=["Critical"]), severity=["Critical"])
+        _, _, _, body = await listed()
+        shown = {alert["alert_name"]: alert.get("severity") for alert in body.get("alerts", [])}
+        check(
+            "each alert carries its effective severity",
+            shown == {row["name"]: effective_severity(row["name"], "High") for row in rows_a},
+            str(shown),
+        )
+        for bad in ("Severe", "high"):
+            status, _, _, body = await listed(severity=[bad])
+            check(f"an unknown level ({bad!r}): 422", status == 422, str(body)[:200])
+
+        print("\n=== F) unassigned, several statuses, escalated, linked to a case (#1331) ===")
+        await expect("UNASSIGNED: a NULL or empty assignee", expected(rows_a, unassigned=True), assigned_to="UNASSIGNED")
+        check("the unassigned slice includes the empty-string assignee", alert_name(CUST_A, 2) in expected(rows_a, unassigned=True))
+        await expect(
+            "a username still matches exactly",
+            [n for n in expected(rows_a) if state_of(ASSIGNEES, n) == "analyst1"],
+            assigned_to="analyst1",
+        )
+        not_closed = ["OPEN", "IN_PROGRESS", "PENDING_CUSTOMER"]
+        await expect("several statuses: everything not closed", expected(rows_a, statuses=not_closed), status=not_closed)
+        await expect("a single status still works", expected(rows_a, statuses=["CLOSED"]), status="CLOSED")
+        status, _, _, body = await listed(status=["OPEN", "DONE"])
+        check("an unknown status: 422", status == 422, str(body)[:200])
+        await expect("escalated", expected(rows_a, escalated=True), escalated="true")
+        await expect("not escalated", expected(rows_a, escalated=False), escalated="false")
+        await expect("linked to a case", expected(rows_a, linked=True), linked_to_case="true")
+        await expect("linked to no case", expected(rows_a, linked=False), linked_to_case="false")
+        await expect(
+            "all combined: unassigned, not closed, not escalated, in no case",
+            expected(rows_a, unassigned=True, statuses=not_closed, escalated=False, linked=False),
+            assigned_to="UNASSIGNED",
+            status=not_closed,
+            escalated="false",
+            linked_to_case="false",
+        )
+        await expect(
+            "escalated and linked: A's alert only, never B's (escalated and linked too)",
+            expected(rows_a, escalated=True, linked=True),
+            escalated="true",
+            linked_to_case="true",
+        )
+
+        os.environ["DEFAULT_ALERT_SEVERITY"] = "Medium"
+        await expect(
+            "a changed default moves the unset alerts at once",
+            expected(rows_a, severity=["Medium"], default="Medium"),
+            severity=["Medium"],
+        )
+        await expect(
+            "and leaves the old default's slice with its stored alerts only",
+            expected(rows_a, severity=["High"], default="Medium"),
+            severity=["High"],
+        )
+
+    if previous_default is None:
+        os.environ.pop("DEFAULT_ALERT_SEVERITY", None)
+    else:
+        os.environ["DEFAULT_ALERT_SEVERITY"] = previous_default
     async with AsyncSession(async_engine) as s:
         await cleanup(s)
     await async_engine.dispose()

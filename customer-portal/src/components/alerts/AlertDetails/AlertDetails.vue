@@ -7,8 +7,12 @@
 				<WaitingOnYouNotice
 					v-if="isWaitingOnCustomer(alert.status)"
 					entity="alert"
+					:read-only
 					@reply="activeTab = 'comments'"
 				/>
+
+				<!-- Shown when Ask Talon is on for the alert's customer (talon-analyst D97). -->
+				<TalonAskAboutAlert :alert-id="alert.id" :customer-code="alert.customer_code" />
 
 				<n-tabs v-model:value="activeTab" type="line" animated>
 					<n-tab-pane name="overview" :tab="$t('alerts.details.tabs.overview')">
@@ -36,7 +40,8 @@
 						/>
 					</n-tab-pane>
 
-					<n-tab-pane name="iocs" :tab="$t('alerts.details.tabs.iocs')">
+					<!-- Lazy: with Threat Intel on (#1318) the IOCs read what the SOC keeps about them when shown. -->
+					<n-tab-pane name="iocs" :tab="$t('alerts.details.tabs.iocs')" display-directive="show:lazy">
 						<AlertIocs :alert />
 					</n-tab-pane>
 
@@ -51,7 +56,7 @@
 					</n-tab-pane>
 
 					<!-- Gated by the customer's Ask the SOC switch, managed by the SOC in CoPilot (#1305). -->
-					<n-tab-pane v-if="askSocEnabled" name="ask-soc" :tab="$t('socRequests.tab')" display-directive="show:lazy">
+					<n-tab-pane v-if="askSocEnabled && !readOnly" name="ask-soc" :tab="$t('socRequests.tab')" display-directive="show:lazy">
 						<AskSoc entity="alert" :entity-id="alert.id" @asked="handleAsked" />
 					</n-tab-pane>
 
@@ -80,7 +85,9 @@ import { useI18n } from "vue-i18n"
 import Api from "@/api"
 import WaitingOnYouNotice from "@/components/common/WaitingOnYouNotice.vue"
 import AskSoc from "@/components/socRequests/AskSoc.vue"
+import TalonAskAboutAlert from "@/components/talonChat/TalonAskAboutAlert.vue"
 import { useAiReportsAvailability } from "@/composables/common/useAiReportsAvailability"
+import { useReadOnly } from "@/composables/common/useReadOnly"
 import { useSocRequestsAvailability } from "@/composables/common/useSocRequestsAvailability"
 import { getApiErrorMessage } from "@/utils"
 import { isWaitingOnCustomer } from "@/utils/workflowStatus"
@@ -100,6 +107,8 @@ const emit = defineEmits<{
 }>()
 
 const alert = ref<Alert | null>(null)
+// May only read this alert's customer: no question to the SOC, no reply (#1312).
+const readOnly = useReadOnly(() => alert.value?.customer_code)
 const detailsError = ref<string | null>(null)
 const loadingDetails = ref(false)
 const aiReportEnabled = ref(false)

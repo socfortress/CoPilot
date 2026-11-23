@@ -4,6 +4,8 @@ import type {
 	CustomerPortalAuditSettings,
 	CustomerPortalBrandingListItem,
 	CustomerPortalBrandingOverride,
+	CustomerPortalChatProposedLimits,
+	CustomerPortalChatSettings,
 	CustomerPortalEffectiveBranding,
 	CustomerPortalExposureSettings,
 	CustomerPortalLanguageSettings,
@@ -12,6 +14,7 @@ import type {
 	CustomerPortalSlaSettings
 } from "@/types/customer-portal"
 import type { FlaskBaseResponse } from "@/types/flask"
+import type { CustomerPortalIocEnrichmentSettings, IocEnrichmentConnectors } from "@/types/ioc-enrichment"
 import type { CustomerPortalSocRequestSettings } from "@/types/soc-requests"
 import { HttpClient } from "../http-client"
 
@@ -54,6 +57,20 @@ type BrandingResponse = FlaskBaseResponse & {
 
 type AiReportSettingsResponse = FlaskBaseResponse & {
 	settings: CustomerPortalAiReportSettings
+}
+
+/** `PUT /customer_portal/talon_chat/settings/{code}`: every field, as the admin set it. */
+export interface CustomerPortalChatSettingsPayload {
+	portal_chat_enabled: boolean
+	log_search_enabled: boolean
+	daily_message_limit: number | null
+	user_daily_message_limit: number | null
+}
+
+type PortalChatSettingsResponse = FlaskBaseResponse & {
+	settings: CustomerPortalChatSettings
+	ai_reports_enabled: boolean
+	proposed: CustomerPortalChatProposedLimits
 }
 
 export interface CustomerPortalSlaSettingsPayload {
@@ -109,6 +126,19 @@ type SocRequestSettingsResponse = FlaskBaseResponse & {
 	settings: CustomerPortalSocRequestSettings
 }
 
+export interface CustomerPortalIocEnrichmentSettingsPayload {
+	enabled: boolean
+	/** Lookups per customer over any 24 hours; null = unlimited. A cached answer never counts. */
+	daily_lookup_limit: number | null
+}
+
+type IocEnrichmentSettingsResponse = FlaskBaseResponse & {
+	settings: CustomerPortalIocEnrichmentSettings
+	connectors: IocEnrichmentConnectors
+	/** How long an answer is shown before a portal user may ask the source again. */
+	cache_hours: number
+}
+
 export interface CustomerPortalNotificationSettingsPayload {
 	enabled: boolean
 }
@@ -156,6 +186,22 @@ export default {
 	/** Admin-only: flips both portal AI surfaces for this customer at once, and whether its users may request analyses. */
 	setCustomerAiReportSettings(customerCode: string, payload: CustomerPortalAiReportSettingsPayload) {
 		return HttpClient.put<AiReportSettingsResponse>(`/customer_portal/ai_reports/settings/${customerCode}`, payload)
+	},
+	getCustomerPortalChatSettings(customerCode: string, signal?: AbortSignal) {
+		return HttpClient.get<PortalChatSettingsResponse>(
+			`/customer_portal/talon_chat/settings/${encodeURIComponent(customerCode)}`,
+			{ signal }
+		)
+	},
+	/**
+	 * Admin-only: Talon chat for this customer's portal users (talon-analyst D97). Turning it on needs
+	 * the customer's AI reports on and a daily message limit; refusals are `{detail, code}` (422).
+	 */
+	setCustomerPortalChatSettings(customerCode: string, payload: CustomerPortalChatSettingsPayload) {
+		return HttpClient.put<PortalChatSettingsResponse>(
+			`/customer_portal/talon_chat/settings/${encodeURIComponent(customerCode)}`,
+			payload
+		)
 	},
 	getCustomerSlaSettings(customerCode: string, signal?: AbortSignal) {
 		return HttpClient.get<SlaSettingsResponse>(`/customer_portal/sla/settings/${customerCode}`, { signal })
@@ -218,5 +264,17 @@ export default {
 	/** Admin-only: lets this customer's portal users ask the SOC, with a daily limit (#1305). */
 	setCustomerSocRequestSettings(customerCode: string, payload: CustomerPortalSocRequestSettingsPayload) {
 		return HttpClient.put<SocRequestSettingsResponse>(`/customer_portal/soc_requests/settings/${customerCode}`, payload)
+	},
+	getCustomerIocEnrichmentSettings(customerCode: string, signal?: AbortSignal) {
+		return HttpClient.get<IocEnrichmentSettingsResponse>(`/customer_portal/ioc_enrichment/settings/${customerCode}`, {
+			signal
+		})
+	},
+	/** Admin-only: lets this customer's portal users check their alerts' IOCs against Threat Intel (#1318). */
+	setCustomerIocEnrichmentSettings(customerCode: string, payload: CustomerPortalIocEnrichmentSettingsPayload) {
+		return HttpClient.put<IocEnrichmentSettingsResponse>(
+			`/customer_portal/ioc_enrichment/settings/${customerCode}`,
+			payload
+		)
 	}
 }

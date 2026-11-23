@@ -7,6 +7,9 @@ from app.customer_portal.routes.audit import customer_portal_audit_router
 from app.customer_portal.routes.branding import customer_portal_branding_router
 from app.customer_portal.routes.dashboard import customer_portal_dashboard_router
 from app.customer_portal.routes.exposure import customer_portal_exposure_router
+from app.customer_portal.routes.ioc_enrichment import (
+    customer_portal_ioc_enrichment_router,
+)
 from app.customer_portal.routes.languages import customer_portal_languages_router
 from app.customer_portal.routes.me import customer_portal_me_router
 from app.customer_portal.routes.notifications import (
@@ -15,6 +18,7 @@ from app.customer_portal.routes.notifications import (
 from app.customer_portal.routes.settings import customer_portal_settings_router
 from app.customer_portal.routes.sla import customer_portal_sla_router
 from app.customer_portal.routes.soc_requests import customer_portal_soc_requests_router
+from app.customer_portal.routes.talon_chat import customer_portal_talon_chat_router
 from app.customer_portal.routes.tenant_users import customer_portal_tenant_users_router
 
 # Instantiate the APIRouter
@@ -102,4 +106,16 @@ router.include_router(
     customer_portal_soc_requests_router,
     prefix="/customer_portal",
     tags=["Customer Portal Ask the SOC"],
+)
+# Threat Intel enrichment of the caller's alerts' IOCs (#1318) — opt-in per customer, cached per customer
+router.include_router(
+    customer_portal_ioc_enrichment_router,
+    prefix="/customer_portal",
+    tags=["Customer Portal IOC Enrichment"],
+)
+# Talon chat for portal users (talon-analyst D97) — opt-in per customer, admin-set; the portal proxy
+router.include_router(
+    customer_portal_talon_chat_router,
+    prefix="/customer_portal",
+    tags=["Customer Portal Talon Chat"],
 )

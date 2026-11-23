@@ -12,9 +12,11 @@ import { useActivityAvailability } from "@/composables/common/useActivityAvailab
 import { useAiReportsAvailability } from "@/composables/common/useAiReportsAvailability"
 import { useAuditAvailability } from "@/composables/common/useAuditAvailability"
 import { useExposureAvailability } from "@/composables/common/useExposureAvailability"
+import { useIocEnrichmentAvailability } from "@/composables/common/useIocEnrichmentAvailability"
 import { useServerNotifications } from "@/composables/common/useServerNotifications"
 import { useSlaAvailability } from "@/composables/common/useSlaAvailability"
 import { useSocRequestsAvailability } from "@/composables/common/useSocRequestsAvailability"
+import { useTalonChatAvailability } from "@/composables/common/useTalonChatAvailability"
 import { useCustomerFilterStore } from "@/stores/customerFilter"
 import { useLocalesStore } from "@/stores/i18n"
 import { useReportGenerationStore } from "@/stores/reportGeneration"
@@ -79,6 +81,10 @@ export const useAuthStore = defineStore("auth", {
 			useLocalesStore().reset()
 			// Whether the user may ask the SOC is the customer's choice too (#1305).
 			useSocRequestsAvailability().reset()
+			// So is whether they may check their IOCs against Threat Intel (#1318).
+			useIocEnrichmentAvailability().reset()
+			// And whether they may ask Talon (talon-analyst D97).
+			useTalonChatAvailability().reset()
 			// The bell's server notifications are the user's own (#1282).
 			useServerNotifications().reset()
 			// Event search's saved and recent searches are the user's own (#1258).
@@ -171,6 +177,19 @@ export const useAuthStore = defineStore("auth", {
 		/** The user administers some customer's portal users (#1296): the Users page is theirs. */
 		isCustomerAdmin(): boolean {
 			return this.accessibleCustomers.some(customer => customer.is_customer_admin)
+		},
+		/** The user may only read this customer's data (#1312); an unknown code is the server's to judge. */
+		isReadOnlyFor() {
+			return (code: string | null | undefined): boolean =>
+				!!code && !!this.accessibleCustomers.find(customer => customer.customer_code === code)?.read_only
+		},
+		/** The customers whose data the user may change: what a form filing something offers (#1312). */
+		writableCustomers(): PortalCustomer[] {
+			return this.accessibleCustomers.filter(customer => !customer.read_only)
+		},
+		/** The user may only read some of their customers' data: the Profile says so (#1312). */
+		isReadOnlySomewhere(): boolean {
+			return this.accessibleCustomers.some(customer => customer.read_only)
 		},
 		accessibleCustomerCodes(): string[] {
 			return this.accessibleCustomers.map(customer => customer.customer_code)

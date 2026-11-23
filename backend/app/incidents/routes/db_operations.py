@@ -22,6 +22,7 @@ from app.audit.models.audit import AuditAction
 from app.audit.services.audit import record_audit_event
 from app.auth.models.users import RoleEnum
 from app.auth.models.users import User
+from app.auth.services.read_only import ensure_may_write
 from app.auth.services.universal import select_all_users
 from app.auth.utils import AuthHandler
 from app.connectors.wazuh_indexer.utils.universal import (
@@ -92,6 +93,7 @@ from app.incidents.schema.db_operations import CaseOutResponse
 from app.incidents.schema.db_operations import CaseReportTemplateDataStoreListResponse
 from app.incidents.schema.db_operations import CaseReportTemplateDataStoreResponse
 from app.incidents.schema.db_operations import CaseResponse
+from app.incidents.schema.db_operations import CaseSeverity
 from app.incidents.schema.db_operations import CommentAuthorsResponse
 from app.incidents.schema.db_operations import CommentCreate
 from app.incidents.schema.db_operations import CommentEdit
@@ -280,6 +282,9 @@ from app.incidents.services.verdict_stats import verdict_counts
 from app.middleware.customer_access import customer_access_handler
 from app.middleware.customer_access import verify_customer_code_access
 from app.middleware.customer_query import customer_codes_query
+from app.middleware.document_access import ensure_index_visible
+from app.middleware.document_access import scoped_codes
+from app.middleware.document_access import visible_index_names
 from app.notifications.services.emit import emit
 from app.notifications.services.event_builders import alert_assigned_event
 from app.notifications.services.event_builders import case_assigned_event
@@ -386,7 +391,13 @@ async def put_customer_notification_endpoint(
     response_model=AvailableSourcesResponse,
     dependencies=[Security(AuthHandler().require_any_scope("admin", "analyst"))],
 )
-async def get_available_source_values(index_name: str, session: AsyncSession = Depends(get_db)):
+async def get_available_source_values(
+    index_name: str,
+    session: AsyncSession = Depends(get_db),
+    current_user: User = Depends(AuthHandler().get_current_user),
+):
+    # Index names name customers: a scoped caller reads only their customers' indices.
+    await ensure_index_visible(current_user, index_name, session)
     return AvailableSourcesResponse(source=await get_index_source(index_name), success=True, message="Source retrieved successfully")
 
 
@@ -395,9 +406,17 @@ async def get_available_source_values(index_name: str, session: AsyncSession = D
     response_model=AvailableIndicesResponse,
     dependencies=[Security(AuthHandler().require_any_scope("admin", "analyst"))],
 )
-async def get_available_indices(source: str, session: AsyncSession = Depends(get_db)):
+async def get_available_indices(
+    source: str,
+    session: AsyncSession = Depends(get_db),
+    current_user: User = Depends(AuthHandler().get_current_user),
+):
+    indices = await get_available_indices_via_source(source)
+    codes = await scoped_codes(current_user, session)
+    if codes is not None:
+        indices = await visible_index_names(codes, indices, session)
     return AvailableIndicesResponse(
-        indices=await get_available_indices_via_source(source),
+        indices=indices,
         success=True,
         message="Indices retrieved successfully",
     )
@@ -473,7 +492,12 @@ async def delete_configured_source(source: str, session: AsyncSession = Depends(
     response_model=MappingsResponse,
     dependencies=[Security(AuthHandler().require_any_scope("admin", "analyst"))],
 )
-async def get_wazuh_fields_and_assets(index_name: str, session: AsyncSession = Depends(get_db)):
+async def get_wazuh_fields_and_assets(
+    index_name: str,
+    session: AsyncSession = Depends(get_db),
+    current_user: User = Depends(AuthHandler().get_current_user),
+):
+    await ensure_index_visible(current_user, index_name, session)
     index_mapping = await get_index_mappings_key_names(index_name)
     return MappingsResponse(available_mappings=index_mapping, success=True, message="Field names and asset names retrieved successfully")
 
@@ -634,7 +658,7 @@ async def update_alert_status_endpoint(
     ensure_customer_may_set_status(current_user, alert_status.status)
     # Enforce per-object ownership: resolve the alert's customer and reject a
     # caller who is not entitled to it (GHSA-wjpw-xrg8-vmf9).
-    alert = await _ensure_alert_access(alert_status.alert_id, current_user, db)
+    alert = await _ensure_alert_access(alert_status.alert_id, current_user, db, write=True)
     old_status = alert.status
     updated = await update_alert_status(alert_status, db)
     await record_status_changes(
@@ -683,7 +707,7 @@ async def bulk_update_alert_status_endpoint(
     for alert_id in bulk_status.alert_ids:
         try:
             ensure_customer_may_set_status(current_user, bulk_status.status)
-            alert = await _ensure_alert_access(alert_id, current_user, db)
+            alert = await _ensure_alert_access(alert_id, current_user, db, write=True)
             old_status, customer_code = alert.status, alert.customer_code
             await update_alert_status(UpdateAlertStatus(alert_id=alert_id, status=bulk_status.status), db)
             updated_alert_ids.append(alert_id)
@@ -844,6 +868,7 @@ async def create_comment_endpoint(
     # Check if user has access to this alert's customer
     if not await customer_access_handler.check_customer_access(current_user, alert.customer_code, db):
         raise HTTPException(status_code=403, detail=f"Access denied to alert {comment.alert_id} - insufficient customer permissions")
+    await ensure_may_write(current_user, alert.customer_code, db)
 
     comment.user_name = current_user.username
     created = await create_comment(comment, db)
@@ -888,6 +913,7 @@ async def edit_comment_endpoint(
     # Check if user has access to this alert's customer
     if not await customer_access_handler.check_customer_access(current_user, alert.customer_code, db):
         raise HTTPException(status_code=403, detail=f"Access denied to alert {comment.alert_id} - insufficient customer permissions")
+    await ensure_may_write(current_user, alert.customer_code, db)
 
     _ensure_can_modify_comment(current_user, existing.user_name)
     comment.user_name = current_user.username
@@ -927,6 +953,7 @@ async def delete_comment_endpoint(
             status_code=403,
             detail=f"Access denied to comment on alert {comment.alert_id} - insufficient customer permissions",
         )
+    await ensure_may_write(current_user, alert.customer_code, db)
 
     _ensure_can_modify_comment(current_user, comment.user_name)
     alert_id, customer_code = comment.alert_id, alert.customer_code
@@ -958,6 +985,7 @@ async def create_case_comment_endpoint(
     # Check if user has access to this case's customer
     if not await customer_access_handler.check_customer_access(current_user, case.customer_code, db):
         raise HTTPException(status_code=403, detail=f"Access denied to case {comment.case_id} - insufficient customer permissions")
+    await ensure_may_write(current_user, case.customer_code, db)
 
     comment.user_name = current_user.username
     created = await create_case_comment(comment, db)
@@ -1012,6 +1040,7 @@ async def edit_case_comment_endpoint(
     # Check if user has access to this case's customer
     if not await customer_access_handler.check_customer_access(current_user, case.customer_code, db):
         raise HTTPException(status_code=403, detail=f"Access denied to case {comment.case_id} - insufficient customer permissions")
+    await ensure_may_write(current_user, case.customer_code, db)
 
     _ensure_can_modify_comment(current_user, existing.user_name)
     comment.user_name = current_user.username
@@ -1051,6 +1080,7 @@ async def delete_case_comment_endpoint(
             status_code=403,
             detail=f"Access denied to comment on case {comment.case_id} - insufficient customer permissions",
         )
+    await ensure_may_write(current_user, case.customer_code, db)
 
     _ensure_can_modify_comment(current_user, comment.user_name)
     case_id, customer_code = comment.case_id, case.customer_code
@@ -1459,7 +1489,7 @@ async def create_case_endpoint(
     # Enforce ownership: a caller may only create a case under a customer they
     # are entitled to (GHSA-wjpw-xrg8-vmf9). Scoped callers cannot pass a blank
     # customer_code; admin/analyst keep wildcard access.
-    await _ensure_customer_access(case.customer_code, current_user, db)
+    await _ensure_customer_access(case.customer_code, current_user, db, write=True)
 
     created = await create_case(case, db, actor=current_user.username, template_id=template_id)
 
@@ -1503,8 +1533,8 @@ async def create_case_alert_link_endpoint(
 ):
     # Enforce ownership on BOTH ends of the link (GHSA-wjpw-xrg8-vmf9): the
     # caller must be entitled to the case and to the alert being attached.
-    await _ensure_case_access(case_alert_link.case_id, current_user, db)
-    await _ensure_alert_access(case_alert_link.alert_id, current_user, db)
+    await _ensure_case_access(case_alert_link.case_id, current_user, db, write=True)
+    await _ensure_alert_access(case_alert_link.alert_id, current_user, db, write=True)
 
     link = await create_case_alert_link(case_alert_link, db, actor=current_user.username)
 
@@ -1591,7 +1621,7 @@ async def case_alert_unlink_endpoint(
 ):
     # Enforce ownership: the caller must be entitled to the case being modified
     # (GHSA-wjpw-xrg8-vmf9).
-    await _ensure_case_access(case_alert_link.case_id, current_user, db)
+    await _ensure_case_access(case_alert_link.case_id, current_user, db, write=True)
 
     response = await case_alert_unlink(case_alert_link, db)
 
@@ -1637,7 +1667,7 @@ async def create_case_from_alert_endpoint(
 ):
     # Enforce ownership: the new case inherits the alert's customer_code, so the
     # caller must be entitled to that alert (GHSA-wjpw-xrg8-vmf9).
-    await _ensure_alert_access(alert_id.alert_id, current_user, db)
+    await _ensure_alert_access(alert_id.alert_id, current_user, db, write=True)
 
     case = await create_case_from_alert(
         alert_id.alert_id,
@@ -2363,12 +2393,12 @@ async def list_alerts_by_source_endpoint(
     dependencies=[Security(AuthHandler().require_any_scope("admin", "analyst", "customer_user"))],
 )
 async def list_alerts_multiple_filters_endpoint(
-    assigned_to: Optional[str] = Query(None),
+    assigned_to: Optional[str] = Query(None, description="Exact username, or UNASSIGNED for alerts nobody is assigned"),
     alert_title: Optional[str] = Query(None),
     customer_codes: Optional[List[str]] = Depends(customer_codes_query),
     source: Optional[str] = Query(None),
     asset_name: Optional[str] = Query(None),
-    status: Optional[str] = Query(None),
+    status: Optional[List[AlertStatus]] = Query(None, description="Any of these statuses (repeat the parameter)"),
     tags: Optional[List[str]] = Query(None),
     ioc_value: Optional[str] = Query(None),
     verdict: Optional[str] = Query(
@@ -2376,6 +2406,15 @@ async def list_alerts_multiple_filters_endpoint(
         description="TRUE_POSITIVE, FALSE_POSITIVE, or UNTRIAGED for alerts with no verdict recorded yet",
     ),
     verdict_reason: Optional[str] = Query(None, description="False-positive reason; only meaningful alongside verdict=FALSE_POSITIVE"),
+    severity: Optional[List[CaseSeverity]] = Query(
+        None,
+        description=(
+            "Any of these severities (repeat the parameter). An alert whose source gave none counts as the "
+            "deployment default, DEFAULT_ALERT_SEVERITY"
+        ),
+    ),
+    escalated: Optional[bool] = Query(None, description="true: escalated alerts only; false: not escalated"),
+    linked_to_case: Optional[bool] = Query(None, description="true: alerts linked to at least one case; false: to none"),
     date_from: Optional[datetime] = Query(None, description="Alerts created at or after this time (ISO 8601; without an offset, UTC)"),
     date_to: Optional[datetime] = Query(None, description="Alerts created at or before this time (ISO 8601; without an offset, UTC)"),
     alert_name: Optional[str] = Query(None, description="Exact alert name (alert_title searches instead)"),
@@ -2399,6 +2438,8 @@ async def list_alerts_multiple_filters_endpoint(
     """
     logger.info(f"Listing alerts with filters for user: {current_user.username} with role_id: {current_user.role_id}")
 
+    severity_levels = [level.value for level in severity] if severity else None
+    statuses = [value.value for value in status] if status else None
     date_from, date_to = to_naive_utc(date_from), to_naive_utc(date_to)
     if date_from and date_to and date_from > date_to:
         raise HTTPException(status_code=422, detail="date_from must not be after date_to")
@@ -2425,11 +2466,14 @@ async def list_alerts_multiple_filters_endpoint(
         alert_title=alert_title,
         source=source,
         asset_name=asset_name,
-        status=status,
+        status=statuses,
         tags=tags,
         ioc_value=ioc_value,
         verdict=verdict,
         verdict_reason=verdict_reason,
+        severity=severity_levels,
+        escalated=escalated,
+        linked_to_case=linked_to_case,
         date_from=date_from,
         date_to=date_to,
         alert_name=alert_name,
@@ -2451,11 +2495,14 @@ async def list_alerts_multiple_filters_endpoint(
         alert_title=alert_title,
         source=source,
         asset_name=asset_name,
-        status=status,
+        status=statuses,
         tags=tags,
         ioc_value=ioc_value,
         verdict=verdict,
         verdict_reason=verdict_reason,
+        severity=severity_levels,
+        escalated=escalated,
+        linked_to_case=linked_to_case,
         date_from=date_from,
         date_to=date_to,
         alert_name=alert_name,
@@ -2557,6 +2604,7 @@ async def update_case_status_endpoint(
     # Check if user has access to this case's customer
     if not await customer_access_handler.check_customer_access(current_user, case.customer_code, db):
         raise HTTPException(status_code=403, detail=f"Access denied to case {case_status.case_id} - insufficient customer permissions")
+    await ensure_may_write(current_user, case.customer_code, db)
 
     # Store the old status BEFORE updating - this is the actual current status from the database
     old_status = case.case_status
@@ -2773,6 +2821,7 @@ async def update_case_assigned_to_endpoint(
     # Check if user has access to this case's customer
     if not await customer_access_handler.check_customer_access(current_user, case.customer_code, db):
         raise HTTPException(status_code=403, detail=f"Access denied to case {assigned_to.case_id} - insufficient customer permissions")
+    await ensure_may_write(current_user, case.customer_code, db)
 
     all_users = await select_all_users()
     user_names = [user.username for user in all_users]
@@ -3144,6 +3193,7 @@ async def upload_case_data_store_endpoint(
     # Check if user has access to this case's customer
     if not await customer_access_handler.check_customer_access(current_user, case.customer_code, db):
         raise HTTPException(status_code=403, detail=f"Access denied to case {case_id} - insufficient customer permissions")
+    await ensure_may_write(current_user, case.customer_code, db)
 
     if await file_exists(case_id, file.filename, db):
         raise HTTPException(status_code=400, detail="File name already exists for this case")
@@ -3461,24 +3511,37 @@ _admin_analyst_dep = Security(AuthHandler().require_any_scope("admin", "analyst"
 _all_scopes_dep = Security(AuthHandler().require_any_scope("admin", "analyst", "customer_user"))
 
 
-async def _ensure_case_access(case_id: int, current_user: User, db: AsyncSession) -> None:
-    """Shared helper: 404 if case missing, 403 if user lacks customer access."""
+async def _ensure_case_access(case_id: int, current_user: User, db: AsyncSession, *, write: bool = False):
+    """Shared helper: 404 if case missing, 403 if user lacks customer access. Returns the case.
+
+    ``write``: the caller is about to change the case, so a portal user who may only read its
+    customer's data is refused too (#1312).
+    """
     case = await get_case_by_id(case_id, db)
     if not await customer_access_handler.check_customer_access(current_user, case.customer_code, db):
         raise HTTPException(
             status_code=403,
             detail=f"Access denied to case {case_id} - insufficient customer permissions",
         )
+    if write:
+        await ensure_may_write(current_user, case.customer_code, db)
+    return case
 
 
-async def _ensure_alert_access(alert_id: int, current_user: User, db: AsyncSession):
-    """Shared helper: 404 if alert missing, 403 if user lacks customer access. Returns the alert."""
+async def _ensure_alert_access(alert_id: int, current_user: User, db: AsyncSession, *, write: bool = False):
+    """Shared helper: 404 if alert missing, 403 if user lacks customer access. Returns the alert.
+
+    ``write``: the caller is about to change the alert, so a portal user who may only read its
+    customer's data is refused too (#1312).
+    """
     alert = await get_alert_by_id(alert_id, db, user=current_user)
     if not await customer_access_handler.check_customer_access(current_user, alert.customer_code, db):
         raise HTTPException(
             status_code=403,
             detail=f"Access denied to alert {alert_id} - insufficient customer permissions",
         )
+    if write:
+        await ensure_may_write(current_user, alert.customer_code, db)
     return alert
 
 
@@ -3495,7 +3558,7 @@ async def _ensure_settings_customer(body_customer_code: str, checked: Customers,
         raise HTTPException(status_code=400, detail="customer_code in the body does not match the customer_code query parameter")
 
 
-async def _ensure_customer_access(customer_code: str, current_user: User, db: AsyncSession) -> None:
+async def _ensure_customer_access(customer_code: str, current_user: User, db: AsyncSession, *, write: bool = False) -> None:
     """Shared helper: 403 if the user lacks access to ``customer_code``.
 
     ``customer_code`` is taken from request input; this asserts the caller is
@@ -3509,6 +3572,9 @@ async def _ensure_customer_access(customer_code: str, current_user: User, db: As
             status_code=403,
             detail=f"Access denied to customer {customer_code} - insufficient customer permissions",
         )
+    if write:
+        # Something is about to be written under this customer (#1312).
+        await ensure_may_write(current_user, customer_code, db)
 
 
 @incidents_db_operations_router.get(

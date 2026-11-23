@@ -11,6 +11,7 @@ import common from "./common.json" with { type: "json" }
 import dashboards from "./dashboards.json" with { type: "json" }
 import eventSearch from "./eventSearch.json" with { type: "json" }
 import exposure from "./exposure.json" with { type: "json" }
+import iocEnrichment from "./iocEnrichment.json" with { type: "json" }
 import navigation from "./navigation.json" with { type: "json" }
 import notifications from "./notifications.json" with { type: "json" }
 import overview from "./overview.json" with { type: "json" }
@@ -18,6 +19,7 @@ import profile from "./profile.json" with { type: "json" }
 import reports from "./reports.json" with { type: "json" }
 import sla from "./sla.json" with { type: "json" }
 import socRequests from "./socRequests.json" with { type: "json" }
+import talonChat from "./talonChat.json" with { type: "json" }
 import users from "./users.json" with { type: "json" }
 
 export default {
@@ -38,5 +40,7 @@ export default {
 	users,
 	audit,
 	notifications,
-	socRequests
+	socRequests,
+	iocEnrichment,
+	talonChat
 }

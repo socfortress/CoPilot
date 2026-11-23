@@ -29,6 +29,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai_analyst.services.ai_analyst import get_alert_analysis
 from app.auth.models.users import User
+from app.auth.services.read_only import is_read_only_for
 from app.customer_portal.schema.ai_reports import PortalAiInsightAlert
 from app.customer_portal.schema.ai_reports import PortalAiInvestigation
 from app.customer_portal.schema.ai_reports import PortalAiIoc
@@ -75,10 +76,16 @@ def _enabled_customer_codes_subquery():
     return select(CustomerPortalAiReportSettings.customer_code).where(CustomerPortalAiReportSettings.enabled.is_(True))
 
 
-async def get_ai_report_settings(customer_code: str, session: AsyncSession) -> Optional[CustomerPortalAiReportSettings]:
-    result = await session.execute(
-        select(CustomerPortalAiReportSettings).where(CustomerPortalAiReportSettings.customer_code == customer_code),
-    )
+async def get_ai_report_settings(
+    customer_code: str,
+    session: AsyncSession,
+    *,
+    lock: bool = False,
+) -> Optional[CustomerPortalAiReportSettings]:
+    query = select(CustomerPortalAiReportSettings).where(CustomerPortalAiReportSettings.customer_code == customer_code)
+    if lock:  # the portal chat's settings write reads this switch under a lock (talon_chat.save_settings)
+        query = query.with_for_update()
+    result = await session.execute(query)
     return result.scalars().first()
 
 
@@ -221,7 +228,8 @@ async def get_portal_alert_analysis(
     settings = await get_ai_report_settings(alert.customer_code, session)
     if not (settings and settings.enabled):
         return PortalAlertAnalysis(False, False, None, None, [])
-    can_request = requests_allowed(settings)
+    # Never offered to a user who may only read the alert's customer (#1312): the request is refused.
+    can_request = requests_allowed(settings) and not await is_read_only_for(user, alert.customer_code, session)
 
     job, report, iocs = await get_alert_analysis(alert_id, session)
     if not job:

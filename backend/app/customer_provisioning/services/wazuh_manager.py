@@ -1,8 +1,11 @@
 from pathlib import Path
 from typing import List
+from typing import Optional
 
 from loguru import logger
 
+from app.active_response.services.sysmon_health import provisioning_wodles
+from app.active_response.services.sysmon_health import reconcile_agent_conf
 from app.connectors.wazuh_manager.utils.universal import (
     send_delete_request as send_wazuh_delete_request,
 )
@@ -101,13 +104,16 @@ def get_template_path(template_info: WazuhAgentsTemplatePaths) -> Path:
 
 
 # Function to update Wazuh group configuration
-async def configure_wazuh_group(group_code, template_path, request: ProvisionNewCustomer):
+async def configure_wazuh_group(group_code, template_path, request: ProvisionNewCustomer, sysmon_health_wodles=None):
     """
     Configures a Wazuh group with the provided group code and template file.
 
     Args:
         group_code (str): The code of the Wazuh group to configure.
         template_path (str): The path to the template file.
+        sysmon_health_wodles (set, optional): For the Windows template only, which of its managed SYSMON-HEALTH
+            wodles to keep (see app/active_response/services/sysmon_health.py). The others, or the whole block
+            when the set is empty, are removed before the configuration is written.
 
     Returns:
         dict: The response from the API request to update the group configuration.
@@ -123,6 +129,8 @@ async def configure_wazuh_group(group_code, template_path, request: ProvisionNew
     # Replace placeholder with the cluster name, use default if None
     cluster_name = request.wazuh_cluster_name if request.wazuh_cluster_name else "YOUR_PATH"
     group_config = group_config.replace("CLUSTER_NAME", cluster_name)
+    if sysmon_health_wodles is not None:
+        group_config = reconcile_agent_conf(group_config, sysmon_health_wodles)
 
     # Make the API request to update the group configuration
     return await send_wazuh_put_request(
@@ -133,7 +141,7 @@ async def configure_wazuh_group(group_code, template_path, request: ProvisionNew
 
 
 # Function to apply configurations for all groups
-async def apply_group_configurations(request: ProvisionNewCustomer):
+async def apply_group_configurations(request: ProvisionNewCustomer) -> Optional[str]:
     """
     Apply configurations for Wazuh groups for a new customer.
 
@@ -141,7 +149,7 @@ async def apply_group_configurations(request: ProvisionNewCustomer):
         request (ProvisionNewCustomer): The request object containing customer information.
 
     Returns:
-        None
+        Optional[str]: Why the Windows group was provisioned without the sysmon-watchdog wodle, or None when it has it.
 
     Raises:
         Exception: If there is an error configuring a group.
@@ -157,13 +165,20 @@ async def apply_group_configurations(request: ProvisionNewCustomer):
         "Mac": WazuhAgentsTemplatePaths.MAC_AGENT,
     }
 
+    watchdog_dropped = None
     for group, template in group_templates.items():
         group_code = f"{group}_{request.customer_code}"
         template_path = get_template_path(template)
         try:
-            await configure_wazuh_group(group_code, template_path, request)
+            # Windows: publish the Sysmon watchdog/reload scripts first, then keep only the wodles whose
+            # prerequisites are in place (never raises; a missing piece just leaves its wodle out, and says why).
+            sysmon_health_wodles = None
+            if group == "Windows":
+                sysmon_health_wodles, watchdog_dropped = await provisioning_wodles(group_code)
+            await configure_wazuh_group(group_code, template_path, request, sysmon_health_wodles=sysmon_health_wodles)
         except Exception as e:
             logger.error(f"Error configuring group {group_code}: {e}")
+    return watchdog_dropped
 
 
 ######### ! WAZUH MANAGER DECOMISSIONING ! ############

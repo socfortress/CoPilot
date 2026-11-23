@@ -1,4 +1,6 @@
 from datetime import datetime
+from typing import Any
+from typing import Dict
 from typing import List
 from typing import Optional
 from uuid import uuid4
@@ -25,7 +27,8 @@ from app.time_utils import now_utc
 
 class Customers(SQLModel, table=True):
     id: Optional[int] = Field(primary_key=True)
-    customer_code: str = Field(sa_column_kwargs={"index": True}, max_length=50, nullable=False)
+    # Unique (migration 38c2e85a670a): MySQL 8.4 needs it for the foreign keys pointing here.
+    customer_code: str = Field(sa_column_kwargs={"index": True, "unique": True}, max_length=50, nullable=False)
     parent_customer_code: Optional[str] = Field(max_length=11)
     customer_name: str = Field(max_length=50, nullable=False)
     contact_last_name: Optional[str] = Field(max_length=50)
@@ -796,6 +799,174 @@ class CustomerPortalSocRequest(SQLModel, table=True):
     # Who answered, for the SOC; never sent to the portal.
     answered_by: Optional[str] = Field(default=None, max_length=256, nullable=True)
     answered_via: Optional[str] = Field(default=None, max_length=16, nullable=True)  # comment | manual
+    # The Talon portal chat draft this question was filed from (talon-analyst D97, PC-3): it marks
+    # the request "drafted with Talon" for the SOC and makes filing a draft idempotent. Set in the
+    # row's first insert (``soc_requests._reserve``); unique, so a draft is filed at most once.
+    talon_draft_id: Optional[str] = Field(
+        default=None,
+        sa_column=Column(String(36), nullable=True, unique=True, index=True),
+    )
+
+
+class CustomerPortalChatSettings(SQLModel, table=True):
+    """Per-customer switches for Talon chat in the Customer Portal (talon-analyst D97, PC-3).
+
+    **Opt-in** like the other portal switches: a customer with no row cannot chat. Written by an
+    admin only and audited (``talon_portal_chat.update``); ``version`` is bumped by every write and
+    recorded by talon-analyst per turn. talon-analyst reads this row itself, over its read-only
+    MySQL user, before every model request, so a portal that forgot its own check can't get around
+    it. The chat is on only with ``portal_chat_enabled``, a ``daily_message_limit`` and the
+    customer's AI reports on (``customer_portal/services/talon_chat.py``).
+    """
+
+    __tablename__ = "customer_portal_chat_settings"
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    # CASCADE: deleting a customer deletes only its row, and a plain FK would block it.
+    customer_code: str = Field(
+        sa_column=Column(
+            String(50),
+            ForeignKey("customers.customer_code", ondelete="CASCADE"),
+            nullable=False,
+            index=True,
+            unique=True,
+        ),
+    )
+    portal_chat_enabled: bool = Field(default=False, nullable=False)
+    # Raw log search on the customer's own indices (D97 Q2), off by default.
+    log_search_enabled: bool = Field(default=False, nullable=False)
+    # Portal turns per customer per UTC day, 1 to 100,000; required while the chat is on.
+    daily_message_limit: Optional[int] = Field(default=None, nullable=True)
+    # Portal turns per portal user per UTC day, 1 to ``daily_message_limit``.
+    user_daily_message_limit: Optional[int] = Field(default=None, nullable=True)
+    version: int = Field(default=1, nullable=False)
+    updated_by: Optional[int] = Field(default=None, nullable=True)  # the admin's user id
+    updated_at: datetime = Field(default_factory=now_utc, nullable=False)
+
+
+class CustomerKnowledgeItem(SQLModel, table=True):
+    """A fact the SOC recorded about a customer (talon-analyst SPEC D98, plan K1): a network zone, a
+    public range, what a host is for, activity to expect.
+
+    One table for every kind: ``value`` is JSON, validated per kind on write by the models in
+    ``customer_knowledge/schema/customer_knowledge.py``, so a new kind needs no migration.
+    talon-analyst reads ``approved`` rows over its read-only MySQL user and matches them to each
+    alert; it never writes here. ``status`` and ``source`` have no default: the service sets them, and
+    a row written any other way must not come out approved. They stay ``approved`` and ``soc`` until
+    customer editing brings its approval queue. ``natural_key`` is the service's: what makes two facts
+    of a customer the same one. ``version`` rises on each change, so two edits can't undo each other.
+    Rows are hard-deleted; the audit log keeps what they held. ``expires_at`` is naive UTC.
+    """
+
+    __tablename__ = "customer_knowledge_item"
+    __table_args__ = (
+        Index("ix_customer_knowledge_item_customer_kind", "customer_code", "kind"),
+        UniqueConstraint("customer_code", "natural_key", name="uq_customer_knowledge_item_natural_key"),
+    )
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    # CASCADE: deleting a customer deletes its facts, and a plain FK would block it.
+    customer_code: str = Field(
+        sa_column=Column(
+            String(50),
+            ForeignKey("customers.customer_code", ondelete="CASCADE"),
+            nullable=False,
+        ),
+    )
+    branch: str = Field(max_length=32, nullable=False)
+    kind: str = Field(max_length=32, nullable=False)
+    value: Dict[str, Any] = Field(default_factory=dict, sa_column=Column(JSON, nullable=False))
+    note: Optional[str] = Field(default=None, max_length=200, nullable=True)
+    status: str = Field(max_length=16, nullable=False)
+    source: str = Field(max_length=16, nullable=False)
+    natural_key: Optional[str] = Field(default=None, max_length=320, nullable=True)
+    version: int = Field(default=1, nullable=False)
+    expires_at: Optional[datetime] = Field(default=None, nullable=True)
+    created_at: datetime = Field(default_factory=now_utc, nullable=False)
+    updated_at: datetime = Field(default_factory=now_utc, nullable=False)
+    updated_by_user_id: Optional[int] = Field(default=None, nullable=True)
+    updated_by_username: Optional[str] = Field(default=None, max_length=256, nullable=True)
+
+
+class CustomerPortalIocEnrichmentSettings(SQLModel, table=True):
+    """Per-customer switch for Threat Intel enrichment of IOCs in the Customer Portal (#1318).
+
+    **Opt-in** like the other portal switches: a customer with no row gets no enrichment. The
+    daily limit counts the customer's lookups that reached VirusTotal or OpenCTI over any 24
+    hours (NULL = unlimited); a result served from the cache never counts. Read through
+    ``customer_portal/services/ioc_enrichment.py``.
+    """
+
+    __tablename__ = "customer_portal_ioc_enrichment_settings"
+
+    id: Optional[int] = Field(primary_key=True)
+    # CASCADE: deleting a customer deletes only its row, and a plain FK would block it.
+    customer_code: str = Field(
+        sa_column=Column(
+            String(50),
+            ForeignKey("customers.customer_code", ondelete="CASCADE"),
+            nullable=False,
+            index=True,
+            unique=True,
+        ),
+    )
+    enabled: bool = Field(default=False, nullable=False)
+    daily_lookup_limit: Optional[int] = Field(default=None)
+    updated_at: datetime = Field(default_factory=now_utc)
+    updated_by: Optional[int] = Field(default=None)  # User ID who last updated
+
+
+class CustomerPortalIocEnrichment(SQLModel, table=True):
+    """What one Threat Intel source said about one IOC value, for one customer (#1318).
+
+    The portal's cache: a lookup writes one row per source that answered (``found`` or
+    ``not_found``; a failure is never stored), and the portal reads it back for every IOC with
+    that value. Keyed per customer on purpose: a shared row would let one tenant read, from
+    its date, that another tenant met the same IOC. ``value_sha256`` is the normalized value's
+    digest (the value itself can be longer than an index allows); ``details`` is the bounded
+    projection the portal shows, never a source's raw answer.
+    """
+
+    __tablename__ = "customer_portal_ioc_enrichment"
+    __table_args__ = (
+        UniqueConstraint("customer_code", "value_sha256", "source", name="uq_customer_portal_ioc_enrichment_customer_value_source"),
+    )
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    customer_code: str = Field(
+        sa_column=Column(String(50), ForeignKey("customers.customer_code", ondelete="CASCADE"), nullable=False),
+    )
+    value_sha256: str = Field(max_length=64, nullable=False)
+    value: str = Field(sa_column=Column(Text, nullable=False))
+    source: str = Field(max_length=16, nullable=False)  # virustotal | opencti
+    status: str = Field(max_length=16, nullable=False)  # found | not_found
+    verdict: Optional[str] = Field(default=None, max_length=16, nullable=True)
+    details: Optional[dict] = Field(default=None, sa_column=Column(JSON, nullable=True))
+    checked_at: datetime = Field(default_factory=now_utc)
+
+
+class CustomerPortalIocLookup(SQLModel, table=True):
+    """One lookup a portal user sent to the Threat Intel sources (#1318).
+
+    Written under the customer's settings lock before the sources are asked, so the daily
+    limit and "already being checked" hold across two clicks; removed again when no source
+    answered, so a failure costs the customer nothing. ``completed_at`` is NULL while the
+    lookup runs. Rows older than a week are pruned.
+    """
+
+    __tablename__ = "customer_portal_ioc_lookup"
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    customer_code: str = Field(
+        sa_column=Column(String(50), ForeignKey("customers.customer_code", ondelete="CASCADE"), nullable=False, index=True),
+    )
+    value_sha256: str = Field(max_length=64, nullable=False, index=True)
+    requested_by_user_id: Optional[int] = Field(default=None)
+    requested_at: datetime = Field(default_factory=now_utc, index=True)
+    completed_at: Optional[datetime] = Field(default=None, nullable=True)
+    # Who reserved it: NULL for the portal's own check, ``talon`` for Talon portal chat's lookup
+    # meter (talon-analyst D97), which may complete only its own rows.
+    reserved_by: Optional[str] = Field(default=None, max_length=16, nullable=True)
 
 
 class CustomerWafInstance(SQLModel, table=True):

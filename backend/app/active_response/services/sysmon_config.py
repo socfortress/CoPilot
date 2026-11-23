@@ -1,6 +1,8 @@
 import os
+import re
 import tempfile
 import xml.etree.ElementTree as ET
+from typing import List
 from typing import Optional
 from typing import Tuple
 from urllib.parse import urlparse
@@ -11,12 +13,78 @@ from loguru import logger
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.active_response.schema.sysmon_config import SysmonConfigDeploymentResult
+from app.active_response.services.sysmon_health import sidecar_settings
 from app.data_store.data_store_operations import download_sysmon_config
 from app.utils import get_connector_attribute
 
+# The Windows installer's build-time placeholders (socfortress/Client-Kickstart-Automated build.ps1). Its committed
+# sysmon_config.xml carries them; only the copy rendered by a customer's build is deployable. Listed explicitly, not
+# matched as any __NAME__: a detection config can legitimately match cmd.exe's %__APPDIR__% or %__CD__%.
+INSTALLER_TOKEN_RE = re.compile(r"__INSTALLDIRNAME__")
+INSTALL_DIR_PLACEHOLDER = "__INSTALLDIRNAME__"
+# What the Wazuh sidecar (WAZUH-UTILS) accepts for one uploaded sysmon_config.xml
+MAX_SYSMON_CONFIG_BYTES = 5 * 1024 * 1024
+# A customer code that can be told apart inside an install-folder path. Any other code is never templatized.
+_INSTALL_DIR_CODE_RE = re.compile(r"[A-Za-z0-9._-]+")
 
-async def validate_sysmon_config(xml_content: str) -> None:
-    """Validate a Sysmon configuration XML string."""
+
+def usable_as_install_dir(customer_code: Optional[str]) -> bool:
+    """Whether a customer code can stand in for an install folder name: the installer's own rule for InstallDirName."""
+    return bool(customer_code) and customer_code != INSTALL_DIR_PLACEHOLDER and bool(_INSTALL_DIR_CODE_RE.fullmatch(customer_code))
+
+
+def render_default_config(template: str, customer_code: str) -> str:
+    """This CoPilot's default config for one customer: each install-folder placeholder becomes the customer's code."""
+    return template.replace(INSTALL_DIR_PLACEHOLDER, customer_code)
+
+
+def templatize_install_dir(content: str, customer_code: Optional[str]) -> Tuple[str, int]:
+    r"""
+    Undo render_default_config: turn the customer's install-folder paths back into the installer's placeholder.
+
+    Only the exact (case-sensitive) path segment \Program Files\<code>\ is replaced, so the code anywhere else in the
+    config (a rule matching a file or host name) is left alone. A no-op for an empty code, or one with characters outside
+    [A-Za-z0-9._-]. Returns the content and how many paths were turned back.
+    """
+    if not usable_as_install_dir(customer_code):
+        return content, 0
+    rendered = f"\\Program Files\\{customer_code}\\"
+    count = content.count(rendered)
+    if not count:
+        return content, 0
+    return content.replace(rendered, f"\\Program Files\\{INSTALL_DIR_PLACEHOLDER}\\"), count
+
+
+def _unrendered_tokens(root: ET.Element) -> List[str]:
+    """Installer tokens in element text and attribute values. Comments are dropped by the parser, so they never count."""
+    found = set()
+    for element in root.iter():
+        for value in [element.text, element.tail, *element.attrib.values()]:
+            if value:
+                found.update(INSTALLER_TOKEN_RE.findall(value))
+    return sorted(found)
+
+
+def _filters_something(event_filtering: ET.Element) -> bool:
+    """
+    Whether any event-filter element (ProcessCreate, NetworkConnect, ...) has a child filter.
+
+    An empty onmatch="exclude" also counts: Sysmon reads it as "log every event of this type". The skeleton that
+    "Add new Configuration" creates, one empty RuleGroup, has neither.
+    """
+    events = [child for child in event_filtering if child.tag != "RuleGroup"]
+    for rule_group in event_filtering.findall("RuleGroup"):
+        events.extend(rule_group)
+    return any(len(event) or event.attrib.get("onmatch", "").strip().lower() == "exclude" for event in events)
+
+
+async def validate_sysmon_config(xml_content: str, allow_installer_tokens: bool = False) -> None:
+    """
+    Validate a Sysmon configuration XML string.
+
+    allow_installer_tokens skips only the installer-token check: this CoPilot's default config is the installer's
+    template, so it keeps its __INSTALLDIRNAME__ placeholders. A customer's config (upload, deploy) never does.
+    """
     try:
         root = ET.fromstring(xml_content)
 
@@ -42,6 +110,28 @@ async def validate_sysmon_config(xml_content: str) -> None:
         for rule_group in rule_groups:
             if not rule_group.attrib.get("groupRelation"):
                 raise HTTPException(status_code=400, detail="RuleGroup must have 'groupRelation' attribute")
+
+        # An installer template (e.g. a path with __INSTALLDIRNAME__ in it) would never match on an endpoint
+        tokens = [] if allow_installer_tokens else _unrendered_tokens(root)
+        if tokens:
+            raise HTTPException(
+                status_code=400,
+                detail=(
+                    f"The config contains unrendered installer token(s) {', '.join(tokens)}: it is the installer's template. "
+                    "Use the rendered sysmon_config artifact from the customer's installer build instead, or replace each "
+                    "token with the customer's InstallDirName (customer.json on their installer branch)."
+                ),
+            )
+
+        # The empty skeleton would replace the endpoints' config with one that filters nothing
+        if not _filters_something(event_filtering):
+            raise HTTPException(
+                status_code=400,
+                detail=(
+                    "The config has no event filters: no event element (ProcessCreate, NetworkConnect, ...) in any RuleGroup "
+                    "has a filter. Deploying it would replace the endpoints' Sysmon config with an empty one."
+                ),
+            )
 
     except ET.ParseError as e:
         raise HTTPException(status_code=400, detail=f"Invalid XML syntax: {str(e)}")
@@ -110,7 +200,18 @@ async def save_to_temp_file(data: bytes) -> str:
 
 
 async def get_wazuh_endpoint(session: AsyncSession) -> str:
-    """Get the Wazuh API endpoint for deploying sysmon configs."""
+    """Get the WAZUH-UTILS endpoint for deploying sysmon configs.
+
+    With WAZUH_UTILS_API_KEY set, the authenticated sidecar at WAZUH_UTILS_URL (https) is used; this refuses rather
+    than fall back to sending the key over plain http. Without a key, the legacy unauthenticated
+    http://<Wazuh-Manager host>:5003 is kept for sidecars that have not been upgraded yet.
+    """
+    if os.environ.get("WAZUH_UTILS_API_KEY", "").strip():
+        endpoint, refusal, _ = sidecar_settings("/provision_worker/sysmon-config")
+        if refusal:
+            raise ValueError(refusal)
+        return endpoint
+
     # Get the base URL from connector
     wazuh_api_base_url = await get_connector_attribute(column_name="connector_url", connector_name="Wazuh-Manager", session=session)
 
@@ -141,8 +242,11 @@ async def upload_to_wazuh(endpoint: str, customer_code: str, file_path: str) -> 
         with open(file_path, "rb") as file_to_upload:
             form_data.add_field("sysmon_config", file_to_upload, filename="sysmon_config.xml", content_type="application/xml")
 
-            # Send the POST request
-            async with http_session.post(endpoint, data=form_data) as response:
+            # Send the POST request (with the bearer token and TLS settings once the sidecar is authenticated)
+            token = os.environ.get("WAZUH_UTILS_API_KEY", "").strip()
+            headers = {"Authorization": f"Bearer {token}"} if token else {}
+            context = sidecar_settings("/provision_worker/sysmon-config")[2] if token else None
+            async with http_session.post(endpoint, data=form_data, headers=headers, ssl=context) as response:
                 if response.status == 200:
                     response_data = await response.json()
                     return True, response_data, None
@@ -174,6 +278,25 @@ async def deploy_sysmon_config_to_worker(customer_code: str, session: AsyncSessi
                 message=f"Failed to fetch Sysmon config for {customer_code}",
                 customer_code=customer_code,
                 error_detail=str(fetch_error),
+            )
+
+        # Validate what is about to ship, with the upload's checks: the stored copy may predate them
+        try:
+            await validate_sysmon_config(config_data.decode("utf-8"))
+        except UnicodeDecodeError:
+            return SysmonConfigDeploymentResult(
+                success=False,
+                message="Not deployed: the stored Sysmon config is not valid UTF-8 text",
+                customer_code=customer_code,
+                error_detail="The stored Sysmon config is not valid UTF-8 text",
+            )
+        except HTTPException as invalid:
+            logger.warning(f"Refusing to deploy the stored Sysmon config for {customer_code}: {invalid.detail}")
+            return SysmonConfigDeploymentResult(
+                success=False,
+                message=f"Not deployed: {invalid.detail}",
+                customer_code=customer_code,
+                error_detail=str(invalid.detail),
             )
 
         # Step 2: Save to temporary file

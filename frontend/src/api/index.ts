@@ -13,6 +13,7 @@ import copilotAction from "./endpoints/copilot-action"
 import copilotMCP from "./endpoints/copilot-mcp"
 import copilotSearches from "./endpoints/copilot-searches"
 import correlation from "./endpoints/correlation"
+import customerKnowledge from "./endpoints/customer-knowledge"
 import customerPortal from "./endpoints/customer-portal"
 import customerWaf from "./endpoints/customer-waf"
 import customers from "./endpoints/customers"
@@ -57,6 +58,7 @@ import talonAutomation from "./endpoints/talonAutomation"
 import talonHealth from "./endpoints/talonHealth"
 import talonMemory from "./endpoints/talonMemory"
 import talonOps from "./endpoints/talonOps"
+import talonPortalReview from "./endpoints/talonPortalReview"
 import talonUsage from "./endpoints/talonUsage"
 import talonV2 from "./endpoints/talonV2"
 import threatIntel from "./endpoints/threat-intel"
@@ -119,6 +121,7 @@ export default {
 	portainer,
 	shuffle,
 	copilotMCP,
+	customerKnowledge,
 	customerPortal,
 	customerWaf,
 	version,
@@ -132,6 +135,7 @@ export default {
 	talonHealth,
 	talonMemory,
 	talonOps,
+	talonPortalReview,
 	talonUsage,
 	talonV2,
 	opencti,
