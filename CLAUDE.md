@@ -489,6 +489,24 @@ Tests: `tests/test_snapshot_schedule_patterns.py` (a fake indexer client, in-mem
 
 Tests: `tests/test_sonicwall_network_connector.py`, `tests/test_siem_dashboard_templates.py`, `tests/test_siem_dashboard_executor.py` (no DB, no network); frontend `components/customers/networkConnectors/__tests__/sonicwall.spec.ts`.
 
+### Bitdefender (GravityZone): deploy first, push settings second
+
+`app/integrations/bitdefender/`. `POST /api/bitdefender/provision` creates the customer's Graylog input, stream and index set, the Grafana dashboards, and the connector's compose file and `config.json` under `data/<customer>/`. GravityZone's Event Push Service is pointed at that connector by a separate step, `POST /api/bitdefender/push-settings`: admin/analyst, the body's customer checked, the Talon service account refused, deployed integrations only. The UI's **Send to GravityZone** calls it. Load-bearing:
+
+- **Never call GravityZone during provisioning.** Before it saves anything, `setPushEventSettings` checks the connector at `https://<WEBSERVER_HOSTNAME>:<WEBSERVER_PORT>/api`. An unreachable connector gets "The web server with this URL must support TLS 1.2, at least", or a hang. The connector only runs once the operator starts it from the files provisioning writes. The call used to be provisioning's last step, with httpx's default 5 s timeout: a deploy became a 500 after everything else had committed.
+- **The call** (`services/provision.py:push_settings_to_gravityzone`):
+  - Timeouts: connect 10 s plus read 40 s, under nginx's default 60 s for `/api` (`test_the_wait_ends_before_the_frontends_nginx_gives_up`).
+  - TLS verified, since every request carries the API key; no redirects followed.
+  - It succeeds only on JSON-RPC `result: true`.
+  - Every failure is a `GravityZoneError` with a sentence for the operator. GravityZone's own reason is relayed with control characters stripped and the API key and receiver password redacted.
+  - The browser gets a 502, never a 401/403.
+  - Audited as `bitdefender.push_settings`. A timeout or lost connection is `unknown`: GravityZone may still have saved the settings.
+- **The content pack's stream comes up paused** (`disabled: true`). Provisioning starts it (`start_bitdefender_stream`). If Graylog refuses, the response carries a warning; the deploy doesn't fail.
+- **`config.json`'s `authentication_string` and GravityZone's `authorization` must be one string**, or the connector refuses every push. Both come from `basic_auth_header`.
+- **The stored keys are checked** (`ProvisionBitdefenderAuthKeys`): `WEBSERVER_HOSTNAME` must be a bare host name or IPv4 address, and both ports 1–65535. A bad key is a 400 that names the field, never the value.
+
+Tests: `tests/test_bitdefender_provisioning.py`; frontend `components/customers/integrations/__tests__/bitdefender.spec.ts`. User docs: `docs/integrations/bitdefender.mdx`.
+
 ### Cloud security assessment with Prowler (#1328)
 
 Prowler replaces ScoutSuite (design: the comment on #1328). Scans run in **`copilot-prowler`** (`prowler-runner/`): Prowler's official CLI image (`toniblyx/prowler`, tag and digest pinned in its Dockerfile) plus a FastAPI job API in a virtualenv of its own. The backend half is `app/cloud_assessment/` (routes under `/api/cloud_assessment`, job `invoke_cloud_assessment`) on four tables (migration `c1328a0b1c2d`): `cloud_assessment_account` (hard FK to `customers.customer_code`, CASCADE; `config` JSON validated per provider; the credential a Fernet ciphertext), `_scan` (counts as columns, report keys in MinIO), `_check_result` (per scan and check: a metadata snapshot, the compliance mapping, counts) and `_finding` (FAIL and MANUAL only, matched across scans by `finding_uid_hash`, the SHA-256 of Prowler's whole id), each cascading from the one before. ScoutSuite is gone: its module, router, `/scoutsuite-report` static mount and nginx location, its frontend and its package. `requirements.txt` lost ScoutSuite and the 102 pins only it needed (Azure, Google Cloud, Alibaba and OCI SDKs, `requests[socks]` from `azure-cli-core`…); `boto3` (the AWS integration) and `matplotlib` (the customer report's charts) had only been installed through it and are direct requirements now. User docs: `docs/power-features/cloud-security-assessment.mdx`. The runner, load-bearing:

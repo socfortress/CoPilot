@@ -15,6 +15,15 @@
 			Sync
 		</n-button>
 
+		<!-- Bitdefender: GravityZone checks the connector before it saves the push settings, so they are
+		     sent once the connector deployed here is running, never as part of the deploy. -->
+		<n-button v-if="isPushEnabled" :loading :size secondary @click.stop="confirmPushSettings()">
+			<template #icon>
+				<Icon :name="PushIcon" />
+			</template>
+			Send to GravityZone
+		</n-button>
+
 		<n-button v-if="!hideDeleteButton" :size type="error" ghost :loading="loadingDelete" @click.stop="handleDelete">
 			<template #icon>
 				<Icon :name="DeleteIcon" :size="15" />
@@ -34,7 +43,8 @@ import Api from "@/api"
 import Icon from "@/components/common/Icon.vue"
 import { getApiErrorMessage } from "@/utils"
 import AwsDeployResult from "./AwsDeployResult.vue"
-import { handleDeleteIntegration } from "./utils"
+import BitdefenderDeployResult from "./BitdefenderDeployResult.vue"
+import { bitdefenderReceiverUrl, handleDeleteIntegration } from "./utils"
 
 const { integration, hideDeleteButton, size } = defineProps<{
 	integration: CustomerIntegration
@@ -52,13 +62,15 @@ const emit = defineEmits<{
 const DeployIcon = "carbon:deploy"
 const DeleteIcon = "ph:trash"
 const SyncIcon = "carbon:renew"
+const PushIcon = "carbon:send-alt"
 
 const dialog = useDialog()
 const message = useMessage()
 
 const loadingProvision = ref(false)
 const loadingDelete = ref(false)
-const loading = computed(() => loadingProvision.value || loadingDelete.value)
+const loadingPush = ref(false)
+const loading = computed(() => loadingProvision.value || loadingDelete.value || loadingPush.value)
 const serviceName = computed(() => integration.integration_service_name)
 const customerCode = computed(() => integration.customer_code)
 const instanceName = computed(() => integration.instance_name || null)
@@ -88,6 +100,8 @@ const isDeployEnabled = computed(
 )
 
 const isSyncEnabled = computed(() => isAws.value && !!integration.deployed)
+
+const isPushEnabled = computed(() => isBitdefender.value && !!integration.deployed)
 
 watch(loading, val => {
 	if (val) {
@@ -136,9 +150,106 @@ function provisionAws() {
 		})
 }
 
+function provisionBitdefender() {
+	loadingProvision.value = true
+
+	Api.integrations
+		.bitdefenderProvision(customerCode.value, serviceName.value)
+		.then(res => {
+			if (!res.data.success) {
+				message.warning(res.data?.message || "An error occurred. Please try again later.")
+				return
+			}
+			emit("deployed")
+			// Always shown: the connector still has to be started by hand, and only then can GravityZone
+			// be sent the push settings.
+			const options = {
+				title: "Bitdefender deployed",
+				style: { width: "min(720px, 92vw)" },
+				positiveText: "Close",
+				content: () =>
+					h(BitdefenderDeployResult, {
+						message: res.data.message,
+						warnings: res.data.warnings,
+						composeFile: res.data.compose_file,
+						receiverUrl: res.data.receiver_url
+					})
+			}
+			if (res.data.warnings?.length) {
+				dialog.warning(options)
+			} else {
+				dialog.info(options)
+			}
+		})
+		.catch(err => {
+			message.error(getApiErrorMessage(err as ApiError) || "An error occurred. Please try again later.")
+		})
+		.finally(() => {
+			loadingProvision.value = false
+		})
+}
+
+function confirmPushSettings() {
+	const receiverUrl = bitdefenderReceiverUrl(integration)
+	dialog.warning({
+		title: "Send the push settings to GravityZone?",
+		style: { width: "min(560px, 92vw)" },
+		// Render helpers, not markup: the URL comes from auth keys somebody typed in.
+		content: () =>
+			h("div", { class: "flex flex-col gap-2" }, [
+				h("p", [
+					"GravityZone will push this customer's events to ",
+					receiverUrl
+						? h("bdi", { class: "font-mono" }, receiverUrl)
+						: "the connector named by WEBSERVER_HOSTNAME and WEBSERVER_PORT",
+					", replacing any Event Push Service settings the GravityZone account already has."
+				]),
+				h(
+					"p",
+					"GravityZone checks the connector before it saves anything, so start the connector container and open its port first."
+				)
+			]),
+		positiveText: "Send",
+		negativeText: "Cancel",
+		onPositiveClick: () => {
+			pushSettings()
+		}
+	})
+}
+
+function pushSettings() {
+	loadingPush.value = true
+
+	Api.integrations
+		.bitdefenderPushSettings(customerCode.value)
+		.then(res => {
+			if (res.data.success) {
+				message.success(res.data.message || "GravityZone saved the push settings.", { duration: 8000 })
+			} else {
+				message.warning(res.data?.message || "An error occurred. Please try again later.")
+			}
+		})
+		.catch(err => {
+			// A dialog, not a toast: GravityZone's reason says what to check, and it takes a moment to read.
+			dialog.error({
+				title: "GravityZone did not save the push settings",
+				style: { width: "min(560px, 92vw)" },
+				content: getApiErrorMessage(err as ApiError) || "An error occurred. Please try again later.",
+				positiveText: "Close"
+			})
+		})
+		.finally(() => {
+			loadingPush.value = false
+		})
+}
+
 function provision() {
 	if (isAws.value) {
 		provisionAws()
+		return
+	}
+	if (isBitdefender.value) {
+		provisionBitdefender()
 		return
 	}
 
@@ -158,9 +269,6 @@ function provision() {
 	}
 	if (isDarktrace.value) {
 		apiCall = Api.integrations.darktraceProvision(customerCode.value, serviceName.value)
-	}
-	if (isBitdefender.value) {
-		apiCall = Api.integrations.bitdefenderProvision(customerCode.value, serviceName.value)
 	}
 	if (isCato.value) {
 		apiCall = Api.integrations.catoProvision(customerCode.value, serviceName.value)

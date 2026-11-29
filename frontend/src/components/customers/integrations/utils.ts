@@ -61,11 +61,36 @@ const AUTH_KEY_HINTS: Record<string, Record<string, string>> = {
 		BUCKET_NAME: "S3 bucket the logs are exported to",
 		SERVICES: "cloudtrail,guardduty:guardduty (service or service:s3-prefix)",
 		ONLY_LOGS_AFTER: "Optional, YYYY-MMM-DD (e.g. 2026-OCT-08); defaults to today"
+	},
+	BitDefender: {
+		API_KEY: "GravityZone API key with the Event Push Service API enabled",
+		WEBSERVER_HOSTNAME: "Public host name GravityZone pushes to (no https:// or port)",
+		WEBSERVER_PORT: "Port the connector listens on, on the CoPilot host",
+		GRAYLOG_PORT: "Graylog input port the connector forwards events to",
+		BASIC_AUTH_USERNAME: "User name GravityZone sends to the connector",
+		BASIC_AUTH_PASSWORD: "Password GravityZone sends to the connector"
 	}
 }
 
 export function authKeyPlaceholder(integrationName: string, authKeyName: string): string {
 	return AUTH_KEY_HINTS[integrationName]?.[authKeyName] ?? `Input ${authKeyName}...`
+}
+
+/**
+ * Where GravityZone will push a Bitdefender integration's events, built from its auth keys as the
+ * backend builds it (`receiver_url` in `app/integrations/bitdefender/services/provision.py`). Null
+ * until both keys are set.
+ */
+export function bitdefenderReceiverUrl(integration: CustomerIntegration): string | null {
+	const keys = new Map(
+		integration.integration_subscriptions
+			.flatMap(subscription => subscription.integration_auth_keys)
+			.map(key => [key.auth_key_name, (key.auth_value ?? "").trim()])
+	)
+	const host = keys.get("WEBSERVER_HOSTNAME")
+	const port = keys.get("WEBSERVER_PORT")
+	if (!host || !port) return null
+	return `https://${host}:${/^\d+$/.test(port) ? Number.parseInt(port, 10) : port}/api`
 }
 
 /** Label for an instance in lists and dialogs; the unnamed instance reads as "Default". */
