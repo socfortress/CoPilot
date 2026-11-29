@@ -14,7 +14,7 @@ CoPilot includes a Patch Tuesday experience to help operators/admins track and p
 
 ## Inputs (what it needs)
 
-- Internet access for Patch Tuesday data fetch (implementation-dependent)
+- Outbound HTTPS from the CoPilot backend to `api.msrc.microsoft.com` (Microsoft's updates), `api.first.org` (EPSS) and `www.cisa.gov` (the KEV catalog). CoPilot reads them live and can't import them by hand: see [Network access](/getting-started/network-access)
 - No endpoint agent changes required
 
 ## Outputs (what you get)
@@ -43,6 +43,6 @@ Operator walkthrough (UI guide):
 ## Troubleshooting
 
 - If data won’t load:
-  - verify outbound connectivity (if required)
+  - verify the backend reaches `api.msrc.microsoft.com` over HTTPS (when only EPSS or the KEV catalog can't be reached, the page still loads, without those scores and flags)
   - check connector/service health (if applicable)
   - retry with a different cycle (if UI supports it)
