@@ -30,6 +30,7 @@ from sqlmodel import select  # noqa: E402
 
 import app.agents.services.sync as sync  # noqa: E402
 import app.agents.wazuh.services.agents as wazuh_agents  # noqa: E402
+import app.customer_provisioning.services.wazuh_manager as provisioning  # noqa: E402
 from app.agents.wazuh.schema.agents import WazuhAgent  # noqa: E402
 from app.agents.wazuh.schema.agents import WazuhAgentsList  # noqa: E402
 from app.agents.wazuh.utils.customer_groups import CustomerCodes  # noqa: E402
@@ -236,3 +237,27 @@ def test_the_sync_files_each_agent_under_the_customer_its_groups_name(monkeypatc
     assert "Left without a customer, in groups of several customers: contested-host (acme, globex)" in response.message
     assert "Failed to sync" not in response.message
 
+
+# ---- provisioning writes the label the sync reads -------------------------------------------------------------------
+
+
+class _Request:
+    customer_code = "acme_corp"
+    customer_name = "Acme Corp"
+    wazuh_cluster_name = "acme-cluster"
+
+
+def test_provisioning_labels_the_group_with_the_whole_customer_code(monkeypatch):
+    sent = {}
+
+    async def put(endpoint, data, xml_data=False):
+        sent.update(endpoint=endpoint, data=data)
+        return {"success": True}
+
+    monkeypatch.setattr(provisioning, "send_wazuh_put_request", put)
+    template_path = provisioning.get_template_path(provisioning.WazuhAgentsTemplatePaths.LINUX_AGENT)
+    asyncio.run(provisioning.configure_wazuh_group("Linux_acme_corp", template_path, _Request()))
+
+    assert sent["endpoint"] == "/groups/Linux_acme_corp/configuration"
+    assert '<label key="customer">acme_corp</label>' in sent["data"]
+    assert customer_from_groups(["default", "Linux_acme_corp"], CustomerCodes(["acme_corp"])).customer_code == "acme_corp"
