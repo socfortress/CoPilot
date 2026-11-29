@@ -124,8 +124,9 @@ async def configure_wazuh_group(group_code, template_path, request: ProvisionNew
     with open(template_path, "r") as template_file:
         config_template = template_file.read()
 
-    # Replace placeholder with the customer code
-    group_config = config_template.replace("REPLACE", group_code.split("_")[-1])
+    # The agents' `customer` label, ingest's tenant key. The request's own code, never re-read from
+    # the group's name: `Windows_acme_corp`.split("_")[-1] labelled customer acme_corp's events "corp".
+    group_config = config_template.replace("REPLACE", request.customer_code)
     # Replace placeholder with the cluster name, use default if None
     cluster_name = request.wazuh_cluster_name if request.wazuh_cluster_name else "YOUR_PATH"
     group_config = group_config.replace("CLUSTER_NAME", cluster_name)
