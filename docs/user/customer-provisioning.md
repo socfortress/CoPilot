@@ -88,13 +88,15 @@ Video context:
 
 ### 2) Wazuh agent groups (per OS)
 
-Provisioning creates Wazuh groups that encode the customer identity, typically one per OS:
+Provisioning creates Wazuh groups that encode the customer identity, one per OS:
 
-- `Windows-<customer_code>`
-- `Linux-<customer_code>`
-- `macOS-<customer_code>`
+- `Windows_<customer_code>`
+- `Linux_<customer_code>`
+- `Mac_<customer_code>`
 
 Agents enrolled into the customer’s group will emit events tagged with the customer label, enabling Graylog/Indexer routing.
+
+CoPilot's agent sync reads the same groups to file each agent under its customer. The customer's group can sit anywhere in the agent's group list: an agent that was already in Wazuh before the customer existed keeps `default` first, and adding it to `Windows_<customer_code>` (or `Linux_` / `Mac_`) is enough. An agent in groups of two different customers is left without a customer, and the sync names it, until it is removed from the wrong customer's group.
 
 ### 3) Grafana organization + dashboards
 

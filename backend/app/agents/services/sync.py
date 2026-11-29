@@ -24,10 +24,13 @@ from app.agents.velociraptor.utils.matching import Resolution
 from app.agents.velociraptor.utils.matching import resolve_velociraptor_clients
 from app.agents.wazuh.schema.agents import WazuhAgent
 from app.agents.wazuh.schema.agents import WazuhAgentsList
+from app.agents.wazuh.utils.customer_groups import CustomerCodes
+from app.agents.wazuh.utils.customer_groups import customer_from_groups
 from app.connectors.models import Connectors
 from app.connectors.utils import is_connector_verified
 from app.db.db_session import get_db_session
 from app.db.universal_models import Agents
+from app.db.universal_models import Customers
 
 
 async def fetch_wazuh_agents() -> WazuhAgentsList:
@@ -166,19 +169,6 @@ async def update_wazuh_agent_in_db(
     logger.info(f"Agent {agent.agent_name} updated in the database")
 
 
-def extract_customer_code(customer_code: str):
-    """Extracts the customer code from the agent label.
-
-    Args:
-        customer_code (str): The agent label containing the customer code.
-
-    Returns:
-        str: The extracted customer code, or None if the agent label is invalid.
-    """
-    parts = customer_code.split("_")
-    return parts[1] if len(parts) > 1 else None
-
-
 async def get_velociraptor_connector(session):
     """
     Retrieves the Velociraptor connector from the database.
@@ -265,13 +255,26 @@ async def sync_agents_wazuh() -> SyncedAgentsResponse:
 
     agents_added_list: List[WazuhAgent] = []
     failed_agents: List[str] = []
+    contested_agents: List[str] = []
 
     async with get_db_session() as session:  # Create a new session here
+        customer_codes = CustomerCodes((await session.execute(select(Customers.customer_code))).scalars().all())
         for wazuh_agent in wazuh_agents_list.agents:
             # One bad agent must not abort the run. A single failure used to propagate out of
             # this loop and 500 the whole sync, leaving every agent after it unprocessed.
             try:
-                customer_code = extract_customer_code(wazuh_agent.agent_label)
+                # Any of the agent's groups may name its customer, not only the first (#1381).
+                owner = customer_from_groups(wazuh_agent.agent_groups, customer_codes)
+                customer_code = owner.customer_code
+                if owner.group:
+                    # The label shows the group the customer was read from, not `default`.
+                    wazuh_agent = wazuh_agent.model_copy(update={"agent_label": owner.group})
+                if owner.claimed_by:
+                    contested_agents.append(f"{wazuh_agent.agent_name} ({', '.join(owner.claimed_by)})")
+                    logger.warning(
+                        f"Wazuh agent {wazuh_agent.agent_name} (agent_id {wazuh_agent.agent_id}) is in groups of several customers "
+                        f"({', '.join(owner.claimed_by)}): left without a customer until it is in one customer's groups only",
+                    )
 
                 existing_agent_query = select(Agents).filter(
                     Agents.hostname == wazuh_agent.agent_name,
@@ -299,6 +302,8 @@ async def sync_agents_wazuh() -> SyncedAgentsResponse:
     await session.close()
 
     message = f"Agents synced successfully ({len(agents_added_list)} of {len(wazuh_agents_list.agents)})"
+    if contested_agents:
+        message += f". Left without a customer, in groups of several customers: {', '.join(contested_agents)}"
     if failed_agents:
         message += f". Failed to sync {len(failed_agents)}: {', '.join(failed_agents)}"
         logger.warning(f"Wazuh agent sync completed with {len(failed_agents)} failure(s): {failed_agents}")

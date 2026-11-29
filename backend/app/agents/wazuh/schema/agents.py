@@ -22,6 +22,9 @@ class WazuhAgent(BaseModel):
     agent_ip: str = Field(..., alias="ip_address")
     agent_os: str = Field(..., alias="os")
     agent_label: str = Field(..., alias="label")
+    # Every group the agent is in, in Wazuh's order: the customer can be named by any of them,
+    # not only the first (#1381, app/agents/wazuh/utils/customer_groups.py).
+    agent_groups: List[str] = Field(default_factory=list)
     agent_last_seen: str = Field(..., alias="wazuh_last_seen")
     wazuh_agent_version: str = Field(..., alias="wazuh_agent_version")
     wazuh_agent_status: Optional[str] = Field(None, alias="wazuh_agent_status")
