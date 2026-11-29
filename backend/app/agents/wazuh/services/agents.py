@@ -51,15 +51,15 @@ async def collect_wazuh_agents() -> WazuhAgentsList:
             for agent in agents_collected.get("data", {}).get("data", {}).get("affected_items", []):
                 os_name = agent.get("os", {}).get("name", "Unknown")
                 last_keep_alive = agent.get("lastKeepAlive", "Unknown")
-                agent_group_list = agent.get("group", [])
-                agent_group = agent_group_list[0] if agent_group_list else "Unknown"
+                agent_groups = [group for group in agent.get("group") or [] if isinstance(group, str)]
 
                 wazuh_agent = WazuhAgent(
                     agent_id=agent.get("id", "Unknown"),
                     agent_name=agent.get("name", "Unknown"),
                     agent_ip=agent.get("ip", "Unknown"),
                     agent_os=os_name,
-                    agent_label=agent_group,
+                    agent_label=agent_groups[0] if agent_groups else "Unknown",
+                    agent_groups=agent_groups,
                     agent_last_seen=last_keep_alive,
                     wazuh_agent_version=agent.get("version", "n/a"),
                     wazuh_agent_status=agent.get("status", "n/a"),
