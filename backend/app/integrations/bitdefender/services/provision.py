@@ -1,16 +1,23 @@
 import base64
 import json
 import os
+import unicodedata
 from datetime import datetime
+from typing import List
+from typing import Optional
 
 import aiofiles
 import httpx
 from fastapi import HTTPException
+from fastapi import Request
 from loguru import logger
 from sqlalchemy import and_
 from sqlalchemy import update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.audit.models.audit import AuditAction
+from app.audit.models.audit import AuditResult
+from app.audit.services.audit import record_audit_event
 from app.connectors.grafana.schema.dashboards import BitdefenderDashboard
 from app.connectors.grafana.schema.dashboards import DashboardProvisionRequest
 from app.connectors.grafana.services.dashboards import provision_dashboards
@@ -20,6 +27,7 @@ from app.connectors.graylog.services.collector import (
 )
 from app.connectors.graylog.services.collector import get_input_id_by_input_name
 from app.connectors.graylog.services.collector import get_stream_id_by_stream_name
+from app.connectors.graylog.services.management import start_stream
 from app.connectors.graylog.services.streams import assign_stream_to_index
 from app.connectors.graylog.utils.universal import send_post_request
 from app.connectors.wazuh_indexer.services.monitoring import (
@@ -34,6 +42,9 @@ from app.customer_provisioning.services.grafana import create_grafana_folder
 from app.customer_provisioning.services.grafana import get_opensearch_version
 from app.customers.routes.customers import get_customer_meta
 from app.integrations.bitdefender.schema.provision import BitdefenderCustomerDetails
+from app.integrations.bitdefender.schema.provision import (
+    BitdefenderPushSettingsResponse,
+)
 from app.integrations.bitdefender.schema.provision import ProvisionBitdefenderAuthKeys
 from app.integrations.bitdefender.schema.provision import ProvisionBitdefenderResponse
 from app.integrations.models.customer_integration_settings import CustomerIntegrations
@@ -50,75 +61,254 @@ from app.stack_provisioning.graylog.services.provision import (
 from app.utils import get_connector_attribute
 from app.utils import get_customer_meta_attribute
 
+#### ! GRAVITYZONE ! ####
+#
+# The push settings tell GravityZone's Event Push Service where to send a customer's events: the
+# connector container provisioning sets up. GravityZone checks that the connector answers at that URL
+# before it saves anything (an unreachable one gets "The web server with this URL must support TLS
+# 1.2, at least", or keeps GravityZone waiting), so the settings are sent as a step of their own,
+# once the operator has started the container and opened its port: never during provisioning, when
+# the container cannot exist yet. Bitdefender's own guide has the same order.
 
-async def base64_encode(api_key: str):
-    """
-    Base64 encode the given API key.
+GRAVITYZONE_HOST = "cloud.gravityzone.bitdefender.com"
+GRAVITYZONE_PUSH_URL = f"https://{GRAVITYZONE_HOST}/api/v1.0/jsonrpc/push"
+#: Long enough to hear GravityZone's reason when its check of the connector is slow, and short
+#: enough that connecting and reading together stay under the 60 s the frontend's nginx gives a request.
+GRAVITYZONE_CONNECT_SECONDS = 10.0
+GRAVITYZONE_READ_SECONDS = 40.0
+#: The longest piece of GravityZone's error text relayed to the operator.
+MAX_REASON_CHARS = 300
 
-    Args:
-        api_key (str): The API key to encode.
+#: The connector's files on the CoPilot host: the backend's `data` directory (UPLOAD_FOLDER below) is
+#: mounted from there by docker-compose.yml, and the connector's compose template names it too.
+HOST_DATA_DIR = "/opt/CoPilot/data/data"
 
-    Returns:
-        str: The base64 encoded API key.
-    """
-    # Add a : at the end then encode (Required for Basic Auth)
-    return base64.b64encode(f"{api_key}:".encode()).decode()
+PUSH_EVENT_TYPES = (
+    "adcloudgz",
+    "antiexploit",
+    "aph",
+    "av",
+    "avc",
+    "dp",
+    "endpoint-moved-in",
+    "endpoint-moved-out",
+    "exchange-malware",
+    "exchange-user-credentials",
+    "fw",
+    "hd",
+    "hwid-change",
+    "install",
+    "modules",
+    "network-monitor",
+    "network-sandboxing",
+    "new-incident",
+    "ransomware-mitigation",
+    "registration",
+    "supa-update-status",
+    "sva",
+    "sva-load",
+    "task-status",
+    "troubleshooting-activity",
+    "uc",
+    "uninstall",
+)
 
 
-async def send_configuration_to_bitdefender(keys: ProvisionBitdefenderAuthKeys):
-    url = "https://cloud.gravityzone.bitdefender.com/api/v1.0/jsonrpc/push"
-    headers = {
-        "authorization": f"Basic {await base64_encode(keys.API_KEY)}",
-        "cache-control": "no-cache",
-        "content-type": "application/json",
-    }
-    data = {
+class GravityZoneError(Exception):
+    """GravityZone did not confirm the push settings. ``message`` tells the operator why and what to check."""
+
+    #: Kinds after which GravityZone may still have saved the settings.
+    OUTCOME_UNKNOWN = frozenset({"timeout", "connection_lost"})
+
+    def __init__(self, kind: str, message: str):
+        super().__init__(message)
+        self.kind = kind
+        self.message = message
+
+    @property
+    def outcome_unknown(self) -> bool:
+        return self.kind in self.OUTCOME_UNKNOWN
+
+
+def basic_auth_header(username: str, password: str) -> str:
+    """The connector's Basic credentials: GravityZone sends them, the connector's config.json expects them."""
+    return f"Basic {base64.b64encode(f'{username}:{password}'.encode()).decode()}"
+
+
+def receiver_url(keys: ProvisionBitdefenderAuthKeys) -> str:
+    """Where GravityZone pushes events: the customer's connector, at the address GravityZone must reach."""
+    return f"https://{keys.WEBSERVER_HOSTNAME}:{keys.WEBSERVER_PORT}/api"
+
+
+def build_push_settings_request(keys: ProvisionBitdefenderAuthKeys) -> dict:
+    """The ``setPushEventSettings`` call: every event type, as CEF, to the customer's connector."""
+    return {
         "id": "1",
         "jsonrpc": "2.0",
         "method": "setPushEventSettings",
         "params": {
-            "serviceSettings": {
-                "requireValidSslCertificate": False,
-                "authorization": await base64_auth_header_generator(keys.BASIC_AUTH_USERNAME, keys.BASIC_AUTH_PASSWORD),
-                "url": f"https://{keys.WEBSERVER_HOSTNAME}:{keys.WEBSERVER_PORT}/api",
-            },
-            "serviceType": "cef",
             "status": 1,
-            "subscribeToEventTypes": {
-                "adcloudgz": True,
-                "antiexploit": True,
-                "aph": True,
-                "av": True,
-                "avc": True,
-                "dp": True,
-                "endpoint-moved-in": True,
-                "endpoint-moved-out": True,
-                "exchange-malware": True,
-                "exchange-user-credentials": True,
-                "fw": True,
-                "hd": True,
-                "hwid-change": True,
-                "install": True,
-                "modules": True,
-                "network-monitor": True,
-                "network-sandboxing": True,
-                "new-incident": True,
-                "ransomware-mitigation": True,
-                "registration": True,
-                "supa-update-status": True,
-                "sva": True,
-                "sva-load": True,
-                "task-status": True,
-                "troubleshooting-activity": True,
-                "uc": True,
-                "uninstall": True,
+            "serviceType": "cef",
+            "serviceSettings": {
+                "url": receiver_url(keys),
+                # The connector serves the self-signed certificate its image makes.
+                "requireValidSslCertificate": False,
+                "authorization": basic_auth_header(keys.BASIC_AUTH_USERNAME, keys.BASIC_AUTH_PASSWORD),
             },
+            "subscribeToEventTypes": {event_type: True for event_type in PUSH_EVENT_TYPES},
         },
     }
 
-    async with httpx.AsyncClient(verify=False) as client:
-        response = await client.post(url, headers=headers, json=data)
-        return response.json()
+
+def gravityzone_client() -> httpx.AsyncClient:
+    """TLS verified (every request carries the API key) and no redirect followed (httpx's default)."""
+    return httpx.AsyncClient(timeout=httpx.Timeout(GRAVITYZONE_READ_SECONDS, connect=GRAVITYZONE_CONNECT_SECONDS))
+
+
+def _clean(value, secrets: tuple) -> Optional[str]:
+    """Upstream text made safe to show: one line, no control characters, no secret, bounded."""
+    if not isinstance(value, str):
+        return None
+    for secret in secrets:
+        if secret:
+            value = value.replace(secret, "[redacted]")
+    text = " ".join("".join(ch if unicodedata.category(ch)[0] != "C" else " " for ch in value).split())
+    if len(text) > MAX_REASON_CHARS:
+        text = text[: MAX_REASON_CHARS - 1] + "…"
+    return text or None
+
+
+def _check_the_connector(url: str) -> str:
+    return (
+        f"GravityZone checks the connector at {url} before it saves anything: make sure the connector container is running "
+        "and GravityZone can reach that address (port forwarded to the CoPilot host, GravityZone's IP addresses allowed)."
+    )
+
+
+def _jsonrpc_reason(body, secrets: tuple) -> Optional[str]:
+    """The reason in a JSON-RPC ``error``, or None when the answer carries none."""
+    error = body.get("error") if isinstance(body, dict) else None
+    if error is None:
+        return None
+    if not isinstance(error, dict):
+        return _clean(str(error), secrets) or "no reason given"
+    data = error.get("data")
+    parts = []
+    for value in (error.get("message"), data.get("details") if isinstance(data, dict) else None):
+        text = _clean(value, secrets)
+        if text and text not in parts:
+            parts.append(text)
+    return ": ".join(parts) or "no reason given"
+
+
+def _read_answer(response: httpx.Response, keys: ProvisionBitdefenderAuthKeys, secrets: tuple) -> None:
+    status = response.status_code
+    if status == 401:
+        raise GravityZoneError("rejected_key", "GravityZone rejected the API key (HTTP 401). Check API_KEY in this integration's settings.")
+    if status == 403:
+        raise GravityZoneError(
+            "forbidden",
+            "GravityZone refused the request (HTTP 403). Check that the API key has the Event Push Service API enabled.",
+        )
+    try:
+        body = response.json()
+    except ValueError:
+        body = None
+    reason = _jsonrpc_reason(body, secrets)
+    if reason:
+        message = f"GravityZone refused the push settings: {reason.rstrip('.')}."
+        if "tls" in reason.lower() or "url" in reason.lower():
+            message = f"{message} {_check_the_connector(receiver_url(keys))}"
+        raise GravityZoneError("refused", message)
+    if not 200 <= status < 300:
+        raise GravityZoneError("refused", f"GravityZone answered HTTP {status}.")
+    if not isinstance(body, dict):
+        raise GravityZoneError("bad_answer", f"GravityZone's answer could not be read (HTTP {status}).")
+    if body.get("result") is not True:
+        raise GravityZoneError("bad_answer", "GravityZone did not confirm that it saved the push settings.")
+
+
+async def push_settings_to_gravityzone(keys: ProvisionBitdefenderAuthKeys) -> None:
+    """Send the push settings to GravityZone; raise ``GravityZoneError`` unless it confirms it saved them.
+
+    Sending again is safe: the settings replace whatever push settings the GravityZone account had.
+    """
+    secrets = (keys.API_KEY, keys.BASIC_AUTH_PASSWORD, basic_auth_header(keys.BASIC_AUTH_USERNAME, keys.BASIC_AUTH_PASSWORD))
+    try:
+        async with gravityzone_client() as client:
+            # Basic auth with the API key as the user and no password: base64("<API key>:").
+            response = await client.post(GRAVITYZONE_PUSH_URL, auth=(keys.API_KEY, ""), json=build_push_settings_request(keys))
+    except httpx.ConnectTimeout:
+        raise GravityZoneError(
+            "unreachable",
+            f"CoPilot could not connect to GravityZone ({GRAVITYZONE_HOST}) within {GRAVITYZONE_CONNECT_SECONDS:.0f} seconds. "
+            "Check this server's outbound HTTPS access.",
+        )
+    except httpx.TimeoutException:
+        raise GravityZoneError(
+            "timeout",
+            f"GravityZone did not answer within {GRAVITYZONE_READ_SECONDS:.0f} seconds. {_check_the_connector(receiver_url(keys))} "
+            "GravityZone may still save the settings once its check ends; sending them again is safe.",
+        )
+    except httpx.ConnectError as e:
+        if "CERTIFICATE_VERIFY_FAILED" in str(e).upper():
+            raise GravityZoneError(
+                "tls",
+                "CoPilot could not verify GravityZone's TLS certificate. If outbound HTTPS goes through a proxy that inspects "
+                "TLS, the backend container must trust that proxy's CA.",
+            )
+        raise GravityZoneError(
+            "unreachable",
+            f"CoPilot could not connect to GravityZone ({GRAVITYZONE_HOST}): {_clean(str(e), secrets) or type(e).__name__}. "
+            "Check this server's DNS and outbound HTTPS access.",
+        )
+    except httpx.HTTPError as e:
+        raise GravityZoneError(
+            "connection_lost",
+            f"The connection to GravityZone failed ({type(e).__name__}). GravityZone may or may not have saved the settings; "
+            "sending them again is safe.",
+        )
+    _read_answer(response, keys, secrets)
+
+
+async def send_push_settings(
+    *,
+    customer_code: str,
+    integration_id: int,
+    keys: ProvisionBitdefenderAuthKeys,
+    actor_user_id: int,
+    actor_username: str,
+    request: Optional[Request] = None,
+) -> BitdefenderPushSettingsResponse:
+    """Push the settings to GravityZone for a deployed integration, audited either way.
+
+    A GravityZone failure is a 502 with its reason, never a 401/403 (the frontend would read that as
+    the analyst's own session ending).
+    """
+    url = receiver_url(keys)
+    audit = {
+        "action": AuditAction.BITDEFENDER_PUSH_SETTINGS,
+        "actor_user_id": actor_user_id,
+        "actor_username": actor_username,
+        "customer_code": customer_code,
+        "entity_type": "customer_integration",
+        "entity_id": integration_id,
+        "new_value": {"receiver_url": url},
+        "request": request,
+    }
+    try:
+        await push_settings_to_gravityzone(keys)
+    except GravityZoneError as e:
+        logger.warning(f"GravityZone did not confirm the Bitdefender push settings for customer {customer_code}: {e.kind}")
+        await record_audit_event(**audit, result=AuditResult.UNKNOWN if e.outcome_unknown else AuditResult.FAILURE, details=e.message)
+        raise HTTPException(status_code=502, detail=e.message)
+    logger.info(f"GravityZone saved the Bitdefender push settings for customer {customer_code}")
+    await record_audit_event(**audit, result=AuditResult.SUCCESS)
+    return BitdefenderPushSettingsResponse(
+        success=True,
+        message=f"GravityZone saved the push settings: events go to {url}. They can take several minutes to start arriving.",
+        receiver_url=url,
+    )
 
 
 #### ! GRAYLOG ! ####
@@ -375,23 +565,24 @@ async def provision_bitdefender(
     session: AsyncSession,
 ) -> ProvisionBitdefenderResponse:
     """
-    Provisions a Bitdefender customer by performing the following steps:
-    1. Provisions the content pack for the customer.
-    2. Retrieves the stream and index IDs for the customer.
-    3. Creates customer network connector metadata.
-    4. Assigns the stream to the index.
-    5. Retrieves the pipeline ID for the "BITDEFENDER" subscription.
-    6. Connects the stream to the pipeline.
-    7. Inserts the customer network connector metadata into the database.
-    8. Creates a directory for the customer to store the docker compose and falconhose cfg.
+    Provisions a Bitdefender customer:
+    1. The Graylog input and stream (content packs), the index set, the stream routed to it and started.
+    2. The Grafana datasource, folder and dashboards.
+    3. The customer network connector metadata row.
+    4. The connector's docker compose file and config.json, and the integration marked deployed.
+
+    GravityZone is not asked anything here: its push settings point at the connector, which only runs
+    once the operator starts it from the compose file, and GravityZone checks the connector before it
+    saves them. They are sent afterwards, by ``send_push_settings``.
 
     Args:
         customer_details (BitdefenderCustomerDetails): The details of the Bitdefender customer.
-        keys (ProvisionBitdefenderKeys): The keys required for provisioning.
+        keys (ProvisionBitdefenderAuthKeys): The keys required for provisioning.
         session (AsyncSession): The database session.
 
     Returns:
-        None
+        ProvisionBitdefenderResponse: the compose file to start, the URL GravityZone must reach, and
+        anything that needs a hand.
     """
     # If customer name contains a space, replace it with a _
     if " " in customer_details.customer_name:
@@ -409,6 +600,12 @@ async def provision_bitdefender(
         session,
     )
     await assign_stream_to_index(stream_id=stream_id, index_id=index_id)
+    warnings: List[str] = []
+    if not await start_bitdefender_stream(stream_id):
+        warnings.append(
+            f'Graylog did not start the stream "{customer_details.customer_name} - BITDEFENDER LOGS AND EVENTS". '
+            "Start it in Graylog, or its events stay in All messages.",
+        )
     # ! Commenting out the pipeline ID retrieval for now since I don't have the pipeline template ! #
     #   pipeline_id = await get_pipeline_id(subscription="BITDEFENDER")
     #   await connect_stream_to_pipeline(stream_and_pipeline=StreamConnectionToPipelineRequest(stream_id=stream_id, pipeline_ids=pipeline_id))
@@ -459,12 +656,27 @@ async def provision_bitdefender(
         session=session,
     )
 
-    await send_configuration_to_bitdefender(keys)
-
+    name = customer_details.customer_name
     return ProvisionBitdefenderResponse(
-        message="Bitdefender customer provisioned successfully",
+        message="Bitdefender provisioned. Start the connector, then send the push settings to GravityZone.",
         success=True,
+        compose_file=f"{HOST_DATA_DIR}/{name}/{name}_bitdefender_docker-compose.yml",
+        receiver_url=receiver_url(keys),
+        warnings=warnings,
     )
+
+
+async def start_bitdefender_stream(stream_id: str) -> bool:
+    """Start the stream the content pack installed, which Graylog leaves paused (``disabled: true``).
+
+    A paused stream matches nothing, so the customer's events would stay in All messages. A failure
+    here doesn't undo the deploy: the operator is told to start it in Graylog.
+    """
+    try:
+        return (await start_stream(stream_id=stream_id)).success
+    except Exception as e:  # noqa: BLE001 - everything else is deployed; the response says what to do
+        logger.warning(f"Could not start Graylog stream {stream_id}: {e}")
+        return False
 
 
 async def insert_into_customer_network_connectors_meta_table(
@@ -567,7 +779,7 @@ async def base64_auth_header_generator(username: str, password: str):
     Returns:
         str: The basic authentication header.
     """
-    return f"Basic {base64.b64encode(f'{username}:{password}'.encode()).decode()}"
+    return basic_auth_header(username, password)
 
 
 async def load_and_replace_config_json(

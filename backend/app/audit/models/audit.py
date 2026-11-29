@@ -67,6 +67,8 @@ class AuditAction(str, Enum):
     CONNECTOR_CREATE = "connector.create"
     CONNECTOR_UPDATE = "connector.update"
     CONNECTOR_DELETE = "connector.delete"
+    # A customer's GravityZone told where to push its events (its Bitdefender connector).
+    BITDEFENDER_PUSH_SETTINGS = "bitdefender.push_settings"
 
     # Agents / assets
     AGENT_DELETE = "agent.delete"
