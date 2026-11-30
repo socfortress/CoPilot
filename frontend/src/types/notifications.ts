@@ -33,6 +33,8 @@ export type NotificationTrigger =
 	| "sla_breached"
 	| "customer_question"
 	| "talon_ops_finding"
+	| "talon_automation_earned"
+	| "talon_automation_demoted"
 	| "temp_password_issued"
 	| PortalTrigger
 
@@ -65,6 +67,11 @@ export const SLA_TRIGGERS: NotificationTrigger[] = ["sla_at_risk", "sla_breached
 // customer's. The backend refuses a customer route with this trigger.
 export const OPS_TRIGGER: NotificationTrigger = "talon_ops_finding"
 
+// Talon automation's agreement gate (talon-analyst AP-2b, D104): a customer's level 2-4 earned `auto`
+// (an admin may now turn it on), or CoPilot demoted it to `propose`. About a customer's automation
+// policy, never an alert: internal only, and the backend refuses a customer route with either.
+export const AUTOMATION_TRIGGERS: NotificationTrigger[] = ["talon_automation_earned", "talon_automation_demoted"]
+
 export const INTERNAL_TRIGGERS: NotificationTrigger[] = [
 	"alert_assigned",
 	"case_assigned",
@@ -73,7 +80,8 @@ export const INTERNAL_TRIGGERS: NotificationTrigger[] = [
 	// A portal user's question for the SOC (#1305): the customer asked it, so it never
 	// goes back out on their own channel.
 	"customer_question",
-	OPS_TRIGGER
+	OPS_TRIGGER,
+	...AUTOMATION_TRIGGERS
 ]
 
 /** Display names, shared by every list, badge and filter that names a trigger. */
@@ -88,6 +96,8 @@ export const NOTIFICATION_TRIGGER_LABELS: Record<NotificationTrigger, string> = 
 	sla_breached: "SLA breached",
 	customer_question: "Customer question",
 	talon_ops_finding: "Talon ops finding",
+	talon_automation_earned: "Talon automation earned",
+	talon_automation_demoted: "Talon automation demoted",
 	// Never reachable on a route — the backend rejects it as a route trigger —
 	// but the map is exhaustive over NotificationTrigger, so it needs a label.
 	temp_password_issued: "Temporary password email",

@@ -85,6 +85,8 @@ If you expected an AI notification and didn't get one, that line is the first th
 | **An alert or case SLA is at risk** | A running response or resolution clock entered the last quarter of its window (in working time for business-hours targets) |
 | **An alert or case SLA is breached** | A running clock ran out |
 | **Talon flags something in the stack** | One of Talon's ops jobs found a problem with running the stack: an endpoint gone quiet, a log source gone silent ([below](#talon-ops-findings)) |
+| **Talon automation earns auto for a level** | A customer's automation level 2, 3 or 4 is set to *Auto* and people's decisions on its actions now meet its floor, so an admin can turn it on ([below](#talon-automation)) |
+| **Talon automation is demoted to propose** | CoPilot moved a customer's automation level from *Auto* back to *Propose* ([below](#talon-automation)) |
 
 ### Both
 
@@ -107,6 +109,15 @@ CoPilot asks Talon for new findings every 3 minutes (only while the *Talon v2* s
 **A finding is recorded as notified once CoPilot has queued it, whatever the routes do with it**: no route for the trigger, every route disabled, or every route's minimum severity above the finding's. Such a finding is **never sent later**, not even once you create, enable or lower a route: from then on the route hears about findings that are new, come back, rise or whose mute expires. That way your first route doesn't deliver every old finding at once; the Ops tab still lists them all.
 
 The default message names the finding, its job, the customer (or *the platform*), its status and when it was first and last seen, with a link to the AI Analyst page's Ops tab. It leaves out Talon's explanation and recommendation, which a model wrote; a template can use them (`context.ops_finding`, [below](#the-ops_finding-block)). On Teams, which renders Markdown, every string from Talon in the message and the card's header is escaped, so a link or image in a title or a host name shows as text.
+
+### Talon automation
+
+A customer's automation levels 2 to 4 (see [AI Analyst](/power-features/ai-analyst)) run on *Auto* only once the customer's own people have agreed with that level's actions often enough, or an admin turns it on anyway and records that there is no evidence yet. CoPilot counts the decisions people made on the level's actions in the last 90 days, on Talon's current investigation model, and moves a level back from *Auto* to *Propose* by itself. Turning *Auto* back on is always an admin's act. Two internal-only triggers tell the SOC (offered on internal routes, never on a customer's, and a customer route can't be saved with them):
+
+- **Talon automation earns auto for a level** (`talon_automation_earned`, severity Low): a level an admin set to *Auto*, still running as *Propose*, now meets its floor (the agreement's lower bound at least 0.80 at level 2, 0.85 at level 3, 0.90 at level 4). Sent once; again only if the level stops meeting its floor and meets it again, and not after a demotion that leaves the numbers above the floor.
+- **Talon automation is demoted to propose** (`talon_automation_demoted`, severity Medium): CoPilot lowered a level from *Auto* to *Propose*, because people marked its actions "should not have run" (once at level 4, twice in 30 days at levels 2 and 3), because agreement fell under the floor (from 5 decisions), or because Talon's investigation model changed. Sent once per demotion.
+
+Both fire as soon as a decision or a new model causes them. A scheduled job (*Talon automation sweep*, every 15 minutes, only while the *Talon v2* setting is on) catches what time changes: decisions older than 90 days stop counting, which can demote a level, or a level can be found meeting its floor without a new decision. The default message names the customer, the level, why, the agreement (agreed of decided, the lower bound and the floor) and the investigation model, with a link to the customer's AI Automation section. Every value is CoPilot's own; a template gets them as `context.automation` ([below](#the-automation-block)).
 
 Assignment triggers only fire on an **actual change**. Re-saving the same assignee sends nothing. By default, assigning something to *yourself* also sends nothing — there's a per-route **Notify on self-assign** option if your team wants the audit trail anyway.
 
@@ -635,6 +646,28 @@ An internal webhook route on *Talon flags something in the stack*, no template. 
 ```
 
 Shuffle routes are customer routes only, so this trigger never reaches Shuffle; if it ever did, the JSON line would carry `ops_finding` the same way.
+
+### The `automation` block
+
+A Talon automation notification carries the change as data. On a webhook route with no template, the structured payload has an `automation` object and `"ai_report": null`, always (there is no alert or report, so **Include full AI report** adds nothing, and a template's `{{report}}` is `null`). The payload's own keys keep their v1 names: `alert_id` holds the **policy's version** after a demotion and the **newest decision's id** behind an "earned", `alert_name` is `null`, and `report_url` is the link to the customer's AI Automation section. Templates get the same block as `{{ context.automation }}`.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `automation.customer_code` | string | The customer |
+| `automation.level` | integer | The automation level: 2, 3 or 4 |
+| `automation.state` | string | `earned` or `demoted` |
+| `automation.code` | string or null | Why it was demoted: `SHOULD_NOT_HAVE_RUN`, `AGREEMENT_FELL` or `MODEL_CHANGED`; `null` when earned |
+| `automation.reason` | string | The reason in words |
+| `automation.target_mode` | string | The mode an admin chose for the level (`auto`) |
+| `automation.effective_mode` | string | The mode CoPilot enforces now (`propose`) |
+| `automation.agreed` | integer | Decisions that agreed with Talon, in the last 90 days, on the current model |
+| `automation.decided` | integer | Decisions counted (some reasons, such as a duplicate or an unreachable host, count neither way) |
+| `automation.lower_bound` | number | The agreement's one-sided 95% Wilson lower bound; a level is earned at or above its floor |
+| `automation.upper_bound` | number | The upper bound; under the floor, from 5 decisions, a level on *Auto* is demoted |
+| `automation.floor` | number | The level's floor: 0.8, 0.85 or 0.9 |
+| `automation.model` | string or null | The investigation model the decisions count for; `null` before Talon named one |
+| `automation.policy_version` | integer | The customer's policy version after the change |
+| `automation.settings_url` | string or null | Link to the customer's AI Automation section. `null` when `COPILOT_URL` isn't set. |
 
 ### Stability
 

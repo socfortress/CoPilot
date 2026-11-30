@@ -655,6 +655,10 @@ const INTERNAL_TRIGGER_OPTIONS = [
 	// Talon's ops jobs (talon-analyst D96): once each time a finding is news. Internal only: a
 	// customer never hears about them, so the customer list never offers it.
 	{ label: "Talon flags something in the stack", value: "talon_ops_finding" },
+	// Talon automation's agreement gate (talon-analyst AP-2b, D104): a customer's level 2-4 earned auto,
+	// or CoPilot moved it back to propose. Internal only, like the ops findings.
+	{ label: "Talon automation earns auto for a level", value: "talon_automation_earned" },
+	{ label: "Talon automation is demoted to propose", value: "talon_automation_demoted" },
 	REVIEW_TRIGGER_OPTION
 ]
 

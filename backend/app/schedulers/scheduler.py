@@ -75,6 +75,9 @@ from app.schedulers.services.invoke_snapshot_and_restore import (
 from app.schedulers.services.invoke_talon_action_outcomes import (
     invoke_talon_action_outcomes,
 )
+from app.schedulers.services.invoke_talon_automation_gate_sweep import (
+    invoke_talon_automation_gate_sweep,
+)
 from app.schedulers.services.invoke_talon_ops_notifications import (
     invoke_talon_ops_notifications,
 )
@@ -257,6 +260,15 @@ async def initialize_job_metadata():
                 "time_interval": 3,
                 "function": invoke_talon_ops_notifications,
                 "description": "Sends Talon's new ops findings (quiet endpoints, silent log sources) to internal notification routes, once each time a finding becomes news.",
+            },
+            {
+                "job_id": "invoke_talon_automation_gate_sweep",
+                # Every 15 minutes (talon-analyst AP-2b, D104): judgments demote and notify at once; this
+                # catches what time changes (evidence ageing out, an "earned" found without a judgment).
+                # Does nothing while the "Talon v2" setting is off; each customer under its row's lock.
+                "time_interval": 15,
+                "function": invoke_talon_automation_gate_sweep,
+                "description": "Reviews Talon automation levels 2-4 against people's judgments: demotes what no longer holds and announces levels that earned auto.",
             },
             {
                 "job_id": "invoke_cloud_assessment",
@@ -490,6 +502,7 @@ def get_function_by_name(function_name: str):
         "invoke_palace_lesson_sweeper": invoke_palace_lesson_sweeper,
         "invoke_talon_action_outcomes": invoke_talon_action_outcomes,
         "invoke_talon_ops_notifications": invoke_talon_ops_notifications,
+        "invoke_talon_automation_gate_sweep": invoke_talon_automation_gate_sweep,
         "invoke_cloud_assessment": invoke_cloud_assessment,
         "refresh_wazuh_rules_cache": refresh_wazuh_rules_cache,
         "refresh_catalog_caches": refresh_catalog_caches,

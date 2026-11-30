@@ -1031,12 +1031,17 @@ async def judge(
     )
     await session.flush()
     model = await gate.current_model(session)
-    demoted = policy is not None and level in GATED_LEVELS and await gate.evaluate(session, policy, level, model, now)
+    # Demotion and the "earned" mark, with their notifications, in this transaction; delivered after it.
+    news = await gate.review_level(session, policy, level, model, now) if policy is not None and level in GATED_LEVELS else []
     await session.commit()
+    gate.deliver(news)
+    demoted = any(item.demoted for item in news)
     level_gate = await gate.level_gate(session, policy, customer, level, model) if level in GATED_LEVELS else None
     return TalonAutomationJudgmentResponse(
         success=True,
-        message="Judgment saved" + (f"; level {level} was demoted to propose" if demoted else ""),
+        message="Judgment saved"
+        + (f"; level {level} was demoted to propose" if demoted else "")
+        + (f"; level {level} has earned auto" if any(not item.demoted for item in news) else ""),
         start=_start_item(start),
         level_gate=level_gate,
     )
