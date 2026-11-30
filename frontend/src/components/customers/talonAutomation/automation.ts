@@ -40,6 +40,17 @@ export const MODE_TEXT: Record<TalonAutomationMode, { label: string; detail: str
 }
 
 /**
+ * The line under a level's modes. Auto at levels 2–4 is the admin's target under the agreement gate
+ * (talon-analyst AP-2b, D104): it runs only once earned, or turned on without evidence.
+ */
+export function modeDetail(level: TalonAutomationLevel, mode: TalonAutomationMode): string {
+	if (mode === "auto" && level !== 1) {
+		return "Auto is earned at this level: CoPilot runs it as propose until people's decisions on its actions agree with Talon often enough and an admin turns it on (or turns it on without evidence), and moves it back to propose by itself when the evidence stops holding."
+	}
+	return MODE_TEXT[mode].detail
+}
+
+/**
  * Readable labels for the caps CoPilot reports. The names, defaults and values always come from the
  * response (`cap_defaults`, `effective_caps`, `caps`); a name not listed here shows as itself.
  */

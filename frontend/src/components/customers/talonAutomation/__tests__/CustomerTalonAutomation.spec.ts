@@ -13,12 +13,15 @@ import CustomerTalonAutomation from "../CustomerTalonAutomation.vue"
 
 const getPolicy = vi.fn()
 const putPolicy = vi.fn()
+// The Decisions card's list (AP-2b): empty here; `CustomerTalonAutomation-gate.spec.ts` covers it.
+const listStarts = vi.fn()
 
 vi.mock("@/api", () => ({
 	default: {
 		talonAutomation: {
 			getPolicy: (...a: unknown[]) => getPolicy(...a),
-			putPolicy: (...a: unknown[]) => putPolicy(...a)
+			putPolicy: (...a: unknown[]) => putPolicy(...a),
+			listStarts: (...a: unknown[]) => listStarts(...a)
 		}
 	}
 }))
@@ -101,6 +104,16 @@ describe("customer AI Automation tab", () => {
 	beforeEach(() => {
 		setActivePinia(createPinia())
 		getPolicy.mockReset().mockResolvedValue({ data: policy() })
+		listStarts.mockReset().mockResolvedValue({
+			data: {
+				success: true,
+				message: "",
+				customer_code: "ACME",
+				starts: [],
+				can_judge: true,
+				next_before_id: null
+			}
+		})
 		putPolicy
 			.mockReset()
 			.mockImplementation((_code: string, body: Record<string, unknown>) =>
@@ -120,7 +133,7 @@ describe("customer AI Automation tab", () => {
 		expect(checked(wrapper, 1)).toEqual(["auto"])
 		expect(checked(wrapper, 3)).toEqual(["off"])
 		expect(wrapper.get('[data-testid="automation-help"]').text()).toMatch(/suggest\s+shadow\s+first/)
-		expect(wrapper.find('[data-testid="automation-would-have-run"]').exists()).toBe(true)
+		expect(wrapper.find('[data-testid="automation-decisions"]').exists()).toBe(true)
 		// Propose isn't built yet (AP-5): tagged at every level.
 		for (const level of [1, 2, 3, 4]) {
 			expect(wrapper.get(`[data-testid="automation-level-${level}-propose-unavailable"]`).text()).toBe(

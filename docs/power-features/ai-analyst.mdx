@@ -174,6 +174,10 @@ Separately from chat, a customer can allow Talon's **automatic investigations** 
 
 Each level has a mode: **Off**, **Shadow** (records what it would have run, runs nothing) or **Auto**. A **Propose** mode is planned. Raising level 3 or 4 asks the admin to acknowledge the risk first.
 
+**At levels 2–4, auto is earned.** Choosing **Auto** there sets the level's target: CoPilot runs it as propose until the customer's own people's decisions on that level's actions agree with Talon often enough, and then an admin turns it on with **Turn on auto**. "Often enough" is the agreement's one-sided 95% lower bound, over the last 90 days and the current investigation model, reaching 0.80 at level 2, 0.85 at level 3 and 0.90 at level 4. An admin can also turn a level on without evidence, after acknowledging that there is none; it then shows as turned on without evidence. CoPilot moves a level back to propose by itself when agreement falls under the floor (from 5 decisions), when runs are marked "should not have run" (once at level 4, twice within 30 days at levels 2 and 3), or when the investigation model changes, and only an admin turns it on again. Each level's **Agreement gate** on the AI Automation section shows its state, the numbers and what earning it still needs.
+
+**Deciding.** An admin, or a responder assigned to the customer, says whether each automated start was **Appropriate** or **Should not have run**, and whether each dry run **Would run** or **Would not run**, with a reason for a disagreement (a duplicate, an unreachable host or something already collected counts neither way). They decide on the alert's **AI Analyst → Automated actions** tab, or in the AI Automation section's **Decisions** list; analysts can read both. Only these decisions count: an alert's verdict never does.
+
 The guardrails hold at every level:
 
 - only for alerts CoPilot's alert pipeline or an analyst sent, never for Customer Portal requests or replays, and only for customers in live write-back;
@@ -227,7 +231,7 @@ On **Customers → *customer***:
 | Tab | What it sets |
 |---|---|
 | **AI Triggers** | Whether new alerts are sent to Talon automatically |
-| **AI Automation** | The customer's automation levels (admins, Talon v2 on) |
+| **AI Automation** | The customer's automation levels, each level 2–4's agreement gate and the decisions on automated actions (admins, Talon v2 on) |
 | **AI Report** | What the customer's portal users see and may request (below) |
 
 ### Customer Portal
