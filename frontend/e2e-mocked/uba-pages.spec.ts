@@ -100,4 +100,60 @@ test.describe("UBA alert and entity pages", () => {
 		await expect(page).toHaveURL(new RegExp(`/uba/${CUSTOMER}/entities/${UBA_ENTITY_KEY}$`))
 		await expect(page.getByTestId("uba-detail-hero").getByTestId("uba-drawer-title")).toHaveText(UBA_ENTITY_NAME)
 	})
+
+	test("shows the same opening score and source evidence on the incident and UBA alert", async ({ page }) => {
+		const detail = `**/api/uba/${CUSTOMER}/alerts/${UBA_ALERT_ID}`
+		const rule = "process.first_seen_on_host"
+		const score = {
+			prior_risk: 221.58,
+			added_points: 20,
+			opening_risk: 241.58,
+			trigger_rule_id: "wazuh:23505",
+			top_contributors: [{ rule_id: rule, points: 75, evidence: ["source-1", "source-2"] }]
+		}
+		await page.route(detail, async route => {
+			await route.fulfill({
+				json: {
+					...UBA_ALERT,
+					alert: { ...UBA_ALERT.alert, risk: score.opening_risk, opening_score: score }
+				}
+			})
+		})
+		await page.route(`${detail}/evidence?*`, async route => {
+			await route.fulfill({
+				json: {
+					alert_id: UBA_ALERT_ID,
+					rule_id: rule,
+					events: [
+						{
+							gl2_message_id: "source-1",
+							index: "wazuh-demo",
+							timestamp: "2026-11-13T14:00:00Z",
+							source: { gl2_message_id: "source-1", message: "Process started" }
+						}
+					],
+					missing: ["source-2"],
+					note: null
+				}
+			})
+		})
+
+		async function checkOpening() {
+			const panel = page.getByTestId("uba-opening-score")
+			await expect(panel.locator("dd")).toHaveText(["221.58", "20", "241.58"])
+			await expect(panel.getByText(rule)).toBeVisible()
+			const evidenceRequest = page.waitForRequest(request =>
+				new URL(request.url()).pathname.endsWith("/evidence")
+			)
+			await panel.getByRole("button", { name: "Show events (2)" }).click()
+			expect(new URL((await evidenceRequest).url()).searchParams.get("rule_id")).toBe(rule)
+			await expect(panel.getByText(/wazuh-demo/)).toBeVisible()
+			await expect(panel.getByText("source-2")).toBeVisible()
+		}
+		await page.goto(`/incident-management/alerts/${ALERT_ID}`)
+		await checkOpening()
+		await page.getByTestId("alert-uba-alert-link").click()
+		await expect(page).toHaveURL(new RegExp(`/uba/${CUSTOMER}/alerts/${UBA_ALERT_ID}$`))
+		await checkOpening()
+	})
 })
