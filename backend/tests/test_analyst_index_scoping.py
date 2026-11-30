@@ -724,7 +724,7 @@ def test_a_rule_search_wraps_the_rules_query_in_the_scope():
     with patch.object(service.rules_cache, "ensure_loaded", AsyncMock()), patch.object(
         service.rules_cache,
         "get_rule_by_id",
-        lambda rule_id: rule,
+        lambda rule_id, owners=None: rule,
     ), patch.object(
         service,
         "_validate_parameters",
@@ -734,7 +734,9 @@ def test_a_rule_search_wraps_the_rules_query_in_the_scope():
         "create_wazuh_indexer_client_async",
         AsyncMock(return_value=_AsyncClient(fake)),
     ):
-        result = asyncio.run(service.execute_rule_search(ExecuteSearchRequest(rule_id="r", index_pattern="*", parameters={}), scope=scope))
+        result = asyncio.run(
+            service.execute_rule_search(ExecuteSearchRequest(rule_id="r", index_pattern="*", parameters={}), scope=scope, owners=None),
+        )
     assert fake.searches[0]["body"]["query"] == {"bool": {"must": [rule_query], "filter": [scope]}}
     assert [hit.id for hit in result.hits] == ["acme"]
 

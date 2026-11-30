@@ -6,6 +6,7 @@ import re
 from datetime import datetime
 from datetime import timedelta
 from typing import Any
+from typing import Collection
 from typing import Optional
 
 import httpx
@@ -199,6 +200,25 @@ def category_from_path(file_path: str) -> str:
     if len(parts) >= 3 and parts[0] == DETECTIONS_ROOT:
         return parts[1]
     return UNCATEGORIZED
+
+
+# =============================================================================
+# Who sees which rule
+# =============================================================================
+#
+# The cache holds the shared catalog's rules and every customer's custom rules (each customer's
+# own repo, see custom_repos), in one place. A caller reads the catalog and the custom rules of
+# the customers it may see, nothing else: a custom rule of another customer is treated as if it
+# did not exist, in lists, counts, look-ups and everything built from them. `owners` is
+# `scoped_customer_codes`' answer: None for every customer's (an admin), else the customer codes.
+
+
+def rule_visible(rule: dict, owners: Optional[Collection[str]]) -> bool:
+    """Whether a caller who sees ``owners``' customers may see this rule (see above)."""
+    if owners is None or (rule.get("_provenance") or "catalog") != "custom":
+        return True
+    # A custom rule with no owner belongs to nobody the caller can be shown.
+    return rule.get("_owner_customer_code") in owners
 
 
 # =============================================================================
@@ -495,39 +515,44 @@ class RulesCache(BackgroundRefreshMixin):
         """Normalize rule name for lookup."""
         return name.lower().strip().replace(" ", "_").replace("-", "_")
 
-    def get_all_rules(self) -> list[dict]:
-        """Get all cached rules."""
-        return list(self._rules.values())
+    def get_all_rules(self, owners: Optional[Collection[str]] = None) -> list[dict]:
+        """Get the cached rules ``owners``' caller may see (every rule with None, see ``rule_visible``)."""
+        return [rule for rule in self._rules.values() if rule_visible(rule, owners)]
 
-    def get_rule_by_id(self, rule_id: str) -> Optional[dict]:
-        """Get a rule by its ID."""
-        return self._rules.get(rule_id)
+    def get_rule_by_id(self, rule_id: str, owners: Optional[Collection[str]] = None) -> Optional[dict]:
+        """Get a rule by its ID; another customer's custom rule reads as missing."""
+        rule = self._rules.get(rule_id)
+        return rule if rule is not None and rule_visible(rule, owners) else None
 
-    def get_rule_by_name(self, name: str) -> Optional[dict]:
-        """Get a rule by its name (fuzzy match)."""
+    def get_rule_by_name(self, name: str, owners: Optional[Collection[str]] = None) -> Optional[dict]:
+        """Get a rule by its name (fuzzy match), among the rules ``owners``' caller may see."""
         normalized = self._normalize_name(name)
 
         # Exact match
         if normalized in self._rules_by_name:
-            rule_id = self._rules_by_name[normalized]
-            return self._rules.get(rule_id)
+            rule = self._rules.get(self._rules_by_name[normalized])
+            if rule is not None and rule_visible(rule, owners):
+                return rule
 
         # Partial match
         for stored_name, rule_id in self._rules_by_name.items():
             if normalized in stored_name or stored_name in normalized:
-                return self._rules.get(rule_id)
+                rule = self._rules.get(rule_id)
+                if rule is not None and rule_visible(rule, owners):
+                    return rule
 
         return None
 
-    def get_categories(self) -> list[dict]:
+    def get_categories(self, owners: Optional[Collection[str]] = None) -> list[dict]:
         """
         List the detections/ folders present in the cache, with counts.
 
         Drives the Data Source filter — derived from the loaded rules rather than
         a hardcoded enum, so a folder added upstream shows up after a refresh.
+        Only the rules ``owners``' caller may see are counted.
         """
         counts: dict[str, int] = {}
-        for rule in self._rules.values():
+        for rule in self.get_all_rules(owners):
             folder = rule.get("_category") or UNCATEGORIZED
             counts[folder] = counts.get(folder, 0) + 1
 
@@ -559,12 +584,13 @@ class RulesCache(BackgroundRefreshMixin):
         search: Optional[str] = None,
         has_graylog: Optional[bool] = None,
         provenance: Optional[str] = None,
+        owners: Optional[Collection[str]] = None,
     ) -> list[dict]:
-        """Filter rules based on criteria."""
+        """Filter the rules ``owners``' caller may see based on criteria."""
         results = []
         category_key = category.lower() if category else None
 
-        for rule in self._rules.values():
+        for rule in self.get_all_rules(owners):
             # Platform filter
             if platform != PlatformFilter.ALL:
                 rule_platform = rule.get("_platform", "unknown")
@@ -619,10 +645,11 @@ class RulesCache(BackgroundRefreshMixin):
 
         return results
 
-    def get_stats(self) -> dict:
-        """Get statistics about cached rules."""
+    def get_stats(self, owners: Optional[Collection[str]] = None) -> dict:
+        """Get statistics about the cached rules ``owners``' caller may see."""
+        visible = self.get_all_rules(owners)
         stats = {
-            "total_rules": len(self._rules),
+            "total_rules": len(visible),
             "by_platform": {},
             "by_category": {},
             "by_status": {},
@@ -631,7 +658,7 @@ class RulesCache(BackgroundRefreshMixin):
             "rules_with_graylog": 0,
         }
 
-        for rule in self._rules.values():
+        for rule in visible:
             # By platform
             platform = rule.get("_platform", "unknown")
             stats["by_platform"][platform] = stats["by_platform"].get(platform, 0) + 1
@@ -922,7 +949,7 @@ rules_cache = RulesCache()
 # =============================================================================
 
 
-async def get_categories_list() -> list[dict]:
+async def get_categories_list(*, owners: Optional[Collection[str]]) -> list[dict]:
     """
     List the available detection categories (detections/ folders) with counts.
 
@@ -930,7 +957,7 @@ async def get_categories_list() -> list[dict]:
         List of {value, label, group, count} dicts, group-ordered.
     """
     await rules_cache.ensure_loaded()
-    return rules_cache.get_categories()
+    return rules_cache.get_categories(owners)
 
 
 async def get_rules_list(
@@ -944,6 +971,8 @@ async def get_rules_list(
     provenance: Optional[str] = None,
     skip: int = 0,
     limit: int = 100,
+    *,
+    owners: Optional[Collection[str]],
 ) -> dict:
     """
     Get filtered list of detection rules.
@@ -958,6 +987,7 @@ async def get_rules_list(
         has_graylog: Filter for rules with Graylog queries
         skip: Number of rules to skip
         limit: Maximum rules to return
+        owners: The customers whose custom rules the caller may see (None: every customer's)
 
     Returns:
         Dictionary with total, filtered count, platform, category, and rules list
@@ -970,7 +1000,7 @@ async def get_rules_list(
     await rules_cache.ensure_loaded()
 
     if category is not None:
-        known = {c["value"].lower() for c in rules_cache.get_categories()}
+        known = {c["value"].lower() for c in rules_cache.get_categories(owners)}
         if category.lower() not in known:
             raise ValueError(
                 f"Unknown category '{category}'. See GET /copilot_searches/categories for the available folders.",
@@ -986,6 +1016,7 @@ async def get_rules_list(
         search=search,
         has_graylog=has_graylog,
         provenance=provenance,
+        owners=owners,
     )
 
     # Sort by name
@@ -999,7 +1030,7 @@ async def get_rules_list(
     summaries = [rule_to_summary(rule) for rule in paginated]
 
     return {
-        "total": rules_cache.rules_count,
+        "total": len(rules_cache.get_all_rules(owners)),
         "filtered": total_filtered,
         "platform": platform.value,
         "category": category,
@@ -1007,7 +1038,7 @@ async def get_rules_list(
     }
 
 
-async def get_rule_by_id(rule_id: str) -> Optional[RuleDetail]:
+async def get_rule_by_id(rule_id: str, *, owners: Optional[Collection[str]]) -> Optional[RuleDetail]:
     """
     Get full details of a rule by its ID.
 
@@ -1019,7 +1050,7 @@ async def get_rule_by_id(rule_id: str) -> Optional[RuleDetail]:
     """
     await rules_cache.ensure_loaded()
 
-    rule = rules_cache.get_rule_by_id(rule_id)
+    rule = rules_cache.get_rule_by_id(rule_id, owners)
 
     if rule is None:
         return None
@@ -1027,7 +1058,7 @@ async def get_rule_by_id(rule_id: str) -> Optional[RuleDetail]:
     return rule_to_detail(rule)
 
 
-async def get_rules_by_ids(ids: list[str]) -> tuple[list[RuleSummary], list[str]]:
+async def get_rules_by_ids(ids: list[str], *, owners: Optional[Collection[str]]) -> tuple[list[RuleSummary], list[str]]:
     """
     Fetch many rule summaries by ID in one shot.
 
@@ -1038,7 +1069,7 @@ async def get_rules_by_ids(ids: list[str]) -> tuple[list[RuleSummary], list[str]
     found: list[RuleSummary] = []
     missing: list[str] = []
     for rule_id in ids:
-        rule = rules_cache.get_rule_by_id(rule_id)
+        rule = rules_cache.get_rule_by_id(rule_id, owners)
         if rule is None:
             missing.append(rule_id)
         else:
@@ -1046,7 +1077,7 @@ async def get_rules_by_ids(ids: list[str]) -> tuple[list[RuleSummary], list[str]
     return found, missing
 
 
-async def get_rule_by_name(rule_name: str) -> Optional[RuleDetail]:
+async def get_rule_by_name(rule_name: str, *, owners: Optional[Collection[str]]) -> Optional[RuleDetail]:
     """
     Get full details of a rule by its name (fuzzy match).
 
@@ -1058,7 +1089,7 @@ async def get_rule_by_name(rule_name: str) -> Optional[RuleDetail]:
     """
     await rules_cache.ensure_loaded()
 
-    rule = rules_cache.get_rule_by_name(rule_name)
+    rule = rules_cache.get_rule_by_name(rule_name, owners)
 
     if rule is None:
         return None
@@ -1066,7 +1097,7 @@ async def get_rule_by_name(rule_name: str) -> Optional[RuleDetail]:
     return rule_to_detail(rule)
 
 
-async def get_rules_stats() -> dict:
+async def get_rules_stats(*, owners: Optional[Collection[str]]) -> dict:
     """
     Get statistics about loaded detection rules.
 
@@ -1075,7 +1106,7 @@ async def get_rules_stats() -> dict:
     """
     await rules_cache.ensure_loaded()
 
-    stats = rules_cache.get_stats()
+    stats = rules_cache.get_stats(owners)
 
     return {
         "total_rules": stats["total_rules"],
@@ -1219,6 +1250,8 @@ def _validate_parameters(
 async def execute_rule_search(
     request: ExecuteSearchRequest,
     scope: Optional[dict] = None,
+    *,
+    owners: Optional[Collection[str]],
 ) -> ExecuteSearchResponse:
     """
     Execute a search against the Wazuh indexer using a rule definition.
@@ -1235,7 +1268,7 @@ async def execute_rule_search(
     await rules_cache.ensure_loaded()
 
     # Get the rule
-    rule = rules_cache.get_rule_by_id(request.rule_id)
+    rule = rules_cache.get_rule_by_id(request.rule_id, owners)
     if rule is None:
         raise ValueError(f"Rule with ID '{request.rule_id}' not found")
 
@@ -1343,6 +1376,8 @@ async def execute_rule_search(
 
 async def generate_graylog_query(
     request: ExecuteGraylogQueryRequest,
+    *,
+    owners: Optional[Collection[str]],
 ) -> GraylogQueryResponse:
     """
     Generate a Graylog query string from a rule with parameter substitution.
@@ -1359,7 +1394,7 @@ async def generate_graylog_query(
     await rules_cache.ensure_loaded()
 
     # Get the rule
-    rule = rules_cache.get_rule_by_id(request.rule_id)
+    rule = rules_cache.get_rule_by_id(request.rule_id, owners)
     if rule is None:
         raise ValueError(f"Rule with ID '{request.rule_id}' not found")
 
@@ -1401,6 +1436,8 @@ async def generate_graylog_query(
 
 async def provision_graylog_alert_from_rule(
     request: ProvisionGraylogAlertRequest,
+    *,
+    owners: Optional[Collection[str]],
 ) -> ProvisionGraylogAlertResponse:
     """
     Provision a Graylog event definition from a CoPilot Search rule.
@@ -1420,7 +1457,7 @@ async def provision_graylog_alert_from_rule(
     await rules_cache.ensure_loaded()
 
     # Get the rule
-    rule = rules_cache.get_rule_by_id(request.rule_id)
+    rule = rules_cache.get_rule_by_id(request.rule_id, owners)
     if rule is None:
         raise ValueError(f"Rule with ID '{request.rule_id}' not found")
 

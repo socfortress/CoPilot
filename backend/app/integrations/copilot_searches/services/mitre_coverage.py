@@ -2,6 +2,7 @@ import asyncio
 import os
 from datetime import datetime
 from datetime import timedelta
+from typing import Collection
 from typing import Optional
 
 import httpx
@@ -199,8 +200,13 @@ async def get_coverage(
     status: Optional[RuleStatus] = None,
     has_graylog: Optional[bool] = None,
     search: Optional[str] = None,
+    *,
+    owners: Optional[Collection[str]],
 ) -> dict:
     """Build the MITRE coverage map by cross-referencing rules against the matrix.
+
+    Only the rules the caller may see count (``owners``, see ``rule_visible``): another
+    customer's custom rules neither cover a technique nor appear in ``rules_index``.
 
     Optional filters narrow the rules considered
     (platform/category/severity/status/has_graylog/search) so the matrix can show
@@ -218,7 +224,7 @@ async def get_coverage(
     coverage: dict[str, dict] = {}
     rules_index: dict[str, dict] = {}
 
-    for rule in rules_cache.get_all_rules():
+    for rule in rules_cache.get_all_rules(owners):
         rule_id = rule.get("id", "")
         if not rule_id:
             continue

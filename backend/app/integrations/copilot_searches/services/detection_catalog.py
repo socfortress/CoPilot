@@ -23,6 +23,7 @@ Architecture notes:
 
 from collections import defaultdict
 from typing import Any
+from typing import Collection
 from typing import Dict
 from typing import List
 from typing import Optional
@@ -119,9 +120,10 @@ def _newest(a: Optional[str], b: Optional[str]) -> Optional[str]:
 # ---------------------------------------------------------------------------
 
 
-async def list_stories() -> List[Dict[str, Any]]:
+async def list_stories(*, owners: Optional[Collection[str]]) -> List[Dict[str, Any]]:
     """
-    Aggregate all rules into the set of unique analytic stories, with the
+    Aggregate the rules the caller may see (``owners``, see ``rule_visible``: the
+    catalog's and its customers' custom rules) into the set of unique analytic stories, with the
     per-story summary fields needed to render the index table:
 
         name | data_sources | tactics | products | date | detection_count
@@ -147,7 +149,7 @@ async def list_stories() -> List[Dict[str, Any]]:
         },
     )
 
-    for rule in rules_cache.get_all_rules():
+    for rule in rules_cache.get_all_rules(owners):
         story_names = _rule_stories(rule)
         if not story_names:
             continue
@@ -183,7 +185,7 @@ async def list_stories() -> List[Dict[str, Any]]:
 # ---------------------------------------------------------------------------
 
 
-async def get_story_detail(story_name: str) -> Optional[Dict[str, Any]]:
+async def get_story_detail(story_name: str, *, owners: Optional[Collection[str]]) -> Optional[Dict[str, Any]]:
     """
     Build the detail payload for one analytic story:
 
@@ -193,13 +195,13 @@ async def get_story_detail(story_name: str) -> Optional[Dict[str, Any]]:
         - data sources (deduplicated)
         - references (deduplicated)
 
-    Returns ``None`` if no rule in the cache carries this story tag.
+    Returns ``None`` if no rule the caller may see (``owners``) carries this story tag.
     """
     await rules_cache.ensure_fresh_nonblocking()
     await mitre_matrix.ensure_fresh_nonblocking()
 
     target = story_name.strip()
-    members: List[Dict[str, Any]] = [rule for rule in rules_cache.get_all_rules() if target in _rule_stories(rule)]
+    members: List[Dict[str, Any]] = [rule for rule in rules_cache.get_all_rules(owners) if target in _rule_stories(rule)]
     if not members:
         return None
 
@@ -314,10 +316,10 @@ def catalog_is_loading() -> bool:
     return any(cache.is_loading for cache in (rules_cache, mitre_matrix, wazuh_rules_cache, wazuh_firing_stats_cache))
 
 
-async def get_catalog_stats() -> Dict[str, Any]:
+async def get_catalog_stats(*, owners: Optional[Collection[str]]) -> Dict[str, Any]:
     """
     Lightweight aggregation for the Catalog overview header — how many
-    detections, stories, products, data sources we have indexed right now.
+    detections, stories, products, data sources the caller may see (``owners``).
     Same in-memory walk pattern as ``list_stories``; cheap.
 
     Includes Wazuh-side counts so the header reflects the union of both
@@ -335,7 +337,7 @@ async def get_catalog_stats() -> Dict[str, Any]:
     tactic_names: set[str] = set()
     detection_count = 0
 
-    for rule in rules_cache.get_all_rules():
+    for rule in rules_cache.get_all_rules(owners):
         detection_count += 1
         stories.update(_rule_stories(rule))
         products.update(_rule_products(rule))
@@ -651,13 +653,13 @@ def _gap_entry(
     }
 
 
-def _is_technique_covered(base_tid: str) -> bool:
+def _is_technique_covered(base_tid: str, owners: Optional[Collection[str]]) -> bool:
     """
-    True when any rule in either corpus declares this base technique (or a
-    sub-technique of it). Short-circuits on the first hit — no need to build
+    True when any rule the caller may see (``owners``), in either corpus, declares this base
+    technique (or a sub-technique of it). Short-circuits on the first hit — no need to build
     the full covered-set just to answer one technique.
     """
-    for rule in rules_cache.get_all_rules():
+    for rule in rules_cache.get_all_rules(owners):
         for tid in _rule_mitre_ids(rule):
             if tid.split(".")[0].strip().upper() == base_tid:
                 return True
@@ -668,10 +670,10 @@ def _is_technique_covered(base_tid: str) -> bool:
     return False
 
 
-async def list_coverage_gaps() -> Dict[str, Any]:
+async def list_coverage_gaps(*, owners: Optional[Collection[str]]) -> Dict[str, Any]:
     """
     Return every MITRE ATT&CK technique that is NOT covered by any rule in
-    the CoPilot Searches corpus OR the Wazuh ruleset.
+    the CoPilot Searches corpus the caller may see (``owners``) OR the Wazuh ruleset.
 
     A technique is "covered" if at least one rule (from either source)
     declares its T-ID or any sub-technique thereof. We normalize to base
@@ -691,7 +693,7 @@ async def list_coverage_gaps() -> Dict[str, Any]:
 
     # Collect the set of covered base-technique IDs across both corpora.
     covered_ids: set[str] = set()
-    for rule in rules_cache.get_all_rules():
+    for rule in rules_cache.get_all_rules(owners):
         for tid in _rule_mitre_ids(rule):
             base = tid.split(".")[0].strip().upper()
             if base:
@@ -731,7 +733,7 @@ async def list_coverage_gaps() -> Dict[str, Any]:
     }
 
 
-async def get_coverage_gap(technique_id: str) -> Dict[str, Any] | None:
+async def get_coverage_gap(technique_id: str, *, owners: Optional[Collection[str]]) -> Dict[str, Any] | None:
     """
     Single-technique lookup. Returns the gap row when the technique is a base
     technique that no rule in either corpus covers, else None (unknown ID,
@@ -748,7 +750,7 @@ async def get_coverage_gap(technique_id: str) -> Dict[str, Any] | None:
     # gap list, so never a gap row of its own).
     if not meta or meta.get("is_subtechnique"):
         return None
-    if _is_technique_covered(tid):
+    if _is_technique_covered(tid, owners):
         return None
 
     tactics_by_short = {t["short_name"]: t["name"] for t in mitre_matrix.tactics}

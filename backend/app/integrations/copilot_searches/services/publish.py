@@ -114,6 +114,10 @@ async def publish_rule(
             and existing.get("_file_path") == target_path
         )
         if not same_file:
+            if existing.get("_provenance") == "custom" and existing.get("_owner_customer_code") != customer_code:
+                # Ids are unique across every repo, but another customer's rule is never described:
+                # not its name, its path or whose it is.
+                return err(f"Rule id {rule_id} is already in use. Give this rule a new UUID.")
             where = (
                 "the shared catalog"
                 if existing.get("_provenance") != "custom"
