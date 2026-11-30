@@ -57,6 +57,9 @@ RESPONDER_ROUTES = frozenset(
         # responder in: who may decide which action is checked by the role in the database.
         ("POST", "/api/talon/actions/{action_id}/approve"),
         ("POST", "/api/talon/actions/{action_id}/deny"),
+        # Judging Talon's automated starts and dry runs (talon-analyst AP-2b, D104). Who may judge is
+        # the role in the database (admin, responder: D47, D76) and the row's customer.
+        ("PUT", "/api/talon/v2/automation/starts/{start_id}/judgment"),
     },
 )
 

@@ -868,13 +868,17 @@ def test_deployed_with_the_switch_off_and_no_row_nothing_starts():
 # ── the migration ─────────────────────────────────────────────────────────────
 
 MIGRATION = Path(__file__).resolve().parents[1] / "alembic" / "versions" / "a7d2e9c4b5f1_add_talon_automation_policy.py"
+AP2B_MIGRATION = MIGRATION.with_name("b104a2e9c7d1_add_talon_automation_gate.py")
 
 
-def _migration(name):
-    spec = importlib.util.spec_from_file_location(name, MIGRATION)
+def _migration(name, path=MIGRATION):
+    spec = importlib.util.spec_from_file_location(name, path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+
+AP2B = _migration("ap2b_migration_columns", AP2B_MIGRATION)
 
 
 def test_the_migration_is_on_ap_2as_head_and_matches_the_models():
@@ -899,8 +903,11 @@ def test_the_migration_upgrades_and_downgrades():
             migration.upgrade()
             inspector = sa.inspect(conn)
             assert {migration.POLICY, migration.STARTS} <= set(inspector.get_table_names())
+            # The models' columns, less those AP-2b's migration adds (tests/test_talon_automation_gate.py).
+            later = {TalonAutomationPolicy: set(AP2B.POLICY_COLUMNS), TalonAutomationStart: set(AP2B.STARTS_COLUMNS)}
             for model in (TalonAutomationPolicy, TalonAutomationStart):
-                assert {c["name"] for c in inspector.get_columns(model.__tablename__)} == set(model.__table__.columns.keys())
+                expected = set(model.__table__.columns.keys()) - later[model]
+                assert {c["name"] for c in inspector.get_columns(model.__tablename__)} == expected
             assert {i["name"] for i in inspector.get_indexes(migration.STARTS)} == set(migration.INDEXES)
             # The existing row reads as off.
             assert conn.execute(sa.text("SELECT automation_enabled FROM talon_connector_settings")).scalar_one() in (0, False)

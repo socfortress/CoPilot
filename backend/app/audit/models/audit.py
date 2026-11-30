@@ -157,6 +157,10 @@ class AuditAction(str, Enum):
     # same transaction as its talon_automation_start row, before the flow starts.
     TALON_AUTOMATION_POLICY_UPDATE = "talon_automation.policy_update"
     TALON_AUTOMATION_START = "talon_automation.start"
+    # A person's judgment of an automated start or dry run (talon-analyst AP-2b, D104): the evidence
+    # levels 2-4 earn auto from. The gate's own changes (a promotion, a demotion, a new investigation
+    # model) are talon_automation.policy_update rows, a demotion's with "agreement gate" as actor.
+    TALON_AUTOMATION_JUDGMENT = "talon_automation.judgment"
     # A Talon memory forgotten from the AI Analyst page's Memory tab: a customer's one-off review
     # lesson or chat `remember` lesson, or one of the caller's own chat memories. Refusals (by
     # CoPilot or by talon-analyst) are recorded as failures.

@@ -6,7 +6,9 @@ fixed texts, never echoing a value: a validation error's answer would carry the 
 ``alert_id`` and ``job_id`` (talon-analyst plan AP-2a): the Talon service account must send
 ``alert_id`` (else a fixed 403), and its start is bound to CoPilot's own record of that alert
 (``services/talon_triggers.py``); ``job_id`` is recorded in the audit event, never trusted. Both are
-optional in the schema, and other callers' starts ignore them.
+optional in the schema, and other callers' starts ignore them. ``model`` (talon-analyst plan AP-2b,
+D104 g): the requesting run's investigation model, optional, recorded on the service account's start
+and dry-run rows (``services/talon_automation_gate.py``).
 """
 from datetime import datetime
 from typing import Any
@@ -54,6 +56,16 @@ class CollectStartBody(BaseModel):
         max_length=64,
         pattern=r"^[A-Za-z0-9._:-]+$",
         description="talon-analyst's job id, recorded in the audit event, never trusted",
+    )
+    model: Optional[str] = Field(
+        None,
+        min_length=1,
+        max_length=80,
+        pattern=r"^[A-Za-z0-9][A-Za-z0-9._:/-]{0,79}$",
+        description=(
+            "The requesting run's investigation model (talon-analyst plan AP-2b, D104 g): recorded on the start's row; a model "
+            "other than the last one seen demotes every automation level 2-4 on auto"
+        ),
     )
 
 
