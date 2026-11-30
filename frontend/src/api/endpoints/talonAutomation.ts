@@ -18,6 +18,17 @@ import { HttpClient } from "../http-client"
  * Both are admin only (token scope and database role), refuse the Talon service account, and answer
  * whatever the "Talon v2" setting says (the policy is set before the start route is turned on).
  * A refusal's text is read by `talonFailure` (`detail` or `message`).
+ *
+ * The agreement gate for levels 2–4 (plan AP-2b, SPEC D104): `auto` there is earned from the
+ * customer's people's decisions on the level's actions, or turned on by an admin who acknowledges
+ * there is no evidence yet; CoPilot demotes it to `propose` by itself.
+ * - The policy's `level_N_mode` at levels 2–4 is the admin's choice; `level_gates[].effective_mode`
+ *   is what CoPilot enforces, with the state and the numbers.
+ * - `POST /talon/v2/automation/{customer_code}/promote`: turn auto on for a level whose choice is
+ *   auto (admin only, like the policy).
+ * - `GET /talon/v2/automation/{customer_code}/starts`: the automated starts and dry runs to judge
+ *   (admin, analyst or responder; behind "Talon v2"). `PUT /talon/v2/automation/starts/{id}/judgment`:
+ *   a decision (an admin, or a responder assigned to the customer; behind "Talon v2").
  */
 
 /** A level's mode. `shadow` records what would have run and runs nothing; only `auto` executes. */
@@ -48,6 +59,59 @@ export function isVersionConflict(failure: { status: number | null; detail: stri
 
 export type TalonAutomationFileOs = "windows" | "linux"
 
+/** The levels under the agreement gate (talon-analyst AP-2b, D104): `auto` there is earned. */
+export type TalonAutomationGatedLevel = 2 | 3 | 4
+
+export const GATED_LEVELS: readonly TalonAutomationGatedLevel[] = [2, 3, 4]
+
+export function isGatedLevel(level: number): level is TalonAutomationGatedLevel {
+	return (GATED_LEVELS as readonly number[]).includes(level)
+}
+
+/**
+ * A gated level's state (CoPilot's `GateState`): `not_auto` (the admin's choice isn't auto),
+ * `unearned` (auto chosen, running as propose, not enough agreement yet), `earned` (auto chosen,
+ * running as propose, agreement enough: an admin may turn auto on), `auto` (on auto, earned),
+ * `override` (on auto, turned on without evidence), `demoted` (CoPilot lowered it to propose).
+ */
+export type TalonAutomationGateState = "not_auto" | "unearned" | "earned" | "auto" | "override" | "demoted"
+
+/** Why CoPilot demoted a level (`demoted_code`). */
+export type TalonAutomationDemotionCode = "AGREEMENT_FELL" | "SHOULD_NOT_HAVE_RUN" | "MODEL_CHANGED"
+
+/** One gated level as the policy answers it (`TalonAutomationLevelGate`). */
+export interface TalonAutomationLevelGate {
+	level: number
+	/** The admin's choice: the policy's `level_N_mode`. */
+	target_mode: TalonAutomationMode
+	/** What CoPilot enforces, and talon-analyst reads. */
+	effective_mode: TalonAutomationMode
+	state: TalonAutomationGateState
+	/** The lower bound the agreement must reach: 0.8, 0.85 or 0.9. */
+	floor: number
+	/** Decisions that agreed with Talon, in the last 90 days, on the current investigation model. */
+	agreed: number
+	/** Decisions that count (some reasons count neither way). */
+	decided: number
+	/** The agreement's one-sided 95% Wilson lower bound (0 with no decisions), 4 decimals. */
+	lower_bound: number
+	/** Its upper bound (1 with no decisions), 4 decimals. */
+	upper_bound: number
+	earned: boolean
+	/** Further agreeing decisions, with none against, that would earn it: 0 when earned, null past 1000. */
+	agreements_needed: number | null
+	/** "Should not have run" marks on the level's automated starts in the last 30 days. */
+	should_not_have_run_marks: number
+	/** How many marks demote the level from auto (1 at level 4, 2 at levels 2–3). */
+	marks_to_demote: number
+	override_by_username: string | null
+	/** Naive UTC, like every CoPilot datetime here (`parseUtc`). */
+	override_at: string | null
+	demoted_at: string | null
+	demoted_code: TalonAutomationDemotionCode | string | null
+	demoted_reason: string | null
+}
+
 /** `GET`/`PUT /talon/v2/automation/{customer_code}`'s answer (`TalonAutomationPolicyResponse`). */
 export interface TalonAutomationPolicy extends FlaskBaseResponse, TalonAutomationModes {
 	customer_code: string
@@ -55,6 +119,17 @@ export interface TalonAutomationPolicy extends FlaskBaseResponse, TalonAutomatio
 	exists: boolean
 	/** The global switch, as now. */
 	automation_enabled: boolean
+	/**
+	 * Levels 2–4 under the agreement gate (AP-2b). Since then the policy's `level_N_mode` at those
+	 * levels is the admin's choice, and each entry's `effective_mode` what CoPilot enforces. Absent
+	 * from a CoPilot before AP-2b.
+	 */
+	level_gates?: TalonAutomationLevelGate[]
+	/** The investigation model the evidence counts on (the last one Talon named); null before any. */
+	automation_model?: string | null
+	automation_model_since?: string | null
+	/** The text an admin acknowledges to turn auto on for a level 2–4 that isn't earned. */
+	no_evidence_acknowledgement_text?: string
 	/** Level 2's catalogue artifacts, stored for later. Not edited here; sent back unchanged. */
 	level_2_artifacts: string[] | null
 	/** Level 2's file allow globs per OS, stored for later. Not edited here; sent back unchanged. */
@@ -99,6 +174,108 @@ export interface TalonAutomationSettings extends FlaskBaseResponse {
 	automation_enabled: boolean
 	updated_by_user_id: number | null
 	updated_at: string | null
+}
+
+/** `POST /talon/v2/automation/{customer_code}/promote`'s body (`TalonAutomationPromote`, strict). */
+export interface TalonAutomationPromote {
+	level: TalonAutomationGatedLevel
+	/** True to turn auto on although the level isn't earned: recorded with the admin as an override. */
+	acknowledge_no_evidence: boolean
+	/** The version read (another version is a 409, `VERSION_CHANGED_TEXT`). */
+	expected_version: number
+}
+
+export type TalonAutomationJudgment = "agree" | "disagree"
+
+/** Why a person disagreed: CoPilot's closed list (`JudgmentReason`). */
+export type TalonAutomationJudgmentReason =
+	| "NOT_NEEDED"
+	| "WRONG_TARGET"
+	| "TOO_INTRUSIVE"
+	| "UNSAFE"
+	| "OTHER"
+	| "DUPLICATE"
+	| "HOST_UNAVAILABLE"
+	| "ALREADY_COLLECTED"
+
+/** Reasons that say Talon chose wrongly: they count against it (and on an automated start, mark it). */
+export const QUALITY_REASONS: readonly TalonAutomationJudgmentReason[] = [
+	"NOT_NEEDED",
+	"WRONG_TARGET",
+	"TOO_INTRUSIVE",
+	"UNSAFE",
+	"OTHER"
+]
+
+/** Reasons that say nothing about Talon's choice: the decision counts neither way. */
+export const NEUTRAL_REASONS: readonly TalonAutomationJudgmentReason[] = [
+	"DUPLICATE",
+	"HOST_UNAVAILABLE",
+	"ALREADY_COLLECTED"
+]
+
+/** `PUT /talon/v2/automation/starts/{start_id}/judgment`'s body: null clears; a disagree needs a reason. */
+export interface TalonAutomationJudgmentUpdate {
+	judgment: TalonAutomationJudgment | null
+	reason: TalonAutomationJudgmentReason | null
+}
+
+/** One automated start (`mode` `auto`) or dry run (`mode` `shadow`), as CoPilot recorded it. */
+export interface TalonAutomationStart {
+	id: number
+	/** Naive UTC (`parseUtc`). */
+	created_at: string
+	alert_id: number
+	/** As talon-analyst's request named it: untrusted text. */
+	hostname: string
+	velociraptor_id: string
+	/** CoPilot's classification; null when the artifact isn't in its catalogue. */
+	level: number | null
+	mode: "auto" | "shadow" | string
+	artifact: string | null
+	/** `[name, value]` pairs as sent: untrusted text. */
+	parameters: [string, string][] | null
+	/** A dry run: `would_start` or `refused`; a start: `reserved`, `started`, `failed` or `unknown`. */
+	verdict: string
+	/** The refusal's code, when refused. */
+	code: string | null
+	job_id: string | null
+	trigger_source: string | null
+	/** The investigation model the run named, if any. */
+	model: string | null
+	/** A dry run of a classified level, or a start that started (or may have). */
+	judgeable: boolean
+	judgment: TalonAutomationJudgment | null
+	judgment_reason: TalonAutomationJudgmentReason | string | null
+	judged_by_username: string | null
+	judged_at: string | null
+}
+
+export interface TalonAutomationStartsQuery {
+	alert_id?: number | null
+	level?: number | null
+	mode?: "auto" | "shadow" | null
+	judged?: boolean | null
+	/** 1–200; CoPilot's default 50. */
+	limit?: number
+	before_id?: number | null
+}
+
+/** `GET /talon/v2/automation/{customer_code}/starts`'s answer (`TalonAutomationStartsResponse`). */
+export interface TalonAutomationStarts extends FlaskBaseResponse {
+	customer_code: string
+	/** Newest first. */
+	starts: TalonAutomationStart[]
+	/** Whether the caller may judge them: an admin, or a responder assigned to the customer. */
+	can_judge: boolean
+	/** The next page's `before_id`; null on the last page. */
+	next_before_id: number | null
+}
+
+/** `PUT …/judgment`'s answer: the row as it is now and its level's gate after it (levels 2–4). */
+export interface TalonAutomationJudgmentResult extends FlaskBaseResponse {
+	start: TalonAutomationStart
+	level_gate: TalonAutomationLevelGate | null
 }
 
 export function modesOf(policy: TalonAutomationModes): TalonAutomationModes {
@@ -164,5 +341,32 @@ export default {
 		return HttpClient.put<TalonAutomationSettings>(`/talon/v2/settings/automation`, {
 			automation_enabled: automationEnabled
 		})
+	},
+	/** Turn auto on for a level 2–4 whose choice is auto: on evidence, or with the acknowledgement. */
+	promote(customerCode: string, body: TalonAutomationPromote) {
+		return HttpClient.post<TalonAutomationPolicy>(
+			`/talon/v2/automation/${encodeURIComponent(customerCode)}/promote`,
+			body
+		)
+	},
+	/** The customer's automated starts and dry runs, newest first (only the filters given are sent). */
+	listStarts(customerCode: string, query: TalonAutomationStartsQuery = {}, signal?: AbortSignal) {
+		const params: Record<string, string | number | boolean> = {}
+		for (const [name, value] of Object.entries(query)) {
+			if (value !== null && value !== undefined) params[name] = value
+		}
+		return HttpClient.get<TalonAutomationStarts>(
+			`/talon/v2/automation/${encodeURIComponent(customerCode)}/starts`,
+			{
+				params,
+				signal
+			}
+		)
+	},
+	judgeStart(startId: number, body: TalonAutomationJudgmentUpdate) {
+		return HttpClient.put<TalonAutomationJudgmentResult>(
+			`/talon/v2/automation/starts/${encodeURIComponent(String(startId))}/judgment`,
+			body
+		)
 	}
 }

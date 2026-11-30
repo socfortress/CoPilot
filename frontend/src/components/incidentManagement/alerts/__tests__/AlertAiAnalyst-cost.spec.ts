@@ -72,6 +72,10 @@ const CostStub = defineComponent({
 	props: { jobId: { type: String, required: true } },
 	setup: props => () => h("div", { "data-testid": "cost-stub", "data-job-id": props.jobId })
 })
+const StartsStub = defineComponent({
+	name: "TalonAutomationStarts",
+	setup: () => () => h("div")
+})
 const MarkdownStub = defineComponent({
 	props: { source: { type: String, default: "" } },
 	setup: props => () => h("div", props.source)
@@ -80,7 +84,15 @@ const MarkdownStub = defineComponent({
 function render() {
 	return mount(AlertAiAnalyst, {
 		props: { alertId: 840 },
-		global: { stubs: { Tabs, TabPane, Markdown: MarkdownStub, TalonJobCostRun: CostStub } }
+		global: {
+			stubs: {
+				Tabs,
+				TabPane,
+				Markdown: MarkdownStub,
+				TalonJobCostRun: CostStub,
+				TalonAutomationStarts: StartsStub
+			}
+		}
 	})
 }
 
@@ -118,10 +130,12 @@ describe("alert AI analyst cost and run", () => {
 		getAvailability.mockResolvedValue({ data: { success: true, enabled: true, run_view: true } })
 		const wrapper = render()
 		await settle()
+		// "automation" is AP-2b's Automated actions (AlertAiAnalyst-automation.spec.ts).
 		expect(wrapper.findAll("[data-pane]").map(p => p.attributes("data-pane"))).toEqual([
 			"report",
 			"actions",
-			"cost"
+			"cost",
+			"automation"
 		])
 		expect(wrapper.get('[data-pane="cost"] header').text()).toBe("Cost & run")
 		// The newest report is selected first.
