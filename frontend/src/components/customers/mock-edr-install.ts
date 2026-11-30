@@ -32,7 +32,8 @@ export function buildMockEdrInstallCommands(customerCode: string): EDRInstallCom
 		linux: [
 			"if command -v apt >/dev/null 2>&1; then apt update && apt install -y sudo dos2unix;",
 			"elif command -v yum >/dev/null 2>&1; then sudo yum install -y dos2unix;",
-			'else echo "Error: Neither apt nor yum package manager found."; exit 1; fi;',
+			"elif command -v zypper >/dev/null 2>&1; then sudo zypper install -y dos2unix;",
+			'else echo "Error: No supported package manager found (apt, yum or zypper)."; exit 1; fi;',
 			`curl -u ${MOCK_REPO_USERNAME}:${MOCK_REPO_PASSWORD} -so ~/${MOCK_LINUX_INSTALLER}`,
 			`${MOCK_REPO_URL}/repository/${MOCK_REPO_USERNAME}/installer/${MOCK_LINUX_INSTALLER} &&`,
 			`dos2unix ~/${MOCK_LINUX_INSTALLER} &&`,
