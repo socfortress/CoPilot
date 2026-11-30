@@ -217,6 +217,16 @@ async def get_alert(customer_code: str, alert_id: str):
     return await _call(svc.get_alert(customer_code, alert_id))
 
 
+@uba_router.get(
+    "/{customer_code}/alerts/{alert_id}/evidence",
+    response_model=UbaResponse,
+    description="Source events recorded for one earlier rule in this alert's opening score",
+    dependencies=_READ,
+)
+async def get_opening_evidence(customer_code: str, alert_id: str, rule_id: str = Query(..., min_length=1, max_length=128)):
+    return await _call(svc.get_opening_evidence(customer_code, alert_id, rule_id))
+
+
 @uba_router.post(
     "/{customer_code}/alerts/{alert_id}/feedback",
     response_model=UbaResponse,

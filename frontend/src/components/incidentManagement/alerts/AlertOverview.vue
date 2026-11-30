@@ -145,6 +145,8 @@
 					</template>
 				</CardKV>
 
+				<AlertUbaLink :alert />
+
 				<div class="grid-auto-fit-250 grid gap-2">
 					<CardKV>
 						<template #key>id</template>
@@ -165,8 +167,6 @@
 							<span v-else>-</span>
 						</template>
 					</CardKV>
-
-					<AlertUbaLink :alert />
 
 					<CardKV>
 						<template #key>customer code</template>

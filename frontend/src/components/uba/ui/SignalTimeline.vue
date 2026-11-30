@@ -33,7 +33,7 @@
 				<UbaEvidence
 					v-if="item.signalId"
 					:customer-code
-					:signal-id="item.signalId"
+					:target="{ signalId: item.signalId }"
 					:count="item.evidenceCount ?? 0"
 				/>
 			</article>

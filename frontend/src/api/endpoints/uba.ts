@@ -18,6 +18,7 @@ import type {
 	UbaIncidentVerdict,
 	UbaMode,
 	UbaOnboarding,
+	UbaOpeningEvidence,
 	UbaPage,
 	UbaProvisioning,
 	UbaProvisionPayload,
@@ -141,6 +142,12 @@ export default {
 		return HttpClient.get<FlaskBaseResponse & UbaEvidence>(
 			`${base(customerCode)}/signals/${encodeURIComponent(signalId)}/evidence`,
 			{ signal }
+		)
+	},
+	getOpeningEvidence(customerCode: string, alertId: string, ruleId: string, signal?: AbortSignal) {
+		return HttpClient.get<FlaskBaseResponse & UbaOpeningEvidence>(
+			`${base(customerCode)}/alerts/${encodeURIComponent(alertId)}/evidence`,
+			{ params: { rule_id: ruleId }, signal }
 		)
 	},
 	getIdentitySources(customerCode: string, signal?: AbortSignal) {

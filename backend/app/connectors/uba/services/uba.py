@@ -91,6 +91,10 @@ async def get_alert(customer_code: str, alert_id: str) -> UbaResponse:
     return await _get(f"{_tenant(customer_code)}/alerts/{path_segment(alert_id)}")
 
 
+async def get_opening_evidence(customer_code: str, alert_id: str, rule_id: str) -> UbaResponse:
+    return await _get(f"{_tenant(customer_code)}/alerts/{path_segment(alert_id)}/evidence", {"rule_id": rule_id})
+
+
 async def submit_feedback(customer_code: str, alert_id: str, body: UbaFeedbackRequest, actor: str) -> UbaResponse:
     path = f"{_tenant(customer_code)}/alerts/{path_segment(alert_id)}/feedback"
     return UbaResponse(**await uba_request("POST", path, json=body.model_dump(), actor=actor))
