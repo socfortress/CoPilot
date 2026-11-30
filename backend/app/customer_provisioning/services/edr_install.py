@@ -32,10 +32,14 @@ WINDOWS_TEMPLATE = (
     'WAZUHMANAGERPORT="__LOGS_PORT__"\';'
 )
 
+# The prerequisite step installs dos2unix with whichever package manager the host has:
+# apt (Debian/Ubuntu), yum (RHEL family) or zypper (SUSE). The installer script itself
+# supports the same three.
 LINUX_TEMPLATE = (
     "if command -v apt >/dev/null 2>&1; then apt update && apt install -y sudo dos2unix; "
     "elif command -v yum >/dev/null 2>&1; then sudo yum install -y dos2unix; "
-    'else echo "Error: Neither apt nor yum package manager found."; exit 1; fi; '
+    "elif command -v zypper >/dev/null 2>&1; then sudo zypper install -y dos2unix; "
+    'else echo "Error: No supported package manager found (apt, yum or zypper)."; exit 1; fi; '
     "curl -u __REPO_USERNAME__:__REPO_PASSWORD__ -so ~/__LINUX_INSTALLER__ "
     "__REPO_URL__/repository/__REPO_USERNAME__/installer/__LINUX_INSTALLER__ && "
     "dos2unix ~/__LINUX_INSTALLER__ && "
