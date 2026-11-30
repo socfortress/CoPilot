@@ -189,7 +189,11 @@ async def get_next_run(job_id: str) -> JobsNextRunResponse:
 #: (``identity.ops_poller_identity``), which an analyst must not set off at will; and pausing,
 #: deleting or rescheduling it silently stops the SOC's ops notifications (review of OJ-5). The
 #: SOCFortress default Sysmon config sync writes this CoPilot's default, which only an admin may change.
-ADMIN_ONLY_JOBS = frozenset({"invoke_talon_ops_notifications", "sync_sysmon_default", "send_sysmon_stats"})
+#: The Talon automation sweep (talon-analyst AP-2b) demotes automation levels: pausing or deleting it
+#: leaves a level on auto that the evidence no longer holds up.
+ADMIN_ONLY_JOBS = frozenset(
+    {"invoke_talon_ops_notifications", "invoke_talon_automation_gate_sweep", "sync_sysmon_default", "send_sysmon_stats"},
+)
 
 
 def _job_names(job: Any) -> set:

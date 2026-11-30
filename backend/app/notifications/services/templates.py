@@ -426,6 +426,11 @@ def sample_event(trigger: str, customer_code: Optional[str]) -> NotificationEven
             link_url="https://copilot.example.com/ai-analyst?tab=ops&finding=1207",
             context=ops_sample_context(),
         )
+    elif parsed.value in ("talon_automation_earned", "talon_automation_demoted"):
+        # A customer's automation policy, not an alert (talon-analyst AP-2b): built by the same code as a real one.
+        from app.notifications.services.event_builders import talon_automation_event
+
+        return talon_automation_event(**_automation_sample_fields(parsed.value)).model_copy(update={"dedupe_key": "preview"})
 
     return NotificationEvent(
         customer_code=customer_code or "ACME",
@@ -495,6 +500,38 @@ def ops_sample_context() -> Dict[str, Any]:
 
     block = sample_ops_finding_v1()
     return {"title": block["title"], "ops_finding": block, "ops_finding_json": ops_finding_v1_json(block)}
+
+
+def _automation_sample_fields(trigger: str) -> Dict[str, Any]:
+    """Made-up values for a Talon automation event (talon-analyst AP-2b, D104)."""
+    earned = trigger == "talon_automation_earned"
+    return {
+        "earned": earned,
+        "customer_code": "ACME",
+        "level": 2,
+        "entity_id": 87 if earned else 6,
+        "reason": "12 of 12 decisions agreed with Talon" if earned else "2 'should not have run' marks in the last 30 days",
+        "code": None if earned else "SHOULD_NOT_HAVE_RUN",
+        "agreed": 12 if earned else 18,
+        "decided": 12 if earned else 22,
+        # The gate's one-sided 95% Wilson bounds for those counts.
+        "lower_bound": 0.816 if earned else 0.651,
+        "upper_bound": 1.0 if earned else 0.9156,
+        "floor": 0.8,
+        "model": "claude-sonnet-5-5",
+        "policy_version": 5 if earned else 6,
+        "target_mode": "auto",
+        "effective_mode": "propose",
+    }
+
+
+def automation_sample_context(trigger: str) -> Dict[str, Any]:
+    """What a Talon automation event carries in ``context`` (``event_builders.talon_automation_event``),
+    with made-up values, so a template written against ``context.automation`` previews and test-sends
+    as it will send for real."""
+    from app.notifications.services.event_builders import talon_automation_event
+
+    return talon_automation_event(**_automation_sample_fields(trigger)).context
 
 
 async def preview(payload: Any, session: AsyncSession) -> Dict[str, Any]:
