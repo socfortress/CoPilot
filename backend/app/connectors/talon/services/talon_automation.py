@@ -7,9 +7,14 @@ talon-analyst's automatic investigations may run on the customer's endpoints: ``
 **No row means every level off.** One admin sets it (``GET``/``PUT
 /api/talon/v2/automation/{customer_code}``: admin by token scope and database role; the Talon
 service account refused, whatever its role, so a compromised talon-analyst can't edit its own
-policy). Any mode may be set directly (no shadow gate, Q2/Q6). Raising level 3 or 4 needs
-``acknowledge_risk: true``, recorded with the admin (Q7: one admin). No level can be raised for a
-customer the Talon service user isn't assigned to. Every change is audited
+policy). Level 1, and every mode below ``auto``, may be set directly (no shadow gate, Q2/Q6). **At
+levels 2-4, ``auto`` is earned or overridden** (talon-analyst plan AP-2b, SPEC D104;
+``talon_automation_gate``): the ``PUT`` stores the admin's choice as the level's target, a target of
+``auto`` runs as ``propose`` until an admin promotes it (``POST …/promote``: on evidence, or with
+``acknowledge_no_evidence``), and CoPilot demotes it back by itself. People judge the automated starts
+and dry runs (``PUT /automation/starts/{id}/judgment``); their judgments are the evidence. Raising
+level 3 or 4 needs ``acknowledge_risk: true``, recorded with the admin (Q7: one admin). No level can
+be raised for a customer the Talon service user isn't assigned to. Every change is audited
 ``talon_automation.policy_update`` with the old and new values.
 
 **The switch** (``talon_connector_settings.automation_enabled``, ``GET``/``PUT
@@ -72,12 +77,19 @@ from app.auth.models.users import RoleEnum
 from app.auth.models.users import User
 from app.connectors.talon.models.talon_v2 import AUTOMATION_LEVELS
 from app.connectors.talon.models.talon_v2 import AUTOMATION_MODES
+from app.connectors.talon.models.talon_v2 import GATED_LEVELS
 from app.connectors.talon.models.talon_v2 import TalonAutomationPolicy
 from app.connectors.talon.models.talon_v2 import TalonAutomationStart
 from app.connectors.talon.models.talon_v2 import TalonConnectorSettings
+from app.connectors.talon.schema.talon_automation import TalonAutomationJudgmentResponse
+from app.connectors.talon.schema.talon_automation import TalonAutomationJudgmentUpdate
 from app.connectors.talon.schema.talon_automation import TalonAutomationPolicyResponse
 from app.connectors.talon.schema.talon_automation import TalonAutomationPolicyUpdate
+from app.connectors.talon.schema.talon_automation import TalonAutomationPromote
+from app.connectors.talon.schema.talon_automation import TalonAutomationStartItem
+from app.connectors.talon.schema.talon_automation import TalonAutomationStartsResponse
 from app.connectors.talon.schema.talon_automation import TalonAutomationSwitchResponse
+from app.connectors.talon.services import talon_automation_gate as gate
 from app.connectors.talon.services import talon_triggers
 from app.connectors.talon.services.talon_service_account import DEFAULT_SERVICE_USERNAME
 from app.connectors.talon.services.talon_service_account import effective_username
@@ -151,6 +163,19 @@ BAD_ARTIFACTS = (
 )
 BAD_GLOBS = "file_allow_globs: at most 32 globs per OS, each 1 to 512 printable characters without spaces at its ends"
 BAD_CAPS = "caps: only known cap names, each a whole number between 0 and its default"
+#: The agreement gate's refusals (talon-analyst plan AP-2b, D104).
+NOT_TARGET_AUTO = "This level's mode isn't auto: set it to auto first (PUT), then promote it"
+NO_START = "No such automated start"
+JUDGE_ROLES = "Only an admin, or a responder assigned to the customer, may judge Talon's automated actions"
+SERVICE_JUDGE_REFUSED = "The Talon service account may not read or judge automated actions"
+NOT_JUDGEABLE = "Only a dry run, or an automated start that started or may have, can be judged"
+REASON_REQUIRED = "A disagree judgment needs a reason from the list"
+REASON_NOT_ALLOWED = "Only a disagree judgment takes a reason"
+STARTS_ROLES = "Only an admin, an analyst or a responder may read the automated actions"
+#: D47 and D76: who may approve an endpoint collection or command, and so judge one (by ``role_id``).
+JUDGE_ROLE_IDS = frozenset({RoleEnum.admin, RoleEnum.responder})
+READ_ROLE_IDS = frozenset({RoleEnum.admin, RoleEnum.analyst, RoleEnum.responder})
+STARTS_PAGE_MAX = 200
 
 MODE_REFUSAL = {"off": LEVEL_OFF, "shadow": LEVEL_SHADOW, "propose": LEVEL_PROPOSE}
 
@@ -259,8 +284,10 @@ def _start_row(
     code: Optional[str],
     policy: Optional[TalonAutomationPolicy],
     now: datetime,
+    model: Optional[str] = None,
 ) -> TalonAutomationStart:
     return TalonAutomationStart(
+        model=model,
         customer_code=customer_code,
         alert_id=alert_id,
         hostname=hostname,
@@ -295,6 +322,7 @@ async def reserve_start(
     parameters: Sequence[Tuple[str, str]],
     job_id: Optional[str],
     request: Optional[Request],
+    model: Optional[str] = None,
 ) -> int:
     """The policy re-check, the caps, the start's row and its audit row, in one transaction under the
     customer's policy row lock, committed before the flow starts (module docstring). Returns the
@@ -338,6 +366,7 @@ async def reserve_start(
                 code=None,
                 policy=policy,
                 now=now,
+                model=model,
             )
             session.add(row)
             await session.flush()
@@ -423,6 +452,7 @@ async def record_dry_run(
     parameters: Sequence[Tuple[str, str]],
     job_id: Optional[str],
     refusal: Optional[Tuple[int, str, str]],
+    model: Optional[str] = None,
 ) -> Tuple[int, Optional[Tuple[int, str, str]], Optional[TalonAutomationPolicy]]:
     """Check the caps (when nothing refused it yet) and record the dry run's verdict (``mode =
     shadow``) in a session of its own. Returns the row's id, the refusal (status, code, text) or
@@ -463,6 +493,7 @@ async def record_dry_run(
                 code=refusal[1] if refusal else None,
                 policy=policy,
                 now=utcnow(),
+                model=model,
             )
             session.add(row)
             await session.commit()
@@ -557,6 +588,8 @@ def _snapshot(row: Optional[TalonAutomationPolicy]) -> Dict[str, Any]:
     return {
         "exists": True,
         **{f"level_{level}_mode": row.mode(level) for level in AUTOMATION_LEVELS},
+        **{f"level_{level}_target_mode": row.target_mode(level) for level in GATED_LEVELS},
+        "gate": row.gate,
         "level_2_artifacts": row.level_2_artifacts,
         "file_allow_globs": row.file_allow_globs,
         "caps": row.caps,
@@ -574,13 +607,19 @@ async def _describe(
     message: str,
 ) -> TalonAutomationPolicyResponse:
     settings = await settings_row(session)
+    model, now = (settings.automation_model if settings is not None else None), utcnow()
     return TalonAutomationPolicyResponse(
         success=True,
         message=message,
         customer_code=customer_code,
         exists=row is not None,
         automation_enabled=bool(settings is not None and settings.automation_enabled),
-        **{f"level_{level}_mode": row.mode(level) if row is not None else "off" for level in AUTOMATION_LEVELS},
+        # The admin's choice (the PUT's fields); at levels 2-4 the enforced mode is in level_gates.
+        **{f"level_{level}_mode": row.target_mode(level) if row is not None else "off" for level in AUTOMATION_LEVELS},
+        level_gates=[await gate.level_gate(session, row, customer_code, level, model, now) for level in GATED_LEVELS],
+        automation_model=model,
+        automation_model_since=settings.automation_model_since if settings is not None else None,
+        no_evidence_acknowledgement_text=gate.NO_EVIDENCE_TEXT,
         level_2_artifacts=row.level_2_artifacts if row is not None else None,
         file_allow_globs=row.file_allow_globs if row is not None else None,
         caps=row.caps if row is not None else None,
@@ -708,7 +747,8 @@ async def _update_policy(
     for attempt in range(2):
         row = await policy_row(session, customer_code, lock=True)
         old = _snapshot(row)
-        current = {level: row.mode(level) if row is not None else "off" for level in AUTOMATION_LEVELS}
+        # The admin's choices (at levels 2-4 the targets, D104): a demoted level re-saved as auto isn't raised.
+        current = {level: row.target_mode(level) if row is not None else "off" for level in AUTOMATION_LEVELS}
         raised = [level for level in AUTOMATION_LEVELS if RANK[modes[level]] > RANK[current[level]]]
         if body.expected_version != old["version"]:
             await session.rollback()
@@ -724,8 +764,9 @@ async def _update_policy(
         if row is None:
             row = TalonAutomationPolicy(customer_code=customer_code, version=0, created_at=now)
             session.add(row)
-        for level in AUTOMATION_LEVELS:
-            setattr(row, f"level_{level}_mode", modes[level])
+        row.level_1_mode = modes[1]
+        # Levels 2-4: the targets; auto runs as propose until earned and promoted, or overridden (D104).
+        gate.apply_targets(row, modes)
         row.level_2_artifacts, row.file_allow_globs, row.caps = artifacts, globs, caps
         if risky:
             row.risk_acknowledged_by_user_id, row.risk_acknowledged_by_username, row.risk_acknowledged_at = user.id, user.username, now
@@ -746,6 +787,11 @@ async def _update_policy(
                 details=(
                     f"Talon automation policy for {customer_code} set to version {row.version}"
                     + (f"; the risk of level(s) {', '.join(map(str, risky))} acknowledged" if risky else "")
+                    + "".join(
+                        f"; level {level} runs as propose until it is promoted (D104)"
+                        for level in GATED_LEVELS
+                        if row.target_mode(level) == "auto" and row.mode(level) != "auto"
+                    )
                 ),
             ),
         )
@@ -758,6 +804,242 @@ async def _update_policy(
             continue
         return await _describe(session, customer_code, row, "Talon automation policy saved")
     raise AssertionError("unreachable")
+
+
+# ── the agreement gate's routes (talon-analyst plan AP-2b, D104) ──────────────
+
+
+def not_earned_text(level: int, agreed: int, decided: int, lower: float) -> str:
+    return (
+        f"Level {level} isn't earned yet: {agreed} of {decided} decisions agreed with Talon (lower bound {lower:.2f}, floor "
+        f"{gate.FLOORS[level]:.2f}). Send acknowledge_no_evidence: true to turn auto on without evidence"
+    )
+
+
+async def promote_level(
+    user: User,
+    session: AsyncSession,
+    customer_code: str,
+    body: TalonAutomationPromote,
+    request: Optional[Request] = None,
+) -> TalonAutomationPolicyResponse:
+    """``POST /automation/{customer_code}/promote``: turn ``auto`` on for a level 2-4 whose target is
+    ``auto``, on evidence (the level is earned) or with the admin's acknowledgement (recorded as an
+    override). The policy ``PUT``'s rules (an admin, the customer, the version, the service user's
+    assignment) and its audit, in the same transaction; refusals audited as failures."""
+    where = {"customer_code": customer_code[:50], "entity_type": "talon_automation_policy", "entity_id": customer_code[:256]}
+    try:
+        return await _promote_level(user, session, customer_code, body, request)
+    except HTTPException as e:
+        await _audit_refusal(user, e, request, new_value={"promote": body.model_dump()}, **where)
+        raise
+
+
+async def _promote_level(
+    user: User,
+    session: AsyncSession,
+    customer_code: str,
+    body: TalonAutomationPromote,
+    request: Optional[Request],
+) -> TalonAutomationPolicyResponse:
+    await _refuse_non_admin(user, session)
+    await _require_customer(session, customer_code)
+    level = body.level
+    row = await policy_row(session, customer_code, lock=True)
+    if row is None or body.expected_version != row.version:
+        await session.rollback()
+        raise HTTPException(status_code=409, detail=VERSION_CHANGED)
+    if row.target_mode(level) != "auto":
+        await session.rollback()
+        raise HTTPException(status_code=409, detail=NOT_TARGET_AUTO)
+    if row.mode(level) == "auto":
+        await session.rollback()
+        return await _describe(session, customer_code, await policy_row(session, customer_code), f"Level {level} is already on auto")
+    if not await service_user_assigned(session, customer_code):
+        await session.rollback()
+        raise HTTPException(status_code=409, detail=SERVICE_USER_UNASSIGNED)
+    now = utcnow()
+    model = await gate.current_model(session)
+    agreed, decided = await gate.evidence(session, customer_code, level, model, now)
+    lower = gate.wilson(agreed, decided)[0]
+    earned = lower >= gate.FLOORS[level]
+    if not earned and not body.acknowledge_no_evidence:
+        await session.rollback()
+        raise HTTPException(status_code=409, detail=not_earned_text(level, agreed, decided, lower))
+    old = _snapshot(row)
+    gate.promote(row, level, user, override=not earned, now=now)
+    row.version = (row.version or 0) + 1
+    row.updated_by_user_id, row.updated_by_username, row.updated_at = user.id, user.username, now_utc()
+    session.add(
+        _audit_row(
+            user=user,
+            action=AuditAction.TALON_AUTOMATION_POLICY_UPDATE,
+            customer_code=customer_code,
+            entity_type="talon_automation_policy",
+            entity_id=customer_code,
+            old_value=old,
+            new_value={
+                **_snapshot(row),
+                "promoted_level": level,
+                "acknowledge_no_evidence": not earned,
+                "agreed": agreed,
+                "decided": decided,
+                "lower_bound": round(lower, 4),
+            },
+            request=request,
+            details=(
+                f"Level {level} of {customer_code}'s Talon automation promoted to auto "
+                + (f"on evidence ({agreed} of {decided} agreed)" if earned else "without evidence (override acknowledged)")
+            ),
+        ),
+    )
+    await session.commit()
+    return await _describe(
+        session,
+        customer_code,
+        row,
+        f"Level {level} is on auto" + ("" if earned else " (override: no evidence yet)"),
+    )
+
+
+def _start_item(row: TalonAutomationStart) -> TalonAutomationStartItem:
+    parameters = row.parameters if isinstance(row.parameters, list) else None
+    return TalonAutomationStartItem(
+        id=row.id,
+        created_at=row.created_at,
+        alert_id=row.alert_id,
+        hostname=row.hostname,
+        velociraptor_id=row.velociraptor_id,
+        level=row.level,
+        mode=row.mode,
+        artifact=row.artifact,
+        parameters=[[str(key), str(value)] for key, value in parameters] if parameters else parameters,
+        verdict=row.verdict,
+        code=row.code,
+        job_id=row.job_id,
+        trigger_source=row.trigger_source,
+        model=row.model,
+        judgeable=gate.is_judgeable(row),
+        judgment=row.judgment,
+        judgment_reason=row.judgment_reason,
+        judged_by_username=row.judged_by_username,
+        judged_at=row.judged_at,
+    )
+
+
+async def list_starts(
+    user: User,
+    session: AsyncSession,
+    customer_code: str,
+    *,
+    alert_id: Optional[int] = None,
+    level: Optional[int] = None,
+    mode: Optional[str] = None,
+    judged: Optional[bool] = None,
+    limit: int = 50,
+    before_id: Optional[int] = None,
+) -> TalonAutomationStartsResponse:
+    """``GET /automation/{customer_code}/starts``: the customer's automated starts and dry runs,
+    newest first, with their judgments (the AI report's automated actions and the would-have-run
+    list read it). An admin, an analyst or a responder with the customer; never the service account."""
+    if is_service_account(user, await settings_row(session)):
+        raise HTTPException(status_code=403, detail=SERVICE_JUDGE_REFUSED)
+    if getattr(user, "role_id", None) not in READ_ROLE_IDS:
+        raise HTTPException(status_code=403, detail=STARTS_ROLES)
+    await _require_customer(session, customer_code)
+    await customer_access_handler.enforce_customer_access(user, customer_code, session)
+    query = select(TalonAutomationStart).where(TalonAutomationStart.customer_code == customer_code)
+    if alert_id is not None:
+        query = query.where(TalonAutomationStart.alert_id == alert_id)
+    if level is not None:
+        query = query.where(TalonAutomationStart.level == level)
+    if mode is not None:
+        query = query.where(TalonAutomationStart.mode == mode)
+    if judged is not None:
+        query = query.where(TalonAutomationStart.judgment.is_not(None) if judged else TalonAutomationStart.judgment.is_(None))
+    if before_id is not None:
+        query = query.where(TalonAutomationStart.id < before_id)
+    limit = max(1, min(limit, STARTS_PAGE_MAX))
+    rows = (await session.execute(query.order_by(TalonAutomationStart.id.desc()).limit(limit))).scalars().all()
+    return TalonAutomationStartsResponse(
+        success=True,
+        message="Talon automated starts retrieved",
+        customer_code=customer_code,
+        # MySQL compares case-insensitively; the rows are the exact customer's.
+        starts=[_start_item(row) for row in rows if row.customer_code == customer_code],
+        can_judge=getattr(user, "role_id", None) in JUDGE_ROLE_IDS,
+        next_before_id=rows[-1].id if len(rows) == limit else None,
+    )
+
+
+async def judge(
+    user: User,
+    session: AsyncSession,
+    start_id: int,
+    body: TalonAutomationJudgmentUpdate,
+    request: Optional[Request] = None,
+) -> TalonAutomationJudgmentResponse:
+    """``PUT /automation/starts/{start_id}/judgment``: a person's judgment of an automated start or a
+    dry run (D104 a), audited ``talon_automation.judgment`` in the same transaction, and the level's
+    demotion rules applied to it there (``talon_automation_gate.evaluate``), under the customer's policy
+    row lock. Who: an admin, or a responder assigned to the customer (D47, D76, by ``role_id``); never
+    the Talon service account. Another customer's row reads as missing (404)."""
+    if is_service_account(user, await settings_row(session)):
+        logger.warning(f"Refused the Talon service account {getattr(user, 'username', '?')} on an automation judgment")
+        raise HTTPException(status_code=403, detail=SERVICE_JUDGE_REFUSED)
+    if getattr(user, "role_id", None) not in JUDGE_ROLE_IDS:
+        raise HTTPException(status_code=403, detail=JUDGE_ROLES)
+    row = await session.get(TalonAutomationStart, start_id)
+    if row is None or not await customer_access_handler.check_customer_access(user, row.customer_code, session):
+        raise HTTPException(status_code=404, detail=NO_START)
+    if not gate.is_judgeable(row):
+        raise HTTPException(status_code=409, detail=NOT_JUDGEABLE)
+    if body.judgment == "disagree" and body.reason is None:
+        raise HTTPException(status_code=400, detail=REASON_REQUIRED)
+    if body.judgment != "disagree" and body.reason is not None:
+        raise HTTPException(status_code=400, detail=REASON_NOT_ALLOWED)
+    customer, level = row.customer_code, row.level
+    # A fresh transaction: the customer's policy row first (as every change of it), then the start.
+    await session.rollback()
+    policy = await policy_row(session, customer, lock=True)
+    start = (
+        (await session.execute(select(TalonAutomationStart).where(TalonAutomationStart.id == start_id).with_for_update())).scalars().first()
+    )
+    if start is None:
+        await session.rollback()
+        raise HTTPException(status_code=404, detail=NO_START)
+    old = {"judgment": start.judgment, "judgment_reason": start.judgment_reason, "judged_by_username": start.judged_by_username}
+    now = utcnow()
+    start.judgment, start.judgment_reason = body.judgment, body.reason
+    if body.judgment is None:
+        start.judged_by_user_id = start.judged_by_username = start.judged_at = None
+    else:
+        start.judged_by_user_id, start.judged_by_username, start.judged_at = user.id, user.username, now
+    session.add(
+        _audit_row(
+            user=user,
+            action=AuditAction.TALON_AUTOMATION_JUDGMENT,
+            customer_code=customer,
+            entity_type="talon_automation_start",
+            entity_id=str(start_id),
+            old_value=old,
+            new_value={"judgment": body.judgment, "judgment_reason": body.reason, "level": level, "mode": start.mode},
+            request=request,
+            details=f"Automated start {start_id} (level {level}, {start.mode}) judged {body.judgment or 'cleared'}"
+            + (f" ({body.reason})" if body.reason else ""),
+        ),
+    )
+    await session.flush()
+    model = await gate.current_model(session)
+    demoted = policy is not None and level in GATED_LEVELS and await gate.evaluate(session, policy, level, model, now)
+    await session.commit()
+    level_gate = await gate.level_gate(session, policy, customer, level, model) if level in GATED_LEVELS else None
+    return TalonAutomationJudgmentResponse(
+        success=True,
+        message="Judgment saved" + (f"; level {level} was demoted to propose" if demoted else ""),
+        start=_start_item(start),
+        level_gate=level_gate,
+    )
 
 
 # ── the global switch ─────────────────────────────────────────────────────────

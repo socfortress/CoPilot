@@ -14,7 +14,9 @@ startup state) on the alert's own host without an approval, as talon-analyst's C
 3. the artifact. **The Talon service account** (``talon_service_account.is_service_account``: the
    user id recorded with the setting, the user named by ``collect_service_username``, and
    ``talon-analyst``, whatever its role; every other route that starts endpoint work refuses it)
-   must name its alert (403 ``ALERT_REQUIRED``, first), then pass the **automation policy**
+   must name its alert (403 ``ALERT_REQUIRED``, first); the body's ``model`` is recorded
+   (talon-analyst plan AP-2b, ``talon_automation_gate.observe_model``: a model other than the last
+   one seen demotes every level 2-4 on ``auto``, for every customer); then it must pass the **automation policy**
    (talon-analyst plan AP-2, ``talon_automation.check_policy``): the global switch
    (``automation_enabled``), the host's customer's ``talon_automation_policy`` row (none: every level
    off), and the level CoPilot classifies itself (an auto-run artifact is level 1, another catalogue
@@ -85,6 +87,7 @@ from app.connectors.talon.schema.talon_collections import (
 )
 from app.connectors.talon.services import talon_action_execution as execution
 from app.connectors.talon.services import talon_automation as automation
+from app.connectors.talon.services import talon_automation_gate as gate
 from app.connectors.talon.services import talon_triggers
 from app.connectors.talon.services.talon_service_account import DEFAULT_SERVICE_USERNAME
 from app.connectors.talon.services.talon_service_account import effective_username
@@ -311,6 +314,9 @@ async def start(user: User, body: CollectStartBody, request: Optional[Request], 
         if body.alert_id is None:
             logger.warning(f"Refused a collection start by the Talon service account {user.username}: no alert_id")
             raise HTTPException(status_code=403, detail=talon_triggers.ALERT_REQUIRED)
+        # The run's investigation model first (talon-analyst AP-2b, D104 g): a new one demotes every level
+        # 2-4 on auto before this start's own level is checked.
+        await gate.observe_model(body.model, required=gate.gated([automation.classify(artifact)]))
         _, level = await _service_gate(user, row, session, hostname, artifact, parameters, dry_run=False)
     elif is_response_artifact(artifact) or artifact in response_artifacts():
         raise HTTPException(status_code=403, detail=RESPONSE_ARTIFACT)
@@ -341,6 +347,7 @@ async def start(user: User, body: CollectStartBody, request: Optional[Request], 
                 parameters=parameters,
                 job_id=body.job_id,
                 request=request,
+                model=body.model,
             )
         # Every value logged here is validated: the host is the agents row's, the client canonical,
         # the artifact a name, the alert an integer. Never the parameters: their names are logged by
@@ -405,6 +412,7 @@ async def dry_run(user: User, body: CollectStartBody, request: Optional[Request]
     if customer is None:
         raise HTTPException(status_code=404, detail=NOT_FOUND)
     level, binding, refusal = automation.classify(artifact), None, None
+    await gate.observe_model(body.model, required=gate.gated([level]))
     try:
         await _service_gate(user, row, session, hostname, artifact, parameters, dry_run=True)
         await session.rollback()
@@ -432,6 +440,7 @@ async def dry_run(user: User, body: CollectStartBody, request: Optional[Request]
         parameters=parameters,
         job_id=body.job_id,
         refusal=refusal,
+        model=body.model,
     )
     verdict = "refused" if refusal else "would_start"
     logger.info(f"Dry run: {artifact} on {hostname} ({client}) for alert {body.alert_id}: {verdict}{f' ({refusal[1]})' if refusal else ''}")

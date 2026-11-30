@@ -58,6 +58,12 @@ class TalonConnectorSettings(SQLModel, table=True):
     # start and dry run by the Talon service account is refused, whatever the per-customer
     # ``talon_automation_policy`` rows say (``services/talon_automation.py``). Off by default.
     automation_enabled: bool = Field(default=False, sa_column=Column(Boolean, nullable=False, server_default=false()))
+    # The investigation model CoPilot last saw on an automated start or dry run (talon-analyst plan
+    # AP-2b, SPEC D104 g; ``services/talon_automation_gate.py``), and since when: the evidence epoch.
+    # Only judgments of runs on this model count, and a start on another model demotes every level 2-4
+    # on ``auto``. talon-analyst sends it, so it guards against honest regressions, not a hostile Talon.
+    automation_model: Optional[str] = Field(default=None, max_length=80, nullable=True)
+    automation_model_since: Optional[datetime] = Field(default=None, nullable=True)
     updated_by_user_id: Optional[int] = Field(default=None, nullable=True)
     updated_at: datetime = Field(default_factory=now_utc, nullable=False)
 
@@ -215,6 +221,9 @@ AUTOMATION_MODES = ("off", "shadow", "propose", "auto")
 #: The levels (D85): 1 auto-run catalogue collections, 2 admin-chosen collections and files,
 #: 3 read-only commands, 4 free-form commands. Level 0 is every level ``off``.
 AUTOMATION_LEVELS = (1, 2, 3, 4)
+#: The levels whose ``auto`` is earned from people's decisions or set with an admin's recorded
+#: override (talon-analyst plan AP-2b, SPEC D104). Level 1 is set directly, as D85 (b) says.
+GATED_LEVELS = (2, 3, 4)
 
 
 class TalonAutomationPolicy(SQLModel, table=True):
@@ -222,7 +231,13 @@ class TalonAutomationPolicy(SQLModel, table=True):
     automatic investigations may run on the customer's endpoints, level by level. Set by one admin
     (``PUT /api/talon/v2/automation/{customer_code}``), enforced by CoPilot on every automated start
     as the Talon service account. **No row means every level off** (fail closed). ``customer_code``
-    is not a foreign key: the policy row is the record of what was allowed, as ``audit_log`` is."""
+    is not a foreign key: the policy row is the record of what was allowed, as ``audit_log`` is.
+
+    ``level_N_mode`` is the **effective** mode: what CoPilot enforces and talon-analyst reads. At
+    levels 2-4 the admin's choice is ``level_N_target_mode`` (D104): a target of ``auto`` runs as
+    ``propose`` until the level is earned and an admin promotes it, or an admin overrides with a
+    recorded acknowledgement, and CoPilot lowers it back to ``propose`` by itself
+    (``services/talon_automation_gate.py``)."""
 
     __tablename__ = "talon_automation_policy"
 
@@ -231,6 +246,15 @@ class TalonAutomationPolicy(SQLModel, table=True):
     level_2_mode: str = Field(default="off", max_length=16, nullable=False)
     level_3_mode: str = Field(default="off", max_length=16, nullable=False)
     level_4_mode: str = Field(default="off", max_length=16, nullable=False)
+    #: The admin's chosen mode at levels 2-4 (D104). Equal to ``level_N_mode`` except while a target of
+    #: ``auto`` runs as ``propose`` (unearned, earned but not yet promoted, or demoted).
+    level_2_target_mode: str = Field(default="off", max_length=16, sa_column_kwargs={"server_default": "off"}, nullable=False)
+    level_3_target_mode: str = Field(default="off", max_length=16, sa_column_kwargs={"server_default": "off"}, nullable=False)
+    level_4_target_mode: str = Field(default="off", max_length=16, sa_column_kwargs={"server_default": "off"}, nullable=False)
+    #: Per gated level (``{"2": {...}}``): ``override`` (``user_id``, ``username``, ``at``: the admin who
+    #: turned ``auto`` on without evidence) and ``demoted`` (``at``, ``code``, ``reason``, ``model``: why
+    #: CoPilot lowered it). Cleared when the level's target leaves ``auto`` or it is promoted again.
+    gate: Optional[Dict[str, Dict[str, Any]]] = Field(default=None, sa_column=Column(JSON, nullable=True))
     #: Level 2's admin-chosen artifacts (names from ``talon_catalogue.TALON_CATALOGUE``), stored for
     #: AP-6, which adds their definition pins and starts them; nothing reads them for a start yet.
     level_2_artifacts: Optional[List[str]] = Field(default=None, sa_column=Column(JSON, nullable=True))
@@ -254,7 +278,13 @@ class TalonAutomationPolicy(SQLModel, table=True):
     created_at: datetime = Field(default_factory=now_utc, nullable=False)
 
     def mode(self, level: int) -> str:
+        """The effective mode: what CoPilot enforces."""
         value = getattr(self, f"level_{level}_mode", None)
+        return value if value in AUTOMATION_MODES else "off"
+
+    def target_mode(self, level: int) -> str:
+        """The admin's chosen mode (levels 2-4, D104); level 1's is its mode."""
+        value = getattr(self, f"level_{level}_target_mode", None) if level in GATED_LEVELS else self.mode(level)
         return value if value in AUTOMATION_MODES else "off"
 
 
@@ -316,3 +346,15 @@ class TalonAutomationStart(SQLModel, table=True):
     #: Naive UTC, as the ``DATETIME`` columns hold.
     created_at: datetime = Field(nullable=False)
     finished_at: Optional[datetime] = Field(default=None, nullable=True)
+    #: The requesting run's investigation model, as talon-analyst sent it (talon-analyst plan AP-2b,
+    #: D104 g): recorded, and the evidence epoch a judgment of this row counts in.
+    model: Optional[str] = Field(default=None, max_length=80, nullable=True)
+    #: A person's judgment of what Talon asked for (D104 a): ``agree`` ("would run" on a dry run,
+    #: "appropriate" on a start) or ``disagree`` ("would not run", "should not have run"), with a reason
+    #: from ``talon_automation_gate.JUDGMENT_REASONS`` for a ``disagree``. Only people D47 and D76 let
+    #: approve the action may judge; never the Talon service account.
+    judgment: Optional[str] = Field(default=None, max_length=16, nullable=True)
+    judgment_reason: Optional[str] = Field(default=None, max_length=32, nullable=True)
+    judged_by_user_id: Optional[int] = Field(default=None, nullable=True)
+    judged_by_username: Optional[str] = Field(default=None, max_length=256, nullable=True)
+    judged_at: Optional[datetime] = Field(default=None, nullable=True)
