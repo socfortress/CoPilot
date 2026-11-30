@@ -27,7 +27,8 @@ const api = {
 	getEntity: vi.fn(),
 	getEntityTimeline: vi.fn(),
 	getEntityRiskHistory: vi.fn(),
-	getSignalEvidence: vi.fn()
+	getSignalEvidence: vi.fn(),
+	getOpeningEvidence: vi.fn()
 }
 vi.mock("@/api", () => ({
 	default: {
@@ -382,9 +383,48 @@ describe("ubaAlertDetail", () => {
 		const box = wrapper.get("[data-testid=uba-alert-entity]")
 		expect(box.attributes("role")).toBe("button")
 		expect(box.text()).toContain("accumulated risk 107")
+		expect(wrapper.find("[data-testid=uba-opening-score]").exists()).toBe(false)
 		await box.trigger("click")
 		await box.trigger("keydown", { key: " " })
 		expect(entities).toEqual(["eb93-key", "eb93-key"])
+	})
+
+	it("shows prior risk and the Paint 3D event's twenty points and opens the selected contributor's evidence", async () => {
+		api.getAlert.mockResolvedValue({
+			data: {
+				alert: {
+					id: "al1",
+					tenant_id: "lab",
+					entity_key: "host1",
+					risk: 241.58,
+					opened_at: "2026-11-13T14:00:00Z",
+					opening_score: {
+						prior_risk: 221.58,
+						added_points: 20,
+						opening_risk: 241.58,
+						trigger_rule_id: "wazuh:23505",
+						top_contributors: [
+							{ rule_id: "process.rare_in_tenant", points: 60.5, evidence: ["sample-graylog-id"] }
+						]
+					}
+				},
+				signals: [],
+				updates: []
+			}
+		})
+		api.getOpeningEvidence.mockResolvedValue({ data: { events: [], missing: ["sample-graylog-id"] } })
+		const wrapper = withProviders(UbaAlertDetailView, { customerCode: "lab", alertId: "al1" })
+		await flushPromises()
+		const panel = wrapper.get("[data-testid=uba-opening-score]")
+		expect(panel.findAll("dd").map(item => item.text())).toEqual(["221.58", "20", "241.58"])
+		expect(panel.text()).toContain("wazuh:23505")
+		expect(panel.text()).toContain("process.rare_in_tenant")
+		expect(panel.text()).toContain("60.5 pts")
+		expect(api.getOpeningEvidence).not.toHaveBeenCalled()
+		await panel.get("button").trigger("click")
+		await flushPromises()
+		expect(api.getOpeningEvidence).toHaveBeenCalledWith("lab", "al1", "process.rare_in_tenant")
+		expect(panel.text()).toContain("sample-graylog-id")
 	})
 
 	it("asks for the verdict with two choice buttons, then what a false positive needs", async () => {

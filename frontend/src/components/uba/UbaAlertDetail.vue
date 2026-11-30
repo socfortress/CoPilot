@@ -44,7 +44,14 @@
 					</n-button>
 				</div>
 
-				<UbaSection title="What it was made of" caption="24 h before it opened" test-id="uba-alert-signals">
+				<UbaOpeningScore
+					v-if="alert.opening_score"
+					:score="alert.opening_score"
+					:customer-code
+					:alert-id="alert.id"
+				/>
+
+				<UbaSection title="Signals" caption="24 h before it opened" test-id="uba-alert-signals">
 					<SignalTimeline :items="signalItems" :customer-code />
 				</UbaSection>
 
@@ -167,6 +174,7 @@ import { useSettingsStore } from "@/stores/settings"
 import { getApiErrorMessage } from "@/utils"
 import { formatDate } from "@/utils/format"
 import UbaError from "./UbaError.vue"
+import UbaOpeningScore from "./UbaOpeningScore.vue"
 import SignalTimeline from "./ui/SignalTimeline.vue"
 import UbaSection from "./ui/UbaSection.vue"
 import { entityTypeIcon, FALSE_POSITIVE_REASONS, incidentNeedsAttention } from "./utils"

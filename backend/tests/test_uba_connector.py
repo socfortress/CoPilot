@@ -82,6 +82,16 @@ def test_request_sends_key_actor_and_encoded_entity_key():
     assert body.success is True and body.model_extra["identity"] is None
 
 
+def test_opening_evidence_forwards_only_the_scoped_alert_and_rule():
+    response = {"alert_id": "a1", "rule_id": "wazuh:100051", "events": [], "missing": ["sample-id"], "note": None}
+    rec = Recorder((200, response))
+    body = _run(services.get_opening_evidence("lab", "a1", "wazuh:100051"), rec)
+    [req] = rec.requests
+    assert req.method == "GET" and req.url.path == "/v1/tenants/lab/alerts/a1/evidence"
+    assert dict(req.url.params) == {"rule_id": "wazuh:100051"}
+    assert body.model_extra == response
+
+
 def test_none_params_are_dropped_and_actor_is_sent_on_writes():
     rec = Recorder(
         (200, {"success": True, "message": "ok", "entities": []}),

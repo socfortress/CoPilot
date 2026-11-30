@@ -234,7 +234,11 @@ Clicking an entity or an alert opens it in a drawer; **Open page** turns it into
 
 ### The alert view
 
-What the alert was made of (findings in the 24 h before it opened), updates while it was open, and the **verdict**:
+**Score at opening** shows the entity's prior risk, the points added by the opening event, the resulting risk and the rule that opened the alert. The top earlier rules are ranked by the points they still contributed at that time. Choose **Show events** to inspect a rule's recorded evidence. The breakdown appears for openings saved with this information.
+
+On a CoPilot incident containing several UBA openings, select a **Linked source document** to see that opening's score and follow its UBA alert link.
+
+The alert view also shows findings from the 24 hours before opening, subsequent updates, and the analyst verdict.
 
 - **True positive** — a real threat: the alert stands and the risk keeps counting.
 - **False positive** — expected activity: say why, and optionally **suppress the rules behind it for this entity for 30 days**.
