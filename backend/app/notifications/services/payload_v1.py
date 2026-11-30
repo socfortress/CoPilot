@@ -52,6 +52,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.db.universal_models import AiAnalystIoc
 from app.db.universal_models import AiAnalystReview
 from app.notifications.schema.events import NotificationEvent
+from app.notifications.schema.notifications import AUTOMATION_TRIGGERS
 from app.notifications.schema.notifications import NotificationScope
 from app.notifications.schema.notifications import NotificationTrigger
 from app.notifications.services.ai_report_context import MAX_IOCS
@@ -500,6 +501,10 @@ def v1_envelope(event: NotificationEvent, ai_report: Optional[Dict[str, Any]]) -
         # A Talon ops finding's own block (``services/ops_finding_v1.py``), never an AI report.
         envelope["ai_report"] = None
         envelope["ops_finding"] = (event.context or {}).get("ops_finding")
+    elif event.trigger.value in AUTOMATION_TRIGGERS:
+        # A customer's Talon automation policy (talon-analyst AP-2b): its own block, never an AI report.
+        envelope["ai_report"] = None
+        envelope["automation"] = (event.context or {}).get("automation")
     return envelope
 
 

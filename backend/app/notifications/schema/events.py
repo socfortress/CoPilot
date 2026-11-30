@@ -46,6 +46,9 @@ class EntityType:
     USER = "user"
     # A Talon ops finding (talon-analyst D96): `entity_id` is talon-analyst's finding id.
     OPS_FINDING = "ops_finding"
+    # A customer's Talon automation policy (talon-analyst AP-2b, D104): `entity_id` is the policy's
+    # version after a demotion, or the newest judged start behind an "earned".
+    AUTOMATION_POLICY = "automation_policy"
 
 
 class NotificationEvent(BaseModel):

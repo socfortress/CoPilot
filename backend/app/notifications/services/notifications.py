@@ -54,6 +54,7 @@ from app.notifications.schema.events import EntityType
 from app.notifications.schema.events import NotificationEvent
 from app.notifications.schema.events import event_from_dispatch_request
 from app.notifications.schema.notifications import AI_SOURCED_TRIGGERS
+from app.notifications.schema.notifications import AUTOMATION_TRIGGERS
 from app.notifications.schema.notifications import DUAL_SCOPE_TRIGGERS
 from app.notifications.schema.notifications import INTERNAL_ONLY_ROUTE_TRIGGERS
 from app.notifications.schema.notifications import INTERNAL_TRIGGERS
@@ -91,6 +92,7 @@ from app.notifications.services.rendering import MENTIONS_REPORT_VAR
 from app.notifications.services.rendering import render_body
 from app.notifications.services.templates import SLA_SAMPLE_CONTEXT
 from app.notifications.services.templates import assert_template_usable
+from app.notifications.services.templates import automation_sample_context
 from app.notifications.services.templates import build_branding_context
 from app.notifications.services.templates import ops_sample_context
 from app.notifications.services.templates import resolve_template_for_route
@@ -867,6 +869,8 @@ def _format_default_body_core(event: NotificationEvent) -> str:
         return "\n".join(parts)
     if trig == NotificationTrigger.TALON_OPS_FINDING.value:
         return _ops_finding_body(event)
+    if trig in AUTOMATION_TRIGGERS:
+        return _automation_body(event)
 
     if trig in INTERNAL_TRIGGERS:
         what = {
@@ -961,6 +965,29 @@ def _ops_finding_body(event: NotificationEvent) -> str:
         parts.append(f"First seen: {block.get('first_seen') or 'unknown'} · last seen: {block.get('last_seen') or 'unknown'}")
     if event.summary:
         parts.extend(["", event.summary.strip()])
+    if event.link_url:
+        parts.extend(["", f"Open in CoPilot: {event.link_url}"])
+    return "\n".join(parts)
+
+
+def _automation_body(event: NotificationEvent) -> str:
+    """The default body of a Talon automation event (talon-analyst AP-2b, D104): CoPilot's own fields
+    only. The customer and the model are code spans, so a Markdown channel never links them."""
+    block = (event.context or {}).get("automation") or {}
+    earned = event.trigger.value == NotificationTrigger.TALON_AUTOMATION_EARNED.value
+    level, customer = block.get("level"), block.get("customer_code") or event.customer_code
+    heading = f"*Talon automation* — level {level} has earned auto" if earned else f"*Talon automation* — level {level} demoted to propose"
+    parts = [heading, "", f"Customer: `{customer}`"]
+    if not earned and block.get("reason"):
+        parts.append(f"Why: {block['reason']}")
+    if block.get("decided") is not None:
+        parts.append(
+            f"Agreement: {block.get('agreed')} of {block.get('decided')} decisions (lower bound {block.get('lower_bound')}, "
+            f"floor {block.get('floor')})",
+        )
+    if block.get("model"):
+        parts.append(f"Investigation model: `{block['model']}`")
+    parts.extend(["", "An admin can now turn auto on." if earned else "Only an admin can turn auto back on."])
     if event.link_url:
         parts.extend(["", f"Open in CoPilot: {event.link_url}"])
     return "\n".join(parts)
@@ -1357,7 +1384,8 @@ def _sample_event_for(route: CustomerNotificationRoute) -> NotificationEvent:
     )
 
     is_ops = trigger == NotificationTrigger.TALON_OPS_FINDING
-    is_assignment = trigger.value in INTERNAL_TRIGGERS and not is_ops
+    is_automation = trigger.value in AUTOMATION_TRIGGERS
+    is_assignment = trigger.value in INTERNAL_TRIGGERS and not is_ops and not is_automation
     entity_type = EntityType.ALERT
     # The same context the template editor previews with: a template that previews
     # cleanly must test-send cleanly too.
@@ -1365,6 +1393,9 @@ def _sample_event_for(route: CustomerNotificationRoute) -> NotificationEvent:
     if is_ops:
         entity_type = EntityType.OPS_FINDING
         sla_context = ops_sample_context()
+    elif is_automation:
+        entity_type = EntityType.AUTOMATION_POLICY
+        sla_context = automation_sample_context(trigger.value)
     elif trigger == NotificationTrigger.CASE_ASSIGNED:
         entity_type = EntityType.CASE
     elif trigger == NotificationTrigger.CASE_TASK_ASSIGNED:

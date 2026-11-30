@@ -30,17 +30,29 @@ seen (``observe_model``, for every customer). Each one bumps the row's ``version
 ``talon_automation.policy_update`` audit row in the same transaction, with ``GATE_ACTOR`` as actor.
 talon-analyst reads the lowered ``level_N_mode`` at its next run's start (D86 e).
 
+**News** (``GateNews``): every demotion queues a ``talon_automation_demoted`` notification, and a level
+whose target is ``auto`` that becomes earned queues one ``talon_automation_earned`` (its ``earned``
+mark in the gate entry, set in the same transaction, stops a second until the level stops being
+earned; a demotion that leaves the level earned sets it too), both in the notification outbox inside
+the change's own transaction (``outbox.enqueue``), delivered after the commit (``deliver``). Internal
+routes only. **The sweep** (``sweep``, the ``invoke_talon_automation_gate_sweep`` job) reviews every
+customer with a gated level on or aiming at ``auto``, so evidence that ages out of the window demotes,
+and an "earned" found without a judgment notifies. Each customer in a transaction of its own under
+its row's lock, and every change idempotent, so replicas need no other lock.
+
 What this is not: a security boundary. A compromised talon-analyst can propose only harmless actions
 to build a score; the caps, the host binding, the injection downgrade and CoPilot's own
 classification stay the boundary (D85). Someone who can steer proposals people deny can push a level
 down, which fails safe.
 """
 import math
+from dataclasses import dataclass
 from datetime import datetime
 from datetime import timedelta
 from typing import Any
 from typing import Dict
 from typing import Iterable
+from typing import List
 from typing import Mapping
 from typing import Optional
 from typing import Tuple
@@ -63,6 +75,10 @@ from app.connectors.talon.schema.talon_automation import TalonAutomationLevelGat
 from app.connectors.talon.services import talon_triggers
 from app.connectors.talon.services.talon_service_account import settings_row
 from app.connectors.talon.utils.v2_client import TALON_CONNECTOR
+from app.notifications.schema.events import NotificationEvent
+from app.notifications.services import outbox
+from app.notifications.services.emit import emit
+from app.notifications.services.event_builders import talon_automation_event
 
 #: The lower bound each level's agreement must reach (D104 d).
 FLOORS: Mapping[int, float] = {2: 0.80, 3: 0.85, 4: 0.90}
@@ -108,6 +124,37 @@ NO_EVIDENCE_TEXT = (
 
 def utcnow() -> datetime:
     return talon_triggers.utcnow()
+
+
+@dataclass
+class GateNews:
+    """A notification the gate queued in a change's transaction: ``queued`` False when the outbox row
+    couldn't be added (the event is then emitted after the commit instead)."""
+
+    event: NotificationEvent
+    queued: bool
+
+    @property
+    def demoted(self) -> bool:
+        return self.event.trigger.value == "talon_automation_demoted"
+
+
+def deliver(news: Iterable[GateNews]) -> None:
+    """After the commit: deliver each queued row now (``outbox.kick``), or emit an event the outbox
+    couldn't take in the transaction. Never raises."""
+    for item in news:
+        try:
+            if item.queued:
+                outbox.kick(item.event)
+            else:
+                emit(item.event)
+        except Exception as e:  # noqa: BLE001 - the outbox's job delivers a queued row anyway
+            logger.error(f"Could not deliver a Talon automation notification ({item.event.dedupe_key}): {type(e).__name__}")
+
+
+async def _queue(session: AsyncSession, event: NotificationEvent) -> GateNews:
+    """The event's outbox row in the caller's transaction (it commits, or rolls back, with the change)."""
+    return GateNews(event=event, queued=await outbox.enqueue(event, session))
 
 
 # ── the numbers ───────────────────────────────────────────────────────────────
@@ -284,9 +331,11 @@ def apply_targets(row: TalonAutomationPolicy, modes: Mapping[int, str]) -> None:
 
 
 def promote(row: TalonAutomationPolicy, level: int, user: Any, *, override: bool, now: datetime) -> None:
-    """Turn ``auto`` on for the level: on evidence, or with the admin's override recorded."""
+    """Turn ``auto`` on for the level: on evidence, or with the admin's override recorded. Its demotion
+    and its "earned" marker go: a later demotion or a new "earned" is news again."""
     entry = _entry(row, level)
     entry.pop("demoted", None)
+    entry.pop("earned", None)
     if override:
         entry["override"] = {"user_id": getattr(user, "id", None), "username": getattr(user, "username", None), "at": now.isoformat()}
     else:
@@ -319,7 +368,7 @@ def _gate_audit_row(
     )
 
 
-def demote(
+async def demote(
     session: AsyncSession,
     row: TalonAutomationPolicy,
     level: int,
@@ -327,14 +376,25 @@ def demote(
     reason: str,
     now: datetime,
     model: Optional[str] = None,
-) -> bool:
+) -> Optional[GateNews]:
     """Lower the level from ``auto`` to ``propose`` (nothing if it isn't on ``auto``), keep the
-    target, record why, bump the version and add the audit row to ``session``. The caller commits."""
+    target, record why, bump the version, and add the audit row and the ``talon_automation_demoted``
+    notification to ``session``. The caller commits, then ``deliver``s.
+
+    A level its marks demoted can still meet its floor (two marks at level 2 among thirty agreements):
+    its ``earned`` mark is then set here, so the demotion isn't followed by an "earned" notification
+    for the same evidence. Earning it again after losing it is news again (``refresh_earned``)."""
     if level not in GATED_LEVELS or row.mode(level) != "auto":
-        return False
+        return None
+    agreed, decided = await evidence(session, row.customer_code, level, model, now)
+    lower, upper = wilson(agreed, decided)
     entry = _entry(row, level)
     had_override = bool(entry.pop("override", None))
+    entry.pop("earned", None)
     entry["demoted"] = {"at": now.isoformat(), "code": code, "reason": reason, "model": model}
+    if lower >= FLOORS[level]:
+        start_id = await _newest_evidence_id(session, row.customer_code, level, model, now)
+        entry["earned"] = {"at": now.isoformat(), "agreed": agreed, "decided": decided, "start_id": start_id, "model": model}
     _set_entry(row, level, entry)
     old_version = row.version or 0
     setattr(row, f"level_{level}_mode", "propose")
@@ -351,24 +411,130 @@ def demote(
         ),
     )
     logger.warning(f"Talon automation level {level} for {row.customer_code} demoted from auto to propose ({code}): {reason}")
-    return True
+    event = talon_automation_event(
+        earned=False,
+        customer_code=row.customer_code,
+        level=level,
+        entity_id=row.version,
+        reason=reason,
+        code=code,
+        agreed=agreed,
+        decided=decided,
+        lower_bound=lower,
+        upper_bound=upper,
+        floor=FLOORS[level],
+        model=model,
+        policy_version=row.version,
+        target_mode=row.target_mode(level),
+        effective_mode="propose",
+    )
+    return await _queue(session, event)
 
 
-async def evaluate(session: AsyncSession, row: TalonAutomationPolicy, level: int, model: Optional[str], now: datetime) -> bool:
-    """After a judgment: demote a level on ``auto`` whose marks reached ``MARKS_TO_DEMOTE`` or whose
-    upper bound fell below its floor. The caller holds the row's lock and commits."""
+async def evaluate(session: AsyncSession, row: TalonAutomationPolicy, level: int, model: Optional[str], now: datetime) -> List[GateNews]:
+    """Demote a level on ``auto`` whose marks reached ``MARKS_TO_DEMOTE``, or whose upper bound fell
+    below its floor from ``MIN_DECIDED_TO_DEMOTE`` decisions. The caller holds the row's lock and commits."""
     if level not in GATED_LEVELS or row.mode(level) != "auto":
-        return False
+        return []
     count = await marks(session, row.customer_code, level, model, now)
+    news: Optional[GateNews] = None
     if count >= MARKS_TO_DEMOTE[level]:
         noun = "mark" if count == 1 else "marks"
-        return demote(session, row, level, SHOULD_NOT_HAVE_RUN, f"{count} 'should not have run' {noun} in the last 30 days", now, model)
+        news = await demote(
+            session,
+            row,
+            level,
+            SHOULD_NOT_HAVE_RUN,
+            f"{count} 'should not have run' {noun} in the last 30 days",
+            now,
+            model,
+        )
+    else:
+        agreed, decided = await evidence(session, row.customer_code, level, model, now)
+        upper = wilson(agreed, decided)[1]
+        if decided >= MIN_DECIDED_TO_DEMOTE and upper < FLOORS[level]:
+            reason = (
+                f"{agreed} of {decided} decisions agreed with Talon: the upper bound {upper:.2f} is under the floor {FLOORS[level]:.2f}"
+            )
+            news = await demote(session, row, level, AGREEMENT_FELL, reason, now, model)
+    return [news] if news is not None else []
+
+
+async def _newest_evidence_id(session: AsyncSession, customer_code: str, level: int, model: Optional[str], now: datetime) -> int:
+    """The newest judged start that counts for the level: an "earned" is named by it."""
+    newest = (
+        await session.execute(
+            select(func.max(TalonAutomationStart.id)).where(
+                TalonAutomationStart.customer_code == customer_code,
+                TalonAutomationStart.level == level,
+                TalonAutomationStart.judgment.in_(JUDGMENTS),
+                TalonAutomationStart.created_at >= now - WINDOW,
+                _epoch(model),
+            ),
+        )
+    ).scalar_one()
+    return int(newest or 0)
+
+
+async def refresh_earned(
+    session: AsyncSession,
+    row: TalonAutomationPolicy,
+    level: int,
+    model: Optional[str],
+    now: datetime,
+) -> List[GateNews]:
+    """A level whose target is ``auto`` and that isn't on it: when it is earned and wasn't known to be,
+    mark it (``gate[level].earned``) and queue one ``talon_automation_earned``; when it no longer is,
+    drop the mark, so earning it again is news again. Any other level keeps no mark. The caller holds
+    the row's lock and commits."""
+    entry = _entry(row, level)
+    if row.target_mode(level) != "auto" or row.mode(level) == "auto":
+        if entry.pop("earned", None) is not None:
+            _set_entry(row, level, entry)
+        return []
     agreed, decided = await evidence(session, row.customer_code, level, model, now)
-    upper = wilson(agreed, decided)[1]
-    if decided >= MIN_DECIDED_TO_DEMOTE and upper < FLOORS[level]:
-        reason = f"{agreed} of {decided} decisions agreed with Talon: the upper bound {upper:.2f} is under the floor {FLOORS[level]:.2f}"
-        return demote(session, row, level, AGREEMENT_FELL, reason, now, model)
-    return False
+    lower, upper = wilson(agreed, decided)
+    if lower < FLOORS[level]:
+        if entry.pop("earned", None) is not None:
+            _set_entry(row, level, entry)
+        return []
+    if entry.get("earned"):
+        return []
+    start_id = await _newest_evidence_id(session, row.customer_code, level, model, now)
+    entry["earned"] = {"at": now.isoformat(), "agreed": agreed, "decided": decided, "start_id": start_id, "model": model}
+    _set_entry(row, level, entry)
+    reason = f"{agreed} of {decided} decisions agreed with Talon"
+    event = talon_automation_event(
+        earned=True,
+        customer_code=row.customer_code,
+        level=level,
+        entity_id=start_id,
+        reason=reason,
+        code=None,
+        agreed=agreed,
+        decided=decided,
+        lower_bound=lower,
+        upper_bound=upper,
+        floor=FLOORS[level],
+        model=model,
+        policy_version=row.version or 0,
+        target_mode="auto",
+        effective_mode=row.mode(level),
+    )
+    logger.info(f"Talon automation level {level} for {row.customer_code} has earned auto: {reason}")
+    return [await _queue(session, event)]
+
+
+async def review_level(
+    session: AsyncSession,
+    row: TalonAutomationPolicy,
+    level: int,
+    model: Optional[str],
+    now: datetime,
+) -> List[GateNews]:
+    """Every rule for one level, as a judgment or the sweep leaves it: demotion, then the "earned" mark."""
+    news = await evaluate(session, row, level, model, now)
+    return news + await refresh_earned(session, row, level, model, now)
 
 
 # ── the investigation model ───────────────────────────────────────────────────
@@ -383,13 +549,15 @@ async def observe_model(model: Optional[str], *, required: bool) -> None:
     """Record the model a start or dry run named (D104 g), in a session of its own. The first model
     seen starts the epoch; another one starts a new epoch and demotes every level 2-4 on ``auto``,
     for every customer, in the same transaction (the settings row locked first, then the policy rows
-    in order, so concurrent starts can't race it). Nothing for a request that names no model.
+    in order, so concurrent starts can't race it), each demotion's notification with it. Nothing for
+    a request that names no model.
 
     ``required`` (a start or dry run of a gated level): a failure is a fixed 500, so a level-2-4
     action never runs before a model change is recorded. Otherwise a failure is logged only (level 1
     doesn't depend on the epoch)."""
     if not model:
         return
+    news: List[GateNews] = []
     try:
         async with talon_triggers.new_session() as session:
             row = await settings_row(session)
@@ -423,12 +591,83 @@ async def observe_model(model: Optional[str], *, required: bool) -> None:
                 reason = f"the investigation model changed from {previous} to {model}"
                 for policy in policies:
                     for level in GATED_LEVELS:
-                        demote(session, policy, level, MODEL_CHANGED, reason, now, model)
+                        item = await demote(session, policy, level, MODEL_CHANGED, reason, now, model)
+                        if item is not None:
+                            news.append(item)
             await session.commit()
     except Exception as e:  # noqa: BLE001 - a gated level's action never runs on an unrecorded model change
         logger.error(f"Could not record Talon's investigation model: {type(e).__name__}")
         if required:
             raise HTTPException(status_code=500, detail=MODEL_UNRECORDED) from None
+        return
+    deliver(news)
+
+
+# ── the sweep ─────────────────────────────────────────────────────────────────
+
+
+def _needs_review() -> Any:
+    """Rows with a gated level on, or aiming at, ``auto``: the only levels the gate changes or marks.
+    (Not ``gate IS NOT NULL``: the JSON column stores an empty gate as JSON ``null``, which isn't SQL
+    NULL, and a target other than ``auto`` clears its level's entry anyway.)"""
+    columns = []
+    for level in GATED_LEVELS:
+        columns += [
+            getattr(TalonAutomationPolicy, f"level_{level}_mode") == "auto",
+            getattr(TalonAutomationPolicy, f"level_{level}_target_mode") == "auto",
+        ]
+    return or_(*columns)
+
+
+async def _review_customer(customer_code: str) -> List[GateNews]:
+    """One customer's gated levels, under its row's lock, in a transaction of its own."""
+    async with talon_triggers.new_session() as session:
+        query = select(TalonAutomationPolicy).where(TalonAutomationPolicy.customer_code == customer_code).with_for_update()
+        row = (await session.execute(query)).scalars().first()
+        if not isinstance(row, TalonAutomationPolicy) or row.customer_code != customer_code:
+            await session.rollback()
+            return []
+        model, now = await current_model(session), utcnow()
+        before = (row.version, row.gate)
+        news: List[GateNews] = []
+        for level in GATED_LEVELS:
+            news += await review_level(session, row, level, model, now)
+        if news or (row.version, row.gate) != before:
+            await session.commit()
+        else:
+            await session.rollback()
+    deliver(news)
+    return news
+
+
+async def sweep() -> Dict[str, int]:
+    """Review every customer with a gated level on, or aiming at, ``auto`` (module docstring). Nothing
+    while the "Talon v2" setting is off. One customer's failure is logged and the rest go on."""
+    counts = {"customers": 0, "demoted": 0, "earned": 0, "failed": 0}
+    async with talon_triggers.new_session() as session:
+        settings = await settings_row(session)
+        if settings is None or not settings.v2_enabled:
+            return counts
+        codes = (
+            (
+                await session.execute(
+                    select(TalonAutomationPolicy.customer_code).where(_needs_review()).order_by(TalonAutomationPolicy.customer_code),
+                )
+            )
+            .scalars()
+            .all()
+        )
+    for code in codes:
+        counts["customers"] += 1
+        try:
+            news = await _review_customer(code)
+        except Exception as e:  # noqa: BLE001 - the next customer, and the next sweep, go on
+            counts["failed"] += 1
+            logger.error(f"Talon automation sweep: could not review {code}: {type(e).__name__}")
+            continue
+        counts["demoted"] += sum(1 for item in news if item.demoted)
+        counts["earned"] += sum(1 for item in news if not item.demoted)
+    return counts
 
 
 def gated(levels: Iterable[Optional[int]]) -> bool:

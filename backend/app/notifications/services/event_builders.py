@@ -18,7 +18,9 @@ from __future__ import annotations
 import os
 from datetime import datetime
 from typing import Any
+from typing import Dict
 from typing import Optional
+from urllib.parse import quote
 
 from app.incidents.services.alert_severity import default_severity
 from app.notifications.schema.events import EntityType
@@ -463,4 +465,79 @@ def talon_ops_finding_event(finding: Any, *, job_title: Optional[str] = None) ->
         dedupe_key=ops_dedupe_key(finding),
         link_url=link,
         context={"title": block["title"], "ops_finding": block, "ops_finding_json": ops_finding_v1_json(block)},
+    )
+
+
+#: The customer's AI Automation section (``CustomerDetailsTabs.vue``, ``?tab=`` names the section).
+AUTOMATION_PAGE_PATH = "/customers/{code}?tab=AI%20Automation"
+
+
+def automation_settings_link(customer_code: str) -> Optional[str]:
+    return _copilot_link(AUTOMATION_PAGE_PATH.format(code=quote(customer_code, safe="")))
+
+
+def talon_automation_event(
+    *,
+    earned: bool,
+    customer_code: str,
+    level: int,
+    entity_id: int,
+    reason: str,
+    code: Optional[str],
+    agreed: int,
+    decided: int,
+    lower_bound: float,
+    upper_bound: float,
+    floor: float,
+    model: Optional[str],
+    policy_version: int,
+    target_mode: str,
+    effective_mode: str,
+) -> NotificationEvent:
+    """A customer's Talon automation level 2-4 earned ``auto``, or was demoted from it (talon-analyst
+    plan AP-2b, SPEC D104; ``services/talon_automation_gate.py``), for the SOC's internal routes.
+
+    Every field is CoPilot's own: the gate's numbers and reason, the customer's code and the
+    investigation model talon-analyst named (``CollectStartBody.model``'s pattern: letters, digits and
+    ``._:/-`` only). The dedupe key names the change, so each one notifies once: a demotion by the
+    policy's version after it, an "earned" by the newest judged start behind it."""
+    state = "earned" if earned else "demoted"
+    link = automation_settings_link(customer_code)
+    block: Dict[str, Any] = {
+        "customer_code": customer_code,
+        "level": level,
+        "state": state,
+        "code": code,
+        "reason": reason,
+        "target_mode": target_mode,
+        "effective_mode": effective_mode,
+        "agreed": agreed,
+        "decided": decided,
+        "lower_bound": round(lower_bound, 4),
+        "upper_bound": round(upper_bound, 4),
+        "floor": floor,
+        "model": model,
+        "policy_version": policy_version,
+        "settings_url": link,
+    }
+    if earned:
+        subject = f"Talon automation: level {level} for {customer_code} has earned auto"
+        summary = (
+            f"{agreed} of {decided} decisions agreed with Talon (lower bound {lower_bound:.2f}, floor {floor:.2f}). "
+            f"An admin can now turn auto on for level {level}."
+        )
+    else:
+        subject = f"Talon automation: level {level} for {customer_code} demoted to propose"
+        summary = f"CoPilot moved level {level} from auto to propose: {reason}. Only an admin can turn auto back on."
+    return NotificationEvent(
+        customer_code=customer_code,
+        trigger=NotificationTrigger.TALON_AUTOMATION_EARNED if earned else NotificationTrigger.TALON_AUTOMATION_DEMOTED,
+        severity=NotificationSeverity.LOW if earned else NotificationSeverity.MEDIUM,
+        subject=subject,
+        summary=summary,
+        entity_type=EntityType.AUTOMATION_POLICY,
+        entity_id=entity_id,
+        dedupe_key=f"automation:{state}:{customer_code}:{level}:{entity_id}",
+        link_url=link,
+        context={"title": subject, "automation": block},
     )
