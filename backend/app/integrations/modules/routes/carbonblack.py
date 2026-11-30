@@ -4,6 +4,7 @@ from fastapi import Security
 from loguru import logger
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.auth.models.users import User
 from app.auth.routes.auth import AuthHandler
 from app.db.db_session import get_db
 from app.integrations.modules.schema.carbonblack import CarbonBlackAuthKeys
@@ -16,6 +17,7 @@ from app.integrations.modules.services.carbonblack import (
 from app.integrations.routes import find_customer_integration
 from app.integrations.utils.utils import extract_auth_keys
 from app.integrations.utils.utils import get_customer_integration_response
+from app.middleware.customer_access import customer_access_handler
 from app.middleware.license import get_license
 from app.utils import get_connector_attribute
 
@@ -37,7 +39,8 @@ async def get_carbonblack_auth_keys(customer_integration) -> CarbonBlackAuthKeys
         customer_integration,
         service_name="CarbonBlack",
     )
-    logger.info(f"carbonblack_auth_keys: {carbonblack_auth_keys}")
+    # Key names only: the values are the customer's CarbonBlack credentials.
+    logger.info(f"CarbonBlack auth keys found: {sorted(carbonblack_auth_keys)}")
 
     return CarbonBlackAuthKeys(
         carbonblack_api_url=carbonblack_auth_keys["API_URL"],
@@ -69,14 +72,16 @@ async def get_collect_carbonblack_data(carbonblack_request, session, auth_keys):
     )
 
 
-@module_carbonblack_router.post(
-    "",
-    response_model=InvokeCarbonBlackResponse,
-    description="Invoke the CarbonBlack module.",
-    dependencies=[Security(AuthHandler().require_any_scope("admin", "analyst"))],
-)
-async def collect_carbonblack_route(carbonblack_request: InvokeCarbonBlackRequest, session: AsyncSession = Depends(get_db)):
-    """Pull down CarbonBlack Events."""
+async def collect_carbonblack_for_customer(
+    carbonblack_request: InvokeCarbonBlackRequest,
+    session: AsyncSession,
+) -> InvokeCarbonBlackResponse:
+    """
+    Pull down CarbonBlack Events.
+
+    No access check here: the scheduler calls this for every customer with the integration, and
+    the route below checks its caller first.
+    """
     try:
         customer_integration_response = await get_customer_integration_response(
             carbonblack_request.customer_code,
@@ -102,3 +107,21 @@ async def collect_carbonblack_route(carbonblack_request: InvokeCarbonBlackReques
         return InvokeCarbonBlackResponse(success=False, message=str(e))
 
     return InvokeCarbonBlackResponse(success=True, message="CarbonBlack Events collected successfully.")
+
+
+@module_carbonblack_router.post(
+    "",
+    response_model=InvokeCarbonBlackResponse,
+    description="Invoke the CarbonBlack module.",
+    dependencies=[Security(AuthHandler().require_any_scope("admin", "analyst"))],
+)
+async def collect_carbonblack_route(
+    carbonblack_request: InvokeCarbonBlackRequest,
+    current_user: User = Depends(AuthHandler().get_current_user),
+    session: AsyncSession = Depends(get_db),
+) -> InvokeCarbonBlackResponse:
+    """Pull down CarbonBlack Events."""
+    # The customer is named in the body, where no route dependency can reach it: checked before the
+    # stored credentials are read.
+    await customer_access_handler.enforce_customer_access(current_user, carbonblack_request.customer_code, session)
+    return await collect_carbonblack_for_customer(carbonblack_request, session)

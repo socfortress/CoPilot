@@ -354,6 +354,16 @@ A customer may hold several Microsoft 365 tenants — an MSSP customer with subs
 
 Tests: `tests/test_office365_multi_tenant.py` (no DB, no network).
 
+### Integration credentials and tenancy (GHSA-5pm9-cx3w-r93c)
+
+`GET /integrations/customer_integrations` used to return every customer's integrations, auth keys included, to any analyst, and only the AWS secret was masked. Load-bearing:
+
+- **Auth key values are write-only unless named in `READABLE_AUTH_KEYS`** (`app/integrations/schema.py`; mirrored in `frontend/src/components/customers/integrations/utils.ts`, and a test compares the two). The readable ones name a tenant, account, application, host, port, URL, bucket, user or setting. Every other value is `********` in every response, an admin's included. Sending the placeholder (or nothing) back keeps the stored value. A key added to the catalogue is write-only until it is listed, and so is `COLLECTOR_UUID`: the MDR server authenticates by it. Code that reads `auth_value` off the model still gets the real value. `auth_value` is `repr=False` on the model and the schema, so a logged row carries no credential; log key names, never an auth keys dict or a request built from one.
+- **Every route in the integration settings and network connector routers, and every provision and collection route, checks the customer it names.** The global lists (`customer_integrations`, `customer_integrations_meta`, `customer_network_connectors`, `customer_network_connectors_meta`) narrow with `scoped_customer_codes`. A body's `customer_code` is enforced first, before validation (so a refusal says nothing about another customer). That covers create, delete, metadata writes, `/provision`, `/integrations/modules/*` and `/mimecast/invoke|ttp/urls`. `GET /integration_customer/...` searches only the caller's customers, and refuses a write-only key, since an exact match would let a caller test guesses of a secret.
+- **Jobs and services call the unchecked function, never a route**: `collect_<x>_for_customer`, `invoke_mimecast_for_customer`, `pull_ttp_urls_for_customer`, `create_integration_meta` (the route is `create_integration_meta_route`) and `get_customer_by_auth_key` (alert ingest routes Office365 alerts across every customer with it). A route function takes a `current_user` a scheduled job doesn't have, so a job calling one breaks.
+
+Tests: `tests/test_integration_tenant_scoping.py` (in-memory SQLite, real routers, no connection allowed out; it walks every route in those modules). Frontend: `components/customers/integrations/__tests__/write-only-auth-keys.spec.ts`.
+
 ### OpenCTI connector (GraphQL foundation, #1143)
 
 `app/connectors/opencti/` is a normal first-party connector (`OPENCTI_URL` / `OPENCTI_API_KEY`, `api_key` auth, row name `OpenCTI`) built as the base for any feature that needs threat intel from OpenCTI. Routes live under `/api/opencti` (`/about`, `/observables/search`, `/indicators`, `/entities/{id}`, admin/analyst, no tenant scoping because OpenCTI data is deployment-wide). Adding a feature means writing a query in `services/queries.py` and a service function. Don't add a transport.

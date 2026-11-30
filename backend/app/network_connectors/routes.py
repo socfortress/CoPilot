@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.future import select
 from sqlalchemy.orm import joinedload
 
+from app.auth.models.users import User
 from app.auth.utils import AuthHandler
 from app.db.db_session import get_db
 from app.db.universal_models import Customers
@@ -20,6 +21,8 @@ from app.db.universal_models import CustomersMeta
 from app.integrations.alert_creation_settings.models.alert_creation_settings import (
     AlertCreationSettings,
 )
+from app.middleware.customer_access import customer_access_handler
+from app.middleware.customer_access import scoped_customer_codes
 from app.middleware.customer_access import verify_customer_code_access
 from app.network_connectors.models.network_connectors import AvailableNetworkConnectors
 from app.network_connectors.models.network_connectors import CustomerNetworkConnectors
@@ -497,9 +500,12 @@ async def get_network_connector_service_name(
     return network_connector_service.network_connector_name
 
 
-async def fetch_customer_network_connectors_data(session: AsyncSession):
+async def fetch_customer_network_connectors_data(session: AsyncSession, customer_codes: Optional[List[str]] = None):
     """
     Fetches customer network_connectors data from the database.
+
+    ``customer_codes`` is ``scoped_customer_codes``' answer: ``None`` reads every customer's, a list
+    reads only those customers'. The caller handles the empty list (sees nothing) itself.
     """
     stmt = select(CustomerNetworkConnectors).options(
         joinedload(CustomerNetworkConnectors.network_connectors_subscriptions).joinedload(
@@ -509,6 +515,8 @@ async def fetch_customer_network_connectors_data(session: AsyncSession):
             NetworkConnectorsSubscription.network_connectors_keys,
         ),
     )
+    if customer_codes is not None:
+        stmt = stmt.where(CustomerNetworkConnectors.customer_code.in_(customer_codes))
     result = await session.execute(stmt)
     return result.scalars().unique().all()
 
@@ -581,11 +589,16 @@ async def get_available_network_connector(
     description="Get a list of customer network_connectors.",
     dependencies=[Security(AuthHandler().require_any_scope("admin", "analyst"))],
 )
-async def get_customer_network_connectors(session: AsyncSession = Depends(get_db)):
+async def get_customer_network_connectors(
+    current_user: User = Depends(AuthHandler().get_current_user),
+    session: AsyncSession = Depends(get_db),
+):
     """
-    Endpoint to get a list of customer network_connectors.
+    Endpoint to get a list of customer network_connectors: those of the customers the caller may see.
     """
-    customer_network_connectors_data = await fetch_customer_network_connectors_data(session)
+    customer_codes = await scoped_customer_codes(current_user, None, session)
+    # [] means the caller may see no customer: answer that rather than read anything.
+    customer_network_connectors_data = [] if customer_codes == [] else await fetch_customer_network_connectors_data(session, customer_codes)
     processed_customer_network_connectors = process_customer_network_connectors(
         customer_network_connectors_data,
     )
@@ -603,19 +616,27 @@ async def get_customer_network_connectors(session: AsyncSession = Depends(get_db
     description="Get a list of customer network_connectors metadata.",
     dependencies=[Security(AuthHandler().require_any_scope("admin", "analyst"))],
 )
-async def get_customer_network_connectors_meta(session: AsyncSession = Depends(get_db)):
+async def get_customer_network_connectors_meta(
+    current_user: User = Depends(AuthHandler().get_current_user),
+    session: AsyncSession = Depends(get_db),
+):
     """
-    Endpoint to get a list of customer network_connectors metadata.
+    Endpoint to get a list of customer network_connectors metadata: that of the customers the caller may see.
     """
-    try:
-        stmt = select(CustomerNetworkConnectorsMeta)
-        result = await session.execute(stmt)
-        customer_network_connectors_meta = result.scalars().all()
-    except Exception as e:
-        logger.error(f"Error while fetching customer network_connectors metadata: {e}")
-        customer_network_connectors_meta = []
+    customer_codes = await scoped_customer_codes(current_user, None, session)
+    customer_network_connectors_meta = []
+    if customer_codes != []:
+        try:
+            stmt = select(CustomerNetworkConnectorsMeta)
+            if customer_codes is not None:
+                stmt = stmt.where(CustomerNetworkConnectorsMeta.customer_code.in_(customer_codes))
+            result = await session.execute(stmt)
+            customer_network_connectors_meta = result.scalars().all()
+        except Exception as e:
+            logger.error(f"Error while fetching customer network_connectors metadata: {e}")
+            customer_network_connectors_meta = []
 
-    logger.info(f"customer_network_connectors_meta: {customer_network_connectors_meta}")
+    logger.info(f"Listed {len(customer_network_connectors_meta)} customer network connector metadata rows")
     return CustomerNetworkConnectorsMetaResponse(
         customer_network_connectors_meta=customer_network_connectors_meta,
         message="Customer network_connectors metadata successfully retrieved.",
@@ -697,11 +718,14 @@ async def get_customer_network_connectors_meta_by_customer_code(
 )
 async def create_network_connector(
     customer_network_connector_create: CustomerNetworkConnectorsCreate,
+    current_user: User = Depends(AuthHandler().get_current_user),
     session: AsyncSession = Depends(get_db),
 ):
     """
     Endpoint to create a new customer network_connector.
     """
+    # The customer is named in the body, where no route dependency can reach it.
+    await customer_access_handler.enforce_customer_access(current_user, customer_network_connector_create.customer_code, session)
     await validate_network_connector_name(
         customer_network_connector_create.network_connector_name,
         session,
@@ -762,11 +786,13 @@ async def create_network_connector(
 )
 async def create_network_connector_meta(
     customer_network_connector_meta: CustomerNetworkConnectorsMetaSchema,
+    current_user: User = Depends(AuthHandler().get_current_user),
     session: AsyncSession = Depends(get_db),
 ):
     """
     Endpoint to create a new customer network_connector metadata.
     """
+    await customer_access_handler.enforce_customer_access(current_user, customer_network_connector_meta.customer_code, session)
     await validate_customer_code(customer_network_connector_meta.customer_code, session)
     await validate_customer_meta(customer_network_connector_meta.customer_code, session)
     await check_existing_customer_network_connector_meta(
@@ -911,10 +937,14 @@ async def update_available_network_connectors(
 )
 async def delete_network_connector(
     delete_customer_network_connector: DeleteCustomerNetworkConnectors,
+    current_user: User = Depends(AuthHandler().get_current_user),
     session: AsyncSession = Depends(get_db),
 ):
     customer_code = delete_customer_network_connector.customer_code
     network_connector_name = delete_customer_network_connector.network_connector_name
+
+    # The customer is named in the body, where no route dependency can reach it.
+    await customer_access_handler.enforce_customer_access(current_user, customer_code, session)
 
     results = await get_customer_and_service_ids(
         session,
@@ -962,11 +992,13 @@ async def delete_network_connector(
 )
 async def delete_network_connector_meta(
     customer_network_connector_meta: CustomerNetworkConnectorsMetaSchema,
+    current_user: User = Depends(AuthHandler().get_current_user),
     session: AsyncSession = Depends(get_db),
 ):
     """
     Endpoint to delete a customer network_connector metadata.
     """
+    await customer_access_handler.enforce_customer_access(current_user, customer_network_connector_meta.customer_code, session)
     try:
         stmt = delete(CustomerNetworkConnectorsMeta).where(
             CustomerNetworkConnectorsMeta.customer_code == customer_network_connector_meta.customer_code,

@@ -4,7 +4,7 @@ from sqlalchemy import select
 
 from app.db.db_session import get_db_session
 from app.integrations.models.customer_integration_settings import CustomerIntegrations
-from app.integrations.modules.routes.huntress import collect_huntress_route
+from app.integrations.modules.routes.huntress import collect_huntress_for_customer
 from app.integrations.modules.schema.huntress import InvokeHuntressRequest
 from app.integrations.modules.schema.huntress import InvokeHuntressResponse
 from app.schedulers.utils.universal import get_scheduled_job_metadata
@@ -17,7 +17,7 @@ async def invoke_huntress_integration_collect() -> InvokeHuntressResponse:
     Invokes the Huntress integration collection.
 
     Raises:
-        RuntimeError: if collection failed for any customer. `collect_huntress_route` reports a
+        RuntimeError: if collection failed for any customer. `collect_huntress_for_customer` reports a
             failure by *returning* `success=False` rather than raising, so a job that simply
             called it and returned always looked healthy to APScheduler — including when the
             module container was unreachable. Raising is what marks the run as failed:
@@ -46,7 +46,7 @@ async def invoke_huntress_integration_collect() -> InvokeHuntressResponse:
             # One customer's failure must not stop the others: collect every outcome, then
             # decide the fate of the run as a whole.
             try:
-                response = await collect_huntress_route(
+                response = await collect_huntress_for_customer(
                     InvokeHuntressRequest(
                         customer_code=customer_code,
                         integration_name="Huntress",

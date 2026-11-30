@@ -6,11 +6,13 @@ from fastapi import HTTPException
 from fastapi import Security
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.auth.models.users import User
 from app.auth.utils import AuthHandler
 from app.connectors.graylog.utils.routing import GraylogContext
 from app.connectors.graylog.utils.routing import clear_graylog_context
 from app.connectors.graylog.utils.routing import set_graylog_context
 from app.db.db_session import get_db
+from app.middleware.customer_access import customer_access_handler
 from app.network_connectors.routes import find_customer_network_connector
 from app.network_connectors.routes import (
     get_customer_network_connectors_by_customer_code,
@@ -94,12 +96,15 @@ def extract_sonicwall_keys(
 )
 async def provision_sonicwall_route(
     provision_sonicwall_request: ProvisionSonicwallRequest,
+    current_user: User = Depends(AuthHandler().get_current_user),
     session: AsyncSession = Depends(get_db),
 ) -> ProvisionSonicwallResponse:
     """
     Provision SonicWall for the customer.
     Uses Graylog-Network instance for all Graylog operations.
     """
+    # The customer is named in the body, where no route dependency can reach it.
+    await customer_access_handler.enforce_customer_access(current_user, provision_sonicwall_request.customer_code, session)
     # Set the Graylog context for this request - all downstream Graylog calls will use Graylog-Network
     set_graylog_context(GraylogContext.NETWORK)
 

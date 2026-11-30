@@ -273,10 +273,13 @@ def test_the_aws_secret_is_redacted_in_responses_but_readable_in_code():
     assert key.auth_value == "the-secret", "provisioning reads the model attribute and needs the real value"
 
 
-def test_other_auth_keys_are_not_redacted():
-    key = IntegrationAuthKeys(id=1, auth_key_name="CLIENT_SECRET", auth_value="o365", subscription_id=1)
+@pytest.mark.parametrize("name", ["ACCESS_KEY_ID", "AWS_ACCOUNT_ID", "BUCKET_NAME", "SERVICES"])
+def test_the_aws_identifiers_are_not_redacted(name):
+    # Only names are read back; every other key, another integration's secret included, is write-only
+    # (GHSA-5pm9-cx3w-r93c, tests/test_integration_tenant_scoping.py).
+    key = IntegrationAuthKeys(id=1, auth_key_name=name, auth_value="shown", subscription_id=1)
 
-    assert key.model_dump()["auth_value"] == "o365"
+    assert key.model_dump()["auth_value"] == "shown"
 
 
 @pytest.mark.parametrize("value, unchanged", [(REDACTED_AUTH_VALUE, True), ("", True), ("  ", True), ("new-secret", False)])

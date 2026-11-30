@@ -4,6 +4,7 @@ from fastapi import Security
 from loguru import logger
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.auth.models.users import User
 from app.auth.routes.auth import AuthHandler
 from app.db.db_session import get_db
 from app.integrations.modules.schema.huntress import CollectHuntress
@@ -14,6 +15,7 @@ from app.integrations.modules.services.huntress import post_to_copilot_huntress_
 from app.integrations.routes import find_customer_integration
 from app.integrations.utils.utils import extract_auth_keys
 from app.integrations.utils.utils import get_customer_integration_response
+from app.middleware.customer_access import customer_access_handler
 from app.utils import get_connector_attribute
 
 module_huntress_router = APIRouter()
@@ -72,14 +74,13 @@ async def get_collect_huntress_data(huntress_request, session, auth_keys):
     )
 
 
-@module_huntress_router.post(
-    "",
-    response_model=InvokeHuntressResponse,
-    description="Invoke the Huntress module.",
-    dependencies=[Security(AuthHandler().require_any_scope("admin", "analyst"))],
-)
-async def collect_huntress_route(huntress_request: InvokeHuntressRequest, session: AsyncSession = Depends(get_db)):
-    """Pull down Huntress Events."""
+async def collect_huntress_for_customer(huntress_request: InvokeHuntressRequest, session: AsyncSession) -> InvokeHuntressResponse:
+    """
+    Pull down Huntress Events.
+
+    No access check here: the scheduler calls this for every customer with the integration, and
+    the route below checks its caller first.
+    """
     try:
         customer_integration_response = await get_customer_integration_response(
             huntress_request.customer_code,
@@ -105,3 +106,21 @@ async def collect_huntress_route(huntress_request: InvokeHuntressRequest, sessio
         return InvokeHuntressResponse(success=False, message=str(e))
 
     return InvokeHuntressResponse(success=True, message="Huntress Events collected successfully.")
+
+
+@module_huntress_router.post(
+    "",
+    response_model=InvokeHuntressResponse,
+    description="Invoke the Huntress module.",
+    dependencies=[Security(AuthHandler().require_any_scope("admin", "analyst"))],
+)
+async def collect_huntress_route(
+    huntress_request: InvokeHuntressRequest,
+    current_user: User = Depends(AuthHandler().get_current_user),
+    session: AsyncSession = Depends(get_db),
+) -> InvokeHuntressResponse:
+    """Pull down Huntress Events."""
+    # The customer is named in the body, where no route dependency can reach it: checked before the
+    # stored credentials are read.
+    await customer_access_handler.enforce_customer_access(current_user, huntress_request.customer_code, session)
+    return await collect_huntress_for_customer(huntress_request, session)

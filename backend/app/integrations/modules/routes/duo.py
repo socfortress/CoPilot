@@ -4,6 +4,7 @@ from fastapi import Security
 from loguru import logger
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.auth.models.users import User
 from app.auth.routes.auth import AuthHandler
 from app.db.db_session import get_db
 from app.integrations.modules.schema.duo import CollectDuo
@@ -14,6 +15,7 @@ from app.integrations.modules.services.duo import post_to_copilot_duo_module
 from app.integrations.routes import find_customer_integration
 from app.integrations.utils.utils import extract_auth_keys
 from app.integrations.utils.utils import get_customer_integration_response
+from app.middleware.customer_access import customer_access_handler
 from app.utils import get_connector_attribute
 
 module_duo_router = APIRouter()
@@ -60,14 +62,13 @@ async def get_collect_duo_data(duo_request, session, auth_keys):
     )
 
 
-@module_duo_router.post(
-    "",
-    response_model=InvokeDuoResponse,
-    description="Invoke the Duo module.",
-    dependencies=[Security(AuthHandler().require_any_scope("admin", "analyst"))],
-)
-async def collect_duo_route(duo_request: InvokeDuoRequest, session: AsyncSession = Depends(get_db)):
-    """Pull down Duo Events."""
+async def collect_duo_for_customer(duo_request: InvokeDuoRequest, session: AsyncSession) -> InvokeDuoResponse:
+    """
+    Pull down Duo Events.
+
+    No access check here: the scheduler calls this for every customer with the integration, and
+    the route below checks its caller first.
+    """
     logger.info(f"Invoke Duo Request: {duo_request}")
     try:
         customer_integration_response = await get_customer_integration_response(
@@ -95,3 +96,21 @@ async def collect_duo_route(duo_request: InvokeDuoRequest, session: AsyncSession
         return InvokeDuoResponse(success=False, message=str(e))
 
     return InvokeDuoResponse(success=True, message="Duo Events collected successfully.")
+
+
+@module_duo_router.post(
+    "",
+    response_model=InvokeDuoResponse,
+    description="Invoke the Duo module.",
+    dependencies=[Security(AuthHandler().require_any_scope("admin", "analyst"))],
+)
+async def collect_duo_route(
+    duo_request: InvokeDuoRequest,
+    current_user: User = Depends(AuthHandler().get_current_user),
+    session: AsyncSession = Depends(get_db),
+) -> InvokeDuoResponse:
+    """Pull down Duo Events."""
+    # The customer is named in the body, where no route dependency can reach it: checked before the
+    # stored credentials are read.
+    await customer_access_handler.enforce_customer_access(current_user, duo_request.customer_code, session)
+    return await collect_duo_for_customer(duo_request, session)

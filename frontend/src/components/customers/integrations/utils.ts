@@ -40,15 +40,46 @@ export function isOptionalAuthKey(integrationName: string, authKeyName: string):
 }
 
 /**
- * Auth keys the API never returns: it sends `REDACTED_AUTH_VALUE` instead, and an update that sends
- * that placeholder (or nothing) back keeps the stored value. Mirrors `REDACTED_AUTH_KEYS` in
- * `app/integrations/schema.py`.
+ * The only auth keys whose values the API returns: each names a tenant, account, application, host,
+ * port, URL, bucket, user or setting. Every other key is write-only (a client secret, an API key,
+ * a token, a password, a key added later): the API sends `REDACTED_AUTH_VALUE` instead, and an
+ * update that sends that placeholder (or nothing) back keeps the stored value. Mirrors
+ * `READABLE_AUTH_KEYS` in `app/integrations/schema.py` (a backend test compares the two).
  */
-export const WRITE_ONLY_AUTH_KEYS = ["SECRET_ACCESS_KEY"]
+export const READABLE_AUTH_KEYS = [
+	"TENANT_ID",
+	"CLIENT_ID",
+	"API_TYPE",
+	"APP_ID",
+	"EMAIL_ADDRESS",
+	"API_DOMAIN",
+	"API_URL",
+	"API_ID",
+	"ORGANIZATION_KEY",
+	"BASE_URL",
+	"SYSLOG_PORT",
+	"API_HOSTNAME",
+	"HOST",
+	"PORT",
+	"BASIC_AUTH_USERNAME",
+	"WEBSERVER_HOSTNAME",
+	"WEBSERVER_PORT",
+	"GRAYLOG_PORT",
+	"ACCOUNT_ID",
+	"EVENT_TYPES",
+	"EVENT_SUB_TYPES",
+	"ACCESS_KEY_ID",
+	"AWS_ACCOUNT_ID",
+	"AWS_ACCOUNT_ALIAS",
+	"AWS_ORGANIZATION_ID",
+	"BUCKET_NAME",
+	"SERVICES",
+	"ONLY_LOGS_AFTER"
+]
 export const REDACTED_AUTH_VALUE = "********"
 
 export function isWriteOnlyAuthKey(authKeyName: string): boolean {
-	return WRITE_ONLY_AUTH_KEYS.includes(authKeyName)
+	return !READABLE_AUTH_KEYS.includes(authKeyName)
 }
 
 /** Placeholders that explain a key's format where its name alone does not. */

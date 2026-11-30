@@ -161,31 +161,82 @@ class CustomerIntegrationDeleteResponse(BaseModel):
 #     success: bool
 
 
-# Auth keys whose value is write-only: API responses carry `REDACTED_AUTH_VALUE` instead, and an
-# update that sends that placeholder (or nothing) back keeps the stored value. Scoped to the AWS
-# secret for now; other integrations' secrets are still read back by external consumers of the API.
-REDACTED_AUTH_KEYS = frozenset({"SECRET_ACCESS_KEY"})
+# Auth key values are write-only: API responses carry `REDACTED_AUTH_VALUE` in place of the stored
+# value, and an update that sends that placeholder (or nothing) back keeps it. Only the keys below are
+# read back. Each names a tenant, account, application, host, port, URL, bucket, user or setting, and
+# none authenticates on its own. Everything else is treated as a credential, a key added to the
+# catalogue later included: a client secret, an API key or secret, a token, a password, the MDR
+# collector UUID (the MDR server authenticates by it). GHSA-5pm9-cx3w-r93c.
+# Mirrored by READABLE_AUTH_KEYS in frontend/src/components/customers/integrations/utils.ts.
+READABLE_AUTH_KEYS = frozenset(
+    {
+        # Office365, Defender for Endpoint, Crowdstrike
+        "TENANT_ID",
+        "CLIENT_ID",
+        "API_TYPE",
+        # Mimecast
+        "APP_ID",
+        "EMAIL_ADDRESS",
+        # SAP SIEM
+        "API_DOMAIN",
+        # CarbonBlack
+        "API_URL",
+        "API_ID",
+        "ORGANIZATION_KEY",
+        # Crowdstrike, Defender for Endpoint
+        "BASE_URL",
+        "SYSLOG_PORT",
+        # DUO
+        "API_HOSTNAME",
+        # Darktrace
+        "HOST",
+        "PORT",
+        # BitDefender
+        "BASIC_AUTH_USERNAME",
+        "WEBSERVER_HOSTNAME",
+        "WEBSERVER_PORT",
+        "GRAYLOG_PORT",
+        # CATO
+        "ACCOUNT_ID",
+        "EVENT_TYPES",
+        "EVENT_SUB_TYPES",
+        # AWS
+        "ACCESS_KEY_ID",
+        "AWS_ACCOUNT_ID",
+        "AWS_ACCOUNT_ALIAS",
+        "AWS_ORGANIZATION_ID",
+        "BUCKET_NAME",
+        "SERVICES",
+        "ONLY_LOGS_AFTER",
+    },
+)
 REDACTED_AUTH_VALUE = "********"
+
+
+def is_write_only_auth_key(auth_key_name: str) -> bool:
+    """Whether an auth key's value is never read back through the API (see ``READABLE_AUTH_KEYS``)."""
+    return auth_key_name not in READABLE_AUTH_KEYS
 
 
 def is_unchanged_secret(auth_key_name: str, auth_value: Optional[str]) -> bool:
     """Whether an update leaves a write-only auth key as it is (blank, or the placeholder sent back)."""
-    return auth_key_name in REDACTED_AUTH_KEYS and (auth_value or "").strip() in ("", REDACTED_AUTH_VALUE)
+    return is_write_only_auth_key(auth_key_name) and (auth_value or "").strip() in ("", REDACTED_AUTH_VALUE)
 
 
 class IntegrationAuthKeys(BaseModel):
     id: int
     auth_key_name: str
-    auth_value: str
+    # Left out of `repr`, so a model that ends up in a log line doesn't carry the credential with it.
+    auth_value: str = Field(repr=False)
     subscription_id: int
 
     model_config = ConfigDict(from_attributes=True)
 
-    # Applied when the model is serialized into a response only: code that reads `auth_value` off the
-    # model (the provisioning routes) still gets the real value.
+    # Applied when the model is serialized (a response, `model_dump`): code that reads `auth_value`
+    # off the model (the provisioning routes) still gets the real value.
     @field_serializer("auth_value")
     def redact_write_only_value(self, auth_value: str) -> str:
-        if self.auth_key_name in REDACTED_AUTH_KEYS and auth_value:
+        if is_write_only_auth_key(self.auth_key_name) and auth_value:
             return REDACTED_AUTH_VALUE
         return auth_value
 

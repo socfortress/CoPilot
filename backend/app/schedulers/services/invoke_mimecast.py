@@ -6,8 +6,8 @@ from sqlalchemy import select
 
 from app.db.db_session import get_db_session
 from app.db.db_session import get_sync_db_session
-from app.integrations.mimecast.routes.mimecast import invoke_mimecast_route
-from app.integrations.mimecast.routes.mimecast import mimecast_ttp_url_route
+from app.integrations.mimecast.routes.mimecast import invoke_mimecast_for_customer
+from app.integrations.mimecast.routes.mimecast import pull_ttp_urls_for_customer
 from app.integrations.mimecast.schema.mimecast import MimecastRequest
 from app.integrations.mimecast.schema.mimecast import MimecastResponse
 from app.integrations.models.customer_integration_settings import CustomerIntegrations
@@ -30,7 +30,7 @@ async def invoke_mimecast_integration() -> MimecastResponse:
         customer_codes = [row.customer_code for row in result.scalars()]
         logger.info(f"customer_codes: {customer_codes}")
         for customer_code in customer_codes:
-            await invoke_mimecast_route(
+            await invoke_mimecast_for_customer(
                 MimecastRequest(
                     customer_code=customer_code,
                     integration_name="Mimecast",
@@ -66,7 +66,7 @@ async def invoke_mimecast_integration_ttp() -> MimecastResponse:
         customer_codes = [row.customer_code for row in result.scalars()]
         logger.info(f"customer_codes: {customer_codes}")
         for customer_code in customer_codes:
-            await mimecast_ttp_url_route(
+            await pull_ttp_urls_for_customer(
                 MimecastRequest(
                     customer_code=customer_code,
                     integration_name="Mimecast",

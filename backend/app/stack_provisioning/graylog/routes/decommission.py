@@ -6,8 +6,10 @@ from loguru import logger
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.auth.models.users import User
 from app.auth.utils import AuthHandler
 from app.db.db_session import get_db
+from app.middleware.customer_access import customer_access_handler
 from app.network_connectors.models.network_connectors import (
     CustomerNetworkConnectorsMeta,
 )
@@ -56,11 +58,14 @@ async def get_network_connectors_meta_by_customer_code_and_connector_name(
 )
 async def decommission_network_connector_route(
     decommission_request: DecommissionNetworkContentPackRequest,
+    current_user: User = Depends(AuthHandler().get_current_user),
     session: AsyncSession = Depends(get_db),
 ) -> DecommissionNetworkContentPackResponse:
     """
     Decommission the Network Connector for the customer
     """
+    # The customer is named in the body, where no route dependency can reach it.
+    await customer_access_handler.enforce_customer_access(current_user, decommission_request.customer_code, session)
     logger.info(f"Decommissioning the Network Connector for {decommission_request.network_connector.name}...")
     network_connector_details = await get_network_connectors_meta_by_customer_code_and_connector_name(
         decommission_request.customer_code,

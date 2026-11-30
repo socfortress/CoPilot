@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.future import select
 from sqlalchemy.orm import joinedload
 
+from app.auth.models.users import User
 from app.auth.utils import AuthHandler
 from app.connectors.grafana.services.folders import delete_folder
 from app.connectors.graylog.services.management import delete_index_by_id
@@ -65,6 +66,9 @@ from app.integrations.schema import UpdateCustomerIntegration
 from app.integrations.schema import UpdateMetaAutoRequest
 from app.integrations.schema import UpdateMetaResponse
 from app.integrations.schema import is_unchanged_secret
+from app.integrations.schema import is_write_only_auth_key
+from app.middleware.customer_access import customer_access_handler
+from app.middleware.customer_access import scoped_customer_codes
 from app.middleware.customer_access import verify_customer_code_access
 from app.network_connectors.models.network_connectors import (
     CustomerNetworkConnectorsMeta,
@@ -782,9 +786,12 @@ async def get_integration_service_name(
     return integration_service.integration_name
 
 
-async def fetch_customer_integrations_data(session: AsyncSession):
+async def fetch_customer_integrations_data(session: AsyncSession, customer_codes: Optional[List[str]] = None):
     """
     Fetches customer integrations data from the database.
+
+    ``customer_codes`` is ``scoped_customer_codes``' answer: ``None`` reads every customer's, a list
+    reads only those customers'. The caller handles the empty list (sees nothing) itself.
     """
     stmt = select(CustomerIntegrations).options(
         joinedload(CustomerIntegrations.integration_subscriptions).joinedload(
@@ -794,6 +801,8 @@ async def fetch_customer_integrations_data(session: AsyncSession):
             IntegrationSubscription.integration_auth_keys,
         ),
     )
+    if customer_codes is not None:
+        stmt = stmt.where(CustomerIntegrations.customer_code.in_(customer_codes))
     result = await session.execute(stmt)
     return result.scalars().unique().all()
 
@@ -922,16 +931,24 @@ async def get_available_integration(
     description="Get a list of customer integrations.",
     dependencies=[Security(AuthHandler().require_any_scope("admin", "analyst"))],
 )
-async def get_customer_integrations(session: AsyncSession = Depends(get_db)):
+async def get_customer_integrations(
+    current_user: User = Depends(AuthHandler().get_current_user),
+    session: AsyncSession = Depends(get_db),
+):
     """
-    Endpoint to get a list of customer integrations.
+    Endpoint to get a list of customer integrations: those of the customers the caller may see.
+
+    It used to return every customer's integrations, auth keys included, to any analyst, while the
+    per-customer route beside it checked the customer (GHSA-5pm9-cx3w-r93c).
     """
-    customer_integrations_data = await fetch_customer_integrations_data(session)
+    customer_codes = await scoped_customer_codes(current_user, None, session)
+    # [] means the caller may see no customer: answer that rather than read anything.
+    customer_integrations_data = [] if customer_codes == [] else await fetch_customer_integrations_data(session, customer_codes)
     processed_customer_integrations = process_customer_integrations(
         customer_integrations_data,
     )
 
-    logger.info(f"Processed customer_integrations: {processed_customer_integrations}")
+    logger.info(f"Listed {len(processed_customer_integrations)} customer integrations")
     return CustomerIntegrationsResponse(
         available_integrations=processed_customer_integrations,
         message="Customer integrations successfully retrieved.",
@@ -945,19 +962,27 @@ async def get_customer_integrations(session: AsyncSession = Depends(get_db)):
     description="Get a list of customer integrations metadata.",
     dependencies=[Security(AuthHandler().require_any_scope("admin", "analyst"))],
 )
-async def get_customer_integrations_meta(session: AsyncSession = Depends(get_db)):
+async def get_customer_integrations_meta(
+    current_user: User = Depends(AuthHandler().get_current_user),
+    session: AsyncSession = Depends(get_db),
+):
     """
-    Endpoint to get a list of customer integrations metadata.
+    Endpoint to get a list of customer integrations metadata: that of the customers the caller may see.
     """
-    try:
-        stmt = select(CustomerIntegrationsMeta)
-        result = await session.execute(stmt)
-        customer_integrations_meta = result.scalars().all()
-    except Exception as e:
-        logger.error(f"Error while fetching customer integrations metadata: {e}")
-        customer_integrations_meta = []
+    customer_codes = await scoped_customer_codes(current_user, None, session)
+    customer_integrations_meta = []
+    if customer_codes != []:
+        try:
+            stmt = select(CustomerIntegrationsMeta)
+            if customer_codes is not None:
+                stmt = stmt.where(CustomerIntegrationsMeta.customer_code.in_(customer_codes))
+            result = await session.execute(stmt)
+            customer_integrations_meta = result.scalars().all()
+        except Exception as e:
+            logger.error(f"Error while fetching customer integrations metadata: {e}")
+            customer_integrations_meta = []
 
-    logger.info(f"customer_integrations_meta: {customer_integrations_meta}")
+    logger.info(f"Listed {len(customer_integrations_meta)} customer integration metadata rows")
     return CustomerIntegrationsMetaResponse(
         customer_integrations_meta=customer_integrations_meta,
         message="Customer integrations metadata successfully retrieved.",
@@ -1039,11 +1064,15 @@ async def get_customer_integrations_meta_by_customer_code(
 )
 async def create_integration(
     customer_integration_create: CustomerIntegrationCreate,
+    current_user: User = Depends(AuthHandler().get_current_user),
     session: AsyncSession = Depends(get_db),
 ):
     """
     Endpoint to create a new customer integration.
     """
+    # The customer is named in the body, where no route dependency can reach it. Checked first, so a
+    # scoped caller learns nothing about another customer from the validation errors below either.
+    await customer_access_handler.enforce_customer_access(current_user, customer_integration_create.customer_code, session)
     await validate_integration_name(
         customer_integration_create.integration_name,
         session,
@@ -1125,18 +1154,15 @@ async def create_integration(
     )
 
 
-@integration_settings_router.post(
-    "/create_integration_meta",
-    response_model=CustomerIntegrationsMetaResponse,
-    description="Create a new customer integration metadata.",
-    dependencies=[Security(AuthHandler().require_any_scope("admin", "analyst"))],
-)
 async def create_integration_meta(
     customer_integration_meta: CustomerIntegrationsMetaSchema,
-    session: AsyncSession = Depends(get_db),
-):
+    session: AsyncSession,
+) -> CustomerIntegrationsMetaResponse:
     """
-    Endpoint to create a new customer integration metadata.
+    Store a customer integration's metadata row.
+
+    No access check here: the provisioning services call this for the customer their own route
+    already checked, and the route below checks its caller before calling it.
     """
     await validate_customer_code(customer_integration_meta.customer_code, session)
     await validate_customer_meta(customer_integration_meta.customer_code, session)
@@ -1163,6 +1189,25 @@ async def create_integration_meta(
             message="Error while creating customer integration metadata.",
             success=False,
         )
+
+
+@integration_settings_router.post(
+    "/create_integration_meta",
+    response_model=CustomerIntegrationsMetaResponse,
+    description="Create a new customer integration metadata.",
+    dependencies=[Security(AuthHandler().require_any_scope("admin", "analyst"))],
+)
+async def create_integration_meta_route(
+    customer_integration_meta: CustomerIntegrationsMetaSchema,
+    current_user: User = Depends(AuthHandler().get_current_user),
+    session: AsyncSession = Depends(get_db),
+) -> CustomerIntegrationsMetaResponse:
+    """
+    Endpoint to create a new customer integration metadata.
+    """
+    # The customer is named in the body, where no route dependency can reach it.
+    await customer_access_handler.enforce_customer_access(current_user, customer_integration_meta.customer_code, session)
+    return await create_integration_meta(customer_integration_meta, session)
 
 
 @integration_settings_router.put(
@@ -1440,10 +1485,15 @@ async def _cleanup_integration_infrastructure(
 )
 async def delete_integration(
     delete_customer_integration: DeleteCustomerIntegration,
+    current_user: User = Depends(AuthHandler().get_current_user),
     session: AsyncSession = Depends(get_db),
 ):
     customer_code = delete_customer_integration.customer_code
     integration_name = delete_customer_integration.integration_name
+
+    # The customer is named in the body. A delete also tears down the customer's Graylog index set,
+    # stream and Grafana resources and its Wazuh manager configuration, so it is checked first.
+    await customer_access_handler.enforce_customer_access(current_user, customer_code, session)
 
     # Check if this is a network integration
     is_network_integration = integration_name in NETWORK_INTEGRATIONS
@@ -1611,27 +1661,34 @@ async def delete_integration(
     return generate_decommission_response(customer_code, integration_name, cleanup_warnings)
 
 
-@integration_settings_router.get(
-    "/integration_customer/{integration_name}/{auth_key_name}/{auth_key_value}",
-    description="Get customer code by integration details and auth key value",
-    dependencies=[Security(AuthHandler().require_any_scope("admin", "analyst"))],
-)
+def _no_customer_with(integration_name: str, auth_key_name: str, auth_key_value: str) -> HTTPException:
+    return HTTPException(
+        status_code=404,
+        detail=f"No customer found with {integration_name} integration having {auth_key_name}={auth_key_value}",
+    )
+
+
 async def get_customer_by_auth_key(
     integration_name: str,
     auth_key_name: str,
     auth_key_value: str,
-    session: AsyncSession = Depends(get_db),
+    session: AsyncSession,
+    customer_codes: Optional[List[str]] = None,
 ) -> CustomerByAuthKeyResponse:
     """
     Retrieve a customer code based on integration name, auth key name, and auth key value.
 
     This is useful for identifying which customer an integration belongs to when you only
-    have specific integration details, like a tenant ID.
+    have specific integration details, like a tenant ID. Alert ingest calls this to route an
+    Office365 alert by its tenant, across every customer. ``customer_codes`` narrows the search
+    to those customers (``scoped_customer_codes``' answer; ``None`` searches them all).
 
     Args:
         integration_name: The name of the integration (e.g., "Office365")
         auth_key_name: The name of the auth key (e.g., "TENANT_ID")
         auth_key_value: The value of the auth key to look up
+        session: The database session
+        customer_codes: The customers to search, ``None`` for every customer
 
     Returns:
         Customer code and name associated with the provided integration details
@@ -1649,16 +1706,15 @@ async def get_customer_by_auth_key(
                 IntegrationAuthKeys.auth_value == auth_key_value,
             )
         )
+        if customer_codes is not None:
+            query = query.where(CustomerIntegrations.customer_code.in_(customer_codes))
 
         # Execute query
         result = await session.execute(query)
         customer_info = result.first()
 
         if customer_info is None:
-            raise HTTPException(
-                status_code=404,
-                detail=f"No customer found with {integration_name} integration having {auth_key_name}={auth_key_value}",
-            )
+            raise _no_customer_with(integration_name, auth_key_name, auth_key_value)
 
         customer_code, customer_name = customer_info
 
@@ -1673,7 +1729,36 @@ async def get_customer_by_auth_key(
         raise
     except Exception as e:
         logger.error(f"Error looking up customer by integration auth key: {str(e)}")
-        raise HTTPException(status_code=500, detail=f"Failed to look up customer: {str(e)}")
+        # A database error's text carries the SQL, the looked-up value included: it stays in the log.
+        raise HTTPException(status_code=500, detail="Failed to look up customer.")
+
+
+@integration_settings_router.get(
+    "/integration_customer/{integration_name}/{auth_key_name}/{auth_key_value}",
+    description="Get customer code by integration details and auth key value",
+    dependencies=[Security(AuthHandler().require_any_scope("admin", "analyst"))],
+)
+async def get_customer_by_auth_key_route(
+    integration_name: str,
+    auth_key_name: str,
+    auth_key_value: str,
+    current_user: User = Depends(AuthHandler().get_current_user),
+    session: AsyncSession = Depends(get_db),
+) -> CustomerByAuthKeyResponse:
+    """
+    Retrieve a customer code based on integration name, auth key name, and auth key value.
+
+    Only customers the caller may see are searched: another customer's match reads exactly like no
+    match. Only keys whose values are readable can be looked up, since an exact-match search on a
+    write-only key would let a caller test guesses of a secret.
+    """
+    if is_write_only_auth_key(auth_key_name):
+        raise HTTPException(status_code=400, detail=f"{auth_key_name} is a write-only auth key and cannot be looked up.")
+
+    customer_codes = await scoped_customer_codes(current_user, None, session)
+    if customer_codes == []:
+        raise _no_customer_with(integration_name, auth_key_name, auth_key_value)
+    return await get_customer_by_auth_key(integration_name, auth_key_name, auth_key_value, session, customer_codes=customer_codes)
 
 
 @integration_settings_router.get(
@@ -1777,6 +1862,7 @@ async def get_meta_auto(
 )
 async def update_meta_auto(
     update_request: UpdateMetaAutoRequest,
+    current_user: User = Depends(AuthHandler().get_current_user),
     session: AsyncSession = Depends(get_db),
 ):
     """
@@ -1787,6 +1873,10 @@ async def update_meta_auto(
     deployment that failed partway leaves behind — the row is created instead of returning a
     404, so a broken integration can be repaired from the UI.
     """
+    # The customer is named in the body, where no route dependency can reach it. The metadata names
+    # the Graylog and Grafana resources the integration's delete removes.
+    await customer_access_handler.enforce_customer_access(current_user, update_request.customer_code, session)
+
     is_network_integration = update_request.integration_name in NETWORK_INTEGRATIONS
 
     if is_network_integration:

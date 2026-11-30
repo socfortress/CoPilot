@@ -6,6 +6,7 @@ from fastapi import HTTPException
 from fastapi import Security
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.auth.models.users import User
 from app.auth.utils import AuthHandler
 from app.db.db_session import get_db
 from app.integrations.defender_for_endpoint.schema.provision import (
@@ -27,6 +28,7 @@ from app.integrations.routes import find_customer_integration
 from app.integrations.routes import get_customer_integrations_by_customer_code
 from app.integrations.schema import CustomerIntegrations
 from app.integrations.schema import CustomerIntegrationsResponse
+from app.middleware.customer_access import customer_access_handler
 
 integration_defender_for_endpoint_router = APIRouter()
 
@@ -96,6 +98,7 @@ def extract_defender_for_endpoint_auth_keys(
 )
 async def provision_defender_for_endpoint_route(
     provision_defender_for_endpoint_request: ProvisionDefenderForEndpointRequest,
+    current_user: User = Depends(AuthHandler().get_current_user),
     session: AsyncSession = Depends(get_db),
 ) -> ProvisionDefenderForEndpointResponse:
     """
@@ -108,6 +111,9 @@ async def provision_defender_for_endpoint_route(
     Returns:
         ProvisionDefenderForEndpointResponse: The response object containing the result of the provisioning.
     """
+    # The customer is named in the body, where no route dependency can reach it.
+    await customer_access_handler.enforce_customer_access(current_user, provision_defender_for_endpoint_request.customer_code, session)
+
     customer_integration_response = await get_customer_integration_response(
         provision_defender_for_endpoint_request.customer_code,
         session,
