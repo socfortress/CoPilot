@@ -43,10 +43,44 @@ from app.integrations.github_audit.schema.github_audit import GitHubAuditSummary
 from app.integrations.github_audit.services.github_audit import run_github_audit
 from app.integrations.github_audit.services.github_audit import run_github_audit_summary
 from app.middleware.customer_access import customer_access_handler
+from app.middleware.customer_access import scoped_customer_codes
 from app.middleware.customer_access import verify_optional_customer_code_access
 from app.middleware.customer_query import customer_codes_query
 
 github_audit_router = APIRouter()
+
+
+# Every configuration holds a customer's GitHub token, and its reports, exclusions and baselines are
+# that customer's audit history. A route keyed by one of their ids turns it into a row only for a
+# caller who may see the row's customer: another customer's id is the same 404 as a missing one, so
+# ids can't be probed.
+
+
+async def _visible_config(config_id: int, user: User, session: AsyncSession) -> GitHubAuditConfig:
+    """The configuration, or the 404 of a missing one when it is another customer's."""
+    result = await session.execute(select(GitHubAuditConfig).where(GitHubAuditConfig.id == config_id))
+    config = result.scalar_one_or_none()
+    if config is None or not await customer_access_handler.check_customer_access(user, config.customer_code, session):
+        raise HTTPException(status_code=404, detail="Configuration not found")
+    return config
+
+
+async def _visible_report(report_id: int, user: User, session: AsyncSession) -> GitHubAuditReport:
+    """The report, or the 404 of a missing one when it is another customer's."""
+    result = await session.execute(select(GitHubAuditReport).where(GitHubAuditReport.id == report_id))
+    report = result.scalar_one_or_none()
+    if report is None or not await customer_access_handler.check_customer_access(user, report.customer_code, session):
+        raise HTTPException(status_code=404, detail="Report not found")
+    return report
+
+
+async def _visible_exclusion(exclusion_id: int, user: User, session: AsyncSession) -> GitHubAuditCheckExclusion:
+    """The exclusion, or the 404 of a missing one when it is another customer's."""
+    result = await session.execute(select(GitHubAuditCheckExclusion).where(GitHubAuditCheckExclusion.id == exclusion_id))
+    exclusion = result.scalar_one_or_none()
+    if exclusion is None or not await customer_access_handler.check_customer_access(user, exclusion.customer_code, session):
+        raise HTTPException(status_code=404, detail="Exclusion not found")
+    return exclusion
 
 
 # ==================== Configuration Routes ====================
@@ -60,9 +94,12 @@ github_audit_router = APIRouter()
 )
 async def create_config(
     config: GitHubAuditConfigCreate,
+    current_user: User = Depends(AuthHandler().get_current_user),
     session: AsyncSession = Depends(get_db),
 ) -> GitHubAuditConfigResponse:
     """Create a new GitHub Audit configuration."""
+    # The customer is named in the body, where no route dependency can reach it.
+    await customer_access_handler.enforce_customer_access(current_user, config.customer_code, session)
     logger.info(f"Creating GitHub Audit config for customer: {config.customer_code}")
 
     # Check if config already exists for this customer + organization
@@ -120,13 +157,17 @@ async def create_config(
 )
 async def get_configs(
     customer_codes: Optional[List[str]] = Depends(customer_codes_query),
+    current_user: User = Depends(AuthHandler().get_current_user),
     session: AsyncSession = Depends(get_db),
 ) -> GitHubAuditConfigResponse:
-    """Get all GitHub Audit configurations, optionally filtered by one or more customers."""
-    query = select(GitHubAuditConfig)
+    """Get the GitHub Audit configurations of the caller's customers, optionally narrowed to some of them."""
+    codes = await scoped_customer_codes(current_user, customer_codes, session)
+    if codes == []:
+        return GitHubAuditConfigResponse(success=True, message="Found 0 configuration(s)", configs=[])
 
-    if customer_codes:
-        query = query.where(GitHubAuditConfig.customer_code.in_(customer_codes))
+    query = select(GitHubAuditConfig)
+    if codes is not None:
+        query = query.where(GitHubAuditConfig.customer_code.in_(codes))
 
     result = await session.execute(query)
     configs = result.scalars().all()
@@ -151,16 +192,11 @@ async def get_configs(
 )
 async def get_config(
     config_id: int = Path(..., description="Configuration ID"),
+    current_user: User = Depends(AuthHandler().get_current_user),
     session: AsyncSession = Depends(get_db),
 ) -> GitHubAuditConfigResponse:
     """Get a specific GitHub Audit configuration by ID."""
-    result = await session.execute(
-        select(GitHubAuditConfig).where(GitHubAuditConfig.id == config_id),
-    )
-    config = result.scalar_one_or_none()
-
-    if not config:
-        raise HTTPException(status_code=404, detail="Configuration not found")
+    config = await _visible_config(config_id, current_user, session)
 
     # Mask token
     if config.github_token:
@@ -182,16 +218,11 @@ async def get_config(
 async def update_config(
     config_update: GitHubAuditConfigUpdate,
     config_id: int = Path(..., description="Configuration ID"),
+    current_user: User = Depends(AuthHandler().get_current_user),
     session: AsyncSession = Depends(get_db),
 ) -> GitHubAuditConfigResponse:
     """Update an existing GitHub Audit configuration."""
-    result = await session.execute(
-        select(GitHubAuditConfig).where(GitHubAuditConfig.id == config_id),
-    )
-    config = result.scalar_one_or_none()
-
-    if not config:
-        raise HTTPException(status_code=404, detail="Configuration not found")
+    config = await _visible_config(config_id, current_user, session)
 
     # Update fields that were provided
     update_data = config_update.model_dump(exclude_unset=True)
@@ -262,19 +293,14 @@ async def delete_config(
 )
 async def run_audit_from_config(
     config_id: int = Path(..., description="Configuration ID"),
+    current_user: User = Depends(AuthHandler().get_current_user),
     session: AsyncSession = Depends(get_db),
 ) -> GitHubAuditResponse:
     """Run a GitHub audit using a saved configuration."""
     logger.info(f"Running GitHub audit from config ID: {config_id}")
 
-    # Get configuration
-    result = await session.execute(
-        select(GitHubAuditConfig).where(GitHubAuditConfig.id == config_id),
-    )
-    config = result.scalar_one_or_none()
-
-    if not config:
-        raise HTTPException(status_code=404, detail="Configuration not found")
+    # The audit runs with the configuration's token and answers with what it found.
+    config = await _visible_config(config_id, current_user, session)
 
     if not config.enabled:
         raise HTTPException(status_code=400, detail="This configuration is disabled")
@@ -397,18 +423,13 @@ async def run_audit_adhoc(
 )
 async def run_audit_summary_from_config(
     config_id: int = Path(..., description="Configuration ID"),
+    current_user: User = Depends(AuthHandler().get_current_user),
     session: AsyncSession = Depends(get_db),
 ) -> GitHubAuditSummaryResponse:
     """Run a GitHub audit using saved config and return only the summary."""
     logger.info(f"Running GitHub audit summary from config ID: {config_id}")
 
-    result = await session.execute(
-        select(GitHubAuditConfig).where(GitHubAuditConfig.id == config_id),
-    )
-    config = result.scalar_one_or_none()
-
-    if not config:
-        raise HTTPException(status_code=404, detail="Configuration not found")
+    config = await _visible_config(config_id, current_user, session)
 
     if not config.enabled:
         raise HTTPException(status_code=400, detail="This configuration is disabled")
@@ -496,8 +517,13 @@ async def get_reports(
     if status:
         query = query.where(GitHubAuditReport.status == status)
 
-    # Get total count using a separate count query
-    count_query = select(func.count(GitHubAuditReport.id))
+    # Get total count using a separate count query, over the same customers as the page.
+    count_query = await customer_access_handler.filter_query_by_customer_access(
+        current_user,
+        session,
+        select(func.count(GitHubAuditReport.id)),
+        GitHubAuditReport.customer_code,
+    )
     if customer_code:
         count_query = count_query.where(GitHubAuditReport.customer_code == customer_code)
     if config_id:
@@ -560,16 +586,11 @@ async def get_reports(
 )
 async def get_report(
     report_id: int = Path(..., description="Report ID"),
+    current_user: User = Depends(AuthHandler().get_current_user),
     session: AsyncSession = Depends(get_db),
 ) -> GitHubAuditReportResponse:
     """Get a specific GitHub audit report with full details."""
-    result = await session.execute(
-        select(GitHubAuditReport).where(GitHubAuditReport.id == report_id),
-    )
-    report = result.scalar_one_or_none()
-
-    if not report:
-        raise HTTPException(status_code=404, detail="Report not found")
+    report = await _visible_report(report_id, current_user, session)
 
     return GitHubAuditReportResponse(
         success=True,
@@ -614,17 +635,12 @@ async def delete_report(
 async def create_exclusion(
     exclusion: GitHubAuditExclusionCreate,
     config_id: int = Path(..., description="Configuration ID"),
+    current_user: User = Depends(AuthHandler().get_current_user),
     session: AsyncSession = Depends(get_db),
 ) -> GitHubAuditExclusionResponse:
     """Create an exclusion rule for a specific check."""
-    # Verify config exists
-    config_result = await session.execute(
-        select(GitHubAuditConfig).where(GitHubAuditConfig.id == config_id),
-    )
-    config = config_result.scalar_one_or_none()
-
-    if not config:
-        raise HTTPException(status_code=404, detail="Configuration not found")
+    # An exclusion hides findings from the configuration's audits.
+    config = await _visible_config(config_id, current_user, session)
 
     db_exclusion = GitHubAuditCheckExclusion(
         config_id=config_id,
@@ -659,9 +675,11 @@ async def create_exclusion(
 async def get_exclusions(
     config_id: int = Path(..., description="Configuration ID"),
     include_expired: bool = Query(False, description="Include expired exclusions"),
+    current_user: User = Depends(AuthHandler().get_current_user),
     session: AsyncSession = Depends(get_db),
 ) -> GitHubAuditExclusionResponse:
     """Get all exclusion rules for a configuration."""
+    await _visible_config(config_id, current_user, session)
     query = select(GitHubAuditCheckExclusion).where(
         GitHubAuditCheckExclusion.config_id == config_id,
     )
@@ -690,16 +708,11 @@ async def get_exclusions(
 async def update_exclusion(
     exclusion_update: GitHubAuditExclusionUpdate,
     exclusion_id: int = Path(..., description="Exclusion ID"),
+    current_user: User = Depends(AuthHandler().get_current_user),
     session: AsyncSession = Depends(get_db),
 ) -> GitHubAuditExclusionResponse:
     """Update an exclusion rule."""
-    result = await session.execute(
-        select(GitHubAuditCheckExclusion).where(GitHubAuditCheckExclusion.id == exclusion_id),
-    )
-    exclusion = result.scalar_one_or_none()
-
-    if not exclusion:
-        raise HTTPException(status_code=404, detail="Exclusion not found")
+    exclusion = await _visible_exclusion(exclusion_id, current_user, session)
 
     update_data = exclusion_update.model_dump(exclude_unset=True)
     for field, value in update_data.items():
@@ -752,17 +765,11 @@ async def delete_exclusion(
 async def create_baseline(
     baseline: GitHubAuditBaselineCreate,
     config_id: int = Path(..., description="Configuration ID"),
+    current_user: User = Depends(AuthHandler().get_current_user),
     session: AsyncSession = Depends(get_db),
 ) -> GitHubAuditBaselineResponse:
     """Create a baseline from a previous audit report."""
-    # Verify config exists
-    config_result = await session.execute(
-        select(GitHubAuditConfig).where(GitHubAuditConfig.id == config_id),
-    )
-    config = config_result.scalar_one_or_none()
-
-    if not config:
-        raise HTTPException(status_code=404, detail="Configuration not found")
+    config = await _visible_config(config_id, current_user, session)
 
     # If baseline_report_id provided, extract expected checks from that report
     expected_checks = baseline.expected_checks
@@ -772,7 +779,9 @@ async def create_baseline(
         )
         report = report_result.scalar_one_or_none()
 
-        if not report:
+        # The baseline copies the report's findings: only a report of the configuration's own
+        # customer, and another customer's reads as missing.
+        if not report or report.customer_code != config.customer_code:
             raise HTTPException(status_code=404, detail="Baseline report not found")
 
         if report.full_report:
@@ -836,9 +845,11 @@ async def create_baseline(
 async def get_baselines(
     config_id: int = Path(..., description="Configuration ID"),
     active_only: bool = Query(False, description="Only return active baseline"),
+    current_user: User = Depends(AuthHandler().get_current_user),
     session: AsyncSession = Depends(get_db),
 ) -> GitHubAuditBaselineResponse:
     """Get all baselines for a configuration."""
+    await _visible_config(config_id, current_user, session)
     query = select(GitHubAuditBaseline).where(GitHubAuditBaseline.config_id == config_id)
 
     if active_only:
