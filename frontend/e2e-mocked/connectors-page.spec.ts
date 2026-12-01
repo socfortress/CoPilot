@@ -8,6 +8,8 @@ import { installMockBackend, signIn } from "./mock-backend"
  * that says what the check after it found. `E2E_SHOTS=<dir>` saves the page in both themes.
  */
 
+const LEGACY = "Legacy Provisioning"
+
 interface Seed {
 	name: string
 	url?: string
@@ -60,11 +62,11 @@ const SEED: Seed[] = [
 		description:
 			"Set the URL to Phoenix on CoPilot's Docker network (e.g. http://talon-analyst-phoenix:6006) and the API key to a Phoenix VIEWER user's key."
 	},
-	// Seeded by versions before February 2024 and never deleted.
+	// A row this version doesn't know: a retired connector before startup deletes it, say.
 	{
-		name: "Alert Creation Provisioning",
+		name: LEGACY,
 		accepts: "host_only",
-		description: "Connection to Alert Creation Provisioning."
+		description: "Connection to Legacy Provisioning."
 	}
 ]
 
@@ -186,7 +188,7 @@ test.describe("connectors page", () => {
 			"1 of 1 verified"
 		])
 		await expect(page.locator("section[data-section=core] [data-connector]")).toHaveCount(11)
-		await expect(card(page, "Alert Creation Provisioning")).toBeVisible()
+		await expect(card(page, LEGACY)).toBeVisible()
 
 		await expect(card(page, "Talon Phoenix").getByTestId("connector-state")).toHaveText("Not set up")
 		await expect(card(page, "Graylog").getByTestId("connector-state")).toHaveText("Not verified")
@@ -203,18 +205,31 @@ test.describe("connectors page", () => {
 		await shot(page, "connectors-dark")
 	})
 
-	test("every connector has a logo that loads", async ({ context, page }) => {
+	test("every catalog connector's logo loads; one it doesn't know gets the placeholder", async ({
+		context,
+		page
+	}) => {
 		await open(context, page)
 
 		const logos = page.locator("[data-connector] [data-testid=connector-logo] img")
 		await expect(logos).toHaveCount(SEED.length)
-		const broken = await logos.evaluateAll(images =>
-			images
-				.map(image => image as HTMLImageElement)
-				.filter(image => !image.complete || image.naturalWidth === 0 || image.src.endsWith("img-not-found.svg"))
-				.map(image => image.closest("[data-connector]")?.getAttribute("data-connector"))
+		const broken = await logos.evaluateAll(
+			(images, legacy) =>
+				images
+					.map(image => image as HTMLImageElement)
+					.filter(image => image.closest("[data-connector]")?.getAttribute("data-connector") !== legacy)
+					.filter(
+						image => !image.complete || image.naturalWidth === 0 || image.src.endsWith("img-not-found.svg")
+					)
+					.map(image => image.closest("[data-connector]")?.getAttribute("data-connector")),
+			LEGACY
 		)
 		expect(broken).toEqual([])
+
+		// No file is named after it, so the tile shows the placeholder rather than a broken image.
+		const legacy = card(page, LEGACY).locator("[data-testid=connector-logo] img")
+		await expect(legacy).toHaveAttribute("src", /img-not-found\.svg$/)
+		await expect.poll(() => legacy.evaluate(image => (image as HTMLImageElement).naturalWidth)).toBeGreaterThan(0)
 	})
 
 	test("filters by state and searches", async ({ context, page }) => {

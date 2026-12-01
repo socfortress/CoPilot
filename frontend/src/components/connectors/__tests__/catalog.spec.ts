@@ -77,15 +77,15 @@ describe("connector catalog", () => {
 	})
 
 	it("puts a connector it doesn't know under Other, with its stored description, never hiding it", () => {
-		const legacy = connector("Alert Creation Provisioning", {
-			connector_description: "Connection to Alert Creation Provisioning."
+		const legacy = connector("Legacy Provisioning", {
+			connector_description: "Connection to Legacy Provisioning."
 		})
 		const groups = groupConnectors([...ALL, legacy], NO_FILTER)
 		const other = groups.at(-1)
 
 		expect(other?.section.id).toBe("other")
-		expect(other?.items.map(item => item.summary)).toEqual(["Connection to Alert Creation Provisioning."])
-		expect(other?.items[0].logo).toBe("/images/connectors/alert%20creation%20provisioning.svg")
+		expect(other?.items.map(item => item.summary)).toEqual(["Connection to Legacy Provisioning."])
+		expect(other?.items[0].logo).toBe("/images/connectors/legacy%20provisioning.svg")
 	})
 
 	it("counts a section's verified connectors over the whole section, whatever the filter shows", () => {

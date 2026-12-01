@@ -33,7 +33,6 @@ from app.connectors.velociraptor.utils.universal import verify_velociraptor_conn
 from app.connectors.wazuh_indexer.utils.universal import verify_wazuh_indexer_connection
 from app.connectors.wazuh_manager.utils.universal import verify_wazuh_manager_connection
 from app.integrations.utils.event_shipper import verify_event_shipper_connection
-from app.utils import verify_alert_creation_provisioning_connection
 from app.utils import verify_haproxy_provisioning_connection
 from app.utils import verify_virustotal_connection
 from app.utils import verify_wazuh_worker_provisioning_connection
@@ -176,17 +175,6 @@ class EventShipperService(ConnectorServiceInterface):
         return await verify_event_shipper_connection(connector.connector_name)
 
 
-# Alert Creation Service
-class AlertCreationService(ConnectorServiceInterface):
-    async def verify_authentication(
-        self,
-        connector: ConnectorResponse,
-    ) -> Optional[ConnectorResponse]:
-        return await verify_alert_creation_provisioning_connection(
-            connector.connector_name,
-        )
-
-
 # Virustotal Service
 class VirustotalService(ConnectorServiceInterface):
     async def verify_authentication(
@@ -273,7 +261,6 @@ def get_connector_service(connector_name: str) -> Type[ConnectorServiceInterface
         "Wazuh Worker Provisioning": WazuhWorkerProvisioningService,
         "HAProxy Provisioning": HAProxyProvisioningService,
         "Event Shipper": EventShipperService,
-        "Alert Creation Provisioning": AlertCreationService,
         "VirusTotal": VirustotalService,
         "Portainer": PortainerService,
         "Resend": ResendService,

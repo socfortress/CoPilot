@@ -7,8 +7,8 @@ import type { Connector } from "@/types/connectors"
  * `backend/tests/test_connector_catalog.py` reads this file and fails when a seeded connector is missing here, or a
  * name here is no longer seeded: keep both lists in step when a connector is added or removed.
  *
- * A row the catalog doesn't know (one an older version seeded and never deleted, such as Alert Creation
- * Provisioning) goes to "Other" with its stored description, so the page never hides a connector.
+ * A row the catalog doesn't know (a retired connector a deployment still has, until startup deletes it through
+ * `delete_connectors_list`) goes to "Other" with its stored description, so the page never hides a connector.
  */
 
 export type ConnectorSectionId = "core" | "socfortress" | "third-party" | "other"
@@ -196,7 +196,7 @@ export function extraFieldFor(name: string): ExtraDataField {
 
 const LOGO_DIR = "/images/connectors/"
 
-/** The catalog's logo, else the file older versions looked up by name (`alert creation provisioning.svg`). */
+/** The catalog's logo, else the file older versions looked up by name (`<name, lower case>.svg`). */
 export function connectorLogo(name: string): string {
 	const file = catalogEntry(name)?.logo ?? `${name.toLowerCase()}.svg`
 	return `${LOGO_DIR}${encodeURIComponent(file)}`
