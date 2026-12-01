@@ -255,3 +255,34 @@ class TalonAutomationDryRunResponse(BaseModel):
     level: Optional[int] = Field(None, description="CoPilot's classification of the request")
     mode: Optional[Mode] = Field(None, description="That level's mode in the customer's policy now")
     record_id: int = Field(..., description="The talon_automation_start row recording this dry run")
+
+
+#: CoPilot's severities, highest first, as the verdict context counts them.
+VerdictSeverity = Literal["Critical", "High", "Medium", "Low", "Informational"]
+#: How much of CoPilot's verdict column talon-analyst could read (``missing``, ``denied``: every alert undecided).
+VerdictsReadable = Literal["read", "verdict_only", "missing", "denied"]
+
+
+class TalonAutomationVerdicts(BaseModel):
+    """``GET /api/talon/v2/automation/{customer_code}/verdicts``: the verdict context beside the gate's
+    score (talon-analyst AP-2b, SPEC D104 b; its §5.9 FR-API-47), relayed and checked field by field
+    (``services/talon_automation_verdicts.py``). Context only: it never earns or demotes a level."""
+
+    success: bool = True
+    message: str = "Talon verdict context retrieved"
+    customer_code: str
+    days: int = Field(..., description="The window: the customer's reports created in the last this many days")
+    since: Optional[str] = Field(None, description="The window's start (ISO 8601 UTC)")
+    reports: int = Field(..., description="The newest report per alert in the window, testing included")
+    testing_left_out: int = Field(..., description="Reports that suspected testing: never counted (D28)")
+    undecided: int = Field(..., description="Alerts without a TRUE_POSITIVE or FALSE_POSITIVE verdict")
+    unrated: int = Field(..., description="Decided alerts whose report has no known severity")
+    true_positive: Dict[VerdictSeverity, int] = Field(..., description="Talon's severity on alerts people called true positives")
+    false_positive: Dict[VerdictSeverity, int] = Field(..., description="Talon's severity on alerts people called false positives")
+    verdicts: VerdictsReadable
+    capped: bool = Field(..., description="More reports than talon-analyst counts in one answer (the newest were)")
+    agreed: int = Field(
+        ...,
+        description="Agreeing: a true positive Talon rated Medium or above, a false positive it rated Low or Informational",
+    )
+    compared: int = Field(..., description="Every true positive and false positive with a known severity")

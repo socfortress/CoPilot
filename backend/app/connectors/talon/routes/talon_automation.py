@@ -19,6 +19,9 @@ The agreement gate for levels 2-4 (talon-analyst plan AP-2b, SPEC D104; ``talon_
   starts and dry runs with their judgments.
 - ``PUT /automation/starts/{start_id}/judgment``: admin or responder by token and by role (D47, D76),
   the row's customer's own (else 404), then "Talon v2". A person's judgment: the gate's evidence.
+- ``GET /automation/{customer_code}/verdicts``: admin by token and by role, the service account
+  refused, then "Talon v2". The verdict context beside the score (D104 b), counted by talon-analyst
+  (its FR-API-47) and relayed (``talon_automation_verdicts``); context only.
 """
 from typing import Literal
 from typing import Optional
@@ -43,8 +46,10 @@ from app.connectors.talon.schema.talon_automation import TalonAutomationPromote
 from app.connectors.talon.schema.talon_automation import TalonAutomationStartsResponse
 from app.connectors.talon.schema.talon_automation import TalonAutomationSwitchResponse
 from app.connectors.talon.schema.talon_automation import TalonAutomationSwitchUpdate
+from app.connectors.talon.schema.talon_automation import TalonAutomationVerdicts
 from app.connectors.talon.schema.talon_collections import CollectStartBody
 from app.connectors.talon.services import talon_automation as service
+from app.connectors.talon.services import talon_automation_verdicts
 from app.connectors.talon.services import talon_collections
 from app.connectors.talon.services.talon_v2 import NO_STORE
 from app.connectors.talon.services.talon_v2 import require_talon_v2
@@ -161,6 +166,26 @@ async def list_automation_starts(
         limit=limit,
         before_id=before_id,
     )
+
+
+@talon_automation_router.get(
+    "/automation/{customer_code}/verdicts",
+    response_model=TalonAutomationVerdicts,
+    description=(
+        "The verdict context beside the agreement gate's score (D104 b): Talon's severity against people's TRUE_POSITIVE and "
+        "FALSE_POSITIVE verdicts, testing-suspected reports left out, counted by talon-analyst. Context only"
+    ),
+    dependencies=[Security(AuthHandler().require_any_scope("admin")), Depends(require_talon_v2())],
+)
+async def get_automation_verdicts(
+    response: Response,
+    customer_code: str = CUSTOMER_CODE,
+    days: int = Query(talon_automation_verdicts.DAYS_DEFAULT, ge=1, le=talon_automation_verdicts.DAYS_MAX),
+    current_user: User = Depends(AuthHandler().get_current_user),
+    session: AsyncSession = Depends(get_db),
+):
+    response.headers.update(NO_STORE)
+    return await talon_automation_verdicts.verdict_context(current_user, session, customer_code, days)
 
 
 @talon_automation_router.put(
