@@ -89,7 +89,8 @@ const contextOptions = computed(() => {
 		for (const asset of alert.assets) {
 			if (asset.alert_context_id != null && !documents.has(asset.alert_context_id)) {
 				const sourceId = asset.index_id || `Context #${asset.alert_context_id}`
-				documents.set(asset.alert_context_id, asset.asset_name ? `${asset.asset_name} · ${sourceId}` : sourceId)
+				const documentLabel = asset.index_name ? `${asset.index_name}/${sourceId}` : sourceId
+				documents.set(asset.alert_context_id, asset.asset_name ? `${asset.asset_name} · ${documentLabel}` : documentLabel)
 			}
 		}
 	}
