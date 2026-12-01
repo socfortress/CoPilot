@@ -10,7 +10,8 @@ import { ALERT_ID, installMockBackend, mintToken, signIn } from "./mock-backend"
  *   earned level after a confirm, and for an unearned one only once the acknowledgement is ticked,
  *   and decides on a dry run and on an automated start in the Decisions list;
  * - a responder decides on the alert's automated start from the alert's AI Analyst panel;
- * - an analyst reads the alert's automated actions, with no controls.
+ * - an analyst reads the alert's automated actions, with no controls;
+ * - the verdict context (D104 b) shows above the levels: CoPilot's agreement and what wasn't counted.
  * What is asserted is each write's body and what the page shows back. `E2E_SHOTS=<dir>` saves a
  * screenshot of each state.
  */
@@ -164,6 +165,25 @@ const JOB = {
 	]
 }
 
+/** The verdict context (D104 b) as CoPilot answers it, with CoPilot's agreement already computed. */
+const VERDICTS = {
+	success: true,
+	message: "Talon verdict context retrieved",
+	customer_code: "ACME",
+	days: 90,
+	since: "2026-09-01T12:00:00+00:00",
+	reports: 30,
+	testing_left_out: 3,
+	undecided: 5,
+	unrated: 0,
+	true_positive: { Critical: 2, High: 8, Medium: 3, Low: 2, Informational: 0 },
+	false_positive: { Critical: 0, High: 1, Medium: 2, Low: 3, Informational: 3 },
+	verdicts: "read",
+	capped: false,
+	agreed: 19,
+	compared: 24
+}
+
 interface Seen {
 	promotions: unknown[]
 	judgments: { id: number; body: unknown }[]
@@ -206,6 +226,7 @@ async function installGateMock(context: BrowserContext, role: Role): Promise<See
 				})
 			}
 			if (path === "/talon/v2/automation/ACME" && method === "GET") return json(route, policyBody(state))
+			if (path === "/talon/v2/automation/ACME/verdicts" && method === "GET") return json(route, VERDICTS)
 			if (path === "/talon/v2/automation/ACME/promote" && method === "POST") {
 				const body = route.request().postDataJSON() as { level: number; acknowledge_no_evidence: boolean }
 				seen.promotions.push(body)
@@ -301,6 +322,13 @@ test.describe("talon automation agreement gate", () => {
 			"1 'should not have run' mark in the last 30 days"
 		)
 		await expect(page.getByTestId("automation-start-11-agree")).toBeVisible()
+		// The verdict context above the levels (D104 b): context only.
+		await expect(page.getByTestId("automation-verdicts-agreement")).toHaveText(
+			"19 of 24 decided alerts agreed with Talon's severity (79%)"
+		)
+		await expect(page.getByTestId("automation-verdicts-left-out")).toContainText(
+			"Not counted: 3 reports that suspected testing, 5 alerts without a verdict yet."
+		)
 		await shot(page, "automation-gates")
 
 		// On evidence: a confirm, then the promotion.

@@ -21,7 +21,9 @@ vi.mock("@/api", () => ({
 		talonAutomation: {
 			getPolicy: (...a: unknown[]) => getPolicy(...a),
 			putPolicy: (...a: unknown[]) => putPolicy(...a),
-			listStarts: (...a: unknown[]) => listStarts(...a)
+			listStarts: (...a: unknown[]) => listStarts(...a),
+			// The verdict context card (D104 b): `TalonAutomationVerdicts.spec.ts` covers it.
+			getVerdicts: () => new Promise(() => {})
 		}
 	}
 }))

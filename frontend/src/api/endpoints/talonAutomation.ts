@@ -29,6 +29,8 @@ import { HttpClient } from "../http-client"
  * - `GET /talon/v2/automation/{customer_code}/starts`: the automated starts and dry runs to judge
  *   (admin, analyst or responder; behind "Talon v2"). `PUT /talon/v2/automation/starts/{id}/judgment`:
  *   a decision (an admin, or a responder assigned to the customer; behind "Talon v2").
+ * - `GET /talon/v2/automation/{customer_code}/verdicts`: the verdict context beside the score (D104 b;
+ *   admin only, behind "Talon v2"), counted by talon-analyst. Context only.
  */
 
 /** A level's mode. `shadow` records what would have run and runs nothing; only `auto` executes. */
@@ -272,6 +274,41 @@ export interface TalonAutomationStarts extends FlaskBaseResponse {
 	next_before_id: number | null
 }
 
+/** CoPilot's severities, highest first: the verdict context's columns. */
+export const VERDICT_SEVERITIES = ["Critical", "High", "Medium", "Low", "Informational"] as const
+
+export type TalonVerdictSeverity = (typeof VERDICT_SEVERITIES)[number]
+
+/**
+ * `GET /talon/v2/automation/{customer_code}/verdicts`' answer (`TalonAutomationVerdicts`): the verdict
+ * context beside the gate's score (D104 b), counted by talon-analyst (its FR-API-47) and checked by
+ * CoPilot. Context only: it never earns or demotes a level.
+ */
+export interface TalonAutomationVerdicts extends FlaskBaseResponse {
+	customer_code: string
+	/** The window: the customer's reports created in the last this many days (the score's 90). */
+	days: number
+	since: string | null
+	/** The newest report per alert in the window, testing included. */
+	reports: number
+	/** Reports that suspected testing: never counted (D28). */
+	testing_left_out: number
+	/** Alerts without a true or false positive verdict yet. */
+	undecided: number
+	/** Decided alerts whose report has no known severity. */
+	unrated: number
+	true_positive: Record<TalonVerdictSeverity, number>
+	false_positive: Record<TalonVerdictSeverity, number>
+	/** How much of CoPilot's verdict column talon-analyst could read (`missing`, `denied`: none). */
+	verdicts: "read" | "verdict_only" | "missing" | "denied"
+	/** More reports than talon-analyst counts in one answer: the newest were counted. */
+	capped: boolean
+	/** CoPilot's rule: a true positive rated Medium or above, a false positive rated Low or Informational. */
+	agreed: number
+	/** Every true and false positive with a known severity. */
+	compared: number
+}
+
 /** `PUT …/judgment`'s answer: the row as it is now and its level's gate after it (levels 2–4). */
 export interface TalonAutomationJudgmentResult extends FlaskBaseResponse {
 	start: TalonAutomationStart
@@ -361,6 +398,13 @@ export default {
 				params,
 				signal
 			}
+		)
+	},
+	/** The verdict context beside the gate's score (admin only; behind "Talon v2"). */
+	getVerdicts(customerCode: string, signal?: AbortSignal) {
+		return HttpClient.get<TalonAutomationVerdicts>(
+			`/talon/v2/automation/${encodeURIComponent(customerCode)}/verdicts`,
+			{ signal }
 		)
 	},
 	judgeStart(startId: number, body: TalonAutomationJudgmentUpdate) {

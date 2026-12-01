@@ -3,7 +3,8 @@ import type {
 	TalonAutomationJudgment,
 	TalonAutomationJudgmentReason,
 	TalonAutomationLevelGate,
-	TalonAutomationStart
+	TalonAutomationStart,
+	TalonAutomationVerdicts
 } from "@/api/endpoints/talonAutomation"
 import { NEUTRAL_REASONS, QUALITY_REASONS } from "@/api/endpoints/talonAutomation"
 
@@ -163,4 +164,30 @@ export function notJudgeableText(start: Pick<TalonAutomationStart, "level" | "mo
 	if (start.level === null) return "Not in CoPilot's catalogue: nothing to decide"
 	if (!isDryRun(start)) return "It didn't start: nothing to decide"
 	return "Nothing to decide"
+}
+
+// ── the verdict context (D104 b) ─────────────────────────────────────────────
+
+/** "19 of 24 decided alerts agreed with Talon's severity (79%)". */
+export function verdictAgreementText(v: Pick<TalonAutomationVerdicts, "agreed" | "compared">): string {
+	if (v.compared === 0) return "No alert with a report has a true or false positive verdict yet."
+	const noun = v.compared === 1 ? "decided alert" : "decided alerts"
+	const percent = Math.round((100 * v.agreed) / v.compared)
+	return `${v.agreed} of ${v.compared} ${noun} agreed with Talon's severity (${percent}%)`
+}
+
+function plural(count: number, one: string, many: string): string {
+	return `${count} ${count === 1 ? one : many}`
+}
+
+/** What wasn't counted: testing, undecided, unrated (each named, even at 0, so the total adds up). */
+export function verdictLeftOutText(
+	v: Pick<TalonAutomationVerdicts, "testing_left_out" | "undecided" | "unrated">
+): string {
+	const parts = [
+		plural(v.testing_left_out, "report that suspected testing", "reports that suspected testing"),
+		plural(v.undecided, "alert without a verdict yet", "alerts without a verdict yet")
+	]
+	if (v.unrated) parts.push(plural(v.unrated, "report without a severity", "reports without a severity"))
+	return `Not counted: ${parts.join(", ")}.`
 }

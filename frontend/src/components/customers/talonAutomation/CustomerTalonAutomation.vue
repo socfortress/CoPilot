@@ -47,6 +47,9 @@
 					it first.
 				</n-alert>
 
+				<!-- What Talon's verdicts look like for this customer (D104 b): context beside the gates, never deciding. -->
+				<TalonAutomationVerdicts :customer-code />
+
 				<n-card
 					v-for="level of AUTOMATION_LEVELS"
 					:key="level"
@@ -263,6 +266,8 @@
 // each level's gate shows what CoPilot enforces, the evidence and the last demotion, with "Turn on
 // auto" (`POST …/promote`) when earned and "Turn on auto without evidence…" when not. The Decisions
 // card lists the customer's automated starts and dry runs to decide on (`TalonAutomationStarts`).
+// Above the levels, the verdict context (D104 b, `TalonAutomationVerdicts`): Talon's severity against
+// people's verdicts, counted by talon-analyst; context only.
 import type {
 	TalonAutomationGatedLevel,
 	TalonAutomationLevel,
@@ -306,6 +311,7 @@ import TalonAutomationGate from "./TalonAutomationGate.vue"
 import TalonAutomationPromoteDialog from "./TalonAutomationPromoteDialog.vue"
 import TalonAutomationRiskDialog from "./TalonAutomationRiskDialog.vue"
 import TalonAutomationStarts from "./TalonAutomationStarts.vue"
+import TalonAutomationVerdicts from "./TalonAutomationVerdicts.vue"
 
 const { customerCode } = defineProps<{ customerCode: string }>()
 
