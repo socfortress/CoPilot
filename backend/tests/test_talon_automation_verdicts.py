@@ -2,8 +2,9 @@
 (``services/talon_automation_verdicts.py``; talon-analyst AP-2b, SPEC D104 b, its §5.9 FR-API-47).
 
 Pinned here:
-- the answer: copied field by field, what agrees computed here (a true positive rated Medium or above,
-  a false positive rated Low or Informational), the window asked for forwarded as ``days``;
+- the answer: copied field by field, what agrees computed here (a true positive rated High or Critical,
+  a false positive rated Low or Informational; Medium counts neither way, as either verdict), the
+  window asked for forwarded as ``days``;
 - the owner and the shape: another customer's answer, another window, a severity CoPilot doesn't
   have, a negative or non-integer count, an unknown ``verdicts`` value: a wrong-shape 502, never shown;
 - who: an admin by token *and* role, never anyone else or a demoted admin's old token; a customer as
@@ -134,9 +135,10 @@ def test_the_answer_is_relayed_with_what_agrees_computed_here():
     body = body_of(response)
     assert body["true_positive"] == counts(Critical=2, High=8, Medium=3, Low=2)
     assert body["false_positive"] == counts(High=1, Medium=2, Low=3, Informational=3)
-    # Agreeing: true positives rated Medium or above (2 + 8 + 3), false positives rated Low or
-    # Informational (3 + 3); compared: every decided alert with a known severity (15 + 9).
-    assert (body["agreed"], body["compared"]) == (19, 24)
+    # Agreeing: true positives rated High or Critical (2 + 8), false positives rated Low or
+    # Informational (3 + 3). Medium counts neither way (3 + 2), so compared is every decided alert
+    # with a known severity but Medium (12 + 7).
+    assert (body["agreed"], body["compared"], body["neutral"]) == (16, 19, 5)
     assert (body["reports"], body["testing_left_out"], body["undecided"], body["unrated"]) == (30, 3, 5, 1)
     assert (body["customer_code"], body["days"], body["verdicts"], body["capped"]) == (ACME, 90, "read", False)
     assert body["since"] == "2026-09-02T12:00:00+00:00"
@@ -167,7 +169,32 @@ def test_only_the_api_key_goes_to_talon():
 def test_a_missing_severity_reads_zero():
     answer = payload(true_positive={"High": 4}, false_positive={})
     body = body_of(get(answer=answer)[0])
-    assert body["true_positive"] == counts(High=4) and body["false_positive"] == counts() and body["agreed"] == 4
+    assert body["true_positive"] == counts(High=4) and body["false_positive"] == counts()
+    assert (body["agreed"], body["compared"], body["neutral"]) == (4, 4, 0)
+
+
+@pytest.mark.parametrize(
+    ("verdict", "severity", "outcome"),
+    [
+        ("true_positive", "Critical", "agrees"),
+        ("true_positive", "High", "agrees"),
+        ("true_positive", "Medium", "neither"),
+        ("true_positive", "Low", "disagrees"),
+        ("true_positive", "Informational", "disagrees"),
+        ("false_positive", "Critical", "disagrees"),
+        ("false_positive", "High", "disagrees"),
+        ("false_positive", "Medium", "neither"),
+        ("false_positive", "Low", "agrees"),
+        ("false_positive", "Informational", "agrees"),
+    ],
+)
+def test_each_severity_agrees_disagrees_or_counts_neither_way(verdict, severity, outcome):
+    other = "false_positive" if verdict == "true_positive" else "true_positive"
+    answer = payload(**{verdict: counts(**{severity: 1}), other: counts()})
+    parsed = verdicts.parse_verdicts(answer, ACME, 90)
+    # (agreed, compared, neutral): Medium is in neither agreed nor compared, whichever the verdict.
+    expected = {"agrees": (1, 1, 0), "disagrees": (0, 1, 0), "neither": (0, 0, 1)}[outcome]
+    assert (parsed.agreed, parsed.compared, parsed.neutral) == expected
 
 
 @pytest.mark.parametrize(

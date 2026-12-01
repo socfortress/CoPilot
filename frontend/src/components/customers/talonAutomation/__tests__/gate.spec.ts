@@ -13,6 +13,8 @@ import {
 	notJudgeableText,
 	promotion,
 	reasonText,
+	verdictAgreementText,
+	verdictLeftOutText,
 	verdictText
 } from "../gate"
 
@@ -82,5 +84,37 @@ describe("the agreement gate's words", () => {
 		expect(modeDetail(2, "auto")).toMatch(/^Auto is earned at this level/)
 		expect(modeDetail(1, "auto")).toMatch(/^Runs on the alert's own host/)
 		expect(modeDetail(3, "shadow")).toMatch(/^Would-have-run/)
+	})
+})
+
+describe("the verdict context's words (D104 b)", () => {
+	const none = { agreed: 0, compared: 0, neutral: 0, unrated: 0 }
+
+	it("gives the agreement out of the alerts compared, Medium not among them", () => {
+		expect(verdictAgreementText({ ...none, agreed: 16, compared: 19, neutral: 5 })).toBe(
+			"16 of 19 decided alerts agreed with Talon's severity (84%)"
+		)
+		expect(verdictAgreementText({ ...none, agreed: 0, compared: 1, neutral: 3 })).toBe(
+			"0 of 1 decided alert agreed with Talon's severity (0%)"
+		)
+	})
+
+	it("tells nothing decided from decided alerts that count neither way", () => {
+		expect(verdictAgreementText(none)).toBe("No alert with a report has a true or false positive verdict yet.")
+		expect(verdictAgreementText({ ...none, neutral: 2 })).toBe("No decided alert counts either way yet.")
+		expect(verdictAgreementText({ ...none, unrated: 1 })).toBe("No decided alert counts either way yet.")
+	})
+
+	it("names Medium and unrated only when there are some, testing and undecided always", () => {
+		const left = { testing_left_out: 0, undecided: 0, neutral: 0, unrated: 0 }
+		expect(verdictLeftOutText(left)).toBe(
+			"Not counted: 0 reports that suspected testing, 0 alerts without a verdict yet."
+		)
+		expect(verdictLeftOutText({ ...left, testing_left_out: 1, undecided: 1, neutral: 1, unrated: 1 })).toBe(
+			"Not counted: 1 report that suspected testing, 1 alert without a verdict yet, 1 decided alert rated Medium, 1 report without a severity."
+		)
+		expect(verdictLeftOutText({ ...left, neutral: 5 })).toBe(
+			"Not counted: 0 reports that suspected testing, 0 alerts without a verdict yet, 5 decided alerts rated Medium."
+		)
 	})
 })

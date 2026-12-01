@@ -16,8 +16,10 @@ apply:
   field: every count a non-negative integer, the severities exactly CoPilot's five (one missing reads
   0, one unknown makes the answer unusable), ``verdicts`` one of talon-analyst's four, ``days`` the one
   asked. Anything else is a wrong-shape 502, never shown.
-- **What agrees is decided here** (``AGREEING``), not by talon-analyst, so the rule lives in one place:
-  a true positive Talon rated Medium or above, a false positive it rated Low or Informational.
+- **What agrees is decided here** (``AGREEING``, ``NEUTRAL``), not by talon-analyst, so the rule lives
+  in one place: a true positive Talon rated High or Critical agrees, and so does a false positive it
+  rated Low or Informational. Medium counts neither way (``neutral``): it is in neither ``agreed`` nor
+  ``compared``, as a true positive or a false positive.
 - **Errors** are ``{"detail", "code"}`` fixed texts, and Talon's own text is never relayed: any 404 is
   ``unsupported`` (a talon-analyst before FR-API-47, or its v2 API off); its 503 (no CoPilot database
   reads configured) and its 502 (a failed read) are ``unavailable``; a 401 is CoPilot's key, a 502 (a
@@ -55,9 +57,11 @@ SEVERITIES = ("Critical", "High", "Medium", "Low", "Informational")
 READABLE = ("read", "verdict_only", "missing", "denied")
 #: What CoPilot calls agreeing (D104 b shows it; it decides nothing): per verdict, the severities that agree with it.
 AGREEING: Dict[str, tuple] = {
-    "true_positive": ("Critical", "High", "Medium"),
+    "true_positive": ("Critical", "High"),
     "false_positive": ("Low", "Informational"),
 }
+#: The severities that count neither way, whatever the verdict: never agreeing, never disagreeing, never compared.
+NEUTRAL = ("Medium",)
 
 # ── fixed texts ───────────────────────────────────────────────────────────────
 
@@ -125,7 +129,8 @@ def parse_verdicts(raw: Any, customer_code: str, days: int) -> Optional[TalonAut
         verdicts=raw["verdicts"],
         capped=raw["capped"],
         agreed=sum(rows[name][severity] for name, severities in AGREEING.items() for severity in severities),
-        compared=sum(sum(row.values()) for row in rows.values()),
+        compared=sum(count for row in rows.values() for severity, count in row.items() if severity not in NEUTRAL),
+        neutral=sum(row[severity] for row in rows.values() for severity in NEUTRAL),
         **counts,
     )
 

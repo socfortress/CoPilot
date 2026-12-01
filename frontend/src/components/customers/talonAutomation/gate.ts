@@ -168,9 +168,16 @@ export function notJudgeableText(start: Pick<TalonAutomationStart, "level" | "mo
 
 // ── the verdict context (D104 b) ─────────────────────────────────────────────
 
-/** "19 of 24 decided alerts agreed with Talon's severity (79%)". */
-export function verdictAgreementText(v: Pick<TalonAutomationVerdicts, "agreed" | "compared">): string {
-	if (v.compared === 0) return "No alert with a report has a true or false positive verdict yet."
+/** "16 of 19 decided alerts agreed with Talon's severity (84%)": the ones rated Medium count neither way. */
+export function verdictAgreementText(
+	v: Pick<TalonAutomationVerdicts, "agreed" | "compared" | "neutral" | "unrated">
+): string {
+	if (v.compared === 0) {
+		// Decided alerts rated Medium, or whose report has no severity, are decided but never compared.
+		return v.neutral || v.unrated
+			? "No decided alert counts either way yet."
+			: "No alert with a report has a true or false positive verdict yet."
+	}
 	const noun = v.compared === 1 ? "decided alert" : "decided alerts"
 	const percent = Math.round((100 * v.agreed) / v.compared)
 	return `${v.agreed} of ${v.compared} ${noun} agreed with Talon's severity (${percent}%)`
@@ -180,14 +187,18 @@ function plural(count: number, one: string, many: string): string {
 	return `${count} ${count === 1 ? one : many}`
 }
 
-/** What wasn't counted: testing, undecided, unrated (each named, even at 0, so the total adds up). */
+/**
+ * What wasn't counted, so the total adds up: testing and undecided always named (even at 0); decided
+ * alerts rated Medium (they count neither way) and reports without a severity only when there are some.
+ */
 export function verdictLeftOutText(
-	v: Pick<TalonAutomationVerdicts, "testing_left_out" | "undecided" | "unrated">
+	v: Pick<TalonAutomationVerdicts, "testing_left_out" | "undecided" | "neutral" | "unrated">
 ): string {
 	const parts = [
 		plural(v.testing_left_out, "report that suspected testing", "reports that suspected testing"),
 		plural(v.undecided, "alert without a verdict yet", "alerts without a verdict yet")
 	]
+	if (v.neutral) parts.push(plural(v.neutral, "decided alert rated Medium", "decided alerts rated Medium"))
 	if (v.unrated) parts.push(plural(v.unrated, "report without a severity", "reports without a severity"))
 	return `Not counted: ${parts.join(", ")}.`
 }

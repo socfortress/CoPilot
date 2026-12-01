@@ -283,6 +283,7 @@ class TalonAutomationVerdicts(BaseModel):
     capped: bool = Field(..., description="More reports than talon-analyst counts in one answer (the newest were)")
     agreed: int = Field(
         ...,
-        description="Agreeing: a true positive Talon rated Medium or above, a false positive it rated Low or Informational",
+        description="Agreeing: a true positive Talon rated High or Critical, a false positive it rated Low or Informational",
     )
-    compared: int = Field(..., description="Every true positive and false positive with a known severity")
+    compared: int = Field(..., description="Every true positive and false positive with a known severity but Medium")
+    neutral: int = Field(..., description="True and false positives Talon rated Medium: they count neither way")

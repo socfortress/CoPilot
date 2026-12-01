@@ -21,8 +21,9 @@
 						{{ verdictAgreementText(data) }}
 					</p>
 					<p class="text-secondary text-xs">
-						The last {{ data.days }} days, the newest report per alert. Agreeing: a true positive Talon
-						rated Medium or above, or a false positive it rated Low or Informational.
+						The last {{ data.days }} days, the newest report per alert. Agreeing, in bold: a true positive
+						Talon rated High or Critical, or a false positive it rated Low or Informational. Medium counts
+						neither way.
 					</p>
 					<div class="overflow-x-auto">
 						<n-table size="small" :bordered="false" data-testid="automation-verdicts-table">
@@ -41,7 +42,10 @@
 										v-for="severity of VERDICT_SEVERITIES"
 										:key="severity"
 										class="text-right font-mono"
-										:class="{ 'font-semibold': agrees(row.key, severity) }"
+										:class="{
+											'font-semibold': agrees(row.key, severity),
+											'text-secondary': NEUTRAL.includes(severity)
+										}"
 									>
 										{{ row.counts[severity] }}
 									</td>
@@ -79,7 +83,7 @@
 // `GET /api/talon/v2/automation/{customer_code}/verdicts`, counted by talon-analyst's FR-API-47 because a
 // report's `testing_suspected` never reaches CoPilot): Talon's severity against people's true and false
 // positive verdicts, testing-suspected reports left out. What agrees is CoPilot's rule (`agreed`,
-// `compared`), shown with the counts so it can be checked. Context only.
+// `compared`, `neutral`), shown with the counts so it can be checked. Context only.
 import type { TalonAutomationVerdicts, TalonVerdictSeverity } from "@/api/endpoints/talonAutomation"
 import type { TalonFailure } from "@/api/endpoints/talonUsage"
 import { NAlert, NCard, NSpin, NTable } from "naive-ui"
@@ -93,9 +97,12 @@ const { customerCode } = defineProps<{ customerCode: string }>()
 
 /** The severities that agree with each verdict (CoPilot's `AGREEING`), set in bold. */
 const AGREEING: Record<"true_positive" | "false_positive", readonly TalonVerdictSeverity[]> = {
-	true_positive: ["Critical", "High", "Medium"],
+	true_positive: ["Critical", "High"],
 	false_positive: ["Low", "Informational"]
 }
+
+/** The severities that count neither way, whatever the verdict (CoPilot's `NEUTRAL`), muted. */
+const NEUTRAL: readonly TalonVerdictSeverity[] = ["Medium"]
 
 const loading = ref(false)
 const failure = ref<TalonFailure | null>(null)
