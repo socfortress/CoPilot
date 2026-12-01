@@ -2,6 +2,7 @@ import os
 from datetime import datetime
 from typing import List
 from typing import Optional
+from typing import Tuple
 from typing import Type
 from typing import Union
 
@@ -483,8 +484,23 @@ class ConnectorServices:
             return connector_response
         except Exception as e:
             logger.exception(f"Failed to update connector: {e}")
-            session.rollback()
+            await session.rollback()
             return Exception(f"Failed to update connector: {e}")
+
+    @staticmethod
+    def save_outcome(verification) -> Tuple[bool, str]:
+        """What the check that follows every save found, worded for the dialog (#1392).
+
+        Both write routes (the settings PUT and the file upload) call ``verify_connector_by_id`` after
+        saving. It answers the connector service's ``{"connectionSuccessful", "message"}``, or None when the
+        connector has no check or the check could not run; then the connector reads as not verified.
+        """
+        if not isinstance(verification, dict):
+            return False, "Connector saved, but CoPilot could not check it."
+        if verification.get("connectionSuccessful"):
+            return True, "Connector saved and verified."
+        reason = str(verification.get("message") or "").strip()
+        return False, f"Connector saved, but the check failed: {reason}" if reason else "Connector saved, but the check failed."
 
     @staticmethod
     def allowed_file(filename):
