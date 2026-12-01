@@ -303,10 +303,12 @@ export interface TalonAutomationVerdicts extends FlaskBaseResponse {
 	verdicts: "read" | "verdict_only" | "missing" | "denied"
 	/** More reports than talon-analyst counts in one answer: the newest were counted. */
 	capped: boolean
-	/** CoPilot's rule: a true positive rated Medium or above, a false positive rated Low or Informational. */
+	/** CoPilot's rule: a true positive rated High or Critical, a false positive rated Low or Informational. */
 	agreed: number
-	/** Every true and false positive with a known severity. */
+	/** Every true and false positive with a known severity but Medium. */
 	compared: number
+	/** True and false positives rated Medium: they count neither way (in neither `agreed` nor `compared`). */
+	neutral: number
 }
 
 /** `PUT …/judgment`'s answer: the row as it is now and its level's gate after it (levels 2–4). */

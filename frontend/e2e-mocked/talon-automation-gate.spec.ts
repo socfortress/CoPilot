@@ -174,14 +174,15 @@ const VERDICTS = {
 	since: "2026-09-01T12:00:00+00:00",
 	reports: 30,
 	testing_left_out: 3,
-	undecided: 5,
+	undecided: 4,
 	unrated: 0,
 	true_positive: { Critical: 2, High: 8, Medium: 3, Low: 2, Informational: 0 },
 	false_positive: { Critical: 0, High: 1, Medium: 2, Low: 3, Informational: 3 },
 	verdicts: "read",
 	capped: false,
-	agreed: 19,
-	compared: 24
+	agreed: 16,
+	compared: 19,
+	neutral: 5
 }
 
 interface Seen {
@@ -324,10 +325,10 @@ test.describe("talon automation agreement gate", () => {
 		await expect(page.getByTestId("automation-start-11-agree")).toBeVisible()
 		// The verdict context above the levels (D104 b): context only.
 		await expect(page.getByTestId("automation-verdicts-agreement")).toHaveText(
-			"19 of 24 decided alerts agreed with Talon's severity (79%)"
+			"16 of 19 decided alerts agreed with Talon's severity (84%)"
 		)
 		await expect(page.getByTestId("automation-verdicts-left-out")).toContainText(
-			"Not counted: 3 reports that suspected testing, 5 alerts without a verdict yet."
+			"Not counted: 3 reports that suspected testing, 4 alerts without a verdict yet, 5 decided alerts rated Medium."
 		)
 		await shot(page, "automation-gates")
 

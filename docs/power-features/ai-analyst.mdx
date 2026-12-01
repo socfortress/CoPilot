@@ -178,7 +178,7 @@ Each level has a mode: **Off**, **Shadow** (records what it would have run, runs
 
 **Deciding.** An admin, or a responder assigned to the customer, says whether each automated start was **Appropriate** or **Should not have run**, and whether each dry run **Would run** or **Would not run**, with a reason for a disagreement (a duplicate, an unreachable host or something already collected counts neither way). They decide on the alert's **AI Analyst → Automated actions** tab, or in the AI Automation section's **Decisions** list; analysts can read both. Only these decisions count: an alert's verdict never does.
 
-**Verdict context.** Above the levels, the AI Automation section also shows how Talon's severity compares with people's verdicts on the customer's alerts over the last 90 days. A true positive Talon rated Medium or above agrees, and so does a false positive it rated Low or Informational. Reports that suspected testing are left out, because Talon rates a simulation as if it were real. This is context only: it never earns or demotes a level.
+**Verdict context.** Above the levels, the AI Automation section also shows how Talon's severity compares with people's verdicts on the customer's alerts over the last 90 days. A true positive Talon rated High or Critical agrees, and so does a false positive it rated Low or Informational. Medium counts neither way, whichever the verdict, so it is left out of the comparison. Reports that suspected testing are left out, because Talon rates a simulation as if it were real. This is context only: it never earns or demotes a level.
 
 The guardrails hold at every level:
 
