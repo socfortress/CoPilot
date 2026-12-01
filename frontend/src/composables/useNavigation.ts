@@ -427,8 +427,9 @@ export function useNavigation() {
 		return routerConstructor({ name: "CopilotSearches" })
 	}
 
-	function routeConnectors() {
-		return routerConstructor({ name: "Connectors" })
+	/** With a name, the page scrolls to that connector's card and highlights it (#1392). */
+	function routeConnectors(connector?: string) {
+		return routerConstructor({ name: "Connectors", query: connector ? { connector } : undefined })
 	}
 
 	function routeGraylogPipelines(rule?: string) {

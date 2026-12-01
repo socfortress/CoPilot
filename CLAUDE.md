@@ -101,6 +101,17 @@ Three sibling namespaces with distinct roles — pick the right one:
 - **`app/integrations/<tool>/`** — pluggable 3rd-party services (CrowdStrike, Carbon Black, Defender, Bitdefender, Mimecast, Huntress, Darktrace, Duo, Cato, Office 365, GitHub Audit, …) plus higher-level integration features (`alert_creation_settings`, `alert_escalation`, `copilot_action`, `copilot_mcp`, `copilot_searches`, `monitoring_alert`, `modules`). Auth keys are persisted per-customer (`integration_auth_keys`).
 - **`app/routers/<feature>.py`** — top-level FastAPI routers that compose connectors + integrations into product features. Every router must be imported and `include_router`-ed in `copilot.py`.
 
+### The Connectors page: sections and states (#1392)
+
+*Platform → Connectors* (`components/connectors/`) groups the `connectors` rows into Core SIEM, SOCFortress and Third-party from one frontend file, `components/connectors/catalog.ts`, keyed by `connector_name`: each connector's section, order, one-line summary, logo file and extra-field label. Load-bearing:
+- **A new connector is three edits:** its tuple in `db_populate.get_connectors_list`, a row in the catalog, and its logo in `frontend/public/images/connectors/`. `tests/test_connector_catalog.py` reads the catalog and fails on a seeded connector without a row, a row no longer seeded, or a logo that isn't shipped. A row the catalog doesn't know (one an older version seeded and never deleted, such as Alert Creation Provisioning) shows under "Other" with its stored description, never hidden.
+- **The state is derived, never read from `connector_configured`**, which every seeded connector carries as true, URL or not (`catalog.ts:connectorState`): Verified (`connector_verified`), Not set up (no URL, and for a file connector no uploaded file: its path is `connector_api_key`), else Not verified. Each is an icon and a word.
+- **Saving checks the connection.** The PUT and the upload route both call `verify_connector_by_id` after saving; `ConnectorServices.save_outcome` words the result, the PUT answers the connector with the checked `connector_verified`, the upload adds `connector_verified`, and the dialog shows that message (`tests/test_connector_save_outcome.py`). The dialog always saves with PUT or the upload: no route serves `POST /connectors/{id}`.
+- **The stored description is the dialog's setup notes** (`noteSegments`): text, code and http(s) links only (`noopener noreferrer`), never markup. An address after "e.g." names a host on the deployment's network, so it is shown as code, never linked.
+- `/connectors?connector=<name>` scrolls to that card and highlights it, `?section=<id>` to a section (`useNavigation.routeConnectors(name)`; the sidebar's Talon and Core SOC tools indicators link this way). Logos sit on a white tile (`ConnectorLogo.vue`) so dark wordmarks read in dark mode.
+
+Tests: `tests/test_connector_catalog.py`, `tests/test_connector_save_outcome.py`; frontend `components/connectors/__tests__/`, `e2e-mocked/connectors-page.spec.ts`.
+
 ### Module layout: `routes / services / schema`
 
 Every backend module — connectors, integrations, and feature modules (`app/auth/`, `app/customers/`, `app/incidents/`, `app/network_connectors/`, …) — follows the same modular split. When adding code, keep each layer responsible for only its concern:

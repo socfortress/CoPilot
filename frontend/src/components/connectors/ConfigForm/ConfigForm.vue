@@ -1,20 +1,34 @@
 <template>
 	<div>
 		<n-spin :show="loading">
-			<div class="mb-7 flex items-center gap-5">
-				<n-avatar
-					class="border-default border-2"
-					object-fit="contain"
-					round
-					:size="60"
-					:src="`/images/connectors/${
-						connector ? `${connector.connector_name.toLowerCase()}.svg` : 'default-logo.svg'
-					}`"
-					:alt="`${connector.connector_name} Logo`"
-					fallback-src="/images/img-not-found.svg"
-				/>
+			<div class="mb-5 flex items-center gap-4">
+				<ConnectorLogo :src="connectorLogo(connector.connector_name)" :size="52" />
 
-				<h3>{{ connector.connector_name || "" }}</h3>
+				<div class="flex min-w-0 flex-col">
+					<h3 class="text-lg font-semibold">{{ connector.connector_name || "" }}</h3>
+					<p v-if="summary" class="text-secondary text-sm">{{ summary }}</p>
+				</div>
+			</div>
+
+			<!-- The stored description is the connector's setup notes. Text and links only, never markup. -->
+			<div
+				v-if="notes.length"
+				class="bg-secondary mb-5 rounded-lg px-3 py-2 text-sm leading-relaxed break-words"
+				data-testid="connector-setup-notes"
+			>
+				<template v-for="(segment, index) of notes" :key="index">
+					<a
+						v-if="segment.kind === 'link'"
+						:href="segment.text"
+						target="_blank"
+						rel="noopener noreferrer"
+						class="text-primary underline"
+					>
+						{{ segment.text }}
+					</a>
+					<code v-else-if="segment.kind === 'code'">{{ segment.text }}</code>
+					<span v-else>{{ segment.text }}</span>
+				</template>
 			</div>
 
 			<div class="connector-form-type">
@@ -66,10 +80,15 @@
 			</div>
 
 			<div class="connector-footer mt-4">
-				<n-form-item>
-					<div class="flex w-full justify-end gap-2">
-						<n-button type="primary" @click="saveConnector()">Save</n-button>
-						<n-button @click="closeForm(false)">Cancel</n-button>
+				<n-form-item :show-feedback="false">
+					<div class="flex w-full flex-wrap items-center justify-end gap-x-4 gap-y-2">
+						<p class="text-secondary grow text-xs">Saving checks the connection.</p>
+						<div class="flex gap-2">
+							<n-button type="primary" data-testid="connector-save" @click="saveConnector()">
+								Save
+							</n-button>
+							<n-button @click="closeForm(false)">Cancel</n-button>
+						</div>
 					</div>
 				</n-form-item>
 			</div>
@@ -79,6 +98,7 @@
 
 <script setup lang="ts">
 import type { FormInst, FormItemRule, FormRules, FormValidationError } from "naive-ui"
+import type { ApiError } from "@/types/common"
 import type {
 	Connector,
 	ConnectorForm,
@@ -87,10 +107,13 @@ import type {
 	ConnectorRequestPayload
 } from "@/types/connectors"
 import _pick from "lodash/pick"
-import { NAvatar, NButton, NForm, NFormItem, NInput, NSpin, useMessage } from "naive-ui"
+import { NButton, NForm, NFormItem, NInput, NSpin, useMessage } from "naive-ui"
 import { computed, onMounted, ref, toRefs, watch } from "vue"
 import Api from "@/api"
 import { ConnectorFormType } from "@/types/connectors"
+import { getApiErrorMessage } from "@/utils"
+import { catalogEntry, connectorLogo, extraFieldFor, noteSegments } from "../catalog"
+import ConnectorLogo from "../ConnectorLogo.vue"
 import CredentialsType from "./FormTypes/CredentialsType.vue"
 import FileType from "./FormTypes/FileType.vue"
 import HostType from "./FormTypes/HostType.vue"
@@ -115,28 +138,6 @@ const connectorForm = ref<ConnectorForm>({
 	connector_file: null
 })
 
-interface ExtraDataField {
-	label: string
-	placeholder?: string
-	help?: string
-	required: boolean
-	url?: boolean
-}
-
-const DEFAULT_EXTRA_DATA_FIELD: ExtraDataField = { label: "Extra data", required: true }
-
-// Connectors whose extra data is something more specific than a free-form string.
-const EXTRA_DATA_FIELDS: Record<string, ExtraDataField> = {
-	// The URL above is what CoPilot calls; this is where analysts' browsers open OpenCTI (#1221).
-	OpenCTI: {
-		label: "Public URL (for links)",
-		placeholder: "https://cti.example.com",
-		help: 'Optional. Used for "Open in OpenCTI" links when analysts reach OpenCTI at a different address than CoPilot does. Leave empty to link to the URL above.',
-		required: false,
-		url: true
-	}
-}
-
 function isHttpUrl(value: string): boolean {
 	try {
 		const url = new URL(value)
@@ -150,9 +151,9 @@ const message = useMessage()
 const formOptionsRef = ref<FormInst>()
 const connectorFormType = computed<ConnectorFormType>(() => getConnectorFormType(connector.value))
 const connectorFormOptions = computed<ConnectorFormOptions>(() => getConnectorFormOptions(connector.value))
-const extraDataField = computed<ExtraDataField>(
-	() => EXTRA_DATA_FIELDS[connector.value.connector_name] ?? DEFAULT_EXTRA_DATA_FIELD
-)
+const extraDataField = computed(() => extraFieldFor(connector.value.connector_name))
+const summary = computed(() => catalogEntry(connector.value.connector_name)?.summary ?? "")
+const notes = computed(() => noteSegments(connector.value.connector_description))
 const optionsRules = computed<FormRules>(() => {
 	const field = extraDataField.value
 	const rules: FormItemRule[] = []
@@ -168,7 +169,6 @@ const optionsRules = computed<FormRules>(() => {
 	}
 	return { connector_extra_data: rules }
 })
-const isConnectorConfigured = computed<boolean>(() => connector.value.connector_configured)
 const connectorTypeFormRef = ref<{ formRef: FormInst } | null>(null)
 const loading = ref<boolean>(false)
 
@@ -258,12 +258,21 @@ function closeForm(update: boolean) {
 	emit("close", update)
 }
 
-function getRequestMethod() {
-	if (connectorFormType.value === ConnectorFormType.FILE) {
-		return Api.connectors.upload
-	}
+interface SaveOutcome {
+	verified: boolean
+	message: string
+}
 
-	return isConnectorConfigured.value ? Api.connectors.update : Api.connectors.configure
+// Always a PUT, or the file upload: no route serves a POST to `/connectors/{id}`, and `connector_configured` is
+// set on every seeded connector anyway, so it can't tell a first save from a change. Both routes check the
+// connection after saving and say what the check found.
+async function send(payload: ConnectorRequestPayload): Promise<SaveOutcome> {
+	if (payload instanceof FormData) {
+		const res = await Api.connectors.upload(connector.value.id, payload)
+		return { verified: !!res.data.connector_verified, message: res.data.message }
+	}
+	const res = await Api.connectors.update(connector.value.id, payload)
+	return { verified: !!res.data.connector?.connector_verified, message: res.data.message }
 }
 
 function configureConnector() {
@@ -277,8 +286,6 @@ function configureConnector() {
 		connector_file,
 		connector_extra_data
 	} = connectorForm.value
-
-	const requestMethod = getRequestMethod()
 
 	let requestPayload: ConnectorRequestPayload = {}
 
@@ -313,29 +320,19 @@ function configureConnector() {
 		}
 	}
 
-	requestMethod(connector.value.id, requestPayload)
-		.then(() => {
-			message.success("Connector has been successfully configured.")
+	send(requestPayload)
+		.then(outcome => {
+			if (outcome.verified) {
+				message.success(outcome.message || "Connector saved and verified.")
+			} else {
+				message.warning(outcome.message || "Connector saved, but the check failed.", { duration: 10000 })
+			}
 			closeForm(true)
 		})
 		.catch(err => {
-			if (err.response.status === 400) {
-				if (isConnectorConfigured.value) {
-					message.error(
-						"This connector is not configured. If you would like to configure this connector select `Configure`."
-					)
-				} else {
-					message.error(
-						"This connector is already configured. If you would like to reconfigure this connector select `Edit`."
-					)
-				}
-			} else if (err.response?.status === 401) {
-				message.error("Unauthorized. Please check all fields")
-			} else {
-				message.error(
-					"Error updating the connector. Your settings were not inserted into the keystore. Please try again."
-				)
-			}
+			message.error(
+				getApiErrorMessage(err as ApiError) || "CoPilot couldn't save the connector. Please try again."
+			)
 			closeForm(false)
 		})
 		.finally(() => {
