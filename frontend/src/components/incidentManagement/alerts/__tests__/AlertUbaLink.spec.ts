@@ -152,7 +152,9 @@ describe("alertUbaLink", () => {
 
 	it("keeps the selected merged opening and its score together across a slow lookup", async () => {
 		const alert = alertOf("uba")
-		alert.assets.push({ ...alert.assets[0], alert_context_id: 327, index_id: "document-2" })
+		alert.assets[0].index_name = "wazuh_acme_1"
+		// Document IDs are local to each index. Both openings also have the same asset name.
+		alert.assets.push({ ...alert.assets[0], id: 2, alert_context_id: 327, index_name: "wazuh_acme_2" })
 		const laterId = "3fad5eab-3584-43e4-9995-57228f680343"
 		const laterScore = {
 			prior_risk: 194.5,
@@ -186,11 +188,12 @@ describe("alertUbaLink", () => {
 				})
 		)
 		const { wrapper } = await render("uba", alert)
-		expect(wrapper.findAll("option").map(option => option.text())).toEqual([
-			"demo-host · document-1",
-			"demo-host · document-2"
+		const selector = wrapper.get("select")
+		expect(selector.findAll("option").map(option => option.text())).toEqual([
+			"demo-host · wazuh_acme_1/document-1",
+			"demo-host · wazuh_acme_2/document-1"
 		])
-		await wrapper.get("select").setValue("327")
+		await selector.setValue("327")
 		await flushPromises()
 		finishLookup({
 			data: {
@@ -209,5 +212,9 @@ describe("alertUbaLink", () => {
 				.findAll("dd")
 				.map(item => item.text())
 		).toEqual(["194.5", "10", "204.5"])
+		await selector.setValue("326")
+		await flushPromises()
+		expect(wrapper.get("[data-testid=alert-uba-alert-link]").attributes("href")).toContain(UBA_CONTEXT.uba_alert_id)
+		expect(wrapper.find("[data-testid=uba-opening-score]").exists()).toBe(false)
 	})
 })
