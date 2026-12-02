@@ -373,8 +373,9 @@ async def start_collection_as(
     host's org, whatever the caller's role.
 
     `analyst_policy=False` (only the Talon service account on ``/collect/start``, talon-analyst
-    EA-4b): the analyst allowlist is replaced by the stricter auto-run allowlist the caller has
-    already checked (``talon_catalogue.auto_run_violation``) and by
+    EA-4b and AP-6a): the analyst allowlist is replaced by the stricter checks the caller has already
+    made (level 1's auto-run allowlist, ``talon_catalogue.auto_run_violation``; level 2's approval
+    and the customer's list, ``talon_catalogue.level_2_violation``) and by
     ``enforce_auto_run_definitions``; pass `require_built_in` with it. With the analyst policy (every
     other caller: ``/collect``, an approved Talon collection) the Talon service account is refused,
     whatever its role, so its allowlist can't be stepped around (``talon_service_account``).

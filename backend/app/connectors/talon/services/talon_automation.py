@@ -25,11 +25,16 @@ and dry run is refused, whatever the rows say. Off by default.
 (``talon_collections.dry_run``), after AP-2a's ``ALERT_REQUIRED``: the switch, the customer's row,
 the level CoPilot classifies itself (``classify``: an auto-run artifact is level 1, another catalogue
 artifact level 2, anything else no level) and its mode (``auto`` to start; ``shadow`` or ``auto``
-for a dry run), the level's own checks (level 1: EA-4b's allowlist and definition pins; levels 2-4
-aren't startable yet), the host lock, AP-2a's trigger record, then the caps (``reserve_start``):
+for a dry run, and until AP-5 ``propose`` too at levels 2-4, talon-analyst SPEC D105 d), the level's
+own checks (level 1: EA-4b's allowlist and definition pins; level 2, talon-analyst plan AP-6a: the
+artifact on the customer's ``level_2_artifacts`` (``check_level_2_list``), approved for the deployment
+with its definition pins, by name only at the catalogue's pins; levels 3-4 aren't startable yet), the
+host lock, AP-2a's trigger record, then the caps (``reserve_start``):
 
-- **per alert**: AP-2a's ``talon_automation_alert_cap`` slot (2 per 2-hour window, every job
-  together), its guarded ``UPDATE``;
+- **per alert**: level 1, AP-2a's ``talon_automation_alert_cap`` slot (2 per 2-hour window, every
+  job together), its guarded ``UPDATE``; level 2, its own ``level_2_artifacts_per_alert`` (1 per 2
+  hours, every job together), counted from ``talon_automation_start``, so it never takes one of
+  level 1's slots (talon-analyst plan Q9);
 - **per host**: 6 automated starts per hour, every level together, counted by client id;
 - **per customer**: 10 collections per hour, levels 1-2 together.
 
@@ -97,9 +102,9 @@ from app.connectors.talon.services.talon_service_account import is_service_accou
 from app.connectors.talon.services.talon_service_account import settings_row
 from app.connectors.talon.services.talon_service_account import user_id_for
 from app.connectors.talon.utils.v2_client import TALON_CONNECTOR
+from app.connectors.velociraptor.services.talon_catalogue import LEVEL_2_ARTIFACTS
 from app.connectors.velociraptor.services.talon_catalogue import TALON_AUTO_RUN
 from app.connectors.velociraptor.services.talon_catalogue import TALON_CATALOGUE
-from app.connectors.velociraptor.services.talon_catalogue import is_response_artifact
 from app.db.universal_models import Customers
 from app.middleware.customer_access import customer_access_handler
 from app.time_utils import now_utc
@@ -119,9 +124,10 @@ CAP_DEFAULTS: Mapping[str, int] = {
     "free_form_per_alert": 1,
     "commands_per_customer_day": 20,
 }
-ENFORCED_CAPS = ("per_alert", "per_host_hour", "per_customer_hour")
-#: The levels whose ``auto`` starts CoPilot can make today: level 2 comes with AP-6, 3-4 with AP-7/8.
-STARTABLE_LEVELS = (1,)
+ENFORCED_CAPS = ("per_alert", "per_host_hour", "per_customer_hour", "level_2_artifacts_per_alert")
+#: The levels whose ``auto`` starts CoPilot can make today: level 2's artifacts since AP-6a (SPEC D105);
+#: level 2's files come with AP-6f, levels 3-4 with AP-7/8.
+STARTABLE_LEVELS = (1, 2)
 HOUR = timedelta(hours=1)
 #: What ``auto`` and the dry run count.
 COUNTED_AUTO = ("reserved", "started", "failed", "unknown")
@@ -148,6 +154,8 @@ LEVEL_PROPOSE = "not started: the customer's automation policy has this level in
 NOT_AUTOMATABLE = "The Talon service account may not start this collection"  # the same text as EA-4b's SERVICE_REFUSED
 LEVEL_NOT_AVAILABLE = "not started: CoPilot can't start this level's automated actions yet"
 HOST_CAP = "not started: this host has reached its hourly cap of automated starts"
+NOT_ON_LIST = "not started: this artifact isn't on the customer's level-2 list in its automation policy"
+LEVEL_2_ALERT_CAP = "not started: this alert has reached its cap of automated level-2 collections"
 CUSTOMER_CAP = "not started: this customer has reached its hourly cap of automated collections"
 DRY_RUN_UNRECORDED = "CoPilot could not record the dry run"
 DRY_RUN_CAP = "not recorded: this customer has reached its hourly bound on dry runs"
@@ -158,8 +166,9 @@ NO_CUSTOMER = "customer_code is not a customer"
 VERSION_CHANGED = "The automation policy changed since it was read; read it again and review the change"
 RISK_NOT_ACKNOWLEDGED = "Raising level 3 or 4 needs acknowledge_risk: true (the admin acknowledges the risk text)"
 SERVICE_USER_UNASSIGNED = "No level can be raised: the Talon service user isn't assigned to this customer"
-BAD_ARTIFACTS = (
-    "level_2_artifacts may only name Talon catalogue artifacts that are not command, script, quarantine or remediation artifacts"
+BAD_ARTIFACTS = "level_2_artifacts may only add Talon catalogue artifacts outside the auto-run subset (level 1's)"
+NOT_APPROVED_ARTIFACTS = (
+    "level_2_artifacts may only add artifacts approved for automation level 2 in CoPilot (Talon v2 settings, collections)"
 )
 BAD_GLOBS = "file_allow_globs: at most 32 globs per OS, each 1 to 512 printable characters without spaces at its ends"
 BAD_CAPS = "caps: only known cap names, each a whole number between 0 and its default"
@@ -217,8 +226,9 @@ def check_policy(
     dry_run: bool,
 ) -> None:
     """The switch, the row, the level and its mode, in that order: a fixed 403 unless the level is
-    on ``auto`` (a dry run: ``shadow`` or ``auto``) and startable here. Anything not on ``auto`` is
-    never started (D86 i)."""
+    on ``auto`` (a dry run: ``shadow`` or ``auto``, and until AP-5 ``propose`` at levels 2-4, so a level
+    whose target is ``auto`` gathers evidence while it runs as ``propose``: talon-analyst SPEC D105 d)
+    and startable here. Anything not on ``auto`` is never started (D86 i)."""
     if settings is None or not settings.automation_enabled:
         raise HTTPException(status_code=403, detail=AUTOMATION_OFF)
     if policy is None:
@@ -226,10 +236,26 @@ def check_policy(
     if level is None:
         raise HTTPException(status_code=403, detail=NOT_AUTOMATABLE)
     mode = policy.mode(level)
-    if mode != "auto" and not (dry_run and mode == "shadow"):
+    recorded = mode == "shadow" or (mode == "propose" and level in GATED_LEVELS)
+    if mode != "auto" and not (dry_run and recorded):
         raise HTTPException(status_code=403, detail=MODE_REFUSAL.get(mode, LEVEL_OFF))
     if level not in STARTABLE_LEVELS:
         raise HTTPException(status_code=403, detail=LEVEL_NOT_AVAILABLE)
+
+
+def check_level_2_list(policy: Optional[TalonAutomationPolicy], level: Optional[int], artifact: str) -> None:
+    """Level 2's own policy check (talon-analyst plan AP-6a): a fixed 403 unless the artifact is on the
+    customer's ``level_2_artifacts``. Exact names: the list is the admin's choice for this customer."""
+    if level == 2 and artifact not in ((policy.level_2_artifacts if policy is not None else None) or []):
+        raise HTTPException(status_code=403, detail=NOT_ON_LIST)
+
+
+def level_2_approved(settings: Optional[TalonConnectorSettings]) -> Optional[frozenset]:
+    """The level-2 artifacts approved for the deployment (talon-analyst SPEC D105 c), level-2 names only;
+    None when none were ever approved."""
+    if settings is None or settings.level_2_allowed_artifacts is None:
+        return None
+    return frozenset(name for name in settings.level_2_allowed_artifacts if isinstance(name, str) and name in LEVEL_2_ARTIFACTS)
 
 
 def effective_caps(policy: Optional[TalonAutomationPolicy]) -> Dict[str, int]:
@@ -332,8 +358,17 @@ async def reserve_start(
             await talon_triggers.ensure_cap_row(session, binding)
             policy = await policy_row(session, customer_code, lock=True)
             check_policy(await settings_row(session), policy, level, dry_run=False)
+            check_level_2_list(policy, level, artifact)
             caps, now = effective_caps(policy), utcnow()
-            if not await talon_triggers._take_slot(session, binding.alert_id, customer_code, now, caps["per_alert"]):
+            if level == 2:
+                # Level 2's own per-alert cap (Q9), counted under this lock: never one of level 1's slots.
+                if (
+                    await _alert_count(session, binding.alert_id, level, mode="auto", verdicts=COUNTED_AUTO, now=now)
+                    >= caps["level_2_artifacts_per_alert"]
+                ):
+                    logger.warning(f"Refused an automated level-2 start for alert {binding.alert_id}: its per-alert cap is reached")
+                    raise HTTPException(status_code=429, detail=LEVEL_2_ALERT_CAP)
+            elif not await talon_triggers._take_slot(session, binding.alert_id, customer_code, now, caps["per_alert"]):
                 logger.warning(
                     f"Refused an automated start for alert {binding.alert_id}: the per-alert cap ({caps['per_alert']}) is reached",
                 )
@@ -414,6 +449,26 @@ async def finish_start(record_id: int, verdict: str, flow_id: Optional[str] = No
         logger.error(f"Could not record the outcome of automated start {record_id}: {type(e).__name__}")
 
 
+async def _alert_count(
+    session: AsyncSession,
+    alert_id: int,
+    level: Optional[int],
+    *,
+    mode: str,
+    verdicts: Sequence[str],
+    now: datetime,
+) -> int:
+    """The alert's rows of ``level`` and ``mode`` in the per-alert window (2 hours, every job together)."""
+    return await _count(
+        session,
+        TalonAutomationStart.mode == mode,
+        TalonAutomationStart.verdict.in_(verdicts),
+        TalonAutomationStart.alert_id == alert_id,
+        TalonAutomationStart.level == level,
+        TalonAutomationStart.created_at >= now - talon_triggers.WINDOW,
+    )
+
+
 async def dry_run_caps(
     session: AsyncSession,
     policy: Optional[TalonAutomationPolicy],
@@ -421,18 +476,16 @@ async def dry_run_caps(
     alert_id: int,
     customer_code: str,
     client: str,
+    level: Optional[int] = 1,
 ) -> None:
     """The caps as ``auto`` would apply them, counted from the dry runs' own ``would_start`` rows: a
-    fixed 429 over one."""
+    fixed 429 over one. The per-alert cap is the level's own (level 1's slots, level 2's
+    ``level_2_artifacts_per_alert``), so neither level's dry runs fill the other's."""
     caps, now = effective_caps(policy), utcnow()
-    alert_runs = await _count(
-        session,
-        TalonAutomationStart.mode == "shadow",
-        TalonAutomationStart.verdict == WOULD_START,
-        TalonAutomationStart.alert_id == alert_id,
-        TalonAutomationStart.created_at >= now - talon_triggers.WINDOW,
-    )
-    if alert_runs >= caps["per_alert"]:
+    alert_runs = await _alert_count(session, alert_id, level, mode="shadow", verdicts=(WOULD_START,), now=now)
+    if level == 2 and alert_runs >= caps["level_2_artifacts_per_alert"]:
+        raise HTTPException(status_code=429, detail=LEVEL_2_ALERT_CAP)
+    if level != 2 and alert_runs >= caps["per_alert"]:
         raise HTTPException(status_code=429, detail=talon_triggers.ALERT_CAP)
     refused = await _cap_refusal(session, caps, mode="shadow", verdicts=(WOULD_START,), customer_code=customer_code, client=client, now=now)
     if refused is not None:
@@ -474,7 +527,8 @@ async def record_dry_run(
             if refusal is None:
                 try:
                     check_policy(await settings_row(session), policy, level, dry_run=True)
-                    await dry_run_caps(session, policy, alert_id=alert_id, customer_code=customer_code, client=client)
+                    check_level_2_list(policy, level, artifact)
+                    await dry_run_caps(session, policy, alert_id=alert_id, customer_code=customer_code, client=client, level=level)
                 except HTTPException as e:
                     refusal = (e.status_code, *code_and_text(e))
             row = _start_row(
@@ -525,6 +579,8 @@ register_codes(
         ("LEVEL_NOT_AVAILABLE", LEVEL_NOT_AVAILABLE),
         ("HOST_CAP", HOST_CAP),
         ("CUSTOMER_CAP", CUSTOMER_CAP),
+        ("NOT_ON_LIST", NOT_ON_LIST),
+        ("LEVEL_2_ALERT_CAP", LEVEL_2_ALERT_CAP),
         ("ALERT_REQUIRED", talon_triggers.ALERT_REQUIRED),
         ("NO_TRIGGER", talon_triggers.NO_TRIGGER),
         ("PORTAL_TRIGGER", talon_triggers.PORTAL_TRIGGER),
@@ -621,6 +677,7 @@ async def _describe(
         automation_model_since=settings.automation_model_since if settings is not None else None,
         no_evidence_acknowledgement_text=gate.NO_EVIDENCE_TEXT,
         level_2_artifacts=row.level_2_artifacts if row is not None else None,
+        level_2_approved_artifacts=sorted(approved) if (approved := level_2_approved(settings)) is not None else None,
         file_allow_globs=row.file_allow_globs if row is not None else None,
         caps=row.caps if row is not None else None,
         effective_caps=effective_caps(row),
@@ -647,11 +704,26 @@ async def get_policy(user: User, session: AsyncSession, customer_code: str) -> T
 
 
 def _clean_artifacts(value: Optional[List[str]]) -> Optional[List[str]]:
+    """The list as sent, each name once. What it adds is checked against the row it replaces
+    (``_added_artifacts``); names already on the row stay, so the form round-trips its list."""
     if value is None:
         return None
-    if any(name not in TALON_CATALOGUE or is_response_artifact(name) for name in value):
-        raise HTTPException(status_code=400, detail=BAD_ARTIFACTS)
     return sorted(set(value))
+
+
+def _added_artifacts(
+    artifacts: Optional[List[str]],
+    row: Optional[TalonAutomationPolicy],
+    settings: Optional[TalonConnectorSettings],
+) -> Optional[str]:
+    """Why the PUT's ``level_2_artifacts`` can't be saved, or None: every name it adds must be a
+    level-2 artifact (outside the auto-run subset, D105 b) approved for the deployment (D105 c)."""
+    added = set(artifacts or []) - set(((row.level_2_artifacts if row is not None else None) or []))
+    if any(name not in LEVEL_2_ARTIFACTS for name in added):
+        return BAD_ARTIFACTS
+    if added - (level_2_approved(settings) or frozenset()):
+        return NOT_APPROVED_ARTIFACTS
+    return None
 
 
 def _clean_globs(value: Optional[Dict[str, List[str]]]) -> Optional[Dict[str, List[str]]]:
@@ -747,6 +819,10 @@ async def _update_policy(
     for attempt in range(2):
         row = await policy_row(session, customer_code, lock=True)
         old = _snapshot(row)
+        refused = _added_artifacts(artifacts, row, await settings_row(session))
+        if refused is not None:
+            await session.rollback()
+            raise HTTPException(status_code=400, detail=refused)
         # The admin's choices (at levels 2-4 the targets, D104): a demoted level re-saved as auto isn't raised.
         current = {level: row.target_mode(level) if row is not None else "off" for level in AUTOMATION_LEVELS}
         raised = [level for level in AUTOMATION_LEVELS if RANK[modes[level]] > RANK[current[level]]]

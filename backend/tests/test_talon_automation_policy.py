@@ -9,7 +9,8 @@ switch on unless a test says otherwise.
 Pinned here:
 - the service account's start is refused, with its fixed text and nothing started, for: the switch
   off, no policy row (fail closed), the level off, ``shadow``, ``propose``, an artifact of another
-  level (a catalogue artifact is level 2, which isn't startable yet even on ``auto``), a missing,
+  level (a catalogue artifact is level 2, startable only from the customer's list since AP-6a, which
+  ``test_talon_automation_level_2`` covers), a missing,
   portal or replay trigger, a host that isn't the alert's asset, and over each cap (per alert, per
   host, per customer), in the plan's order;
 - an accepted start writes its ``talon_automation_start`` row and its ``talon_automation.start``
@@ -190,8 +191,8 @@ def test_the_service_accounts_start_needs_the_switch_the_row_and_level_1_on_auto
         # A catalogue artifact outside the auto-run subset is level 2 (CoPilot's own classification).
         (body("Windows.System.DNSCache"), {}, automation.LEVEL_OFF),
         (body("Windows.Forensics.Prefetch"), {}, automation.LEVEL_OFF),
-        # Level 2 on auto: CoPilot can't start level 2 yet (AP-6), so still nothing.
-        (body("Windows.System.DNSCache"), {"level_2_mode": "auto"}, automation.LEVEL_NOT_AVAILABLE),
+        # Level 2 on auto: startable since AP-6a, but only an artifact on the customer's list.
+        (body("Windows.System.DNSCache"), {"level_2_mode": "auto"}, automation.NOT_ON_LIST),
         # No level at all: never startable by the service account.
         (body("Windows.System.CmdShell"), {"level_2_mode": "auto"}, talon_collections.SERVICE_REFUSED),
         (body("Generic.Collectors.File"), {"level_2_mode": "auto"}, talon_collections.SERVICE_REFUSED),
@@ -554,7 +555,8 @@ def test_no_row_reads_as_every_level_off():
     assert response.status_code == 200 and response.headers["cache-control"] == "no-store"
     assert out["exists"] is False and out["version"] == 0 and out["automation_enabled"] is False
     assert [out[f"level_{n}_mode"] for n in (1, 2, 3, 4)] == ["off"] * 4
-    assert out["effective_caps"] == dict(automation.CAP_DEFAULTS) and out["startable_levels"] == [1]
+    assert out["effective_caps"] == dict(automation.CAP_DEFAULTS) and out["startable_levels"] == [1, 2]
+    assert out["level_2_approved_artifacts"] is None  # none approved for the deployment yet (AP-6a)
     assert out["service_user_assigned"] is True and out["risk_acknowledgement_text"] == automation.RISK_TEXT
 
 
@@ -746,14 +748,25 @@ def test_a_malformed_policy_is_a_422(payload):
     assert response.status_code == 422
 
 
-def test_level_2_lists_and_globs_are_stored_for_later():
+def test_level_2_lists_and_globs_are_stored():
+    async def approved(ctx):
+        # AP-6a: an added level-2 artifact must be approved for the deployment first.
+        async with ctx.db.session() as session:
+            await session.execute(
+                update(TalonConnectorSettings)
+                .where(TalonConnectorSettings.connector_name == "Talon")
+                .values(level_2_allowed_artifacts=["Windows.Forensics.Prefetch", "Windows.System.DNSCache"]),
+            )
+            await session.commit()
+
     extra = {
         "level_2_artifacts": ["Windows.System.DNSCache", "Windows.Forensics.Prefetch", "Windows.System.DNSCache"],
         "file_allow_globs": {"windows": ["C:\\Users\\*\\Downloads\\*"], "linux": ["/tmp/*"]},
     }
-    (response,), vr, ctx = run([("admin", "PUT", policy_url(), put_body(level_1="auto", level_2="shadow", **extra))])
+    (response,), vr, ctx = run([("admin", "PUT", policy_url(), put_body(level_1="auto", level_2="shadow", **extra))], setup=approved)
     out = response.json()
     assert out["level_2_artifacts"] == ["Windows.Forensics.Prefetch", "Windows.System.DNSCache"]
+    assert out["level_2_approved_artifacts"] == ["Windows.Forensics.Prefetch", "Windows.System.DNSCache"]
     assert out["file_allow_globs"] == {"windows": ["C:\\Users\\*\\Downloads\\*"], "linux": ["/tmp/*"]}
 
 

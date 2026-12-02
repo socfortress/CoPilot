@@ -172,7 +172,7 @@ Separately from chat, a customer can allow Talon's **automatic investigations** 
 | 3 | Read-only commands | Planned |
 | 4 | Free-form commands | Planned |
 
-Each level has a mode: **Off**, **Shadow** (records what it would have run, runs nothing) or **Auto**. A **Propose** mode is planned. Raising level 3 or 4 asks the admin to acknowledge the risk first.
+Each level has a mode: **Off**, **Shadow** (records what it would have run, runs nothing) or **Auto**. A **Propose** mode with approval cards is planned; until then, Propose at levels 2–4 records what would have run, as Shadow does, so a level whose choice is Auto gathers the decisions that earn it. Raising level 3 or 4 asks the admin to acknowledge the risk first.
 
 **At levels 2–4, auto is earned.** Choosing **Auto** there sets the level's target: CoPilot runs it as propose until the customer's own people's decisions on that level's actions agree with Talon often enough, and then an admin turns it on with **Turn on auto**. "Often enough" is the agreement's one-sided 95% lower bound, over the last 90 days and the current investigation model, reaching 0.80 at level 2, 0.85 at level 3 and 0.90 at level 4. An admin can also turn a level on without evidence, after acknowledging that there is none; it then shows as turned on without evidence. CoPilot moves a level back to propose by itself when agreement falls under the floor (from 5 decisions), when runs are marked "should not have run" (once at level 4, twice within 30 days at levels 2 and 3), or when the investigation model changes, and only an admin turns it on again. Each level's **Agreement gate** on the AI Automation section shows its state, the numbers and what earning it still needs.
 

@@ -751,6 +751,9 @@ def test_the_setting_is_an_admins_and_audited():
         "collect_service_user_id": None,
         "collect_allowed_artifacts": None,
         "collect_definition_hashes": None,
+        # Level 2's approval (AP-6a): not sent, so unchanged, and audited as it stands.
+        "level_2_allowed_artifacts": None,
+        "level_2_definition_hashes": None,
     }
     pins = {
         a: collection_policy.definition_hashes([{"name": a, "compiled_in": True}]) for a in ["Linux.Sys.Pslist", "Windows.System.Pslist"]
@@ -760,6 +763,8 @@ def test_the_setting_is_an_admins_and_audited():
         "collect_service_user_id": 21,
         "collect_allowed_artifacts": ["Linux.Sys.Pslist", "Windows.System.Pslist"],
         "collect_definition_hashes": pins,
+        "level_2_allowed_artifacts": None,
+        "level_2_definition_hashes": None,
     }
     assert after.json()["definition_hashes"] == pins
     assert after.json()["definitions_match"] == {"Linux.Sys.Pslist": True, "Windows.System.Pslist": True}

@@ -66,10 +66,17 @@ class TalonAutomationPolicyUpdate(BaseModel):
     )
 
     level_1_mode: Mode = Field(..., description="Level 1: auto-run catalogue collections")
-    level_2_mode: Mode = Field(..., description="Level 2: admin-chosen collections and single files (not startable yet)")
+    level_2_mode: Mode = Field(..., description="Level 2: admin-chosen catalogue collections (AP-6a); single files later (AP-6f)")
     level_3_mode: Mode = Field(..., description="Level 3: read-only commands (not startable yet)")
     level_4_mode: Mode = Field(..., description="Level 4: free-form commands (not startable yet)")
-    level_2_artifacts: Optional[List[str]] = Field(None, max_length=32, description="Catalogue artifacts for level 2, stored for later")
+    level_2_artifacts: Optional[List[str]] = Field(
+        None,
+        max_length=32,
+        description=(
+            "Level 2's artifacts for this customer (talon-analyst SPEC D105): an added name must be a catalogue artifact outside "
+            "the auto-run subset that is approved for the deployment (Talon v2 settings, collections); names already stored stay"
+        ),
+    )
     file_allow_globs: Optional[Dict[FileOs, List[str]]] = Field(None, description="Level 2 file allow globs per OS, stored for later")
     caps: Optional[Dict[str, StrictInt]] = Field(None, description="Cap overrides by name, each between 0 and its default")
     acknowledge_risk: StrictBool = Field(False, description="Required (true) to raise level 3 or 4; recorded with the admin")
@@ -133,6 +140,10 @@ class TalonAutomationPolicyResponse(BaseModel):
         description="The text an admin acknowledges to turn auto on for a level 2-4 that isn't earned",
     )
     level_2_artifacts: Optional[List[str]] = None
+    level_2_approved_artifacts: Optional[List[str]] = Field(
+        None,
+        description="The level-2 artifacts approved for the deployment (Talon v2 settings, collections); null: none",
+    )
     file_allow_globs: Optional[Dict[str, List[str]]] = None
     caps: Optional[Dict[str, int]] = Field(None, description="The overrides as stored")
     effective_caps: Dict[str, int] = Field(..., description="Every cap with the overrides applied")
