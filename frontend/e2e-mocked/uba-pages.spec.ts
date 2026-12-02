@@ -67,6 +67,59 @@ test.describe("UBA alert and entity pages", () => {
 		await signIn(page)
 	})
 
+	test("an admin can unlink the local account from its incorrect owner on a computer", async ({ page }) => {
+		const host = "host:041"
+		const account = {
+			id: "9007199254740993",
+			type: "local",
+			value: "laptop-07\\alex",
+			identity_id: UBA_ENTITY_KEY,
+			display_name: UBA_ENTITY_NAME,
+			source: "observed",
+			confidence: 1,
+			last_seen: null
+		}
+		await page.route(`**/api/uba/${CUSTOMER}/entity?*`, route => {
+			const owner = new URL(route.request().url()).searchParams.get("entity_key")
+			return route.fulfill({
+				json:
+					owner === host
+						? {
+								...UBA_ENTITY,
+								entity_key: host,
+								entity_type: "host",
+								entity_name: "LAPTOP-07",
+								identity: null,
+								host: { name: "LAPTOP-07", agent_id: "041", groups: [], reporting: "reporting" },
+								host_accounts: [account]
+							}
+						: {
+								...UBA_ENTITY,
+								identity: {
+									...UBA_ENTITY.identity,
+									aliases: [account, { ...UBA_ENTITY.identity.aliases[0], id: "42" }]
+								}
+							}
+			})
+		})
+		const submitted: { owner: string | null; body: unknown }[] = []
+		await page.route(`**/api/uba/${CUSTOMER}/identities/unlink?*`, route => {
+			submitted.push({
+				owner: new URL(route.request().url()).searchParams.get("identity_id"),
+				body: route.request().postDataJSON()
+			})
+			return route.fulfill({ status: 202, json: { success: true, status: "queued" } })
+		})
+		await page.goto(`/uba/${CUSTOMER}/entities/${encodeURIComponent(host)}`)
+		await page.getByRole("button", { name: "Correct link" }).click()
+		const dialog = page.getByRole("dialog")
+		await expect(dialog).toContainText(account.value)
+		await expect(dialog).toContainText(UBA_ENTITY_NAME)
+		await dialog.getByRole("button", { name: "Unlink", exact: true }).click()
+		await expect(dialog).toBeHidden()
+		expect(submitted).toEqual([{ owner: UBA_ENTITY_KEY, body: { alias_ids: [account.id], into: null } }])
+	})
+
 	test("the incident alert opens the UBA alert's page, which opens its entity's", async ({ page }) => {
 		await page.goto(`/incident-management/alerts/${ALERT_ID}`)
 

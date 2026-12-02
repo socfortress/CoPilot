@@ -171,6 +171,28 @@
 					</ul>
 				</UbaSection>
 
+				<UbaSection v-if="detail.host_accounts?.length" title="Accounts on this computer">
+					<ul class="m-0 list-none p-0">
+						<li
+							v-for="a in detail.host_accounts"
+							:key="a.id ?? a.value"
+							class="flex flex-wrap items-center gap-2"
+						>
+							<span class="font-mono">{{ a.value }}</span>
+							<span>Attributed to {{ a.display_name || a.identity_id }}</span>
+							<UbaUnlinkAliases
+								v-if="a.id && isAdmin"
+								:customer-code
+								:owner-id="a.identity_id"
+								:owner-name="a.display_name"
+								:initial-ids="[a.id]"
+								label="Correct link"
+								@queued="load"
+							/>
+						</li>
+					</ul>
+				</UbaSection>
+
 				<UbaSection v-if="detail.identity" title="Identity" test-id="uba-entity-identity">
 					<template #actions>
 						<n-tag size="tiny" :bordered="false" round>{{ detail.identity.kind || "unknown" }}</n-tag>
@@ -232,7 +254,17 @@
 							</span>
 						</li>
 						<li v-if="detail.identity.aliases.length">
-							<span class="k">Aliases</span>
+							<span class="k">
+								Aliases
+								<UbaUnlinkAliases
+									v-if="detail.identity.aliases.some(a => a.id) && isAdmin"
+									:customer-code
+									:owner-id="detail.identity.id"
+									:owner-name="detail.identity.display_name"
+									label="Unlink or move"
+									@queued="load"
+								/>
+							</span>
 							<!-- One grid for all aliases: kinds in one column, values in the next, on one baseline. -->
 							<span
 								class="v grid grid-cols-[max-content_minmax(0,1fr)] items-baseline gap-x-3 gap-y-1.5"
@@ -287,11 +319,13 @@ import Api from "@/api"
 import Icon from "@/components/common/Icon.vue"
 import SegmentedToggle from "@/components/common/SegmentedToggle.vue"
 import { useNavigation } from "@/composables/useNavigation"
+import { useAuthStore } from "@/stores/auth"
 import { useSettingsStore } from "@/stores/settings"
 import { getApiErrorMessage } from "@/utils"
 import { formatDate } from "@/utils/format"
 import UbaError from "./UbaError.vue"
 import UbaRiskChart from "./UbaRiskChart.vue"
+import UbaUnlinkAliases from "./UbaUnlinkAliases.vue"
 import RiskMeter from "./ui/RiskMeter.vue"
 import SignalTimeline from "./ui/SignalTimeline.vue"
 import UbaSection from "./ui/UbaSection.vue"
@@ -308,6 +342,7 @@ const REPORTING_LABELS: Record<UbaReportingState, string> = {
 const PAGE_SIZE = 30
 const { routeIncidentManagementAlerts } = useNavigation()
 const message = useMessage()
+const isAdmin = computed(() => useAuthStore().isAdmin)
 const dFormats = useSettingsStore().dateFormat
 const loading = ref(false)
 const loadingMore = ref(false)

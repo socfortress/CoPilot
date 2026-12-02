@@ -60,6 +60,11 @@ class UbaScoreRequest(BaseModel):
     score: float = Field(..., ge=0, le=100, description="Native alerts never lower risk: 0 turns the rule's risk off")
 
 
+class UbaAliasUnlinkRequest(BaseModel):
+    alias_ids: List[str] = Field(min_length=1)
+    into: Optional[str] = Field(None, min_length=1, max_length=64)
+
+
 class UbaIdentityMergeRequest(BaseModel):
     into: str = Field(..., min_length=1, max_length=64, description="the identity that remains")
 
