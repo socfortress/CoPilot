@@ -265,9 +265,9 @@ export default {
 		return HttpClient.delete<FlaskBaseResponse & UbaRuleSettings>(`${base(customerCode)}/risk-policy`)
 	},
 	/** Identity review: merge candidates, unmatched accounts with recent findings, recent merges. */
-	getIdentityReview(customerCode: string, includeReviewed = false, signal?: AbortSignal) {
+	getIdentityReview(customerCode: string, includeReviewed = false, signal?: AbortSignal, changePage = 1) {
 		return HttpClient.get<FlaskBaseResponse & UbaIdentityReview>(`${base(customerCode)}/identities/review`, {
-			params: { include_reviewed: includeReviewed },
+			params: { include_reviewed: includeReviewed, include_changes: true, change_page: changePage },
 			signal
 		})
 	},
@@ -281,12 +281,29 @@ export default {
 			}
 		)
 	},
-	/** Admin: merge one identity into another (queued; cannot be undone). */
+	/** Admin: merge one identity into another (queued). */
 	mergeIdentity(customerCode: string, identityId: string, into: string) {
 		return HttpClient.post<FlaskBaseResponse & UbaIdentityMerge>(
 			`${base(customerCode)}/identities/merge`,
 			{ into },
 			{ params: { identity_id: identityId } }
+		)
+	},
+	unlinkAliases(customerCode: string, identityId: string, aliasIds: string[], into: string | null) {
+		return HttpClient.post<FlaskBaseResponse & UbaIdentityMerge>(
+			`${base(customerCode)}/identities/unlink`,
+			{ alias_ids: aliasIds, into },
+			{ params: { identity_id: identityId } }
+		)
+	},
+	undoIdentityMerge(customerCode: string, changeId: string) {
+		return HttpClient.post<FlaskBaseResponse & UbaIdentityMerge>(
+			`${base(customerCode)}/identity-changes/${encodeURIComponent(changeId)}/undo`
+		)
+	},
+	cancelIdentityChange(customerCode: string, changeId: string) {
+		return HttpClient.post<FlaskBaseResponse>(
+			`${base(customerCode)}/identity-changes/${encodeURIComponent(changeId)}/cancel`
 		)
 	},
 	/** Admin: keep an unmatched account as it is (it leaves the review), or put it back. */

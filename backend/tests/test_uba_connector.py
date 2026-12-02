@@ -275,6 +275,9 @@ def test_identity_review_reads_are_open_and_decisions_are_admin_only():
     assert by_path[("/{customer_code}/identities", ("GET",))].dependencies == routes._READ
     for path in (
         "/{customer_code}/identities/merge",
+        "/{customer_code}/identities/unlink",
+        "/{customer_code}/identity-changes/{change_id}/undo",
+        "/{customer_code}/identity-changes/{change_id}/cancel",
         "/{customer_code}/identities/reviewed",
         "/{customer_code}/identity-candidates/{candidate_id}/dismiss",
     ):
@@ -290,3 +293,20 @@ def test_a_merge_names_the_identity_encoded_and_the_admin():
     assert req.method == "POST" and req.url.raw_path.decode() == "/v1/tenants/lab/identities/a%2Fb/merge"
     assert json.loads(req.content) == {"into": "b1"} and req.headers["x-uba-actor"] == "admin1"
     assert out.status == "queued"
+
+
+def test_alias_corrections_keep_the_tenant_actor_and_full_alias_id():
+    from app.connectors.uba.schema.uba import UbaAliasUnlinkRequest
+
+    rec = Recorder(*[(202, {"id": "change", "status": "queued"})] * 3)
+    body = UbaAliasUnlinkRequest(alias_ids=["9007199254740993"], into="target")
+    _run(services.unlink_aliases("lab", "owner", body, "admin1"), rec)
+    _run(services.undo_identity_merge("lab", "change", "admin1"), rec)
+    _run(services.cancel_identity_change("lab", "change", "admin1"), rec)
+    assert [req.url.path for req in rec.requests] == [
+        "/v1/tenants/lab/identities/owner/unlink",
+        "/v1/tenants/lab/identity-changes/change/undo",
+        "/v1/tenants/lab/identity-changes/change/cancel",
+    ]
+    assert all(req.method == "POST" and req.headers["x-uba-actor"] == "admin1" for req in rec.requests)
+    assert json.loads(rec.requests[0].content) == {"alias_ids": ["9007199254740993"], "into": "target"}

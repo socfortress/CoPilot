@@ -167,6 +167,7 @@ export interface UbaEntitySummary {
 }
 
 export interface UbaAlias {
+	id?: string | null
 	type: string
 	value: string
 	source: string | null
@@ -334,6 +335,7 @@ export interface UbaEntityDetail {
 	identity: UbaIdentity | null
 	/** The computer, when the entity is a Wazuh agent (UBA 1.3+). */
 	host?: UbaHost | null
+	host_accounts?: (UbaAlias & { identity_id: string; display_name: string | null })[]
 	alerts: UbaAlert[]
 	suppressions: UbaSuppression[]
 }
@@ -584,7 +586,11 @@ export interface UbaIdentityMerge {
 	into_identity: string
 	from_name: string | null
 	into_name: string | null
-	status: "queued" | "done" | "error"
+	operation?: "merge" | "unlink" | "reassign" | "undo"
+	undo_of?: string | null
+	cancelled_by?: string | null
+	alias_ids?: string[] | null
+	status: "queued" | "done" | "error" | "cancelled" | "undone"
 	requested_by: string | null
 	requested_at: string | null
 	done_at: string | null
@@ -598,4 +604,5 @@ export interface UbaIdentityReview {
 	/** Accounts no directory user matched, with findings in the last 14 days. */
 	unmatched: UbaIdentitySummary[]
 	merges: UbaIdentityMerge[]
+	has_older_changes?: boolean
 }

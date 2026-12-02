@@ -7,6 +7,7 @@ import { identityKind, identityKindIcon, identityLabel, splitAlias } from "../ut
 const getIdentityReview = vi.fn()
 const dismissMergeCandidate = vi.fn()
 const markIdentityReviewed = vi.fn()
+const cancelIdentityChange = vi.fn()
 const auth = { isAdmin: true }
 
 vi.mock("@/api", () => ({
@@ -15,6 +16,7 @@ vi.mock("@/api", () => ({
 			getIdentityReview: (...a: unknown[]) => getIdentityReview(...a),
 			dismissMergeCandidate: (...a: unknown[]) => dismissMergeCandidate(...a),
 			markIdentityReviewed: (...a: unknown[]) => markIdentityReviewed(...a),
+			cancelIdentityChange: (...a: unknown[]) => cancelIdentityChange(...a),
 			searchIdentities: vi.fn(),
 			mergeIdentity: vi.fn()
 		}
@@ -93,6 +95,7 @@ describe("ubaIdentityReview", () => {
 		getIdentityReview.mockReset().mockResolvedValue({ data: REVIEW })
 		dismissMergeCandidate.mockReset().mockResolvedValue({ data: {} })
 		markIdentityReviewed.mockReset().mockResolvedValue({ data: {} })
+		cancelIdentityChange.mockReset().mockResolvedValue({ data: {} })
 	})
 
 	it("names identities by display name, else their strongest alias", () => {
@@ -112,7 +115,7 @@ describe("ubaIdentityReview", () => {
 
 	it("shows candidates, unmatched accounts and recent merges", async () => {
 		const text = (await render()).text()
-		expect(getIdentityReview).toHaveBeenCalledWith("lab")
+		expect(getIdentityReview).toHaveBeenCalledWith("lab", false, undefined, 1)
 		expect(text).toContain("Probably the same person")
 		expect(text).toContain("Accounts not matched to the directory")
 		const wrapper = await render()
@@ -144,6 +147,50 @@ describe("ubaIdentityReview", () => {
 		const merge = (await render()).get("[data-testid=uba-review-merge]").text()
 		expect(merge).toContain("failed")
 		expect(merge).toContain("into identity was deleted")
+	})
+
+	it("offers historical undo only for recorded merges and can cancel queued changes", async () => {
+		const merge = { ...REVIEW.merges[0], operation: "merge" }
+		getIdentityReview.mockResolvedValue({
+			data: {
+				...REVIEW,
+				merges: [
+					{ ...merge, id: "new", alias_ids: ["15"] },
+					{ ...merge, id: "legacy", alias_ids: null },
+					{ ...merge, id: "queued", status: "queued" }
+				]
+			}
+		})
+		const wrapper = await render()
+		const [recorded, legacy, queued] = wrapper.findAll("[data-testid=uba-review-merge]")
+		expect(recorded.text()).toContain("Undo merge")
+		expect(legacy.text()).toContain("Unlink or move")
+		expect(legacy.text()).not.toContain("Undo merge")
+		await queued.get("button").trigger("click")
+		await flushPromises()
+		expect(cancelIdentityChange).toHaveBeenCalledWith("lab", "queued")
+		wrapper.unmount()
+		auth.isAdmin = false
+		const reader = await render()
+		expect(reader.findAll("[data-testid=uba-review-merge] button")).toHaveLength(0)
+		reader.unmount()
+	})
+
+	it("can find older changes from the review panel", async () => {
+		getIdentityReview.mockResolvedValueOnce({ data: { ...REVIEW, has_older_changes: true } })
+		const wrapper = await render()
+		await wrapper
+			.findAll("button")
+			.find(b => b.text() === "Older changes")
+			?.trigger("click")
+		await flushPromises()
+		expect(getIdentityReview).toHaveBeenLastCalledWith("lab", false, undefined, 2)
+		await wrapper
+			.findAll("button")
+			.find(b => b.text() === "Newer changes")
+			?.trigger("click")
+		expect(getIdentityReview).toHaveBeenLastCalledWith("lab", false, undefined, 1)
+		wrapper.unmount()
 	})
 
 	it("dismisses a candidate and keeps an account as it is", async () => {
