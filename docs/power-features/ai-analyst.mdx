@@ -168,11 +168,13 @@ Separately from chat, a customer can allow Talon's **automatic investigations** 
 | Level | What an investigation may run | Available |
 |---|---|---|
 | 1 | Read-only collections of process, network, service, scheduled-task and startup state, on the alert's own host | Yes |
-| 2 | Admin-chosen collections and file collection | Planned |
+| 2 | Catalogue collections an admin chooses for the customer, by name only; single files under path rules later | Collections: CoPilot is ready, Talon sends them from a later release. Files: planned |
 | 3 | Read-only commands | Planned |
 | 4 | Free-form commands | Planned |
 
 Each level has a mode: **Off**, **Shadow** (records what it would have run, runs nothing) or **Auto**. A **Propose** mode with approval cards is planned; until then, Propose at levels 2–4 records what would have run, as Shadow does, so a level whose choice is Auto gathers the decisions that earn it. Raising level 3 or 4 asks the admin to acknowledge the risk first.
+
+**Level 2's artifacts.** Level 2 runs only Velociraptor artifacts from CoPilot's catalogue that an admin chose, by name only: Talon never sets a filter or any other value, and the values that switch something off (`DumpProcess`, `KillProcess` and `AlsoUpload` set to `N`) are always sent. An admin first approves artifacts once for the whole CoPilot, with `level_2_artifacts` on the Talon collection setting (`PUT /api/talon/v2/settings/collections`). The approval records each artifact's Velociraptor definition, and a changed definition stops that artifact until it is approved again. Then the level-2 card of each customer's AI Automation section lists every level-2 artifact: only an approved one can be ticked for the customer, and each row says what the artifact collects, what it is always sent with, and whether its definition changed since the approval. A name on a customer's list that isn't approved (any more) is marked, never runs, and can be unticked. Level 2 has its own cap: one level-2 collection per alert every 2 hours.
 
 **At levels 2–4, auto is earned.** Choosing **Auto** there sets the level's target: CoPilot runs it as propose until the customer's own people's decisions on that level's actions agree with Talon often enough, and then an admin turns it on with **Turn on auto**. "Often enough" is the agreement's one-sided 95% lower bound, over the last 90 days and the current investigation model, reaching 0.80 at level 2, 0.85 at level 3 and 0.90 at level 4. An admin can also turn a level on without evidence, after acknowledging that there is none; it then shows as turned on without evidence. CoPilot moves a level back to propose by itself when agreement falls under the floor (from 5 decisions), when runs are marked "should not have run" (once at level 4, twice within 30 days at levels 2 and 3), or when the investigation model changes, and only an admin turns it on again. Each level's **Agreement gate** on the AI Automation section shows its state, the numbers and what earning it still needs.
 
@@ -233,7 +235,7 @@ On **Customers → *customer***:
 | Tab | What it sets |
 |---|---|
 | **AI Triggers** | Whether new alerts are sent to Talon automatically |
-| **AI Automation** | The customer's automation levels, each level 2–4's agreement gate and the decisions on automated actions (admins, Talon v2 on) |
+| **AI Automation** | The customer's automation levels, the artifacts level 2 may collect, each level 2–4's agreement gate and the decisions on automated actions (admins, Talon v2 on) |
 | **AI Report** | What the customer's portal users see and may request (below) |
 
 ### Customer Portal
