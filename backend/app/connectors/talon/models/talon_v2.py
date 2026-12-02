@@ -58,6 +58,13 @@ class TalonConnectorSettings(SQLModel, table=True):
     # start and dry run by the Talon service account is refused, whatever the per-customer
     # ``talon_automation_policy`` rows say (``services/talon_automation.py``). Off by default.
     automation_enabled: bool = Field(default=False, sa_column=Column(Boolean, nullable=False, server_default=false()))
+    # Automation level 2's artifacts an admin approved for the whole deployment (talon-analyst plan AP-6a,
+    # SPEC D105 c; ``services/talon_collections.py``): names from ``talon_catalogue.LEVEL_2_ARTIFACTS``,
+    # null means none. A customer's policy lists a subset (``talon_automation_policy.level_2_artifacts``),
+    # and a level-2 start needs both. Their definition pins are kept apart from level 1's, so saving one
+    # list never replaces the other's pins.
+    level_2_allowed_artifacts: Optional[List[str]] = Field(default=None, sa_column=Column(JSON, nullable=True))
+    level_2_definition_hashes: Optional[Dict[str, Dict[str, str]]] = Field(default=None, sa_column=Column(JSON, nullable=True))
     # The investigation model CoPilot last saw on an automated start or dry run (talon-analyst plan
     # AP-2b, SPEC D104 g; ``services/talon_automation_gate.py``), and since when: the evidence epoch.
     # Only judgments of runs on this model count, and a start on another model demotes every level 2-4

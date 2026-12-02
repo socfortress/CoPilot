@@ -37,6 +37,7 @@ os.environ.setdefault("JWT_SECRET", "test-only-secret-not-the-compromised-defaul
 
 import pytest  # noqa: E402
 from sqlalchemy import select  # noqa: E402
+from sqlalchemy import update  # noqa: E402
 
 from app.audit.models.audit import AuditAction  # noqa: E402
 from app.audit.models.audit import AuditLog  # noqa: E402
@@ -67,6 +68,7 @@ from tests.test_talon_collect_start import (  # noqa: E402,F401 - autouse
 )
 from tests.test_talon_collect_start import call  # noqa: E402
 from tests.test_talon_collect_start import configure  # noqa: E402
+from tests.test_talon_collect_start import pins_for  # noqa: E402
 from tests.test_talon_collect_start import set_policy  # noqa: E402
 from tests.test_talon_endpoint_actions import Velociraptor  # noqa: E402
 
@@ -223,12 +225,24 @@ def test_the_bounds_with_no_decisions_and_the_defaults():
 # ── the PUT: the target, and the effective mode ───────────────────────────────
 
 
+async def _level_2_approved(ctx):
+    """LEVEL_2_ARTIFACT approved for the deployment, with its pins (talon-analyst plan AP-6a)."""
+    async with ctx.db.session() as session:
+        await session.execute(
+            update(TalonConnectorSettings)
+            .where(TalonConnectorSettings.connector_name == "Talon")
+            .values(level_2_allowed_artifacts=[LEVEL_2_ARTIFACT], level_2_definition_hashes=await pins_for([LEVEL_2_ARTIFACT])),
+        )
+        await session.commit()
+
+
 def test_auto_at_level_2_is_the_target_and_runs_as_propose():
     (put, dry), ctx = run(
         [
-            ("admin", "PUT", policy_url(), put_body(level_1="auto", level_2="auto", v=1)),
+            ("admin", "PUT", policy_url(), put_body(level_1="auto", level_2="auto", v=1, level_2_artifacts=[LEVEL_2_ARTIFACT])),
             (SERVICE, "POST", DRY_RUN, {**body(LEVEL_2_ARTIFACT), "job_id": "j-1"}),
         ],
+        setup=_level_2_approved,
     )
     assert put.status_code == 200 and put.json()["level_1_mode"] == "auto" and put.json()["level_2_mode"] == "auto"
     entry = level_gate(put, 2)
@@ -236,8 +250,9 @@ def test_auto_at_level_2_is_the_target_and_runs_as_propose():
     assert entry["agreements_needed"] == 11 and entry["decided"] == 0 and entry["earned"] is False
     row = ctx.policies[ACME]
     assert (row.level_1_mode, row.level_2_mode, row.level_2_target_mode) == ("auto", "propose", "auto")
-    # CoPilot enforces the effective mode: a level-2 dry run reads propose.
-    assert dry.json()["verdict"] == "refused" and dry.json()["code"] == "LEVEL_PROPOSE"
+    # CoPilot enforces the effective mode, propose; until AP-5 a dry run on propose records like shadow
+    # (talon-analyst SPEC D105 d), so a level whose target is auto gathers its evidence.
+    assert dry.json()["verdict"] == "would_start" and dry.json()["level"] == 2 and dry.json()["mode"] == "propose"
     (audit,) = [a for a in ctx.audit_rows if a.action == AuditAction.TALON_AUTOMATION_POLICY_UPDATE.value]
     assert "level 2 runs as propose until it is promoted" in audit.details and audit.new_value["level_2_target_mode"] == "auto"
 

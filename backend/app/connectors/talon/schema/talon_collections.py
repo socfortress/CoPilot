@@ -90,6 +90,22 @@ class TalonCollectionSettingsResponse(BaseModel):
     recorded_service_user_id: Optional[int] = Field(None, description="The id recorded at the last save, held to the gate too")
     allowed_artifacts: Optional[List[str]] = Field(None, description="The auto-run artifacts it may start; null: none")
     auto_run_catalogue: Dict[str, Dict[str, str]] = Field(..., description="Every auto-run artifact CoPilot knows, with its pins")
+    level_2_artifacts: Optional[List[str]] = Field(
+        None,
+        description="The artifacts approved for automation level 2 (talon-analyst SPEC D105 c); null: none",
+    )
+    level_2_catalogue: Dict[str, Dict[str, str]] = Field(
+        default_factory=dict,
+        description="Every level-2 artifact CoPilot knows, with the pins it is always sent with (nothing else is)",
+    )
+    level_2_definition_hashes: Dict[str, Dict[str, str]] = Field(
+        default_factory=dict,
+        description="Per approved level-2 artifact, the SHA-256 of its and its dependencies' definitions, as saved",
+    )
+    level_2_definitions_match: Dict[str, Optional[bool]] = Field(
+        default_factory=dict,
+        description="Per approved level-2 artifact, whether Velociraptor's definitions still have those hashes (null: unreadable)",
+    )
     definition_hashes: Dict[str, Dict[str, str]] = Field(
         default_factory=dict,
         description="Per allowed artifact, the SHA-256 of its and its dependencies' definitions, as saved",
@@ -103,10 +119,12 @@ class TalonCollectionSettingsResponse(BaseModel):
 
 
 class TalonCollectionSettingsUpdate(BaseModel):
-    """Both fields, every time: ``null`` puts one back to its default (the ``talon-analyst`` name;
-    no artifacts)."""
+    """The first two fields every time: ``null`` puts one back to its default (the ``talon-analyst``
+    name; no artifacts). ``level_2_artifacts`` (talon-analyst SPEC D105 c) only when it changes: left
+    out, the approved level-2 list and its pins stay as they are; ``null`` approves none."""
 
     model_config = ConfigDict(extra="forbid")
 
     service_username: Optional[str] = Field(..., max_length=256)
     allowed_artifacts: Optional[List[str]] = Field(..., max_length=32)
+    level_2_artifacts: Optional[List[str]] = Field(None, max_length=32)
