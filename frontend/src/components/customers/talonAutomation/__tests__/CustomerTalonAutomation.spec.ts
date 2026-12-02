@@ -23,7 +23,9 @@ vi.mock("@/api", () => ({
 			putPolicy: (...a: unknown[]) => putPolicy(...a),
 			listStarts: (...a: unknown[]) => listStarts(...a),
 			// The verdict context card (D104 b): `TalonAutomationVerdicts.spec.ts` covers it.
-			getVerdicts: () => new Promise(() => {})
+			getVerdicts: () => new Promise(() => {}),
+			// Level 2's approval and pin state (AP-6a): `TalonAutomationLevel2Artifacts.spec.ts` covers it.
+			getCollectionSettings: () => new Promise(() => {})
 		}
 	}
 }))
@@ -136,10 +138,12 @@ describe("customer AI Automation tab", () => {
 		expect(checked(wrapper, 3)).toEqual(["off"])
 		expect(wrapper.get('[data-testid="automation-help"]').text()).toMatch(/suggest\s+shadow\s+first/)
 		expect(wrapper.find('[data-testid="automation-decisions"]').exists()).toBe(true)
-		// Propose isn't built yet (AP-5): tagged at every level.
-		for (const level of [1, 2, 3, 4]) {
+		// Propose's approval cards aren't built yet (AP-5): tagged at every level. At levels 2-4 it records
+		// what would have run until then (talon-analyst SPEC D105 d).
+		expect(wrapper.get('[data-testid="automation-level-1-propose-unavailable"]').text()).toBe("Not available yet")
+		for (const level of [2, 3, 4]) {
 			expect(wrapper.get(`[data-testid="automation-level-${level}-propose-unavailable"]`).text()).toBe(
-				"Not available yet"
+				"Records only"
 			)
 		}
 		// Only level 1 is startable today; 2-4 are marked, and still settable.
@@ -210,6 +214,39 @@ describe("customer AI Automation tab", () => {
 		await wrapper.get('[data-testid="automation-save"]').trigger("click")
 		await flushPromises()
 		expect(lastBody().caps).toEqual({ per_alert: 1 })
+	})
+
+	it("edits level 2's artifacts: an approved one ticked is an edit, and the save sends the list sorted", async () => {
+		const DNS = "Windows.System.DNSCache"
+		const PREFETCH = "Windows.Forensics.Prefetch"
+		const approved = { level_2_approved_artifacts: [PREFETCH, DNS] }
+		getPolicy.mockResolvedValue({ data: policy({ level_2_artifacts: [DNS], ...approved }) })
+		putPolicy.mockImplementation((_code: string, body: Record<string, unknown>) =>
+			Promise.resolve({ data: policy({ ...(body as Partial<TalonAutomationPolicy>), ...approved, version: 4 }) })
+		)
+		const wrapper = render()
+		await flushPromises()
+		const save = () => wrapper.get('[data-testid="automation-save"]')
+		const prefetch = () => wrapper.get(`[data-testid="automation-level-2-artifact-${PREFETCH}-check"]`)
+		expect(save().attributes("disabled")).toBeDefined()
+
+		await prefetch().trigger("click")
+		expect(save().attributes("disabled")).toBeUndefined()
+		await prefetch().trigger("click") // back to the list as read: nothing to save
+		expect(save().attributes("disabled")).toBeDefined()
+
+		await prefetch().trigger("click")
+		await save().trigger("click")
+		await flushPromises()
+		expect(putPolicy).toHaveBeenCalledTimes(1)
+		expect(lastBody()).toMatchObject({
+			level_2_mode: "off",
+			level_2_artifacts: [PREFETCH, DNS],
+			expected_version: 3
+		})
+		// Saved: the list is CoPilot's answer, and there is nothing left to save.
+		expect(prefetch().classes()).toContain("n-checkbox--checked")
+		expect(save().attributes("disabled")).toBeDefined()
 	})
 
 	for (const level of [3, 4]) {

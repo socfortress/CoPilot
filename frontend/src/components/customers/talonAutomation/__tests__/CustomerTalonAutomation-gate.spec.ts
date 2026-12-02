@@ -31,7 +31,9 @@ vi.mock("@/api", () => ({
 			promote: (...a: unknown[]) => promote(...a),
 			listStarts: (...a: unknown[]) => listStarts(...a),
 			// The verdict context card (D104 b): `TalonAutomationVerdicts.spec.ts` covers it.
-			getVerdicts: () => new Promise(() => {})
+			getVerdicts: () => new Promise(() => {}),
+			// Level 2's approval and pin state (AP-6a): `TalonAutomationLevel2Artifacts.spec.ts` covers it.
+			getCollectionSettings: () => new Promise(() => {})
 		}
 	}
 }))

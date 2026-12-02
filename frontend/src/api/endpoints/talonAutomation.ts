@@ -132,8 +132,14 @@ export interface TalonAutomationPolicy extends FlaskBaseResponse, TalonAutomatio
 	automation_model_since?: string | null
 	/** The text an admin acknowledges to turn auto on for a level 2–4 that isn't earned. */
 	no_evidence_acknowledgement_text?: string
-	/** Level 2's catalogue artifacts, stored for later. Not edited here; sent back unchanged. */
+	/**
+	 * The customer's level-2 artifacts (talon-analyst AP-6a, SPEC D105): what an investigation may collect
+	 * at level 2, by name only. Edited on the AI Automation section; CoPilot adds a name only if it is
+	 * approved for the deployment, and keeps names already stored.
+	 */
 	level_2_artifacts: string[] | null
+	/** The level-2 artifacts approved for this CoPilot (all customers); null: none. Absent before AP-6a. */
+	level_2_approved_artifacts?: string[] | null
 	/** Level 2's file allow globs per OS, stored for later. Not edited here; sent back unchanged. */
 	file_allow_globs: Partial<Record<TalonAutomationFileOs, string[]>> | null
 	/** The overrides as stored, by cap name. */
@@ -168,6 +174,20 @@ export interface TalonAutomationPolicyUpdate extends TalonAutomationModes {
 	caps: Record<string, number> | null
 	acknowledge_risk: boolean
 	expected_version: number
+}
+
+/**
+ * The parts of `GET /talon/v2/settings/collections`' answer (`TalonCollectionSettingsResponse`, admin
+ * only, whatever "Talon v2" says) the level-2 list shows: the approval and each approved artifact's
+ * pin state.
+ */
+export interface TalonCollectionSettings extends FlaskBaseResponse {
+	/** The artifacts approved for level 2 on this CoPilot; null: none. */
+	level_2_artifacts?: string[] | null
+	/** Every level-2 artifact CoPilot knows, with the values it is always sent with. */
+	level_2_catalogue?: Record<string, Record<string, string>>
+	/** Per approved artifact: Velociraptor's definition is still the approved one (null: couldn't be read). */
+	level_2_definitions_match?: Record<string, boolean | null>
 }
 
 /** `GET`/`PUT /talon/v2/settings/automation`'s answer (`TalonAutomationSwitchResponse`). */
@@ -340,15 +360,29 @@ export function riskRaises(before: TalonAutomationModes, after: TalonAutomationM
 	return raisedLevels(before, after).filter(level => RISK_LEVELS.includes(level))
 }
 
+/** Each name once, sorted: how CoPilot stores a level-2 list. */
+export function artifactList(names: readonly string[]): string[] {
+	return [...new Set(names)].sort()
+}
+
+/** Whether two level-2 lists hold the same names, whatever their order (a null list is empty). */
+export function sameArtifacts(a: readonly string[] | null, b: readonly string[] | null): boolean {
+	const left = artifactList(a ?? [])
+	const right = artifactList(b ?? [])
+	return left.length === right.length && left.every((name, index) => name === right[index])
+}
+
 /**
  * The full-replacement body: the edited modes and cap overrides (an empty override is the default,
- * and no override at all is null), level 2's lists as read, and the version read.
+ * and no override at all is null), level 2's artifacts as edited (`level2Artifacts`; left out, as
+ * read: an unchanged empty list stays null), the file globs as read, and the version read.
  */
 export function buildPolicyUpdate(
 	policy: TalonAutomationPolicy,
 	modes: TalonAutomationModes,
 	capOverrides: Record<string, number | null | undefined>,
-	acknowledgeRisk: boolean
+	acknowledgeRisk: boolean,
+	level2Artifacts?: readonly string[]
 ): TalonAutomationPolicyUpdate {
 	const caps: Record<string, number> = {}
 	for (const [name, value] of Object.entries(capOverrides)) {
@@ -356,7 +390,12 @@ export function buildPolicyUpdate(
 	}
 	return {
 		...modesOf(modes),
-		level_2_artifacts: policy.level_2_artifacts ? [...policy.level_2_artifacts] : null,
+		level_2_artifacts:
+			level2Artifacts === undefined || sameArtifacts(level2Artifacts, policy.level_2_artifacts)
+				? policy.level_2_artifacts
+					? [...policy.level_2_artifacts]
+					: null
+				: artifactList(level2Artifacts),
 		file_allow_globs: policy.file_allow_globs ? { ...policy.file_allow_globs } : null,
 		caps: Object.keys(caps).length ? caps : null,
 		acknowledge_risk: acknowledgeRisk,
@@ -375,6 +414,10 @@ export default {
 	},
 	getSettings(signal?: AbortSignal) {
 		return HttpClient.get<TalonAutomationSettings>(`/talon/v2/settings/automation`, { signal })
+	},
+	/** The Talon collection setting (admin only): level 2's approval and pin state. */
+	getCollectionSettings(signal?: AbortSignal) {
+		return HttpClient.get<TalonCollectionSettings>(`/talon/v2/settings/collections`, { signal })
 	},
 	putSettings(automationEnabled: boolean) {
 		return HttpClient.put<TalonAutomationSettings>(`/talon/v2/settings/automation`, {

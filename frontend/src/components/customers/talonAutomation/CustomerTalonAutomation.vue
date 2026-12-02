@@ -87,13 +87,13 @@
 							>
 								{{ MODE_TEXT[mode].label }}
 								<n-tag
-									v-if="UNAVAILABLE_MODES.includes(mode)"
+									v-if="modeTag(level, mode)"
 									size="tiny"
 									:bordered="false"
 									class="ml-1"
 									:data-testid="`automation-level-${level}-${mode}-unavailable`"
 								>
-									Not available yet
+									{{ modeTag(level, mode) }}
 								</n-tag>
 							</n-radio-button>
 						</n-radio-group>
@@ -104,12 +104,13 @@
 							CoPilot can't start this level's automated actions yet: its mode is saved, and an auto start
 							is refused until a later release.
 						</p>
-						<p v-if="level === 2" class="text-secondary text-xs">
-							Level 2's artifact list and file path rules are not edited on this tab yet ({{
-								policy.level_2_artifacts?.length ?? 0
-							}}
-							artifacts stored); they are kept as they are when you save.
-						</p>
+						<TalonAutomationLevel2Artifacts
+							v-if="level === 2"
+							v-model="level2Artifacts"
+							:approved="policy.level_2_approved_artifacts"
+							:stored="policy.level_2_artifacts"
+							:disabled="saving"
+						/>
 						<TalonAutomationGate
 							v-if="gateFor(level)"
 							:gate="gateFor(level)!"
@@ -267,7 +268,9 @@
 // auto" (`POST …/promote`) when earned and "Turn on auto without evidence…" when not. The Decisions
 // card lists the customer's automated starts and dry runs to decide on (`TalonAutomationStarts`).
 // Above the levels, the verdict context (D104 b, `TalonAutomationVerdicts`): Talon's severity against
-// people's verdicts, counted by talon-analyst; context only.
+// people's verdicts, counted by talon-analyst; context only. Level 2's card edits the customer's
+// level-2 artifacts (plan AP-6a, SPEC D105; `TalonAutomationLevel2Artifacts`), saved with the rest;
+// the file path rules aren't edited here yet and are sent back as read.
 import type {
 	TalonAutomationGatedLevel,
 	TalonAutomationLevel,
@@ -292,6 +295,7 @@ import {
 import { computed, onBeforeUnmount, reactive, ref, watch } from "vue"
 import Api from "@/api"
 import {
+	artifactList,
 	AUTOMATION_LEVELS,
 	AUTOMATION_MODES,
 	buildPolicyUpdate,
@@ -300,14 +304,16 @@ import {
 	modeKey,
 	modesOf,
 	RISK_LEVELS,
-	riskRaises
+	riskRaises,
+	sameArtifacts
 } from "@/api/endpoints/talonAutomation"
 import { talonFailure } from "@/api/endpoints/talonUsage"
 import { parseUtc } from "@/components/talonChat/v2/approvals"
 import { useSettingsStore } from "@/stores/settings"
 import { formatDate } from "@/utils/format"
-import { capLabel, LEVEL_TEXT, MODE_TEXT, modeDetail, UNAVAILABLE_MODES } from "./automation"
+import { capLabel, LEVEL_TEXT, MODE_TEXT, modeDetail, modeTag } from "./automation"
 import TalonAutomationGate from "./TalonAutomationGate.vue"
+import TalonAutomationLevel2Artifacts from "./TalonAutomationLevel2Artifacts.vue"
 import TalonAutomationPromoteDialog from "./TalonAutomationPromoteDialog.vue"
 import TalonAutomationRiskDialog from "./TalonAutomationRiskDialog.vue"
 import TalonAutomationStarts from "./TalonAutomationStarts.vue"
@@ -338,6 +344,8 @@ const modes = reactive<TalonAutomationModes>({
 	level_4_mode: "off"
 })
 const capOverrides = reactive<Record<string, number | null>>({})
+/** The customer's level-2 artifacts as edited (each once, sorted). */
+const level2Artifacts = ref<string[]>([])
 /** The levels 3–4 a pending save raises: non-empty while the risk dialog is open. */
 const riskLevels = ref<TalonAutomationLevel[]>([])
 
@@ -352,6 +360,7 @@ function reset() {
 	const current = policy.value
 	if (!current) return
 	Object.assign(modes, modesOf(current))
+	level2Artifacts.value = artifactList(current.level_2_artifacts ?? [])
 	for (const name of Object.keys(capOverrides)) delete capOverrides[name]
 	for (const name of capNames.value) capOverrides[name] = storedOverride(name)
 }
@@ -360,6 +369,7 @@ const dirty = computed(() => {
 	const current = policy.value
 	if (!current) return false
 	if (AUTOMATION_LEVELS.some(level => modes[modeKey(level)] !== current[modeKey(level)])) return true
+	if (!sameArtifacts(level2Artifacts.value, current.level_2_artifacts)) return true
 	return capNames.value.some(name => (capOverrides[name] ?? null) !== storedOverride(name))
 })
 
@@ -489,7 +499,7 @@ async function save(acknowledgeRisk: boolean) {
 	rereadNote.value = null
 	let conflict = false
 	try {
-		const body = buildPolicyUpdate(current, modes, capOverrides, acknowledgeRisk)
+		const body = buildPolicyUpdate(current, modes, capOverrides, acknowledgeRisk, level2Artifacts.value)
 		const res = await Api.talonAutomation.putPolicy(customerCode, body)
 		policy.value = res.data
 		reset()
