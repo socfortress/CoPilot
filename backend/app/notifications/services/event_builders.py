@@ -493,6 +493,7 @@ def talon_automation_event(
     policy_version: int,
     target_mode: str,
     effective_mode: str,
+    card_id: Optional[str] = None,
 ) -> NotificationEvent:
     """A customer's Talon automation level 2-4 earned ``auto``, or was demoted from it (talon-analyst
     plan AP-2b, SPEC D104; ``services/talon_automation_gate.py``), for the SOC's internal routes.
@@ -500,7 +501,8 @@ def talon_automation_event(
     Every field is CoPilot's own: the gate's numbers and reason, the customer's code and the
     investigation model talon-analyst named (``CollectStartBody.model``'s pattern: letters, digits and
     ``._:/-`` only). The dedupe key names the change, so each one notifies once: a demotion by the
-    policy's version after it, an "earned" by the newest judged start behind it."""
+    policy's version after it, an "earned" by the newest judged start behind it, and the newest decided
+    investigation card (``card_id``, a talon-analyst action id) when one counts."""
     state = "earned" if earned else "demoted"
     link = automation_settings_link(customer_code)
     block: Dict[str, Any] = {
@@ -537,7 +539,7 @@ def talon_automation_event(
         summary=summary,
         entity_type=EntityType.AUTOMATION_POLICY,
         entity_id=entity_id,
-        dedupe_key=f"automation:{state}:{customer_code}:{level}:{entity_id}",
+        dedupe_key=f"automation:{state}:{customer_code}:{level}:{entity_id}" + (f":{card_id}" if card_id is not None else ""),
         link_url=link,
         context={"title": subject, "automation": block},
     )

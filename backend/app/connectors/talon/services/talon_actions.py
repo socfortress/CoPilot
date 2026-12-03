@@ -30,6 +30,15 @@ talon-analyst's "after its window" 409, or 24 h after the approval (``unreported
 rows a crashed request left behind: ``claiming`` → ``claim_lost``, ``claimed`` → ``failed`` (nothing
 ran), ``executing`` → ``unreported`` (the outcome is unknown, so nothing is claimed about it).
 
+**An investigation's card** (talon-analyst AP-5; D85 e, D106; ``talon_job_cards``) is a record bound
+to a job (``job_id``) instead of a thread, mirrored only by the job's read. Deciding it is deciding a
+chat proposal, plus: D47 sees its alert too; approving it needs the level's own policy, checked before
+the claim (a 409, the card stays pending) and again after the host's lock (``failed``, nothing run),
+and runs with the automated starts' resource limits; denying it needs a reason (``deny_reason``, the
+agreement gate's list). Its outcome is posted with ``job_id`` in place of ``thread_id``; it can't be
+withdrawn (no person requested it); the alert's cards are listed with ``scope=alert``. After a card of
+a gated level is decided, the customer's gate is reviewed at once.
+
 Every state change is a guarded update in a short session of its own (``new_session``). The
 request's session is used for the D47 checks, the re-checks and the route handler, and its
 transaction is ended before each call to talon-analyst.
@@ -65,6 +74,7 @@ from app.connectors.talon.schema.talon_actions import ActionResponse
 from app.connectors.talon.schema.talon_actions import TalonOutcomeAnswer
 from app.connectors.talon.services import talon_action_execution as execution
 from app.connectors.talon.services import talon_action_sync as sync
+from app.connectors.talon.services import talon_job_cards
 from app.connectors.talon.services.identity import talon_identity_headers
 from app.connectors.talon.services.talon_v2 import is_v2_enabled
 from app.connectors.talon.utils.universal import refusal_reason
@@ -187,6 +197,10 @@ async def view(
     return ActionOut(
         id=row.id,
         thread_id=row.thread_id,
+        job_id=row.job_id,
+        alert_id=row.alert_id,
+        level=row.level,
+        model=row.model,
         customer_code=row.customer_code,
         requester_user_id=row.requester_user_id,
         requester_username=usernames.get(row.requester_user_id),
@@ -210,6 +224,7 @@ async def view(
         approver_user_id=row.approver_user_id,
         approver_username=row.approver_username,
         decided_at=row.decided_at,
+        deny_reason=row.deny_reason,
         execution_result=row.execution_result,
         executed_at=row.executed_at,
         outcome_reported=row.outcome_posted_at is not None,
@@ -280,10 +295,18 @@ async def _alert_visible(user: Any, session: AsyncSession, row: TalonActionReque
     return alert_id is not None and (await visible_alerts(user, session, [alert_id])).get(alert_id) == row.customer_code
 
 
-async def list_actions(user: Any, session: AsyncSession, scope: str) -> ActionListResponse:
+def _card_alert(row: TalonActionRequest) -> Optional[int]:
+    """An investigation's card's alert (its job's), else None."""
+    value = row.alert_id if row.job_id is not None else None
+    return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+
+async def list_actions(user: Any, session: AsyncSession, scope: str, alert_id: Optional[int] = None) -> ActionListResponse:
     """``pending``: what the caller may decide now, and their own pending proposals; ``mine``:
-    every proposal of theirs. From the mirror only, within the customers the caller has now, and for
-    an alert, only if the caller sees it now (customer and tags, one query for the whole page)."""
+    every proposal of theirs; ``alert``: the investigation cards of ``alert_id``, whatever their
+    state, that the caller may decide. From the mirror only, within the customers the caller has now,
+    and for an alert (an alert action's, a card's), only if the caller sees it now (customer and
+    tags, one query for the whole page)."""
     accessible = await customer_access_handler.get_user_accessible_customers(user, session)
     own = str(user.id)
     query = select(TalonActionRequest)
@@ -293,10 +316,13 @@ async def list_actions(user: Any, session: AsyncSession, scope: str) -> ActionLi
         query = query.where(TalonActionRequest.customer_code.in_(accessible))
     if scope == "mine":
         query = query.where(TalonActionRequest.requester_user_id == own)
+    elif scope == "alert":
+        query = query.where(TalonActionRequest.job_id.is_not(None), TalonActionRequest.alert_id == alert_id)
     else:
         query = query.where(TalonActionRequest.state == "pending", TalonActionRequest.expires_at > sync.utcnow())
     rows = (await session.execute(query.order_by(TalonActionRequest.created_at.desc()).limit(LIST_LIMIT))).scalars().all()
-    visible = await visible_alerts(user, session, [i for i in map(_alert_id, rows) if i is not None])
+    alerts = [i for row in rows for i in (_alert_id(row), _card_alert(row)) if i is not None]
+    visible = await visible_alerts(user, session, alerts)
     names = await usernames_of(session, [row.requester_user_id for row in rows])
     shown: List[ActionOut] = []
     for row in rows:
@@ -304,6 +330,10 @@ async def list_actions(user: Any, session: AsyncSession, scope: str) -> ActionLi
             # D47 for an alert, batched: the role, the customer (the query's filter) and the alert seen.
             seen = visible.get(_alert_id(row)) == row.customer_code
             decider = seen and execution.role_may_decide(row.action, user)
+        elif row.job_id is not None:
+            # A card: its alert seen (batched), then D47 (which checks the alert again, with the host).
+            seen = visible.get(_card_alert(row)) == row.customer_code
+            decider = seen and await execution.may_decide(user, row, session)
         else:
             seen = True
             decider = await execution.may_decide(user, row, session)
@@ -411,12 +441,18 @@ def _claim_answer(answer: V2Answer, action_id: str, outcome: str, decided_by: st
     return "lost", None
 
 
+def _binding(row: TalonActionRequest) -> Dict[str, Optional[str]]:
+    """What the outcome names the record by: a card's job, else a chat proposal's thread (exactly
+    one of the two, talon-analyst's outcome body)."""
+    return {"job_id": row.job_id} if row.job_id is not None else {"thread_id": row.thread_id}
+
+
 async def _post_claim(row: TalonActionRequest, identity: Dict[str, str], outcome: str, decided_by: str, ref: str) -> V2Answer:
     return await v2_request(
         "POST",
         f"/v2/actions/{row.id}/outcome",
         identity,
-        json_body={"thread_id": row.thread_id, "outcome": outcome, "decided_by": decided_by, "copilot_ref": ref},
+        json_body={**_binding(row), "outcome": outcome, "decided_by": decided_by, "copilot_ref": ref},
     )
 
 
@@ -430,7 +466,14 @@ def _refused_state(reason: str) -> str:
 FINAL_CLAIM_REFUSALS = frozenset({400, 409, 422})
 
 #: A row's decision fields, cleared when it goes back to ``pending``.
-UNDECIDED = {"decision": None, "approver_user_id": None, "approver_username": None, "decided_at": None, "copilot_ref": None}
+UNDECIDED = {
+    "decision": None,
+    "approver_user_id": None,
+    "approver_username": None,
+    "decided_at": None,
+    "copilot_ref": None,
+    "deny_reason": None,
+}
 
 
 async def _settle_refused_claim(row: TalonActionRequest, status: int, reason: str) -> None:
@@ -441,8 +484,16 @@ async def _settle_refused_claim(row: TalonActionRequest, status: int, reason: st
         await _move(row.id, ("claiming",), "pending", state_reason=None, **UNDECIDED)
 
 
-async def decide(action_id: str, user: Any, session: AsyncSession, request: Optional[Request], approve: bool) -> ActionResponse:
-    """Approve (and run) or deny one proposal (module docstring)."""
+async def decide(
+    action_id: str,
+    user: Any,
+    session: AsyncSession,
+    request: Optional[Request],
+    approve: bool,
+    reason: Optional[str] = None,
+) -> ActionResponse:
+    """Approve (and run) or deny one proposal (module docstring). ``reason``: why it is denied (the
+    agreement gate's list), required for an investigation's card."""
     identity, result = await _refresh(action_id, user, session)
     row, body = result.row, result.body
     if row.state != "pending":
@@ -450,6 +501,9 @@ async def decide(action_id: str, user: Any, session: AsyncSession, request: Opti
     if body.status != "pending" or sync.expired_locally(row):
         raise _fail(409, "this action is no longer pending")
     await execution.check_d47(user, row, session)
+    card = row.job_id is not None
+    if not approve and card and reason is None:
+        raise _fail(400, talon_job_cards.REASON_REQUIRED)
     plan = None
     if approve:
         try:
@@ -457,6 +511,9 @@ async def decide(action_id: str, user: Any, session: AsyncSession, request: Opti
         except execution.ProposalShape as e:
             logger.error(f"Talon v2 action {action_id}: CoPilot can't run this proposal: {e}")
             raise _fail(409, "CoPilot can't run this proposal") from None
+        if card:
+            await talon_job_cards.check_before_claim(row, plan, session)
+            plan = talon_job_cards.bound_plan(row, plan)
     await session.rollback()  # the reads are done; no connection is held while talon-analyst answers
 
     ref = new_ref()
@@ -469,14 +526,18 @@ async def decide(action_id: str, user: Any, session: AsyncSession, request: Opti
         approver_username=user.username,
         decided_at=sync.utcnow(),
         copilot_ref=ref,
+        deny_reason=None if approve else reason,
         state_reason=None,
     )
     if not claimed:
         raise _fail(409, "someone else is deciding this action")
     row = await _row(action_id)
-    if approve:
-        return await _approve(row, plan, user, session, request, identity)
-    return await _deny(row, user, session, request, identity)
+    try:
+        if approve:
+            return await _approve(row, plan, user, session, request, identity)
+        return await _deny(row, user, session, request, identity)
+    finally:
+        await talon_job_cards.review_after_decision(row)
 
 
 async def _approve(row, plan, user, session, request, identity) -> ActionResponse:
@@ -561,6 +622,8 @@ async def _execute(row, plan, user, session, request) -> Dict[str, Any]:
     try:
         try:
             await execution.recheck(plan, row, session)
+            if row.job_id is not None:  # a card: the level's own policy again, under the host's lock
+                await talon_job_cards.recheck(row, plan, session)
         except execution.RecheckFailed as e:
             outcome = {"success": False, "message": f"not run: {e}", "status_code": None}
         except Exception as e:  # noqa: BLE001 - checks that can't be made fail closed
@@ -656,10 +719,11 @@ async def _deny(row, user, session, request, identity) -> ActionResponse:
 
 
 async def withdraw(action_id: str, user: Any, session: AsyncSession) -> ActionResponse:
-    """The requester withdraws their pending proposal, at talon-analyst with their own headers."""
+    """The requester withdraws their pending proposal, at talon-analyst with their own headers. An
+    investigation's card has no requester to withdraw it (talon-analyst's 404 too)."""
     identity, result = await _refresh(action_id, user, session)
     row = result.row
-    if row.requester_user_id != str(user.id):
+    if row.job_id is not None or row.requester_user_id != str(user.id):
         raise _fail(404, NOT_FOUND)
     answer = await v2_request("POST", f"/v2/actions/{action_id}/withdraw", identity)
     if answer.status is None or not 200 <= answer.status < 300:
@@ -741,7 +805,7 @@ async def report_result(action_id: str, now: Optional[datetime] = None) -> str:
         f"/v2/actions/{row.id}/outcome",
         identity,
         json_body={
-            "thread_id": row.thread_id,
+            **_binding(row),
             "outcome": outcome,
             "decided_by": str(row.approver_user_id),
             "result": row.execution_result,

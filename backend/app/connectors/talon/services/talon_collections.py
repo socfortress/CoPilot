@@ -57,8 +57,10 @@ startup state) on the alert's own host without an approval, as talon-analyst's C
    (``collect_start_limits``) as ``collect_client`` arguments. No wait, no MinIO upload, no rows.
 
 ``POST /api/talon/v2/automation/dry-run`` (``dry_run``) runs the same checks for the service account
-on the same body, with the level on ``shadow`` or ``auto`` (and until AP-5 ``propose`` at levels 2-4,
-SPEC D105 d), records the verdict and starts nothing.
+on the same body, with the level on ``shadow`` or ``auto`` (and ``propose`` at levels 2-4, SPEC D105 d,
+for a talon-analyst that records dry runs there rather than AP-5's cards), records the verdict and
+starts nothing. An investigation's card (AP-5) never comes here: CoPilot reads it when the job ends
+(``talon_job_cards``) and runs it only once a person approves it.
 
 The answer is ``{success, message, flow_id, client_id, artifact}``; ``flow_id`` only in
 talon-analyst's ``F.[A-Za-z0-9]{1,64}`` form. Every refusal is a fixed text with its status (never

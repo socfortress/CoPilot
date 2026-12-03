@@ -190,9 +190,17 @@ async def get_next_run(job_id: str) -> JobsNextRunResponse:
 #: deleting or rescheduling it silently stops the SOC's ops notifications (review of OJ-5). The
 #: SOCFortress default Sysmon config sync writes this CoPilot's default, which only an admin may change.
 #: The Talon automation sweep (talon-analyst AP-2b) demotes automation levels: pausing or deleting it
-#: leaves a level on auto that the evidence no longer holds up.
+#: leaves a level on auto that the evidence no longer holds up. The Talon job card reads (AP-5) ask
+#: talon-analyst with an admin identity for the job's customer (``identity.job_mirror_identity``), and
+#: pausing them hides investigations' proposals from the people who decide them.
 ADMIN_ONLY_JOBS = frozenset(
-    {"invoke_talon_ops_notifications", "invoke_talon_automation_gate_sweep", "sync_sysmon_default", "send_sysmon_stats"},
+    {
+        "invoke_talon_ops_notifications",
+        "invoke_talon_automation_gate_sweep",
+        "invoke_talon_job_card_reads",
+        "sync_sysmon_default",
+        "send_sysmon_stats",
+    },
 )
 
 

@@ -3,7 +3,8 @@ Talon service account's automated starts (talon-analyst plan AP-2; SPEC D85, D86
 
 **The policy** (``talon_automation_policy``, one row per customer) says, level by level, what
 talon-analyst's automatic investigations may run on the customer's endpoints: ``off``, ``shadow``
-("would-have-run": a dry run, nothing runs), ``propose`` (an analyst's approval, AP-5) or ``auto``.
+("would-have-run": a dry run, nothing runs), ``propose`` (a card a D47 approver decides, AP-5:
+``talon_job_cards``) or ``auto``.
 **No row means every level off.** One admin sets it (``GET``/``PUT
 /api/talon/v2/automation/{customer_code}``: admin by token scope and database role; the Talon
 service account refused, whatever its role, so a compromised talon-analyst can't edit its own
@@ -25,7 +26,8 @@ and dry run is refused, whatever the rows say. Off by default.
 (``talon_collections.dry_run``), after AP-2a's ``ALERT_REQUIRED``: the switch, the customer's row,
 the level CoPilot classifies itself (``classify``: an auto-run artifact is level 1, another catalogue
 artifact level 2, anything else no level) and its mode (``auto`` to start; ``shadow`` or ``auto``
-for a dry run, and until AP-5 ``propose`` too at levels 2-4, talon-analyst SPEC D105 d), the level's
+for a dry run, and ``propose`` too at levels 2-4, talon-analyst SPEC D105 d: a talon-analyst without
+AP-5's cards records a dry run there), the level's
 own checks (level 1: EA-4b's allowlist and definition pins; level 2, talon-analyst plan AP-6a: the
 artifact on the customer's ``level_2_artifacts`` (``check_level_2_list``), approved for the deployment
 with its definition pins, by name only at the catalogue's pins; levels 3-4 aren't startable yet), the
@@ -226,9 +228,11 @@ def check_policy(
     dry_run: bool,
 ) -> None:
     """The switch, the row, the level and its mode, in that order: a fixed 403 unless the level is
-    on ``auto`` (a dry run: ``shadow`` or ``auto``, and until AP-5 ``propose`` at levels 2-4, so a level
-    whose target is ``auto`` gathers evidence while it runs as ``propose``: talon-analyst SPEC D105 d)
-    and startable here. Anything not on ``auto`` is never started (D86 i)."""
+    on ``auto`` (a dry run: ``shadow`` or ``auto``, and ``propose`` at levels 2-4, so a level whose
+    target is ``auto`` gathers evidence while it runs as ``propose`` on a talon-analyst that records
+    dry runs there rather than AP-5's cards: talon-analyst SPEC D105 d) and startable here. Anything
+    not on ``auto`` is never started (D86 i); a card runs only once a person approves it
+    (``talon_job_cards``)."""
     if settings is None or not settings.automation_enabled:
         raise HTTPException(status_code=403, detail=AUTOMATION_OFF)
     if policy is None:
