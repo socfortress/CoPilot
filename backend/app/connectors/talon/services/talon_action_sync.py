@@ -24,7 +24,8 @@ once: an answer that changes it is not believed, and a pending row whose record 
 by its job's read (``services/talon_job_cards.py``), which checks it against CoPilot's own records
 of the job, its alert and the alert's trigger first (``store_body(..., bound=True)``). A read of a
 card that read never mirrored is the unknown id's 404 here; once mirrored, a card is read back like
-any proposal.
+any proposal. The insert that first mirrors a card still pending queues its ``talon_card_waiting``
+notification in the same transaction (talon-analyst AP-5-6, ``services/talon_card_notices.py``).
 
 Every database write here uses a short session of its own (``new_session``), opened after
 talon-analyst has answered, so no pooled connection waits on it.
@@ -52,6 +53,7 @@ from app.auth.models.users import User
 from app.connectors.talon.models.talon_v2 import TalonActionRequest
 from app.connectors.talon.models.talon_v2 import TalonConnectorSettings
 from app.connectors.talon.schema.talon_actions import TalonActionBody
+from app.connectors.talon.services import talon_card_notices as notices
 from app.connectors.talon.services.identity import is_talon_customer_code
 from app.connectors.talon.services.identity import talon_identity_headers
 from app.connectors.talon.utils.v2_client import TALON_CONNECTOR
@@ -229,7 +231,9 @@ def _new_row(body: TalonActionBody, now: datetime) -> TalonActionRequest:
 
 async def store_body(body: TalonActionBody, *, bound: bool = False) -> Optional[TalonActionRequest]:
     """Insert or refresh the mirror row from talon-analyst's record (module docstring rules). A card
-    is inserted only by its job's read, which checked it first (``bound``); None for one it didn't."""
+    is inserted only by its job's read, which checked it first (``bound``); None for one it didn't.
+    A card's insert queues its "waiting" notification in its own transaction, delivered after the
+    commit (``talon_card_notices``)."""
     for attempt in range(2):
         now = utcnow()
         async with new_session() as session:
@@ -239,6 +243,8 @@ async def store_body(body: TalonActionBody, *, bound: bool = False) -> Optional[
                     return None
                 row = _new_row(body, now)
                 session.add(row)
+                # The card and its notification commit, or roll back, together (talon-analyst AP-5-6).
+                news = await notices.queue_waiting(session, row, now) if bound and body.is_card else None
                 try:
                     await session.commit()
                 except IntegrityError:  # another sync inserted it first: refresh that row instead
@@ -247,6 +253,7 @@ async def store_body(body: TalonActionBody, *, bound: bool = False) -> Optional[
                         raise
                     continue
                 logger.info(f"Talon v2 action {body.id}: mirrored ({body.action}, {body.status})")
+                notices.deliver([news])
                 return row
             values: Dict[str, Any] = {**_talon_fields(body), "synced_at": now, "updated_at": now}
             await session.execute(update(TalonActionRequest).where(TalonActionRequest.id == body.id).values(**values))

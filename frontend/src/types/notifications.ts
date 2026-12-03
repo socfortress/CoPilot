@@ -35,6 +35,8 @@ export type NotificationTrigger =
 	| "talon_ops_finding"
 	| "talon_automation_earned"
 	| "talon_automation_demoted"
+	| "talon_card_waiting"
+	| "talon_card_expiring"
 	| "temp_password_issued"
 	| PortalTrigger
 
@@ -72,6 +74,11 @@ export const OPS_TRIGGER: NotificationTrigger = "talon_ops_finding"
 // policy, never an alert: internal only, and the backend refuses a customer route with either.
 export const AUTOMATION_TRIGGERS: NotificationTrigger[] = ["talon_automation_earned", "talon_automation_demoted"]
 
+// An automatic investigation's cards (talon-analyst AP-5-6): a collection it proposed waits for a
+// person's decision, or nobody has decided one near its expiry. The SOC decides cards (D47), so
+// internal only, and the backend refuses a customer route with either.
+export const CARD_TRIGGERS: NotificationTrigger[] = ["talon_card_waiting", "talon_card_expiring"]
+
 export const INTERNAL_TRIGGERS: NotificationTrigger[] = [
 	"alert_assigned",
 	"case_assigned",
@@ -81,7 +88,8 @@ export const INTERNAL_TRIGGERS: NotificationTrigger[] = [
 	// goes back out on their own channel.
 	"customer_question",
 	OPS_TRIGGER,
-	...AUTOMATION_TRIGGERS
+	...AUTOMATION_TRIGGERS,
+	...CARD_TRIGGERS
 ]
 
 /** Display names, shared by every list, badge and filter that names a trigger. */
@@ -98,6 +106,8 @@ export const NOTIFICATION_TRIGGER_LABELS: Record<NotificationTrigger, string> = 
 	talon_ops_finding: "Talon ops finding",
 	talon_automation_earned: "Talon automation earned",
 	talon_automation_demoted: "Talon automation demoted",
+	talon_card_waiting: "Talon card waiting",
+	talon_card_expiring: "Talon card expiring",
 	// Never reachable on a route — the backend rejects it as a route trigger —
 	// but the map is exhaustive over NotificationTrigger, so it needs a label.
 	temp_password_issued: "Temporary password email",

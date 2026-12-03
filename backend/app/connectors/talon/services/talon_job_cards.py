@@ -57,6 +57,11 @@ was proposed in; re-marking an old job ended never brings its model back.
   (``bound_plan``). No cap and no trigger window apply: a person approved this one.
 **Denying one** needs a reason from the gate's list (``ActionDenyBody``).
 
+**The notifications** (talon-analyst AP-5-6, ``talon_card_notices``): the insert that mirrors a card
+still pending queues its ``talon_card_waiting``; each catch-up tick ends with the reminders
+(``remind_expiring``), one ``talon_card_expiring`` per card still pending in the last quarter of its
+lifetime, before its ``expires_at``. Both for the SOC's internal routes only.
+
 **The gate** (``talon_automation_gate.evidence``) counts the customer's cards of a level, mirrored in
 its window, on the current model: an approval (claimed, whatever the run did) agrees, a denial with a
 quality reason disagrees; a neutral reason, an expiry or a refusal counts neither way. After a person
@@ -95,6 +100,7 @@ from app.connectors.talon.services import talon_action_execution as execution
 from app.connectors.talon.services import talon_action_sync as sync
 from app.connectors.talon.services import talon_automation as automation
 from app.connectors.talon.services import talon_automation_gate as gate
+from app.connectors.talon.services import talon_card_notices as notices
 from app.connectors.talon.services import talon_collections as collections
 from app.connectors.talon.services import talon_triggers
 from app.connectors.talon.services.identity import is_talon_customer_code
@@ -564,10 +570,68 @@ def read_later(job_id: str) -> None:
         logger.error(f"Talon job {job_id}: could not start reading its cards: {type(e).__name__}")
 
 
+async def _reminder_candidates(now: datetime) -> List[TalonActionRequest]:
+    """The cards still ``pending``, not reminded and not expired, soonest expiry first."""
+    r = TalonActionRequest
+    async with sync.new_session() as session:
+        return list(
+            (
+                await session.execute(
+                    select(r)
+                    .where(r.job_id.is_not(None), r.state == "pending", r.reminded_at.is_(None), r.expires_at > now)
+                    .order_by(r.expires_at.asc())
+                    .limit(BATCH),
+                )
+            )
+            .scalars()
+            .all(),
+        )
+
+
+async def _remind(row: TalonActionRequest, now: datetime) -> bool:
+    """One card's reminder: the guarded UPDATE that sets its ``reminded_at`` (only while it is still
+    pending, unreminded and unexpired) and its ``talon_card_expiring`` in the same transaction; after
+    the commit, delivered. False when the claim found it decided, expired or reminded already (by
+    another replica), or there is nothing to name."""
+    event = notices.card_event(row, expiring=True, now=now)
+    if event is None:
+        return False
+    r = TalonActionRequest
+    async with sync.new_session() as session:
+        claimed = await session.execute(
+            update(r).where(r.id == row.id, r.state == "pending", r.reminded_at.is_(None), r.expires_at > now).values(reminded_at=now),
+        )
+        if claimed.rowcount != 1:
+            await session.rollback()
+            return False
+        news = await notices.queue(session, event)
+        await session.commit()
+    notices.deliver([news])
+    return True
+
+
+async def remind_expiring(now: datetime) -> int:
+    """The catch-up's reminders (talon-analyst AP-5-6, ``talon_card_notices``): each card still
+    ``pending`` and not reminded, in the last quarter of its lifetime and before its ``expires_at``,
+    gets one ``talon_card_expiring`` (``_remind``), so two replicas never both send it. How many were
+    queued."""
+    reminded = 0
+    for row in await _reminder_candidates(now):
+        if now < notices.remind_at(row):
+            continue
+        try:
+            reminded += await _remind(row, now)
+        except Exception as e:  # noqa: BLE001 - one card must not stop the rest; the next tick tries it again
+            logger.error(f"Talon card {row.id}: its reminder failed: {type(e).__name__}")
+    return reminded
+
+
 async def run_catch_up(now: Optional[datetime] = None) -> Dict[str, int]:
     """One tick of ``invoke_talon_job_card_reads`` (module docstring): the reads that are due again,
-    then the ended jobs nobody read. Nothing while "Talon v2" or the automation switch is off."""
-    counts = {"done": 0, "failed": 0, "abandoned": 0, "skipped": 0, "off": 0}
+    then the ended jobs nobody read, then the cards' reminders (``remind_expiring``). Nothing while
+    "Talon v2" or the automation switch is off."""
+    counts = {"done": 0, "failed": 0, "abandoned": 0, "skipped": 0, "off": 0, "reminded": 0}
+    fixed = now
     now = now or sync.utcnow()
     t, job = TalonJobCardRead, AiAnalystJob
     async with sync.new_session() as session:
@@ -616,6 +680,11 @@ async def run_catch_up(now: Optional[datetime] = None) -> Dict[str, int]:
         except Exception as e:  # noqa: BLE001 - one job must not stop the rest
             counts["failed"] += 1
             logger.error(f"Talon job card catch-up: a read failed: {type(e).__name__}")
+    try:
+        # A clock of its own after the reads, which can take a while: never a reminder after an expiry.
+        counts["reminded"] = await remind_expiring(fixed or sync.utcnow())
+    except Exception as e:  # noqa: BLE001 - the next tick tries again
+        logger.error(f"Talon job card catch-up: the reminders failed: {type(e).__name__}")
     return counts
 
 
@@ -635,6 +704,7 @@ __all__ = [
     "read_job",
     "read_later",
     "recheck",
+    "remind_expiring",
     "review_after_decision",
     "run_catch_up",
 ]

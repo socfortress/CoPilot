@@ -49,6 +49,9 @@ class EntityType:
     # A customer's Talon automation policy (talon-analyst AP-2b, D104): `entity_id` is the policy's
     # version after a demotion, or the newest judged start behind an "earned".
     AUTOMATION_POLICY = "automation_policy"
+    # An automatic investigation's card (talon-analyst AP-5-6): `entity_id` is the card's alert; the
+    # dedupe key names the card. Not ALERT, so no AI report is ever attached to it.
+    TALON_CARD = "talon_card"
 
 
 class NotificationEvent(BaseModel):

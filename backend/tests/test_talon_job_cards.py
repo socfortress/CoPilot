@@ -1061,8 +1061,9 @@ def test_deciding_a_card_reviews_the_gate_at_once_and_an_earned_is_named_by_it()
 
     response, rid, start_ids, policy, queued, ctx = run(scenario)
     assert response.status_code == 200 and response.json()["action"]["state"] == "executed"
-    key = f"automation:earned:{ACME}:2:{start_ids[-1]}:{rid}"
-    assert [row.dedupe_key for row in queued] == [key] and ctx.kicked == [key]
+    # The card's own "waiting" notification (AP-5-6) when it was mirrored, then the gate's news.
+    waiting, key = f"talon_card:waiting:{rid}", f"automation:earned:{ACME}:2:{start_ids[-1]}:{rid}"
+    assert [row.dedupe_key for row in queued] == [waiting, key] and ctx.kicked == [waiting, key]
     earned = policy.gate["2"]["earned"]
     assert (earned["agreed"], earned["decided"], earned["start_id"], earned["card_id"]) == (11, 11, start_ids[-1], rid)
     assert policy.level_2_mode == "propose"  # earned, never raised: only an admin promotes it
@@ -1202,7 +1203,10 @@ def test_the_migration_binds_cards_to_jobs_and_downgrades():
             inspector = sa.inspect(conn)
             columns = {c["name"]: c for c in inspector.get_columns("talon_action_request")}
             assert set(columns) == before | set(migration.COLUMNS) and columns["thread_id"]["nullable"] is True
-            assert set(TalonActionRequest.__table__.columns.keys()) == set(columns) | {"state_changed_at"}  # d5b11a2b3c4d's
+            assert set(TalonActionRequest.__table__.columns.keys()) == set(columns) | {
+                "state_changed_at",
+                "reminded_at",
+            }  # d5b11a2b3c4d's, d106f2a9c4e1's
             assert {c["name"] for c in inspector.get_columns("talon_job_card_read")} == set(TalonJobCardRead.__table__.columns.keys())
             indexes = {i["name"] for i in inspector.get_indexes("talon_action_request")}
             assert {"ix_talon_action_request_job_id", "ix_talon_action_request_alert_id", "ix_talon_action_request_thread_id"} <= indexes
