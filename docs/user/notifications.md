@@ -383,7 +383,7 @@ By default CoPilot sends a structured JSON object:
   "alert_name": "Mimikatz signature detected",
   "severity": "Critical",
   "summary": "Credential dumping observed on WKSTN-04.",
-  "report_url": "https://copilot.example.com/alerts/42",
+  "report_url": "https://copilot.example.com/incident-management/alerts/42",
   "text": "…the rendered message body…",
   "schema": "copilot.notification.v1"
 }
@@ -510,7 +510,7 @@ A customer webhook route on *An AI investigation completes*, with **Include full
   "alert_name": "Suspicious PowerShell execution on WKSTN-014",
   "severity": "High",
   "summary": "An encoded PowerShell command was launched by winword.exe.",
-  "report_url": "https://copilot.example.com/alerts/4821",
+  "report_url": "https://copilot.example.com/incident-management/alerts/4821",
   "text": "*AI investigation complete* — severity: *High* …",
   "schema": "copilot.notification.v1",
   "ai_report": {
@@ -520,7 +520,7 @@ A customer webhook route on *An AI investigation completes*, with **Include full
     "summary": "An encoded PowerShell command was launched by winword.exe.",
     "recommended_actions": "1. Isolate WKSTN-014.\n2. Reset the user's password.\n3. Block 203.0.113.7 at the firewall.",
     "created_at": "2026-10-01T12:00:00Z",
-    "report_url": "https://copilot.example.com/alerts/4821",
+    "report_url": "https://copilot.example.com/incident-management/alerts/4821",
     "alert": {
       "id": 4821,
       "name": "Suspicious PowerShell execution on WKSTN-014",

@@ -94,7 +94,7 @@ OTHER = "TENANT_B"
 ALERT = 14
 JOB = "copilot-inv-14-1700000000000"
 T0 = datetime(2026, 10, 1, 12, 0, 0)
-LINK = "https://copilot.example.com/alerts/14"
+LINK = "https://copilot.example.com/incident-management/alerts/14"
 HOOK = "https://receiver.example.invalid/hook"
 
 TABLES = [

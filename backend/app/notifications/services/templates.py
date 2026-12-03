@@ -444,7 +444,7 @@ def sample_event(trigger: str, customer_code: Optional[str]) -> NotificationEven
         entity_type=entity_type,
         entity_id=4821,
         dedupe_key="preview",
-        link_url="https://copilot.example.com/alerts/4821",
+        link_url="https://copilot.example.com/incident-management/alerts/4821",
         assignee_username="jdoe",
         actor_username="asmith",
         context={

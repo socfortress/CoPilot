@@ -79,8 +79,8 @@ MAX_LABEL_CHARS = 64
 MAX_ALERT_NAME_CHARS = 512
 MAX_ASSET_NAME_CHARS = 255
 MAX_JOB_ID_CHARS = 64
-#: A deep link is short (``COPILOT_URL`` plus ``/alerts/<id>``); the cap keeps an odd one, Talon's
-#: own ``report_url`` say, from eating the size bound.
+#: A deep link is short (``COPILOT_URL`` plus ``/incident-management/alerts/<id>``); the cap keeps
+#: an odd one, Talon's own ``report_url`` say, from eating the size bound.
 MAX_URL_CHARS = 512
 
 #: How far ``enforce_size`` shortens the summary and the recommended actions before it gives up
@@ -539,6 +539,6 @@ def sample_ai_report_v1() -> Dict[str, Any]:
         asset_name="WKSTN-014",
         reviewed=False,
         review_verdict=None,
-        report_url="https://copilot.example.com/alerts/4821",
+        report_url="https://copilot.example.com/incident-management/alerts/4821",
     )
     return project_for_scope(block, NotificationScope.CUSTOMER.value)
