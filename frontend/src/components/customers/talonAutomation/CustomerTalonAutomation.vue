@@ -86,15 +86,6 @@
 								:data-testid="`automation-level-${level}-${mode}`"
 							>
 								{{ MODE_TEXT[mode].label }}
-								<n-tag
-									v-if="modeTag(level, mode)"
-									size="tiny"
-									:bordered="false"
-									class="ml-1"
-									:data-testid="`automation-level-${level}-${mode}-unavailable`"
-								>
-									{{ modeTag(level, mode) }}
-								</n-tag>
 							</n-radio-button>
 						</n-radio-group>
 						<p class="text-secondary text-xs" :data-testid="`automation-level-${level}-mode-text`">
@@ -311,7 +302,7 @@ import { talonFailure } from "@/api/endpoints/talonUsage"
 import { parseUtc } from "@/components/talonChat/v2/approvals"
 import { useSettingsStore } from "@/stores/settings"
 import { formatDate } from "@/utils/format"
-import { capLabel, LEVEL_TEXT, MODE_TEXT, modeDetail, modeTag } from "./automation"
+import { capLabel, LEVEL_TEXT, MODE_TEXT, modeDetail } from "./automation"
 import TalonAutomationGate from "./TalonAutomationGate.vue"
 import TalonAutomationLevel2Artifacts from "./TalonAutomationLevel2Artifacts.vue"
 import TalonAutomationPromoteDialog from "./TalonAutomationPromoteDialog.vue"

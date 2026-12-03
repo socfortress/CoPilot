@@ -4,7 +4,7 @@
  */
 import type { TalonAutomationLevelGate } from "@/api/endpoints/talonAutomation"
 import { describe, expect, it } from "vitest"
-import { modeDetail } from "../automation"
+import { MODE_TEXT, modeDetail } from "../automation"
 import {
 	agreementText,
 	judgmentLabel,
@@ -84,6 +84,16 @@ describe("the agreement gate's words", () => {
 		expect(modeDetail(2, "auto")).toMatch(/^Auto is earned at this level/)
 		expect(modeDetail(1, "auto")).toMatch(/^Runs on the alert's own host/)
 		expect(modeDetail(3, "shadow")).toMatch(/^Would-have-run/)
+	})
+
+	it("says propose is a card, and counts toward the gate at levels 2-4 only", () => {
+		expect(modeDetail(1, "propose")).toBe(MODE_TEXT.propose.detail)
+		expect(MODE_TEXT.propose.detail).toMatch(/^Each action becomes a card/)
+		for (const level of [2, 3, 4] as const) {
+			expect(modeDetail(level, "propose")).toBe(
+				`${MODE_TEXT.propose.detail} Either way, people's decisions on it count toward this level's agreement gate.`
+			)
+		}
 	})
 })
 

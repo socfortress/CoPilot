@@ -138,14 +138,10 @@ describe("customer AI Automation tab", () => {
 		expect(checked(wrapper, 3)).toEqual(["off"])
 		expect(wrapper.get('[data-testid="automation-help"]').text()).toMatch(/suggest\s+shadow\s+first/)
 		expect(wrapper.find('[data-testid="automation-decisions"]').exists()).toBe(true)
-		// Propose's approval cards aren't built yet (AP-5): tagged at every level. At levels 2-4 it records
-		// what would have run until then (talon-analyst SPEC D105 d).
-		expect(wrapper.get('[data-testid="automation-level-1-propose-unavailable"]').text()).toBe("Not available yet")
-		for (const level of [2, 3, 4]) {
-			expect(wrapper.get(`[data-testid="automation-level-${level}-propose-unavailable"]`).text()).toBe(
-				"Records only"
-			)
-		}
+		// Propose is built (investigation cards, talon-analyst AP-5): no mode is tagged as unavailable.
+		expect(wrapper.findAll('[data-testid$="-unavailable"]').map(tag => tag.attributes("data-testid"))).toEqual(
+			[2, 3, 4].map(level => `automation-level-${level}-unavailable`)
+		)
 		// Only level 1 is startable today; 2-4 are marked, and still settable.
 		expect(wrapper.find('[data-testid="automation-level-1-unavailable"]').exists()).toBe(false)
 		for (const level of [2, 3, 4]) {
@@ -337,6 +333,22 @@ describe("customer AI Automation tab", () => {
 		await flushPromises()
 		expect(wrapper.find('[data-testid="automation-switch-off"]').exists()).toBe(true)
 		expect(wrapper.find('[data-testid="automation-unassigned"]').exists()).toBe(true)
+	})
+
+	it("describes propose as a card at every level, and as the agreement gate's evidence at levels 2-4", async () => {
+		const wrapper = render()
+		await flushPromises()
+		for (const level of [1, 2]) await choose(wrapper, level, "propose")
+		const level1 = wrapper.get('[data-testid="automation-level-1-mode-text"]').text()
+		const level2 = wrapper.get('[data-testid="automation-level-2-mode-text"]').text()
+		for (const text of [level1, level2]) {
+			expect(text).toMatch(/^Each action becomes a card on the alert and on the AI Analyst page's Approvals tab/)
+			expect(text).toContain("nothing runs until a person approves it")
+			expect(text).toContain("While Talon's propose switch is off, it records what would have run")
+			expect(text).not.toMatch(/built|AP-5/)
+		}
+		expect(level1).not.toContain("agreement gate")
+		expect(level2).toMatch(/people's decisions on it count toward this level's agreement gate\.$/)
 	})
 
 	it("moving level 3 from off to propose asks for the acknowledgement", async () => {
