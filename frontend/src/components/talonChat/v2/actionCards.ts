@@ -15,8 +15,13 @@
  *   isn't (`refused`, `unreported`) is read every `SLOW_MS`, so the thread heals.
  * - **The resume guard** (`claimResume`).
  *
+ * An investigation's card (talon-analyst AP-5) is a proposal like any other here, read and polled
+ * the same way (`pending`: its requester is `talon-investigation`, never the user); denying one
+ * needs a reason from the agreement gate's list (`decideCard`'s `reason`).
+ *
  * All of it is cleared at logout (`resetTalonActions`, `stores/auth.ts:setLogout`).
  */
+import type { TalonAutomationJudgmentReason } from "@/api/endpoints/talonAutomation"
 import type { TalonAction } from "@/types/talonActions"
 import axios from "axios"
 import { computed, getCurrentInstance, onBeforeUnmount, onMounted, reactive, ref } from "vue"
@@ -37,6 +42,9 @@ export const TALON_CARDS_HEAL_MS = 300_000
 
 /** Shown when a decision's answer never came: CoPilot may have decided it anyway. */
 export const DECISION_LOST = "The answer was lost; checking what happened."
+
+/** An investigation's card denied without a reason: nothing is sent (CoPilot would refuse it). */
+export const DENY_REASON_NEEDED = "Pick why you deny it: an investigation's proposal is denied with a reason."
 
 export type DecisionKind = "approve" | "deny" | "withdraw"
 
@@ -198,10 +206,21 @@ export async function loadCard(id: string): Promise<void> {
 	}
 }
 
-/** Approve, deny or withdraw. One at a time per proposal, whichever card asks. */
-export async function decideCard(id: string, kind: DecisionKind): Promise<void> {
+/**
+ * Approve, deny or withdraw. One at a time per proposal, whichever card asks. `reason` goes with a
+ * deny (the agreement gate's list): an investigation's card needs one, a chat proposal takes none.
+ */
+export async function decideCard(
+	id: string,
+	kind: DecisionKind,
+	reason?: TalonAutomationJudgmentReason | null
+): Promise<void> {
 	const entry = entryOf(id)
 	if (entry.busy || !entry.action) return
+	if (kind === "deny" && !reason && entry.action.job_id) {
+		entry.decisionError = DENY_REASON_NEEDED
+		return
+	}
 	const m = metaOf(id)
 	entry.busy = kind
 	entry.decisionError = null
@@ -213,13 +232,12 @@ export async function decideCard(id: string, kind: DecisionKind): Promise<void> 
 	const asked = generation
 	let reread = false
 	try {
-		const call =
+		const res =
 			kind === "approve"
-				? Api.talonActions.approve
+				? await Api.talonActions.approve(id)
 				: kind === "deny"
-					? Api.talonActions.deny
-					: Api.talonActions.withdraw
-		const res = await call(id)
+					? await (reason ? Api.talonActions.deny(id, reason) : Api.talonActions.deny(id))
+					: await Api.talonActions.withdraw(id)
 		if (asked !== generation) return
 		take(id, recordOf(res.data, id))
 		// CoPilot answers 200 with `success: false` when it decided but the run didn't succeed.
@@ -392,7 +410,7 @@ export function useActionCard(id: string) {
 	}
 	return {
 		entry: computed(() => entryOf(id)),
-		decide: (kind: DecisionKind) => decideCard(id, kind)
+		decide: (kind: DecisionKind, reason?: TalonAutomationJudgmentReason | null) => decideCard(id, kind, reason)
 	}
 }
 

@@ -1,7 +1,8 @@
 /**
- * The alert's AI Analyst panel and its "Automated actions" sub-tab (talon-analyst plan AP-2b, SPEC
- * D104): with the "Talon v2" setting on, the alert's automated starts and dry runs to decide on, asked
- * for under the job's customer and the alert's id; off, no such tab.
+ * The alert's AI Analyst panel and its "Automated actions" sub-tab (talon-analyst plans AP-5 and
+ * AP-2b, SPEC D106, D104): with the "Talon v2" setting on, the proposals of the alert's
+ * investigation (its cards, by the alert's id) above its automated starts and dry runs to decide
+ * on (under the job's customer and the alert's id); off, no such tab.
  */
 import { enableAutoUnmount, flushPromises, mount } from "@vue/test-utils"
 import { createPinia, setActivePinia } from "pinia"
@@ -78,6 +79,11 @@ const StartsStub = defineComponent({
 	setup: props => () =>
 		h("div", { "data-testid": "starts-stub", "data-customer": props.customerCode, "data-alert": props.alertId })
 })
+const CardsStub = defineComponent({
+	name: "TalonInvestigationCards",
+	props: { alertId: { type: Number, required: true } },
+	setup: props => () => h("div", { "data-testid": "cards-stub", "data-alert": props.alertId })
+})
 const MarkdownStub = defineComponent({
 	props: { source: { type: String, default: "" } },
 	setup: props => () => h("div", props.source)
@@ -92,7 +98,8 @@ function render() {
 				TabPane,
 				Markdown: MarkdownStub,
 				TalonJobCostRun: CostStub,
-				TalonAutomationStarts: StartsStub
+				TalonAutomationStarts: StartsStub,
+				TalonInvestigationCards: CardsStub
 			}
 		}
 	})
@@ -133,6 +140,11 @@ describe("alert AI analyst automated actions", () => {
 		const stub = wrapper.get('[data-testid="starts-stub"]')
 		expect(stub.attributes("data-customer")).toBe("ACME")
 		expect(stub.attributes("data-alert")).toBe("840")
+		// The investigation's proposals come first, for the same alert.
+		const pane = wrapper.get('[data-pane="automation"]')
+		const order = pane.findAll('[data-testid$="-stub"]').map(el => el.attributes("data-testid"))
+		expect(order).toEqual(["cards-stub", "starts-stub"])
+		expect(pane.get('[data-testid="cards-stub"]').attributes("data-alert")).toBe("840")
 	})
 
 	it("off: no Automated actions sub-tab", async () => {
@@ -141,6 +153,7 @@ describe("alert AI analyst automated actions", () => {
 		await settle()
 		expect(wrapper.find('[data-pane="automation"]').exists()).toBe(false)
 		expect(wrapper.find('[data-testid="starts-stub"]').exists()).toBe(false)
+		expect(wrapper.find('[data-testid="cards-stub"]').exists()).toBe(false)
 	})
 
 	it("a portal user never asks for availability and sees no such tab", async () => {

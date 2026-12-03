@@ -11,6 +11,11 @@
  * Endpoint actions (talon-analyst's endpoint actions plan, EA-4): a collection's parameters as rows,
  * a command's shell, counts, shape and risk labels, and its lines cut into runs so tabs, trailing
  * spaces and characters nobody can see are shown (`commandSegments`).
+ *
+ * An automatic investigation's cards (talon-analyst AP-5; SPEC D106, D104): what makes a record one
+ * (`isInvestigationCard`, by CoPilot's own `job_id`), its provenance banners in an investigation's
+ * words, the banner for a collection proposed instead of run on Auto (`downgradeWarning`), and what
+ * a decision on it counts for (`cardEvidenceNote`, `denyReasonLine`).
  */
 import type { TalonAction, TalonActionProvenance } from "@/types/talonActions"
 import type { TalonV2ChatMessage, TalonV2ToolState } from "@/types/talonV2"
@@ -59,9 +64,23 @@ export function pollClass(action: TalonAction, now: number = Date.now()): "final
 	return COPILOT_SETTLED.has(action.state) ? "slow" : "active"
 }
 
-/** May still be withdrawn by its requester. */
+/** May still be withdrawn by its requester; never an investigation's card (no person asked for it). */
 export function isWithdrawable(action: TalonAction): boolean {
-	return action.is_requester && action.state === "pending" && action.talon_status === "pending" && !action.expired
+	return (
+		!isInvestigationCard(action) &&
+		action.is_requester &&
+		action.state === "pending" &&
+		action.talon_status === "pending" &&
+		!action.expired
+	)
+}
+
+/**
+ * An automatic investigation's card (talon-analyst AP-5): a record CoPilot mirrored bound to a job,
+ * not a chat thread. By CoPilot's own `job_id`, never the record's provenance.
+ */
+export function isInvestigationCard(action: Pick<TalonAction, "job_id">): boolean {
+	return typeof action.job_id === "string" && action.job_id !== ""
 }
 
 /** The actions whose target is a host (`{customer_code, agent_id, velociraptor_id, hostname}`). */
@@ -135,7 +154,13 @@ export function stateTone(action: Pick<TalonAction, "state" | "expired">): State
 // ── provenance ───────────────────────────────────────────────────────────────
 
 export interface ProvenanceWarning {
-	flag: "injection_detected" | "untrusted_seen" | "web_used" | "endpoint_output_used" | "copied_from_output"
+	flag:
+		| "injection_detected"
+		| "untrusted_seen"
+		| "unscanned"
+		| "web_used"
+		| "endpoint_output_used"
+		| "copied_from_output"
 	severity: "error" | "warning"
 	text: string
 }
@@ -150,14 +175,48 @@ export const PROVENANCE_ENDPOINT_OUTPUT =
 export const PROVENANCE_COPIED =
 	"Parts of this command were copied from endpoint output. Read those parts closely: text on the host may have written them."
 
-export function provenanceWarnings(provenance: TalonActionProvenance | null | undefined): ProvenanceWarning[] {
+// An investigation's card (AP-5): the run's flags, in an investigation's words. talon-analyst sets
+// `injection_detected` from the run's review signal (flagged, model-written, weak or error) and
+// `untrusted_seen` when that, or text left unscanned, made the run untrusted: the first says it all.
+export const CARD_PROVENANCE_INJECTION =
+	"Talon's injection defender flagged text this investigation read before it proposed this. Check the proposal against the alert and the host yourself before approving."
+export const CARD_PROVENANCE_UNTRUSTED =
+	"This investigation read text the injection defender flagged or couldn't fully scan. The proposal may have been steered by it."
+export const CARD_PROVENANCE_WEB = "This investigation used text from the web. The proposal may have been shaped by it."
+
+/** "1,204 characters this investigation read weren't scanned for injection." */
+export function unscannedText(count: number): string {
+	const noun = count === 1 ? "character" : "characters"
+	return `${count.toLocaleString("en-US")} ${noun} this investigation read ${count === 1 ? "wasn't" : "weren't"} scanned for injection.`
+}
+
+/** The banners a proposal's provenance raises; `investigation` words them for an investigation's card. */
+export function provenanceWarnings(
+	provenance: TalonActionProvenance | null | undefined,
+	origin: "chat" | "investigation" = "chat"
+): ProvenanceWarning[] {
 	const p = provenance ?? {}
 	const out: ProvenanceWarning[] = []
-	if (p.injection_detected === true) {
-		out.push({ flag: "injection_detected", severity: "error", text: PROVENANCE_INJECTION })
+	if (origin === "investigation") {
+		if (p.injection_detected === true) {
+			out.push({ flag: "injection_detected", severity: "error", text: CARD_PROVENANCE_INJECTION })
+		} else if (p.untrusted_seen === true) {
+			out.push({ flag: "untrusted_seen", severity: "warning", text: CARD_PROVENANCE_UNTRUSTED })
+		}
+		const unscanned = p.unscanned_chars
+		if (typeof unscanned === "number" && Number.isSafeInteger(unscanned) && unscanned > 0) {
+			out.push({ flag: "unscanned", severity: "warning", text: unscannedText(unscanned) })
+		}
+		if (p.web_used === true) out.push({ flag: "web_used", severity: "warning", text: CARD_PROVENANCE_WEB })
+	} else {
+		if (p.injection_detected === true) {
+			out.push({ flag: "injection_detected", severity: "error", text: PROVENANCE_INJECTION })
+		}
+		if (p.untrusted_seen === true) {
+			out.push({ flag: "untrusted_seen", severity: "warning", text: PROVENANCE_UNTRUSTED })
+		}
+		if (p.web_used === true) out.push({ flag: "web_used", severity: "warning", text: PROVENANCE_WEB })
 	}
-	if (p.untrusted_seen === true) out.push({ flag: "untrusted_seen", severity: "warning", text: PROVENANCE_UNTRUSTED })
-	if (p.web_used === true) out.push({ flag: "web_used", severity: "warning", text: PROVENANCE_WEB })
 	if (p.copied_from_output === true) {
 		out.push({ flag: "copied_from_output", severity: "error", text: PROVENANCE_COPIED })
 	}
@@ -165,6 +224,52 @@ export function provenanceWarnings(provenance: TalonActionProvenance | null | un
 		out.push({ flag: "endpoint_output_used", severity: "warning", text: PROVENANCE_ENDPOINT_OUTPUT })
 	}
 	return out
+}
+
+// ── an investigation's cards (talon-analyst AP-5) ───────────────────────────
+
+export const DOWNGRADE_FLAGGED =
+	"Proposed instead of run on Auto: this investigation read text the injection defender flagged or couldn't fully scan, so Talon didn't run the collection on its own and proposed it for a person to decide."
+export const DOWNGRADE_POLICY =
+	"Proposed instead of run on Auto: the level was lowered while this investigation ran, so Talon proposed the collection for a person to decide."
+export const DOWNGRADE_OTHER =
+	"Proposed instead of run on Auto: Talon lowered the collection to a proposal for a person to decide."
+
+export interface DowngradeWarning {
+	/** talon-analyst's rule as the record holds it (`flagged`, `policy`), or null. */
+	rule: string | null
+	/** A rule this page explains; another is shown as the record's text. */
+	known: boolean
+	text: string
+}
+
+/**
+ * The banner for a collection the investigation would have run on Auto and proposed instead
+ * (talon-analyst's downgrade; D85 g, Q8 a): which rule fired. Null when it wasn't lowered.
+ */
+export function downgradeWarning(provenance: TalonActionProvenance | null | undefined): DowngradeWarning | null {
+	const p = provenance ?? {}
+	const rule = typeof p.downgrade === "string" && p.downgrade ? p.downgrade : null
+	if (p.downgraded_from !== "auto" && rule === null) return null
+	if (rule === "flagged") return { rule, known: true, text: DOWNGRADE_FLAGGED }
+	if (rule === "policy") return { rule, known: true, text: DOWNGRADE_POLICY }
+	return { rule, known: false, text: DOWNGRADE_OTHER }
+}
+
+/** The automation levels CoPilot's agreement gate holds (SPEC D104; level 1 has none, D104 h). */
+export const GATED_LEVELS = new Set([2, 3, 4])
+
+/**
+ * What a decision on an investigation's card counts for (SPEC D104): evidence for a gated level's
+ * auto, nothing for level 1; null for a level CoPilot didn't name.
+ */
+export function cardEvidenceNote(level: number | null | undefined): string | null {
+	if (typeof level !== "number") return null
+	if (GATED_LEVELS.has(level)) {
+		return `Your decision is evidence for level ${level}'s automation for this customer: approving agrees with Talon, and a denial disagrees unless its reason counts neither way.`
+	}
+	if (level === 1) return "Level 1 has no agreement gate: your decision is recorded and counts for nothing else."
+	return null
 }
 
 // ── endpoint actions: collections and commands ───────────────────────────────

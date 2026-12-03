@@ -7,6 +7,11 @@
  * Everything the card shows comes from here, never from the chat stream: `target`, `args`,
  * `customer_code` and `reason` are talon-analyst's record as CoPilot stored it. `reason` and a
  * comment are untrusted plain data (the model wrote them): shown as text, never rendered.
+ *
+ * An automatic investigation's **card** (talon-analyst AP-5; SPEC D106, D85 e) is the same record
+ * bound to the investigation's job instead of a chat thread: `job_id` set, `thread_id` null,
+ * requested by `talon-investigation` (no person), with CoPilot's alert, automation level and the
+ * investigation model. CoPilot mirrors it only once its binding checks passed.
  */
 
 /** talon-analyst's own status of the record. */
@@ -56,6 +61,17 @@ export interface TalonActionProvenance {
 	shape?: unknown
 	/** A collection only: the catalogue's one-line note for the artifact, plain text. */
 	catalogue_note?: unknown
+	/** An investigation's card: `investigation`. */
+	source?: unknown
+	/** A card the investigation would have run on Auto but proposed instead: `auto`; else null. */
+	downgraded_from?: unknown
+	/**
+	 * Why it was proposed instead of run: `flagged` (the investigation read text the injection
+	 * defender flagged or couldn't fully scan) or `policy` (the level was lowered while it ran).
+	 */
+	downgrade?: unknown
+	/** A card: characters of text the investigation read that the injection defender didn't scan. */
+	unscanned_chars?: unknown
 	[key: string]: unknown
 }
 
@@ -68,7 +84,16 @@ export interface TalonActionResult {
 
 export interface TalonAction {
 	id: string
-	thread_id: string
+	/** A chat proposal's thread; null for an investigation's card. */
+	thread_id: string | null
+	/** An investigation's card: its job (CoPilot's `ai_analyst_job` id); null for a chat proposal. */
+	job_id?: string | null
+	/** An investigation's card: its job's alert, as CoPilot's binding checked it. */
+	alert_id?: number | null
+	/** An investigation's card: the automation level CoPilot classified its artifact at (1–4). */
+	level?: number | null
+	/** An investigation's card: the investigation model the run named, if any (untrusted text). */
+	model?: string | null
 	customer_code: string
 	/** CoPilot's user id of whoever asked Talon for it, as a string (talon-analyst's `user_id`). */
 	requester_user_id: string
@@ -110,6 +135,11 @@ export interface TalonAction {
 	approver_user_id?: number | null
 	approver_username?: string | null
 	decided_at?: string | null
+	/**
+	 * Why it was denied: a reason from the agreement gate's list (`JudgmentReason`), required to deny
+	 * an investigation's card (its denial is evidence, SPEC D104), optional for a chat proposal.
+	 */
+	deny_reason?: string | null
 	execution_result?: TalonActionResult | null
 	executed_at?: string | null
 	/** talon-analyst has the result (`executed` or `failed`). */
