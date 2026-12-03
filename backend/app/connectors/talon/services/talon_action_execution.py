@@ -9,7 +9,9 @@ run itself (plan M5-11a steps 2, 5 and 6; talon-analyst SPEC §5.3 M5-11, §9.5,
 - ``enforce_customer_access`` on the record's customer;
 - an alert target: ``_ensure_alert_access`` (customer and tags, as the alert routes check), and the
   alert's customer must be the record's;
-- a host target: ``enforce_hostname_access``.
+- a host target: ``enforce_hostname_access``;
+- an investigation's card (``job_id``; talon-analyst AP-5, D106) also its alert, as for an alert
+  target: the approver sees the alert's customer and tags, and the alert is the record's customer's.
 
 **Re-checks** (``recheck``), after talon-analyst granted the claim and just before running; a
 failure runs nothing:
@@ -45,6 +47,11 @@ unescaping would run ``C:\\Users`` as ``C:Users``, which is not what the approve
 adds the flow id, the client id and the artifact; only the flow id is read by talon-analyst's
 resume, and only in its ``F.`` form. ``TALON_ACTION_EXECUTE``'s audit keeps a command's SHA-256 and length,
 never its text (D84 f, ``audited_args``); the mirror keeps it verbatim for the card.
+
+**An investigation's card** (talon-analyst AP-5; ``talon_job_cards``) runs as an approved chat
+collection, plus ``Plan.limits`` (the automated starts' ``FlowLimits``) and ``Plan.audit_values``
+(its alert, job and card in the audit event); ``talon_actions`` adds the level's own policy before
+the claim and again after this module's re-check.
 """
 import hashlib
 import re
@@ -86,6 +93,7 @@ from app.connectors.velociraptor.schema.artifacts import ParameterKeyValue
 from app.connectors.velociraptor.schema.artifacts import QuarantineArtifactsEnum
 from app.connectors.velociraptor.schema.artifacts import QuarantineBody
 from app.connectors.velociraptor.schema.artifacts import RunCommandBody
+from app.connectors.velociraptor.services.artifacts import FlowLimits
 from app.connectors.velociraptor.services.talon_catalogue import catalogue_violation
 from app.connectors.velociraptor.utils.validation import validate_artifact_name
 from app.connectors.velociraptor.utils.validation import (
@@ -193,6 +201,11 @@ class Plan:
     parameters: Tuple[Tuple[str, str], ...] = ()
     #: ``endpoint_command``: the command, verbatim.
     command: Optional[str] = None
+    #: ``collect_artifact`` of an investigation's card (``talon_job_cards.bound_plan``): the flow's
+    #: resource limits (``FlowLimits``) and more values for its ``ARTIFACT_COLLECT`` audit event.
+    #: None for a chat proposal, whose collection runs as ``/collect``'s.
+    limits: Optional[FlowLimits] = None
+    audit_values: Optional[Dict[str, Any]] = None
 
 
 def plan_for(row: TalonActionRequest) -> Plan:
@@ -345,6 +358,14 @@ async def check_d47(user: Any, row: TalonActionRequest, session: AsyncSession) -
         await enforce_hostname_access(user, hostname, session)
     else:
         raise HTTPException(status_code=409, detail="an action CoPilot doesn't run")
+    if row.job_id is not None:
+        # An investigation's card: its alert is part of what the approver decides on (D41's tags too).
+        alert_id = _int(row.alert_id)
+        if alert_id is None:
+            raise HTTPException(status_code=409, detail="this proposal names no alert")
+        alert = await incident_routes._ensure_alert_access(alert_id, user, session)
+        if getattr(alert, "customer_code", None) != row.customer_code:
+            raise HTTPException(status_code=403, detail="the alert is not this proposal's customer's")
 
 
 async def may_decide(user: Any, row: TalonActionRequest, session: AsyncSession) -> bool:
@@ -517,7 +538,16 @@ async def call_handler(plan: Plan, approver: Any, session: AsyncSession, request
             artifact_name=plan.artifact_name,
             parameters={"env": [ParameterKeyValue(key=key, value=value) for key, value in plan.parameters]} if plan.parameters else None,
         )
-        return await velociraptor_routes.start_collection_as(approver, body, request, session, literal_values=True, require_built_in=True)
+        return await velociraptor_routes.start_collection_as(
+            approver,
+            body,
+            request,
+            session,
+            literal_values=True,
+            require_built_in=True,
+            limits=plan.limits,
+            audit_values=plan.audit_values,
+        )
     if plan.action == "endpoint_command":
         body = RunCommandBody(hostname=plan.hostname, command=plan.command, artifact_name=CommandArtifactsEnum(plan.artifact_name))
         return await velociraptor_routes.start_command_as(approver, body, request, session, literal_values=True)

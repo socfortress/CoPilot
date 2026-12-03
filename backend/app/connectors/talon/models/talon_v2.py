@@ -1,5 +1,6 @@
 """The "Talon v2" setting (talon-analyst SPEC §5.3, D54; plan M5-5a, decision a), the mirror of
-talon-analyst's action proposals (``talon_action_request``, plan M5-11a), and CoPilot's own record of
+talon-analyst's action proposals (``talon_action_request``, plan M5-11a; its investigations' cards,
+plan AP-5, read once per job: ``talon_job_card_read``), and CoPilot's own record of
 every alert it sends to Talon (``talon_investigation_trigger``, talon-analyst plan AP-2a), and the
 per-customer automation policy with its start records (``talon_automation_policy``,
 ``talon_automation_start``, talon-analyst plan AP-2).
@@ -106,13 +107,29 @@ class TalonActionRequest(SQLModel, table=True):
     text. ``customer_code`` is the record's, not a foreign key: like ``audit_log``, this is the
     INV-ACT-1 record of who approved what, and it outlives the customer. ``reason``, ``args`` and a
     comment are stored exactly as talon-analyst sent them and are never interpreted as markup here.
+
+    A row is bound to exactly one of a chat thread (``thread_id``) or an automatic investigation's
+    job (``job_id``: a **card**, talon-analyst plan AP-5, SPEC D85 e, D106). A card is first mirrored
+    from talon-analyst's ``GET /v2/jobs/{job_id}/actions``, read when the job ends and checked against
+    CoPilot's own records of the job, its alert and the alert's trigger
+    (``services/talon_job_cards.py``); after that it is read back like any proposal.
     """
 
     __tablename__ = "talon_action_request"
 
     #: talon-analyst's ``action_request`` id (the stream card's ``approvalId``), a UUID.
     id: str = Field(primary_key=True, max_length=36)
-    thread_id: str = Field(max_length=36, index=True)
+    #: The chat thread of a chat proposal; null for a card.
+    thread_id: Optional[str] = Field(default=None, max_length=36, index=True)
+    #: The investigation job of a card (``ai_analyst_job.id``); null for a chat proposal.
+    job_id: Optional[str] = Field(default=None, max_length=64, index=True)
+    #: A card's alert (its job's, CoPilot's own row); null for a chat proposal.
+    alert_id: Optional[int] = Field(default=None, index=True)
+    #: A card's automation level as talon-analyst sent it; CoPilot's own classification must agree.
+    level: Optional[int] = Field(default=None, nullable=True)
+    #: A card's investigation model as talon-analyst sent it: the evidence epoch its decision counts
+    #: in (talon-analyst SPEC D104 g), as for an automated start.
+    model: Optional[str] = Field(default=None, max_length=80, nullable=True)
     tool_call_id: str = Field(max_length=255)
     customer_code: str = Field(max_length=64, index=True)
     #: talon-analyst's ``user_id``: ``str(user.id)`` of the CoPilot user who chatted (X-Talon-User).
@@ -144,6 +161,9 @@ class TalonActionRequest(SQLModel, table=True):
     approver_user_id: Optional[int] = Field(default=None, index=True)
     approver_username: Optional[str] = Field(default=None, max_length=256)
     decided_at: Optional[datetime] = Field(default=None)
+    #: Why the decider denied it (``talon_automation_gate.JUDGMENT_REASONS``): required to deny a card,
+    #: whose denial is the agreement gate's evidence; optional for a chat proposal.
+    deny_reason: Optional[str] = Field(default=None, max_length=32, nullable=True)
     #: CoPilot's reference for its claim (``POST /v2/actions/{id}/outcome``), unique.
     copilot_ref: Optional[str] = Field(default=None, max_length=255, unique=True)
     #: Why the state is what it is, in CoPilot's or talon-analyst's fixed words.
@@ -164,6 +184,38 @@ class TalonActionRequest(SQLModel, table=True):
     synced_at: datetime = Field(default_factory=now_utc, nullable=False)
     created_at: datetime = Field(default_factory=now_utc, nullable=False)
     updated_at: datetime = Field(default_factory=now_utc, nullable=False)
+
+
+#: ``talon_job_card_read.state``: ``reading`` (one reader has it), ``done`` (talon-analyst answered;
+#: every card mirrored or refused), ``failed`` (no usable answer: tried again from
+#: ``next_attempt_at``), ``abandoned`` (still failing when the cards would have expired).
+JOB_CARD_READ_STATES = ("reading", "done", "failed", "abandoned")
+
+
+class TalonJobCardRead(SQLModel, table=True):
+    """One read of an ended investigation job's cards (talon-analyst plan AP-5;
+    ``services/talon_job_cards.py``): CoPilot asks talon-analyst for the job's cards once, when
+    talon-analyst marks the job completed or failed, and the catch-up job retries a read that got no
+    usable answer and reads a job whose end it missed. The row is what makes each job read once."""
+
+    __tablename__ = "talon_job_card_read"
+
+    #: ``ai_analyst_job.id``.
+    job_id: str = Field(primary_key=True, max_length=64)
+    #: One of ``JOB_CARD_READ_STATES``.
+    state: str = Field(max_length=16, nullable=False, index=True)
+    attempts: int = Field(default=0, nullable=False)
+    #: When a ``failed`` read is tried again (naive UTC).
+    next_attempt_at: Optional[datetime] = Field(default=None, nullable=True, index=True)
+    #: Why the last attempt failed, in CoPilot's fixed words.
+    last_error: Optional[str] = Field(default=None, max_length=255, nullable=True)
+    #: The cards mirrored, and the cards refused by the binding (never mirrored), at the last read.
+    cards: int = Field(default=0, nullable=False)
+    refused: int = Field(default=0, nullable=False)
+    #: Naive UTC, as the ``DATETIME`` columns hold.
+    created_at: datetime = Field(nullable=False)
+    updated_at: datetime = Field(nullable=False)
+    read_at: Optional[datetime] = Field(default=None, nullable=True)
 
 
 # ── what CoPilot sent to Talon (talon-analyst plan AP-2a; SPEC D85 (l), D86 (j)) ──────────────────

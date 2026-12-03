@@ -189,46 +189,52 @@ def _host_is_an_asset(assets: Any, hostname: str, client: str) -> bool:
     return False
 
 
-async def check(session: AsyncSession, alert_id: int, hostname: str, client: str, host_customer: Optional[str]) -> Binding:
+async def check(
+    session: AsyncSession,
+    alert_id: int,
+    hostname: str,
+    client: str,
+    host_customer: Optional[str],
+    *,
+    as_of: Optional[datetime] = None,
+    what: str = "a bound collection start",
+) -> Binding:
     """Checks 1-3 of the binding (module docstring), in ``session``'s transaction once the host's
     ``agents`` row (of ``host_customer``) is locked: its plain reads come after the lock, so the
     start function sees the host as it was locked. ``hostname`` is validated and ``client``
-    canonical. A fixed 403 otherwise; the cap is ``reserve``'s."""
+    canonical. A fixed 403 otherwise; the cap is ``reserve``'s.
+
+    ``as_of`` (an investigation's card, talon-analyst plan AP-5; ``talon_job_cards``): the record that
+    was the alert's newest when the job began (CoPilot's own ``ai_analyst_job.created_at``), sent within
+    ``WINDOW`` before then, instead of the newest now within ``WINDOW`` of now. A card is read when its
+    job ends, so what binds it is what was sent before the job, never a later send."""
     customer_code = (await session.execute(select(Alert.customer_code).where(Alert.id == alert_id))).scalars().first()
     if customer_code is None:
-        logger.warning(f"Refused a bound collection start for alert {alert_id}: no such alert")
+        logger.warning(f"Refused {what} for alert {alert_id}: no such alert")
         raise HTTPException(status_code=403, detail=NO_TRIGGER)
     # The alert's newest record, whatever its customer (by id: rows are written in send order).
-    newest = (
-        (
-            await session.execute(
-                select(TalonInvestigationTrigger)
-                .where(TalonInvestigationTrigger.alert_id == alert_id)
-                .order_by(TalonInvestigationTrigger.id.desc())
-                .limit(1),
-            )
-        )
-        .scalars()
-        .first()
-    )
-    if newest is None or newest.sent_at < utcnow() - WINDOW:
-        logger.warning(f"Refused a bound collection start for alert {alert_id}: CoPilot sent it no investigation in the window")
+    query = select(TalonInvestigationTrigger).where(TalonInvestigationTrigger.alert_id == alert_id)
+    if as_of is not None:
+        query = query.where(TalonInvestigationTrigger.sent_at <= as_of)
+    newest = (await session.execute(query.order_by(TalonInvestigationTrigger.id.desc()).limit(1))).scalars().first()
+    if newest is None or newest.sent_at < (as_of if as_of is not None else utcnow()) - WINDOW:
+        logger.warning(f"Refused {what} for alert {alert_id}: CoPilot sent it no investigation in the window")
         raise HTTPException(status_code=403, detail=NO_TRIGGER)
     if newest.customer_code != customer_code:
-        logger.warning(f"Refused a bound collection start for alert {alert_id}: its newest record names another customer")
+        logger.warning(f"Refused {what} for alert {alert_id}: its newest record names another customer")
         raise HTTPException(status_code=403, detail=OTHER_CUSTOMER)
     if newest.source not in AUTOMATION_SOURCES:
-        logger.warning(f"Refused a bound collection start for alert {alert_id}: its newest trigger is {newest.source}")
+        logger.warning(f"Refused {what} for alert {alert_id}: its newest trigger is {newest.source}")
         raise HTTPException(status_code=403, detail=_REFUSED_SOURCE.get(newest.source, NO_TRIGGER))
     if (newest.user_id is not None or newest.username is not None) and is_service_account(
         SimpleNamespace(id=newest.user_id, username=newest.username),
         await settings_row(session),
     ):
         # Belt and braces: the service account is refused on every route that sends an alert to Talon.
-        logger.warning(f"Refused a bound collection start for alert {alert_id}: its newest trigger was sent by the Talon service account")
+        logger.warning(f"Refused {what} for alert {alert_id}: its newest trigger was sent by the Talon service account")
         raise HTTPException(status_code=403, detail=SERVICE_TRIGGER)
     if host_customer != customer_code or not _host_is_an_asset(newest.assets, hostname, client):
-        logger.warning(f"Refused a bound collection start for alert {alert_id}: {hostname} ({client}) is not one of its assets")
+        logger.warning(f"Refused {what} for alert {alert_id}: {hostname} ({client}) is not one of its assets")
         raise HTTPException(status_code=403, detail=NOT_ALERT_HOST)
     return Binding(
         alert_id=alert_id,

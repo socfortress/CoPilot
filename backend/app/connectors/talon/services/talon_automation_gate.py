@@ -10,8 +10,11 @@ customer, never anything talon-analyst sends: a person's judgment on a ``talon_a
 (``agree``: "would run" on a dry run, "appropriate" on a start; ``disagree``: "would not run",
 "should not have run", with a reason from ``JUDGMENT_REASONS``). Only people D47 and D76 let approve
 the action may judge (an admin, or a responder with the customer); never the Talon service account.
-``NEUTRAL_REASONS`` count neither way. (``propose`` cards, AP-5, will count the same way once they
-exist.)
+``NEUTRAL_REASONS`` count neither way. **An investigation's card** (talon-analyst AP-5, D106;
+``talon_job_cards``) counts the same way: an approval (claimed, whatever the run did) agrees, a denial
+with a quality reason disagrees; a neutral reason, an expiry, a withdrawal or a refusal counts
+neither way. Its level and model are the card's as mirrored (the level checked against CoPilot's own
+classification when its job was read), its window the mirror row's ``created_at``.
 
 **The score**: ``agreed`` of ``decided`` judged rows of the level, created in the last 90 days, from
 runs on the current investigation model (``TalonConnectorSettings.automation_model``), with a
@@ -59,6 +62,7 @@ from typing import Tuple
 
 from fastapi import HTTPException
 from loguru import logger
+from sqlalchemy import and_
 from sqlalchemy import func
 from sqlalchemy import or_
 from sqlalchemy import select
@@ -68,6 +72,7 @@ from app.audit.models.audit import AuditAction
 from app.audit.models.audit import AuditLog
 from app.audit.models.audit import AuditResult
 from app.connectors.talon.models.talon_v2 import GATED_LEVELS
+from app.connectors.talon.models.talon_v2 import TalonActionRequest
 from app.connectors.talon.models.talon_v2 import TalonAutomationPolicy
 from app.connectors.talon.models.talon_v2 import TalonAutomationStart
 from app.connectors.talon.models.talon_v2 import TalonConnectorSettings
@@ -104,6 +109,9 @@ NEUTRAL_REASONS = frozenset({"DUPLICATE", "HOST_UNAVAILABLE", "ALREADY_COLLECTED
 JUDGMENT_REASONS = QUALITY_REASONS | NEUTRAL_REASONS
 #: A dry run (any verdict: it is what Talon asked for), or a start that started or may have.
 JUDGEABLE_START_VERDICTS = ("started", "unknown")
+#: An investigation's card a person approved and talon-analyst granted (``talon_actions``), whatever
+#: the run did since: an agreement. ``claim_lost`` stays one until talon-analyst says otherwise.
+APPROVED_CARD_STATES = ("claimed", "executing", "executed", "failed", "unreported", "claim_lost")
 
 #: The actor of the gate's own changes (demotions, a new model) in the policy row and the audit.
 GATE_ACTOR = "agreement gate"
@@ -188,8 +196,37 @@ def _epoch(model: Optional[str]) -> Any:
     return TalonAutomationStart.model == model if model is not None else TalonAutomationStart.model.is_(None)
 
 
+def _cards(customer_code: str, level: int, model: Optional[str], now: datetime) -> Tuple[Any, Any, Any]:
+    """The customer's investigation cards of the level, mirrored in the window, on the model (its
+    conditions), and what makes one an agreement or a disagreement (module docstring)."""
+    t = TalonActionRequest
+    counted = and_(
+        t.job_id.is_not(None),
+        t.customer_code == customer_code,
+        t.level == level,
+        t.created_at >= now - WINDOW,
+        t.model == model if model is not None else t.model.is_(None),
+    )
+    agree = and_(t.decision == "approve", t.state.in_(APPROVED_CARD_STATES))
+    disagree = and_(t.decision == "deny", t.state == "denied", t.deny_reason.in_(QUALITY_REASONS))
+    return counted, agree, disagree
+
+
+async def card_evidence(session: AsyncSession, customer_code: str, level: int, model: Optional[str], now: datetime) -> Tuple[int, int]:
+    """(agreed, decided) among the customer's investigation cards of the level."""
+    counted, agree, disagree = _cards(customer_code, level, model, now)
+
+    async def count(condition: Any) -> int:
+        return int((await session.execute(select(func.count()).select_from(TalonActionRequest).where(counted, condition))).scalar_one())
+
+    agreed = await count(agree)
+    return agreed, agreed + await count(disagree)
+
+
 async def evidence(session: AsyncSession, customer_code: str, level: int, model: Optional[str], now: datetime) -> Tuple[int, int]:
-    """(agreed, decided) for the customer's level (module docstring)."""
+    """(agreed, decided) for the customer's level (module docstring): judged starts and dry runs,
+    and decided investigation cards."""
+    card_agreed, card_decided = await card_evidence(session, customer_code, level, model, now)
     rows = (
         await session.execute(
             select(TalonAutomationStart.judgment, func.count())
@@ -206,7 +243,7 @@ async def evidence(session: AsyncSession, customer_code: str, level: int, model:
     ).all()
     counts = {judgment: int(count) for judgment, count in rows}
     agreed = counts.get("agree", 0)
-    return agreed, agreed + counts.get("disagree", 0)
+    return agreed + card_agreed, agreed + counts.get("disagree", 0) + card_decided
 
 
 async def marks(session: AsyncSession, customer_code: str, level: int, model: Optional[str], now: datetime) -> int:
@@ -393,8 +430,10 @@ async def demote(
     entry.pop("earned", None)
     entry["demoted"] = {"at": now.isoformat(), "code": code, "reason": reason, "model": model}
     if lower >= FLOORS[level]:
-        start_id = await _newest_evidence_id(session, row.customer_code, level, model, now)
+        start_id, card_id = await _newest_evidence(session, row.customer_code, level, model, now)
         entry["earned"] = {"at": now.isoformat(), "agreed": agreed, "decided": decided, "start_id": start_id, "model": model}
+        if card_id is not None:
+            entry["earned"]["card_id"] = card_id
     _set_entry(row, level, entry)
     old_version = row.version or 0
     setattr(row, f"level_{level}_mode", "propose")
@@ -460,8 +499,24 @@ async def evaluate(session: AsyncSession, row: TalonAutomationPolicy, level: int
     return [news] if news is not None else []
 
 
-async def _newest_evidence_id(session: AsyncSession, customer_code: str, level: int, model: Optional[str], now: datetime) -> int:
-    """The newest judged start that counts for the level: an "earned" is named by it."""
+async def _newest_evidence(
+    session: AsyncSession,
+    customer_code: str,
+    level: int,
+    model: Optional[str],
+    now: datetime,
+) -> Tuple[int, Optional[str]]:
+    """The newest judged start (0 for none) and the newest decided card (None for none) that count
+    for the level: an "earned" is named by them."""
+    counted, agree, disagree = _cards(customer_code, level, model, now)
+    card = (
+        await session.execute(
+            select(TalonActionRequest.id)
+            .where(counted, or_(agree, disagree))
+            .order_by(TalonActionRequest.decided_at.desc(), TalonActionRequest.id.desc())
+            .limit(1),
+        )
+    ).scalar_one_or_none()
     newest = (
         await session.execute(
             select(func.max(TalonAutomationStart.id)).where(
@@ -473,7 +528,7 @@ async def _newest_evidence_id(session: AsyncSession, customer_code: str, level: 
             ),
         )
     ).scalar_one()
-    return int(newest or 0)
+    return int(newest or 0), card
 
 
 async def refresh_earned(
@@ -500,8 +555,10 @@ async def refresh_earned(
         return []
     if entry.get("earned"):
         return []
-    start_id = await _newest_evidence_id(session, row.customer_code, level, model, now)
+    start_id, card_id = await _newest_evidence(session, row.customer_code, level, model, now)
     entry["earned"] = {"at": now.isoformat(), "agreed": agreed, "decided": decided, "start_id": start_id, "model": model}
+    if card_id is not None:
+        entry["earned"]["card_id"] = card_id
     _set_entry(row, level, entry)
     reason = f"{agreed} of {decided} decisions agreed with Talon"
     event = talon_automation_event(
@@ -509,6 +566,7 @@ async def refresh_earned(
         customer_code=row.customer_code,
         level=level,
         entity_id=start_id,
+        card_id=card_id,
         reason=reason,
         code=None,
         agreed=agreed,
@@ -638,6 +696,12 @@ async def _review_customer(customer_code: str) -> List[GateNews]:
             await session.rollback()
     deliver(news)
     return news
+
+
+async def review_customer(customer_code: str) -> List[GateNews]:
+    """One customer's gated levels reviewed now (``_review_customer``), as the sweep would later: after a
+    person decided an investigation's card (``talon_job_cards.review_after_decision``)."""
+    return await _review_customer(customer_code)
 
 
 async def sweep() -> Dict[str, int]:

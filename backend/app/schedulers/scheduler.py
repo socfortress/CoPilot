@@ -78,6 +78,9 @@ from app.schedulers.services.invoke_talon_action_outcomes import (
 from app.schedulers.services.invoke_talon_automation_gate_sweep import (
     invoke_talon_automation_gate_sweep,
 )
+from app.schedulers.services.invoke_talon_job_card_reads import (
+    invoke_talon_job_card_reads,
+)
 from app.schedulers.services.invoke_talon_ops_notifications import (
     invoke_talon_ops_notifications,
 )
@@ -269,6 +272,16 @@ async def initialize_job_metadata():
                 "time_interval": 15,
                 "function": invoke_talon_automation_gate_sweep,
                 "description": "Reviews Talon automation levels 2-4 against people's judgments: demotes what no longer holds and announces levels that earned auto.",
+            },
+            {
+                "job_id": "invoke_talon_job_card_reads",
+                # Every 2 minutes (talon-analyst AP-5, D106): a job's cards are read when the job ends;
+                # this retries reads with no usable answer and reads ended jobs nobody read. Does
+                # nothing while "Talon v2" or the automation switch is off; each job's read row makes
+                # it one read, so replicas are safe.
+                "time_interval": 2,
+                "function": invoke_talon_job_card_reads,
+                "description": "Reads automatic investigations' proposed actions (cards) from Talon when a read at the job's end failed or was missed.",
             },
             {
                 "job_id": "invoke_cloud_assessment",
@@ -503,6 +516,7 @@ def get_function_by_name(function_name: str):
         "invoke_talon_action_outcomes": invoke_talon_action_outcomes,
         "invoke_talon_ops_notifications": invoke_talon_ops_notifications,
         "invoke_talon_automation_gate_sweep": invoke_talon_automation_gate_sweep,
+        "invoke_talon_job_card_reads": invoke_talon_job_card_reads,
         "invoke_cloud_assessment": invoke_cloud_assessment,
         "refresh_wazuh_rules_cache": refresh_wazuh_rules_cache,
         "refresh_catalog_caches": refresh_catalog_caches,
