@@ -109,12 +109,12 @@ def test_link_is_built_when_the_base_url_is_set():
     """Write-back wins the dedupe over Talon's push, so without this the link
     Talon used to supply would silently disappear."""
     with patch.dict(os.environ, {"COPILOT_URL": "https://copilot.example.com"}):
-        assert _copilot_writeback().link_url == "https://copilot.example.com/alerts/42"
+        assert _copilot_writeback().link_url == "https://copilot.example.com/incident-management/alerts/42"
 
 
 def test_a_trailing_slash_does_not_double_up():
     with patch.dict(os.environ, {"COPILOT_URL": "https://copilot.example.com/"}):
-        assert _copilot_writeback().link_url == "https://copilot.example.com/alerts/42"
+        assert _copilot_writeback().link_url == "https://copilot.example.com/incident-management/alerts/42"
 
 
 def test_alert_created_gains_a_link_too():
@@ -122,7 +122,20 @@ def test_alert_created_gains_a_link_too():
     investigations."""
     with patch.dict(os.environ, {"COPILOT_URL": "https://copilot.example.com"}):
         event = alert_created_event(alert_id=7, customer_code=CUSTOMER, alert_title="New alert")
-        assert event.link_url == "https://copilot.example.com/alerts/7"
+        assert event.link_url == "https://copilot.example.com/incident-management/alerts/7"
+
+
+def test_every_alert_trigger_links_the_alert_page():
+    """`/incident-management/alerts/<id>` is the page CoPilot's router serves for an alert.
+    The three triggers linked `/alerts/<id>`, which no route matches, so recipients landed
+    on Not Found; the SLA triggers already used the right path."""
+    with patch.dict(os.environ, {"COPILOT_URL": "https://copilot.example.com"}):
+        events = [
+            investigation_complete_event(alert_id=9, customer_code=CUSTOMER, severity="High", summary="s"),
+            ai_report_reviewed_event(alert_id=9, report_id=1, customer_code=CUSTOMER, severity="High", summary="s"),
+            alert_created_event(alert_id=9, customer_code=CUSTOMER, alert_title="New alert"),
+        ]
+    assert [e.link_url for e in events] == ["https://copilot.example.com/incident-management/alerts/9"] * 3
 
 
 def test_an_explicit_link_is_not_overridden():

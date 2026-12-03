@@ -73,6 +73,15 @@ def _copilot_link(path: str) -> Optional[str]:
     return f"{base}/{path.lstrip('/')}" if base else None
 
 
+def _alert_page(alert_id: int) -> str:
+    """The alert's page in CoPilot's UI, the path its router serves (`IncidentManagement-Alert`).
+
+    The alert triggers linked `/alerts/<id>`, which no route matches, so their links opened the
+    Not Found page. The frontend now redirects those old links here too.
+    """
+    return f"/incident-management/alerts/{alert_id}"
+
+
 def investigation_complete_event(
     *,
     alert_id: int,
@@ -103,7 +112,7 @@ def investigation_complete_event(
         entity_type=EntityType.ALERT,
         entity_id=alert_id,
         dedupe_key=f"{EntityType.ALERT}:{alert_id}:{NotificationTrigger.INVESTIGATION_COMPLETE.value}",
-        link_url=_copilot_link(f"/alerts/{alert_id}"),
+        link_url=_copilot_link(_alert_page(alert_id)),
         context={"alert_name": alert_name, "asset_name": asset_name},
     )
 
@@ -146,7 +155,7 @@ def ai_report_reviewed_event(
         entity_type=EntityType.ALERT,
         entity_id=alert_id,
         dedupe_key=f"{EntityType.ALERT}:{alert_id}:{NotificationTrigger.AI_REPORT_REVIEWED.value}",
-        link_url=_copilot_link(f"/alerts/{alert_id}"),
+        link_url=_copilot_link(_alert_page(alert_id)),
         actor_username=reviewer,
         context={
             "report_id": report_id,
@@ -184,7 +193,7 @@ def alert_created_event(
         entity_type=EntityType.ALERT,
         entity_id=alert_id,
         dedupe_key=f"{EntityType.ALERT}:{alert_id}:{NotificationTrigger.ALERT_CREATED.value}",
-        link_url=link_url or _copilot_link(f"/alerts/{alert_id}"),
+        link_url=link_url or _copilot_link(_alert_page(alert_id)),
         context={"alert_name": title, "rule_level": rule_level, "asset_name": asset_name},
     )
 
