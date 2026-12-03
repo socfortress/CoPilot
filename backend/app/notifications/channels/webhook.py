@@ -25,6 +25,7 @@ from app.notifications.channels.base import SendResult
 from app.notifications.schema.events import EntityType
 from app.notifications.schema.events import NotificationEvent
 from app.notifications.schema.notifications import AUTOMATION_TRIGGERS
+from app.notifications.schema.notifications import CARD_TRIGGERS
 from app.notifications.schema.notifications import NotificationTrigger
 from app.notifications.services.ai_report_context import named_report_id
 from app.notifications.services.ai_report_context import select_report
@@ -211,6 +212,13 @@ class WebhookChannel(ChannelProvider):
             # AI report (the event names no alert). Internal routes only; `{{report}}` is null.
             structured_payload["ai_report"] = None
             structured_payload["automation"] = (event.context or {}).get("automation")
+            if has_template:
+                rendered_template = message.body.replace("{{report}}", "null")
+        elif event.trigger.value in CARD_TRIGGERS:
+            # An investigation's card (talon-analyst AP-5-6): its own block, never an AI report, so
+            # none of the model's text rides it. Internal routes only; `{{report}}` is null.
+            structured_payload["ai_report"] = None
+            structured_payload["talon_card"] = (event.context or {}).get("talon_card")
             if has_template:
                 rendered_template = message.body.replace("{{report}}", "null")
         elif include_full_report:

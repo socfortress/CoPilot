@@ -164,6 +164,11 @@ class TalonActionRequest(SQLModel, table=True):
     #: Why the decider denied it (``talon_automation_gate.JUDGMENT_REASONS``): required to deny a card,
     #: whose denial is the agreement gate's evidence; optional for a chat proposal.
     deny_reason: Optional[str] = Field(default=None, max_length=32, nullable=True)
+    #: When CoPilot queued a card's ``talon_card_expiring`` notification, or found it needs none (the
+    #: card was mirrored already in the last quarter of its lifetime, so its "waiting" said when it
+    #: expires); null until then, and for a chat proposal (talon-analyst AP-5-6,
+    #: ``services/talon_card_notices.py``).
+    reminded_at: Optional[datetime] = Field(default=None, nullable=True)
     #: CoPilot's reference for its claim (``POST /v2/actions/{id}/outcome``), unique.
     copilot_ref: Optional[str] = Field(default=None, max_length=255, unique=True)
     #: Why the state is what it is, in CoPilot's or talon-analyst's fixed words.

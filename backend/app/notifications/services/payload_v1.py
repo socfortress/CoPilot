@@ -53,6 +53,7 @@ from app.db.universal_models import AiAnalystIoc
 from app.db.universal_models import AiAnalystReview
 from app.notifications.schema.events import NotificationEvent
 from app.notifications.schema.notifications import AUTOMATION_TRIGGERS
+from app.notifications.schema.notifications import CARD_TRIGGERS
 from app.notifications.schema.notifications import NotificationScope
 from app.notifications.schema.notifications import NotificationTrigger
 from app.notifications.services.ai_report_context import MAX_IOCS
@@ -505,6 +506,10 @@ def v1_envelope(event: NotificationEvent, ai_report: Optional[Dict[str, Any]]) -
         # A customer's Talon automation policy (talon-analyst AP-2b): its own block, never an AI report.
         envelope["ai_report"] = None
         envelope["automation"] = (event.context or {}).get("automation")
+    elif event.trigger.value in CARD_TRIGGERS:
+        # An investigation's card (talon-analyst AP-5-6): its own block, never an AI report.
+        envelope["ai_report"] = None
+        envelope["talon_card"] = (event.context or {}).get("talon_card")
     return envelope
 
 

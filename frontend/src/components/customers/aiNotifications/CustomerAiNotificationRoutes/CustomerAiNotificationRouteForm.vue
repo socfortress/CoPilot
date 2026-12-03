@@ -659,6 +659,12 @@ const INTERNAL_TRIGGER_OPTIONS = [
 	// or CoPilot moved it back to propose. Internal only, like the ops findings.
 	{ label: "Talon automation earns auto for a level", value: "talon_automation_earned" },
 	{ label: "Talon automation is demoted to propose", value: "talon_automation_demoted" },
+	// An automatic investigation's cards (talon-analyst AP-5-6): once when a collection it proposed
+	// waits for a decision, and once more when nobody has decided it in the last quarter of its
+	// lifetime (6 h of 24). Medium; High when Talon proposed it instead of running it on Auto because
+	// the run was flagged. Internal only: the SOC decides cards.
+	{ label: "Talon card waiting for a decision", value: "talon_card_waiting" },
+	{ label: "Talon card expiring soon", value: "talon_card_expiring" },
 	REVIEW_TRIGGER_OPTION
 ]
 

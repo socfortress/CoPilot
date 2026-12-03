@@ -87,6 +87,8 @@ If you expected an AI notification and didn't get one, that line is the first th
 | **Talon flags something in the stack** | One of Talon's ops jobs found a problem with running the stack: an endpoint gone quiet, a log source gone silent ([below](#talon-ops-findings)) |
 | **Talon automation earns auto for a level** | A customer's automation level 2, 3 or 4 is set to *Auto* and people's decisions on its actions now meet its floor, so an admin can turn it on ([below](#talon-automation)) |
 | **Talon automation is demoted to propose** | CoPilot moved a customer's automation level from *Auto* back to *Propose* ([below](#talon-automation)) |
+| **Talon card waiting for a decision** | An automatic investigation proposed a collection for a person to approve or deny ([below](#talon-investigation-cards)) |
+| **Talon card expiring soon** | Nobody has decided a proposed collection and it is in the last quarter of its lifetime ([below](#talon-investigation-cards)) |
 
 ### Both
 
@@ -118,6 +120,17 @@ A customer's automation levels 2 to 4 (see [AI Analyst](/power-features/ai-analy
 - **Talon automation is demoted to propose** (`talon_automation_demoted`, severity Medium): CoPilot lowered a level from *Auto* to *Propose*, because people marked its actions "should not have run" (once at level 4, twice in 30 days at levels 2 and 3), because agreement fell under the floor (from 5 decisions), or because Talon's investigation model changed. Sent once per demotion.
 
 Both fire as soon as a decision or a new model causes them. A scheduled job (*Talon automation sweep*, every 15 minutes, only while the *Talon v2* setting is on) catches what time changes: decisions older than 90 days stop counting, which can demote a level, or a level can be found meeting its floor without a new decision. The default message names the customer, the level, why, the agreement (agreed of decided, the lower bound and the floor) and the investigation model, with a link to the customer's AI Automation section. Every value is CoPilot's own; a template gets them as `context.automation` ([below](#the-automation-block)).
+
+### Talon investigation cards
+
+When a customer's automation level is on *Propose*, an automatic investigation that wants an endpoint collection records a **card** instead of running it: the collection waits for a person to approve or deny it, on the alert's page and in the AI Analyst page's Approvals tab (see [AI Analyst](/power-features/ai-analyst)). Nothing runs until someone approves it, and Talon expires it 24 hours after proposing it (by default); an expired card never runs, and its decision is lost as evidence for the level. Two internal-only triggers tell the SOC (offered on internal routes, never on a customer's, and a customer route can't be saved with them):
+
+- **Talon card waiting for a decision** (`talon_card_waiting`): sent once per card, when CoPilot first records it (it reads an investigation's cards when the investigation ends).
+- **Talon card expiring soon** (`talon_card_expiring`): sent once per card nobody has decided by the last quarter of its lifetime (6 hours before a 24-hour card expires). Checked every 2 minutes by the *Talon job card reads* job, only while the *Talon v2* setting and the automation switch are on. A card CoPilot records already in its last quarter gets no reminder: its "waiting" message says when it expires.
+
+Both are **Medium**, or **High** when Talon proposed the card instead of running it on *Auto* because the investigation read text the injection defender flagged or couldn't fully scan (or for a reason this CoPilot doesn't know). A card proposed because the level was lowered while the investigation ran stays Medium. Nothing is sent for a card already decided or expired when CoPilot records it, for a card that is decided or expires before its reminder, or for a chat proposal.
+
+The default message names the customer, the alert, the automation level, the collection (artifact and host), the investigation model and when the card expires, with a link to the alert's page and one to the Approvals tab. It never includes the reason the model gave for the collection: every value is CoPilot's own record of the card, checked against its own job, alert, agent and artifact catalogue. A host name's invisible characters (zero-width, direction overrides) are written out as `⟨U+XXXX⟩`. A template gets the card as `context.talon_card` ([below](#the-talon_card-block)).
 
 Assignment triggers only fire on an **actual change**. Re-saving the same assignee sends nothing. By default, assigning something to *yourself* also sends nothing — there's a per-route **Notify on self-assign** option if your team wants the audit trail anyway.
 
@@ -669,9 +682,30 @@ A Talon automation notification carries the change as data. On a webhook route w
 | `automation.policy_version` | integer | The customer's policy version after the change |
 | `automation.settings_url` | string or null | Link to the customer's AI Automation section. `null` when `COPILOT_URL` isn't set. |
 
+### The `talon_card` block
+
+A Talon card notification carries the card as data. On a webhook route with no template, the structured payload has a `talon_card` object and `"ai_report": null`, always (the event is about the card, so **Include full AI report** adds nothing, and a template's `{{report}}` is `null`). The payload's own keys keep their v1 names: `alert_id` is the card's alert, `alert_name` is `null`, and `report_url` is the link to the alert's page. Templates get the same block as `{{ context.talon_card }}`.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `talon_card.state` | string | `waiting` or `expiring` |
+| `talon_card.card_id` | string | The card's id |
+| `talon_card.customer_code` | string | The alert's customer |
+| `talon_card.alert_id` | integer | The alert the investigation ran for |
+| `talon_card.job_id` | string | The investigation's job |
+| `talon_card.level` | integer or null | The collection's automation level, 1 to 4 |
+| `talon_card.artifact` | string | The Velociraptor artifact it would collect |
+| `talon_card.hostname` | string | The host it would collect from (invisible characters written as `⟨U+XXXX⟩`) |
+| `talon_card.model` | string or null | The investigation model that proposed it |
+| `talon_card.downgrade` | string or null | Why Talon proposed it instead of running it on *Auto*: `flagged`, `policy` or `other`; `null` when it didn't |
+| `talon_card.proposed_at` | string or null | When Talon proposed it, ISO 8601 UTC |
+| `talon_card.expires_at` | string | When it expires, ISO 8601 UTC; after that it never runs |
+| `talon_card.alert_url` | string or null | Link to the alert's page. `null` when `COPILOT_URL` isn't set. |
+| `talon_card.approvals_url` | string or null | Link to the AI Analyst page's Approvals tab. `null` when `COPILOT_URL` isn't set. |
+
 ### Stability
 
-`copilot.notification.v1` only ever grows. Fields may be **added** to the payload, to `ai_report` or to `ops_finding`; none is removed, renamed or given a different type, and a field's `null` meaning doesn't change. Ignore keys you don't know. A change that would break a v1 receiver gets a new name, `copilot.notification.v2`, and v1 keeps being sent until it is retired with notice.
+`copilot.notification.v1` only ever grows. Fields may be **added** to the payload, to `ai_report`, to `ops_finding`, to `automation` or to `talon_card`; none is removed, renamed or given a different type, and a field's `null` meaning doesn't change. Ignore keys you don't know. A change that would break a v1 receiver gets a new name, `copilot.notification.v2`, and v1 keeps being sent until it is retired with notice.
 
 ---
 

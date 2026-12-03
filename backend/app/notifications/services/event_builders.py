@@ -16,7 +16,9 @@ governed by the route's trigger filter rather than accidentally suppressed.
 from __future__ import annotations
 
 import os
+import unicodedata
 from datetime import datetime
+from datetime import timedelta
 from typing import Any
 from typing import Dict
 from typing import Optional
@@ -27,6 +29,7 @@ from app.notifications.schema.events import EntityType
 from app.notifications.schema.events import NotificationEvent
 from app.notifications.schema.notifications import NotificationSeverity
 from app.notifications.schema.notifications import NotificationTrigger
+from app.time_utils import to_naive_utc
 
 #: Used when an assignment concerns something with no severity of its own — a
 #: case or a task. Alerts now carry a stored severity (#1040), so an alert
@@ -551,4 +554,120 @@ def talon_automation_event(
         dedupe_key=f"automation:{state}:{customer_code}:{level}:{entity_id}" + (f":{card_id}" if card_id is not None else ""),
         link_url=link,
         context={"title": subject, "automation": block},
+    )
+
+
+#: The AI Analyst page's Approvals tab (``AiAnalyst.vue`` opens it from ``?tab=approvals``).
+APPROVALS_PAGE_PATH = "/ai-analyst?tab=approvals"
+
+#: Why talon-analyst proposed a card instead of running it on ``auto`` (its ``provenance.downgrade``),
+#: in CoPilot's own words (the card's banner, ``approvals.ts`` ``DOWNGRADE_*``). ``other`` is a rule
+#: CoPilot doesn't know, whose name is never repeated.
+CARD_DOWNGRADES: Dict[str, str] = {
+    "flagged": (
+        "Proposed instead of run on Auto: the investigation read text the injection defender flagged or couldn't "
+        "fully scan, so Talon didn't run the collection on its own."
+    ),
+    "policy": "Proposed instead of run on Auto: the level was lowered while the investigation ran.",
+    "other": "Proposed instead of run on Auto: Talon lowered the collection to a proposal.",
+}
+
+#: The downgrades that make a card's notification High: the run was flagged, or CoPilot can't tell
+#: why it was downgraded. A level lowered while the run went on (``policy``) stays Medium.
+CARD_HIGH_DOWNGRADES = frozenset({"flagged", "other"})
+
+#: Characters a reader can't see, or that move or break the text around them: shown as ``⟨U+XXXX⟩``.
+_UNSEEN_CATEGORIES = frozenset({"Cc", "Cf", "Cs", "Zl", "Zp"})
+
+
+def _visible(text: str) -> str:
+    """``text`` with every control, format (bidi, zero-width) or line-separator character written as
+    ``⟨U+XXXX⟩``, so a host name can't hide or reorder what a notification says around it."""
+    return "".join(f"⟨U+{ord(ch):04X}⟩" if unicodedata.category(ch) in _UNSEEN_CATEGORIES else ch for ch in text)
+
+
+def _utc_iso(moment: Optional[datetime]) -> Optional[str]:
+    naive = to_naive_utc(moment)
+    return None if naive is None else naive.isoformat(timespec="seconds") + "Z"
+
+
+def _time_left(delta: timedelta) -> str:
+    minutes = max(0, int(delta.total_seconds() // 60))
+    hours, minutes = divmod(minutes, 60)
+    return f"{hours} h {minutes} min" if hours else f"{minutes} min"
+
+
+def talon_card_event(
+    *,
+    expiring: bool,
+    card_id: str,
+    customer_code: str,
+    alert_id: int,
+    job_id: str,
+    level: Optional[int],
+    artifact: str,
+    hostname: str,
+    model: Optional[str],
+    downgrade: Optional[str],
+    proposed_at: Optional[datetime],
+    expires_at: datetime,
+    now: datetime,
+) -> NotificationEvent:
+    """An automatic investigation's card waits for a person's decision, or nobody has decided it and
+    it expires soon (talon-analyst plan AP-5-6; ``connectors/talon/services/talon_card_notices.py``),
+    for the SOC's internal routes.
+
+    Every value is CoPilot's mirror of the card, which the binding checked against CoPilot's own job,
+    alert, agent and catalogue before mirroring it: the customer, alert, job, level, host, artifact and
+    model, the times, and fixed words for a downgrade (``CARD_DOWNGRADES``). Never the model's reason
+    or anything else it wrote. The host and artifact are shown with their invisible characters
+    written out (``_visible``). ``EntityType.TALON_CARD``, so no AI report rides it; ``entity_id`` is
+    the alert, and the dedupe key names the card, so each card notifies once of each kind."""
+    state = "expiring" if expiring else "waiting"
+    if downgrade is not None and downgrade not in CARD_DOWNGRADES:
+        downgrade = "other"
+    expires = to_naive_utc(expires_at)
+    host, what = _visible(hostname), _visible(artifact)
+    collection = f"level {level} collection" if level is not None else "collection"
+    alert_link = _copilot_link(f"/incident-management/alerts/{alert_id}")
+    approvals_link = _copilot_link(APPROVALS_PAGE_PATH)
+    deadline = expires.strftime("%Y-%m-%d %H:%M UTC")
+    if expiring:
+        subject = f"Talon card expiring: {what} on {host} ({customer_code}, alert {alert_id})"
+        summary = (
+            f"Nobody has decided the {collection} the investigation of alert {alert_id} proposed. It expires at {deadline}, "
+            f"in {_time_left(expires - to_naive_utc(now))}, and then never runs."
+        )
+    else:
+        subject = f"Talon card waiting: {what} on {host} ({customer_code}, alert {alert_id})"
+        summary = f"The automatic investigation of alert {alert_id} proposes a {collection}. Approve or deny it by {deadline}."
+    if downgrade is not None:
+        summary += " " + CARD_DOWNGRADES[downgrade]
+    block: Dict[str, Any] = {
+        "state": state,
+        "card_id": card_id,
+        "customer_code": customer_code,
+        "alert_id": alert_id,
+        "job_id": job_id,
+        "level": level,
+        "artifact": what,
+        "hostname": host,
+        "model": model,
+        "downgrade": downgrade,
+        "proposed_at": _utc_iso(proposed_at),
+        "expires_at": _utc_iso(expires),
+        "alert_url": alert_link,
+        "approvals_url": approvals_link,
+    }
+    return NotificationEvent(
+        customer_code=customer_code,
+        trigger=NotificationTrigger.TALON_CARD_EXPIRING if expiring else NotificationTrigger.TALON_CARD_WAITING,
+        severity=NotificationSeverity.HIGH if downgrade in CARD_HIGH_DOWNGRADES else NotificationSeverity.MEDIUM,
+        subject=subject,
+        summary=summary,
+        entity_type=EntityType.TALON_CARD,
+        entity_id=alert_id,
+        dedupe_key=f"talon_card:{state}:{card_id}",
+        link_url=alert_link,
+        context={"title": subject, "talon_card": block},
     )
