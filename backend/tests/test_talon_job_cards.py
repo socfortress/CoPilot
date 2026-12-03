@@ -66,6 +66,7 @@ from app.connectors.talon.models.talon_v2 import TalonAutomationPolicy  # noqa: 
 from app.connectors.talon.models.talon_v2 import TalonConnectorSettings  # noqa: E402
 from app.connectors.talon.models.talon_v2 import TalonInvestigationTrigger  # noqa: E402
 from app.connectors.talon.models.talon_v2 import TalonJobCardRead  # noqa: E402
+from app.connectors.talon.schema.talon_actions import TalonActionBody  # noqa: E402
 from app.connectors.talon.services import talon_action_execution as execution  # noqa: E402
 from app.connectors.talon.services import talon_action_sync as sync  # noqa: E402
 from app.connectors.talon.services import talon_automation_gate as gate  # noqa: E402
@@ -524,19 +525,50 @@ def test_the_catch_up_takes_over_a_read_left_half_done_and_abandons_one_past_the
                 ],
             )
             await session.commit()
-        unavailable(ctx, {expired})
         counts = await cards.run_catch_up()
-        return counts, {j: await read_row(ctx, j) for j in (stale, expired, gone)}, await mirrored(ctx), rid
+        paths = [r.url.path for r in job_reads(ctx.talon)]
+        return counts, {j: await read_row(ctx, j) for j in (stale, expired, gone)}, await mirrored(ctx), rid, paths
 
-    counts, reads, rows, rid = run(scenario)
+    counts, reads, rows, rid, paths = run(scenario)
     assert (counts["done"], counts["abandoned"], counts["skipped"]) == (1, 1, 1)
     assert (reads[stale].state, reads[stale].cards, reads[stale].attempts) == ("done", 1, 2) and [r.id for r in rows] == [rid]
+    # Its cards have expired: talon-analyst isn't even asked.
     assert (reads[expired].state, reads[expired].next_attempt_at, reads[expired].last_error) == (
         "abandoned",
         None,
-        "no usable answer (503)",
+        "the job's cards have expired",
     )
     assert (reads[gone].state, reads[gone].last_error) == ("abandoned", "the job is gone, or not ended")
+    assert paths == [f"/v2/jobs/{stale}/actions"]
+
+
+def test_a_failing_read_is_abandoned_when_its_next_try_would_come_after_the_cards_lifetime():
+    async def scenario(client, ctx):
+        await trigger(ctx, ago=timedelta(hours=24))
+        await add_job(ctx, age=timedelta(hours=23, minutes=59, seconds=30), ended_age=timedelta(hours=23))
+        ctx.talon.card()
+        unavailable(ctx)
+        return await cards.read_job(JOB), await read_row(ctx)
+
+    outcome, read = run(scenario)
+    assert outcome == "abandoned" and (read.state, read.next_attempt_at, read.last_error) == ("abandoned", None, "no usable answer (503)")
+
+
+def test_marking_an_old_job_ended_again_reads_nothing():
+    """A PATCH to an ended status sets ``completed_at`` to now, whoever sends it: a job created more
+    than a day ago is never read again, so its cards can't come back and its model isn't recorded."""
+
+    async def scenario(client, ctx):
+        await trigger(ctx, ago=timedelta(hours=25, minutes=5))
+        await add_job(ctx, status="running", age=timedelta(hours=25))
+        ctx.talon.card(created_at=harness.now() - timedelta(hours=25), model=OTHER_MODEL)
+        async with ctx.db.session() as session:
+            await ai_analyst_routes.update_job_route(JOB, UpdateJobRequest(status="completed"), session)
+        await sync.wait_for_background()
+        return job_reads(ctx.talon), await read_row(ctx), await mirrored(ctx), (await settings_row(ctx)).automation_model
+
+    requests, read, rows, model = run(scenario)
+    assert requests == [] and read is None and rows == [] and model is None
 
 
 @pytest.mark.parametrize(
@@ -1081,22 +1113,60 @@ def test_the_read_of_a_job_that_just_ended_records_its_investigation_model():
     assert run(scenario) == (None, MODEL)
 
 
-@pytest.mark.parametrize("case", ["an old job", "two models"])
-def test_an_old_jobs_cards_or_two_models_record_no_model(case):
+@pytest.mark.parametrize("case", ["an old card", "a card without its time", "two models", "one card of two old"])
+def test_old_cards_or_two_models_record_no_model(case):
+    """The model is recorded by when talon-analyst proposed the cards, never by when the job was last
+    marked ended: here every job ended just now (as a repeated PATCH would leave it)."""
+
     async def scenario(client, ctx):
-        if case == "an old job":
-            await trigger(ctx, ago=timedelta(hours=3, minutes=30))
-            await add_job(ctx, age=timedelta(hours=3, minutes=20), ended_age=timedelta(hours=3))
-            ctx.talon.card()
-        else:
-            await add_job(ctx)
+        old = harness.now() - timedelta(hours=2, minutes=1)
+        await trigger(ctx, ago=timedelta(hours=3))
+        await add_job(ctx, age=timedelta(hours=2, minutes=30))
+        if case == "an old card":
+            ctx.talon.card(created_at=old)
+        elif case == "a card without its time":
+            ctx.talon.card(created_at=None)
+        elif case == "two models":
             ctx.talon.card(slot=1)
             ctx.talon.card(slot=2, model=OTHER_MODEL)
+        else:
+            ctx.talon.card(slot=1, created_at=old)
+            ctx.talon.card(slot=2)
         outcome = await cards.read_job(JOB)
         return outcome, await read_row(ctx), (await settings_row(ctx)).automation_model
 
     outcome, read, model = run(scenario)
     assert outcome == "done" and read.refused == 0 and read.cards >= 1 and model is None
+
+
+def test_fresh_model_is_the_one_model_of_recent_cards():
+    now = utcnow()
+
+    def body(model, age):
+        return TalonActionBody.model_validate(
+            {
+                "id": str(uuid.uuid4()),
+                "job_id": JOB,
+                "tool_call_id": "talon-slot-1",
+                "customer_code": ACME,
+                "user_id": cards.REQUESTER,
+                "action": "collect_artifact",
+                "target": TARGET,
+                "args": card_args(),
+                "status": "pending",
+                "model": model,
+                "created_at": None if age is None else (now - age).isoformat() + "+00:00",
+                "expires_at": (now + timedelta(hours=1)).isoformat() + "+00:00",
+            },
+        )
+
+    minute = timedelta(minutes=1)
+    assert cards.fresh_model([body(MODEL, minute), body(MODEL, 2 * minute), body(None, minute)], now) == MODEL
+    assert cards.fresh_model([], now) is None
+    assert cards.fresh_model([body(None, minute)], now) is None
+    assert cards.fresh_model([body(MODEL, minute), body(OTHER_MODEL, minute)], now) is None
+    assert cards.fresh_model([body(MODEL, minute), body(MODEL, timedelta(hours=2, seconds=1))], now) is None
+    assert cards.fresh_model([body(MODEL, None)], now) is None
 
 
 # ── the migration and the job ─────────────────────────────────────────────────
