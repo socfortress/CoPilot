@@ -20,27 +20,17 @@ export const LEVEL_TEXT: Record<TalonAutomationLevel, { title: string; detail: s
 	}
 }
 
-/** Modes whose full behaviour isn't built yet: tagged (`modeTag`). */
-export const UNAVAILABLE_MODES: readonly TalonAutomationMode[] = ["propose"]
-
-/**
- * The tag on a mode that isn't fully built: propose's approval cards come with AP-5. Until then, at
- * levels 2–4 propose records what would have run, as shadow does (talon-analyst SPEC D105 d).
- */
-export function modeTag(level: TalonAutomationLevel, mode: TalonAutomationMode): string | null {
-	if (!UNAVAILABLE_MODES.includes(mode)) return null
-	return level === 1 ? "Not available yet" : "Records only"
-}
-
 export const MODE_TEXT: Record<TalonAutomationMode, { label: string; detail: string }> = {
 	off: { label: "Off", detail: "Nothing at this level runs or is recorded." },
 	shadow: {
 		label: "Shadow",
 		detail: "Would-have-run: every check runs and the exact request is recorded, but nothing runs on the host."
 	},
+	// An investigation card (talon-analyst AP-5, D106). Talon makes cards only with its
+	// `TALON_AUTOMATION_PROPOSE` on; while that is off, propose acts as shadow.
 	propose: {
 		label: "Propose",
-		detail: "Propose isn't built yet (AP-5): nothing runs or is recorded."
+		detail: "Each action becomes a card on the alert and on the AI Analyst page's Approvals tab, and nothing runs until a person approves it. While Talon's propose switch is off, it records what would have run, as shadow does."
 	},
 	auto: {
 		label: "Auto",
@@ -49,12 +39,14 @@ export const MODE_TEXT: Record<TalonAutomationMode, { label: string; detail: str
 }
 
 /**
- * The line under a level's modes. Auto at levels 2–4 is the admin's target under the agreement gate
- * (talon-analyst AP-2b, D104): it runs only once earned, or turned on without evidence.
+ * The line under a level's modes. At levels 2–4 people's decisions on propose's cards (or, while
+ * Talon's propose switch is off, on what it records) are the agreement gate's evidence, and auto is
+ * the admin's target under that gate (talon-analyst AP-2b, D104): it runs only once earned, or
+ * turned on without evidence.
  */
 export function modeDetail(level: TalonAutomationLevel, mode: TalonAutomationMode): string {
 	if (mode === "propose" && level !== 1) {
-		return "Approval cards aren't built yet (AP-5). Until then propose records what would have run, as shadow does, so the decisions on it count: nothing runs on the host."
+		return `${MODE_TEXT.propose.detail} Either way, people's decisions on it count toward this level's agreement gate.`
 	}
 	if (mode === "auto" && level !== 1) {
 		return "Auto is earned at this level: CoPilot runs it as propose until people's decisions on its actions agree with Talon often enough and an admin turns it on (or turns it on without evidence), and moves it back to propose by itself when the evidence stops holding."
