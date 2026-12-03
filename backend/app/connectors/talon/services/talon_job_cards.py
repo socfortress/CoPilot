@@ -20,6 +20,10 @@ missed (after ``GRACE``, within ``CARD_TTL``), takes over a read left ``reading`
 abandons one still failing once the job's cards would have expired (``CARD_TTL``). talon-analyst's 404
 is no cards (a job it doesn't know, or a talon-analyst without cards).
 
+Every lifetime counts from the job's ``created_at`` (CoPilot's clock when the job was created), never
+its ``completed_at``, which every PATCH to an ended status sets again: a job older than ``CARD_TTL`` is
+never read (its cards have expired), however recently someone marked it ended.
+
 **The answer** must name CoPilot's own job, customer and alert. **Each new card is bound** (``bind``)
 before it is mirrored, else refused: logged, never mirrored, so never shown, decided or counted.
 1. It is this job's, of the job's customer and alert (the alert's own customer the job's too), and
@@ -35,9 +39,11 @@ before it is mirrored, else refused: logged, never mirrored, so never shown, dec
    the alert's newest send before the job began, within 2 hours of it, from the pipeline or an analyst
    (never the portal, a replay or the Talon service account), of the alert's customer, with the host
    among the alert's assets as sent.
-A card already mirrored is refreshed as any record is (a changed proposal is refused there). The read
-of a job that ended recently records its investigation model (``talon_automation_gate.observe_model``),
-as a start does, so a card's decision counts in the epoch it was proposed in.
+A card already mirrored is refreshed as any record is (a changed proposal is refused there). When the
+cards a read newly mirrors name one investigation model and talon-analyst proposed every one of them in
+the last ``MODEL_FRESH`` (their ``created_at``), the read records that model
+(``talon_automation_gate.observe_model``), as a start does, so a card's decision counts in the epoch it
+was proposed in; re-marking an old job ended never brings its model back.
 
 **Approving one** (``talon_actions.decide``) is approving a chat collection plus:
 - D47 sees the card's alert too (``talon_action_execution.check_d47``: the approver's customer and tags);
@@ -67,7 +73,6 @@ from typing import Any
 from typing import Dict
 from typing import List
 from typing import Optional
-from typing import Set
 from typing import Tuple
 
 from fastapi import HTTPException
@@ -102,6 +107,7 @@ from app.connectors.velociraptor.utils.validation import validate_hostname
 from app.db.universal_models import Agents
 from app.db.universal_models import AiAnalystJob
 from app.incidents.models import Alert
+from app.time_utils import to_naive_utc
 
 #: A card's requester (talon-analyst ``talon.actions.INVESTIGATION_REQUESTER``): no CoPilot user id.
 REQUESTER = "talon-investigation"
@@ -122,7 +128,7 @@ CARD_TTL = timedelta(hours=24)
 GRACE = timedelta(minutes=2)
 #: A ``reading`` row untouched this long belongs to a reader that is gone.
 STALE_READ = timedelta(minutes=15)
-#: Only a job that ended this recently names the current investigation model.
+#: Only cards talon-analyst proposed this recently name the current investigation model.
 MODEL_FRESH = talon_triggers.WINDOW
 #: Reads per catch-up tick, of each kind, and the tick's own deadline.
 BATCH = 50
@@ -277,6 +283,27 @@ async def _ended_job(session: AsyncSession, job_id: str) -> Optional[EndedJob]:
     return EndedJob(job.id, job.alert_id, job.customer_code, job.created_at, job.completed_at)
 
 
+def _expired(job: EndedJob, now: datetime) -> bool:
+    """Whether the job's cards would all have expired: ``CARD_TTL`` after the job was created (a card
+    is proposed during the run, so never before it), by CoPilot's clock. Never ``completed_at``, which
+    a PATCH sets again."""
+    return now >= job.created_at + CARD_TTL
+
+
+def fresh_model(cards: List[TalonActionBody], now: datetime) -> Optional[str]:
+    """The investigation model newly mirrored ``cards`` name, when they name exactly one and
+    talon-analyst proposed every card naming it within ``MODEL_FRESH`` (its ``created_at``); else None.
+    Never the job's ``completed_at``, which any PATCH to an ended status sets again."""
+    named = [card for card in cards if card.model is not None]
+    if len({card.model for card in named}) != 1:
+        return None
+    for card in named:
+        proposed = to_naive_utc(card.created_at)
+        if proposed is None or proposed < now - MODEL_FRESH:
+            return None
+    return named[0].model
+
+
 def backoff(attempts: int) -> timedelta:
     """1 minute after the first failed read, doubling, at most ``LAST_RETRY``."""
     return min(FIRST_RETRY * (2 ** max(0, min(attempts, 16) - 1)), LAST_RETRY)
@@ -329,7 +356,7 @@ async def _abandon(job_id: str, now: datetime, error: str) -> None:
 
 async def _settle(job: EndedJob, outcome: str, cards: int, refused: int, error: Optional[str], now: datetime) -> str:
     """Record the read's outcome on its row (only while this reader holds it): ``done``; or ``failed``
-    with its next attempt, ``abandoned`` once the job's cards would have expired."""
+    with its next attempt, ``abandoned`` when the job's cards would have expired by then."""
     t = TalonJobCardRead
     async with sync.new_session() as session:
         row = await session.get(t, job.id)
@@ -338,9 +365,9 @@ async def _settle(job: EndedJob, outcome: str, cards: int, refused: int, error: 
             values: Dict[str, Any] = {"cards": cards, "refused": refused, "read_at": now, "next_attempt_at": None}
         else:
             attempts = row.attempts if row is not None else 1
-            ended = job.completed_at or (row.created_at if row is not None else now)
-            state = "abandoned" if now >= ended + CARD_TTL else "failed"
-            values = {"next_attempt_at": None if state == "abandoned" else now + backoff(attempts)}
+            due = now + backoff(attempts)
+            state = "abandoned" if _expired(job, due) else "failed"
+            values = {"next_attempt_at": None if state == "abandoned" else due}
         await session.execute(
             update(t)
             .where(t.job_id == job.id, t.state == "reading")
@@ -434,8 +461,8 @@ async def bind(body: TalonActionBody, job: EndedJob) -> Optional[str]:
     return None
 
 
-async def _mirror(item: Any, job: EndedJob) -> Tuple[bool, Optional[str]]:
-    """One listed card: refreshed if mirrored already, else bound and mirrored. (mirrored, its model
+async def _mirror(item: Any, job: EndedJob) -> Tuple[bool, Optional[TalonActionBody]]:
+    """One listed card: refreshed if mirrored already, else bound and mirrored. (mirrored, the card
     when newly mirrored)."""
     try:
         body = sync.parse_item(item)
@@ -452,7 +479,7 @@ async def _mirror(item: Any, job: EndedJob) -> Tuple[bool, Optional[str]]:
         logger.warning(f"Talon job {job.id}: card {body.id} not mirrored: {refused}")
         return False, None
     await sync.store_body(body, bound=True)
-    return True, body.model
+    return True, body
 
 
 async def _read(job: EndedJob, now: datetime) -> Tuple[str, int, int, Optional[str]]:
@@ -468,22 +495,23 @@ async def _read(job: EndedJob, now: datetime) -> Tuple[str, int, int, Optional[s
     if items is None:
         return "failed", 0, 0, "talon-analyst's answer is not this job's cards"
     mirrored, refused = 0, 0
-    models: Set[str] = set()
+    new: List[TalonActionBody] = []
     if len(items) > CARDS_MAX:
         logger.error(f"Talon job {job.id}: {len(items)} cards listed; only the first {CARDS_MAX} are read")
         refused += len(items) - CARDS_MAX
     for item in items[:CARDS_MAX]:
-        ok, model = await _mirror(item, job)
+        ok, card = await _mirror(item, job)
         if ok:
             mirrored += 1
-            if model is not None:
-                models.add(model)
+            if card is not None:
+                new.append(card)
         else:
             refused += 1
-    if len(models) == 1 and job.completed_at is not None and job.completed_at >= now - MODEL_FRESH:
+    model = fresh_model(new, now)
+    if model is not None:
         # The run's investigation model, as a start or dry run records it (D104 g). Level 1 or 2 alike:
         # a failure is logged only, since nothing runs on it here.
-        await gate.observe_model(models.pop(), required=False)
+        await gate.observe_model(model, required=False)
     return "done", mirrored, refused, None
 
 
@@ -501,6 +529,12 @@ async def read_job(job_id: str, *, retry: bool = False, now: Optional[datetime] 
     if job is None:
         if retry:
             await _abandon(job_id, now, "the job is gone, or not ended")
+        return "skipped"
+    if _expired(job, now):
+        # However recently it was marked ended: its cards have expired, so nothing is asked.
+        if retry:
+            await _abandon(job_id, now, "the job's cards have expired")
+            return "abandoned"
         return "skipped"
     if not await _claim(job, now, retry=retry):
         return "skipped"
@@ -596,6 +630,7 @@ __all__ = [
     "bound_plan",
     "check_before_claim",
     "definition_refusal",
+    "fresh_model",
     "policy_refusal",
     "read_job",
     "read_later",
