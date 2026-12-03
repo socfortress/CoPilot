@@ -13,7 +13,7 @@
 			<span class="text-tertiary grow text-xs">
 				{{
 					scope === "pending"
-						? "Talon's proposals you may decide now, and your own that wait."
+						? "Talon's proposals you may decide now, from chat and from automatic investigations, and your own that wait."
 						: "Every proposal Talon made in your threads."
 				}}
 			</span>
@@ -59,6 +59,15 @@
 					{{ actionLabel(row.action) }}
 				</span>
 				<n-tag
+					v-if="isInvestigationCard(row)"
+					size="small"
+					type="info"
+					:bordered="false"
+					data-testid="talon-approvals-row-origin"
+				>
+					Investigation{{ levelOf(row) !== null ? ` · level ${levelOf(row)}` : "" }}
+				</n-tag>
+				<n-tag
 					v-if="endpointKind(row)"
 					size="small"
 					:type="endpointKind(row)?.kind === 'command' ? 'warning' : 'info'"
@@ -75,6 +84,17 @@
 				<span class="text-secondary font-mono" data-testid="talon-approvals-row-target">
 					<TalonUntrusted :text="targetOf(row)" />
 				</span>
+				<RouterLink
+					v-if="cardAlertOf(row) !== null"
+					:to="{ name: 'IncidentManagement-Alert', params: { id: String(cardAlertOf(row)) } }"
+					class="text-primary text-xs underline"
+					data-testid="talon-approvals-row-alert"
+					@click.stop
+					@keydown.enter.stop
+					@keydown.space.stop
+				>
+					alert #{{ cardAlertOf(row) }}
+				</RouterLink>
 				<n-tag size="small" :bordered="false" data-testid="talon-approvals-row-customer">
 					<TalonUntrusted :text="row.customer_code" />
 				</n-tag>
@@ -126,7 +146,8 @@
 // polled list (`useTalonApprovals`): what the user may decide now and their own that wait. "Mine"
 // is every proposal of theirs, read when shown. A row opens its approval card, which reads the
 // record from talon-analyst again and decides it. A collection or a command (EA-4) shows its kind,
-// with the artifact or the shell. Every value is text.
+// with the artifact or the shell. An automatic investigation's card (talon-analyst AP-5) is listed
+// with "Pending" too, tagged with its level and linked to its alert. Every value is text.
 import type { TalonAction, TalonActionScope } from "@/types/talonActions"
 import axios from "axios"
 import { NAlert, NButton, NModal, NSpin, NTag } from "naive-ui"
@@ -136,7 +157,14 @@ import { refusalDetail } from "@/api/endpoints/talonV2"
 import { TALON_V2_FAILED } from "@/api/talonV2Parser"
 import SegmentedToggle from "@/components/common/SegmentedToggle.vue"
 import { refreshApprovals, useTalonApprovals } from "@/composables/useTalonApprovals"
-import { actionLabel, endpointKind, hasHiddenChars, isHostAction, stateLabel } from "./approvals"
+import {
+	actionLabel,
+	endpointKind,
+	hasHiddenChars,
+	isHostAction,
+	isInvestigationCard,
+	stateLabel
+} from "./approvals"
 import TalonApprovalCard from "./TalonApprovalCard.vue"
 import TalonUntrusted from "./TalonUntrusted"
 
@@ -158,6 +186,20 @@ function targetOf(row: TalonAction): string {
 	const target = row.target ?? {}
 	if (isHostAction(row)) return typeof target.hostname === "string" ? target.hostname : "a host"
 	return typeof target.alert_id === "number" ? `alert #${target.alert_id}` : "an alert"
+}
+
+function integer(value: unknown): number | null {
+	return typeof value === "number" && Number.isSafeInteger(value) ? value : null
+}
+
+/** An investigation's card's alert (CoPilot's binding checked it), else null. */
+function cardAlertOf(row: TalonAction): number | null {
+	return isInvestigationCard(row) ? integer(row.alert_id) : null
+}
+
+/** An investigation's card's automation level, else null. */
+function levelOf(row: TalonAction): number | null {
+	return isInvestigationCard(row) ? integer(row.level) : null
 }
 
 /** The row's values hold invisible or direction-changing characters (its card says which). */

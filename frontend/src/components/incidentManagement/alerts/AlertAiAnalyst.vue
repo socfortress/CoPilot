@@ -49,14 +49,17 @@
 					>
 						<TalonJobCostRun :key="report.job_id" :job-id="report.job_id" class="pt-2" />
 					</n-tab-pane>
-					<!-- What automation ran, or would have, on this alert, and people's decisions on it (talon-analyst AP-2b, D104), only with "Talon v2" on. -->
+					<!-- What automation proposed, ran, or would have run on this alert, and people's decisions on it (talon-analyst AP-5 and AP-2b, D106, D104), only with "Talon v2" on. -->
 					<n-tab-pane
 						v-if="talonV2Available && job?.customer_code"
 						name="automation"
 						tab="Automated actions"
 						display-directive="show:lazy"
 					>
-						<TalonAutomationStarts :customer-code="job.customer_code" :alert-id class="pt-2" />
+						<div class="flex flex-col gap-6 pt-2">
+							<TalonInvestigationCards :alert-id />
+							<TalonAutomationStarts :customer-code="job.customer_code" :alert-id />
+						</div>
 					</n-tab-pane>
 				</n-tabs>
 			</div>
@@ -103,6 +106,9 @@ const reports = computed(() => {
 const TalonJobCostRun = defineAsyncComponent(() => import("@/components/aiAnalyst/usage/TalonJobCostRun.vue"))
 const TalonAutomationStarts = defineAsyncComponent(
 	() => import("@/components/customers/talonAutomation/TalonAutomationStarts.vue")
+)
+const TalonInvestigationCards = defineAsyncComponent(
+	() => import("@/components/talonChat/v2/TalonInvestigationCards.vue")
 )
 const { available: talonV2Available } = useTalonV2AvailabilityWhen(() => reports.value.length > 0)
 

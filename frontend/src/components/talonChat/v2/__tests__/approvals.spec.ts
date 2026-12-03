@@ -5,6 +5,8 @@
  * hosts in punycode); CoPilot's times and the expiry by its own clock; a thread's open calls.
  * Endpoint actions (EA-4): labels, host targets, risk labels, the shape, a command's counts, first
  * line and runs (tabs, trailing spaces, unseen characters), a collection's parameters.
+ * An investigation's cards (AP-5): what makes one, its banners in an investigation's words, the
+ * downgrade's rule, and what a decision on it counts for.
  */
 import type { TalonActionProvenance } from "@/types/talonActions"
 import type { TalonV2ChatMessage } from "@/types/talonV2"
@@ -12,11 +14,19 @@ import { describe, expect, it } from "vitest"
 import {
 	actionLabel,
 	blocksThread,
+	CARD_PROVENANCE_INJECTION,
+	CARD_PROVENANCE_UNTRUSTED,
+	CARD_PROVENANCE_WEB,
+	cardEvidenceNote,
 	collectionParameters,
 	commandCounts,
 	commandSegments,
 	commandShape,
 	countsText,
+	DOWNGRADE_FLAGGED,
+	DOWNGRADE_OTHER,
+	DOWNGRADE_POLICY,
+	downgradeWarning,
 	endpointKind,
 	escapeOf,
 	expiryDeadline,
@@ -24,6 +34,7 @@ import {
 	hasHiddenChars,
 	hasUnseenChars,
 	isHostAction,
+	isInvestigationCard,
 	isWithdrawable,
 	linkSegments,
 	lookalikes,
@@ -40,10 +51,11 @@ import {
 	shellOs,
 	stateLabel,
 	timeLeft,
+	unscannedText,
 	whitespaceCounts,
 	wrapSegments
 } from "../approvals"
-import { collectAction, commandAction, naiveUtc, talonAction } from "./fixtures"
+import { collectAction, commandAction, investigationCard, naiveUtc, talonAction } from "./fixtures"
 
 const RLO = "\u202E"
 
@@ -482,5 +494,75 @@ describe("talon approval helpers", () => {
 			"ap-c2"
 		])
 		expect(openApprovals([card("a", "c1")])[0].hint).toBe("pending")
+	})
+})
+
+describe("talon approval helpers: an investigation's cards (AP-5)", () => {
+	it("a card is a record CoPilot bound to a job; never withdrawn, whoever asks", () => {
+		expect(isInvestigationCard(investigationCard())).toBe(true)
+		expect(isInvestigationCard(collectAction())).toBe(false)
+		expect(isInvestigationCard(talonAction({ job_id: null }))).toBe(false)
+		expect(isInvestigationCard(talonAction({ job_id: "" }))).toBe(false)
+		// The provenance's `source` never makes one: CoPilot's `job_id` does.
+		expect(isInvestigationCard(collectAction({ provenance: { source: "investigation" } }))).toBe(false)
+		expect(isWithdrawable(investigationCard({ is_requester: true }))).toBe(false)
+		expect(isWithdrawable(collectAction())).toBe(true)
+	})
+
+	it("an investigation's flags in its own words: the defender's flag over the untrusted one", () => {
+		const flags = (p: TalonActionProvenance) =>
+			provenanceWarnings(p, "investigation").map(w => [w.flag, w.severity, w.text])
+		expect(flags({ injection_detected: true, untrusted_seen: true })).toEqual([
+			["injection_detected", "error", CARD_PROVENANCE_INJECTION]
+		])
+		expect(flags({ untrusted_seen: true })).toEqual([["untrusted_seen", "warning", CARD_PROVENANCE_UNTRUSTED]])
+		expect(flags({ unscanned_chars: 1 })).toEqual([["unscanned", "warning", unscannedText(1)]])
+		expect(flags({ web_used: true })).toEqual([["web_used", "warning", CARD_PROVENANCE_WEB]])
+		// Only a positive whole number of characters, only `true` flags.
+		expect(flags({ unscanned_chars: 0, injection_detected: "yes" as unknown as boolean })).toEqual([])
+		expect(flags({ unscanned_chars: "12" as unknown as number })).toEqual([])
+		expect(flags({ unscanned_chars: 1.5 })).toEqual([])
+		expect(unscannedText(1)).toBe("1 character this investigation read wasn't scanned for injection.")
+		expect(unscannedText(1204)).toBe("1,204 characters this investigation read weren't scanned for injection.")
+		// A chat proposal's words are unchanged.
+		expect(provenanceWarnings({ injection_detected: true, untrusted_seen: true }).map(w => w.flag)).toEqual([
+			"injection_detected",
+			"untrusted_seen"
+		])
+	})
+
+	it("the downgrade names its rule; nothing when the collection wasn't lowered", () => {
+		expect(downgradeWarning({ downgraded_from: "auto", downgrade: "flagged" })).toEqual({
+			rule: "flagged",
+			known: true,
+			text: DOWNGRADE_FLAGGED
+		})
+		expect(downgradeWarning({ downgraded_from: "auto", downgrade: "policy" })).toEqual({
+			rule: "policy",
+			known: true,
+			text: DOWNGRADE_POLICY
+		})
+		expect(downgradeWarning({ downgraded_from: "auto", downgrade: null })).toEqual({
+			rule: null,
+			known: false,
+			text: DOWNGRADE_OTHER
+		})
+		expect(downgradeWarning({ downgrade: "something" })).toEqual({
+			rule: "something",
+			known: false,
+			text: DOWNGRADE_OTHER
+		})
+		expect(downgradeWarning({ downgraded_from: null, downgrade: null })).toBeNull()
+		expect(downgradeWarning({ downgrade: "" })).toBeNull()
+		expect(downgradeWarning(null)).toBeNull()
+	})
+
+	it("a decision is evidence for a gated level; level 1 has no gate; no note for an unknown level", () => {
+		expect(cardEvidenceNote(2)).toContain("evidence for level 2's automation")
+		expect(cardEvidenceNote(4)).toContain("evidence for level 4's automation")
+		expect(cardEvidenceNote(1)).toBe("Level 1 has no agreement gate: your decision is recorded and counts for nothing else.")
+		expect(cardEvidenceNote(5)).toBeNull()
+		expect(cardEvidenceNote(null)).toBeNull()
+		expect(cardEvidenceNote(undefined)).toBeNull()
 	})
 })
