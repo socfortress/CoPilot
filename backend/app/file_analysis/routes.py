@@ -31,6 +31,9 @@ from app.auth.utils import AuthHandler
 from app.connectors.talon.services.talon_service_account import (
     refuse_talon_service_account_dependency,
 )
+from app.connectors.talon.services.talon_service_account import (
+    refuse_talon_service_account_files_dependency,
+)
 from app.connectors.velociraptor.utils.validation import validate_client_id
 from app.connectors.velociraptor.utils.validation import validate_org_id
 from app.db.db_session import get_db
@@ -63,6 +66,8 @@ file_analysis_router = APIRouter()
 _ANALYST = Security(AuthHandler().require_any_scope("admin", "analyst"))
 # Starts a Velociraptor collection: never the Talon service account (talon-analyst EA-4b).
 _NOT_TALON_SERVICE = Depends(refuse_talon_service_account_dependency)
+# Every other route: the Talon service account never uses file analysis (talon-analyst AP-6f).
+_NOT_TALON_SERVICE_FILES = Depends(refuse_talon_service_account_files_dependency)
 _MAX_UPLOAD_MB = 100
 
 
@@ -134,7 +139,11 @@ async def resolve_endpoint(
 _CUSTOMER_QUERY_ACCESS = Depends(verify_customer_code_access)
 
 
-@file_analysis_router.get("/velociraptor/agents", response_model=AgentsResponse, dependencies=[_ANALYST, _CUSTOMER_QUERY_ACCESS])
+@file_analysis_router.get(
+    "/velociraptor/agents",
+    response_model=AgentsResponse,
+    dependencies=[_ANALYST, _NOT_TALON_SERVICE_FILES, _CUSTOMER_QUERY_ACCESS],
+)
 async def velociraptor_agents(customer_code: str, session: AsyncSession = Depends(get_db)) -> AgentsResponse:
     """List a customer's Velociraptor-enrolled endpoints for the submit dropdown.
 
@@ -253,7 +262,7 @@ async def submit(
     return SubmitResponse(job_id=job_id, message="analysis queued")
 
 
-@file_analysis_router.post("/upload", response_model=SubmitResponse, dependencies=[_ANALYST])
+@file_analysis_router.post("/upload", response_model=SubmitResponse, dependencies=[_ANALYST, _NOT_TALON_SERVICE_FILES])
 async def upload(
     background: BackgroundTasks,
     file: UploadFile = File(...),
@@ -297,7 +306,7 @@ async def upload(
     return SubmitResponse(job_id=job_id, message="analysis queued")
 
 
-@file_analysis_router.get("/job/{job_id}", response_model=JobResponse, dependencies=[_ANALYST, _JOB_ACCESS])
+@file_analysis_router.get("/job/{job_id}", response_model=JobResponse, dependencies=[_ANALYST, _NOT_TALON_SERVICE_FILES, _JOB_ACCESS])
 async def get_job(job_id: str) -> JobResponse:
     job = await state_store.load_job(job_id)
     if not job:
@@ -305,7 +314,7 @@ async def get_job(job_id: str) -> JobResponse:
     return JobResponse(job=AnalysisJob(**job))
 
 
-@file_analysis_router.get("/result/{job_id}", response_model=ResultResponse, dependencies=[_ANALYST, _JOB_ACCESS])
+@file_analysis_router.get("/result/{job_id}", response_model=ResultResponse, dependencies=[_ANALYST, _NOT_TALON_SERVICE_FILES, _JOB_ACCESS])
 async def get_result(job_id: str) -> ResultResponse:
     job = await state_store.load_job(job_id)
     if not job:
@@ -316,7 +325,7 @@ async def get_result(job_id: str) -> ResultResponse:
     return ResultResponse(result=AnalysisResult(**result))
 
 
-@file_analysis_router.get("/result/{job_id}/cape-report", dependencies=[_ANALYST, _JOB_ACCESS])
+@file_analysis_router.get("/result/{job_id}/cape-report", dependencies=[_ANALYST, _NOT_TALON_SERVICE_FILES, _JOB_ACCESS])
 async def cape_report(job_id: str) -> StreamingResponse:
     """The COMPLETE raw CAPE report for this analysis (every API call, all behaviour)
     — fetched on demand so analysts can inspect literally everything without bloating
@@ -356,7 +365,7 @@ async def cape_report(job_id: str) -> StreamingResponse:
     )
 
 
-@file_analysis_router.get("/result/{job_id}/report.pdf", dependencies=[_ANALYST, _JOB_ACCESS])
+@file_analysis_router.get("/result/{job_id}/report.pdf", dependencies=[_ANALYST, _NOT_TALON_SERVICE_FILES, _JOB_ACCESS])
 async def report_pdf(job_id: str):
     """A shareable PDF analyst report — file identity, verdict, static findings,
     reputation, and detonation behaviour (with sandbox screenshots embedded).
@@ -393,7 +402,11 @@ async def report_pdf(job_id: str):
         raise HTTPException(status_code=500, detail=f"could not generate the PDF report: {exc}")
 
 
-@file_analysis_router.delete("/analysis/{job_id}", response_model=DeleteResponse, dependencies=[_ANALYST, _JOB_ACCESS])
+@file_analysis_router.delete(
+    "/analysis/{job_id}",
+    response_model=DeleteResponse,
+    dependencies=[_ANALYST, _NOT_TALON_SERVICE_FILES, _JOB_ACCESS],
+)
 async def delete_analysis(job_id: str) -> DeleteResponse:
     """Delete a stored analysis (result, summary, previews, job) so the history
     table can drop old files. Scoped to this job's own (customer, sha) — the CAPE
@@ -406,7 +419,7 @@ async def delete_analysis(job_id: str) -> DeleteResponse:
     return DeleteResponse(removed=removed, message="analysis deleted")
 
 
-@file_analysis_router.get("/result/{job_id}/preview/{name}", dependencies=[_ANALYST, _JOB_ACCESS])
+@file_analysis_router.get("/result/{job_id}/preview/{name}", dependencies=[_ANALYST, _NOT_TALON_SERVICE_FILES, _JOB_ACCESS])
 async def get_preview(job_id: str, name: str) -> StreamingResponse:
     job = await state_store.load_job(job_id)
     if not job:
@@ -421,7 +434,11 @@ async def get_preview(job_id: str, name: str) -> StreamingResponse:
     return StreamingResponse(io.BytesIO(data), media_type="image/png")
 
 
-@file_analysis_router.get("/history", response_model=HistoryResponse, dependencies=[_ANALYST, _CUSTOMER_QUERY_ACCESS])
+@file_analysis_router.get(
+    "/history",
+    response_model=HistoryResponse,
+    dependencies=[_ANALYST, _NOT_TALON_SERVICE_FILES, _CUSTOMER_QUERY_ACCESS],
+)
 async def history(customer_code: str, limit: int = 50) -> HistoryResponse:
     """Recent analyses for a customer (newest first) — powers the history table."""
     if not customer_code:
@@ -433,7 +450,7 @@ async def history(customer_code: str, limit: int = 50) -> HistoryResponse:
 @file_analysis_router.get(
     "/search/{sha256}",
     response_model=SearchResponse,
-    dependencies=[_ANALYST, Depends(verify_optional_customer_code_access)],
+    dependencies=[_ANALYST, _NOT_TALON_SERVICE_FILES, Depends(verify_optional_customer_code_access)],
 )
 async def search(sha256: str, customer_code: str | None = None) -> SearchResponse:
     # Cache is tenant-scoped, so a lookup needs the customer_code; without it we

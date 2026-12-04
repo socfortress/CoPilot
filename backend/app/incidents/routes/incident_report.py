@@ -19,6 +19,9 @@ from sqlalchemy.orm import selectinload
 from sqlmodel import select
 
 from app.auth.routes.auth import AuthHandler
+from app.connectors.talon.services.talon_service_account import (
+    refuse_talon_service_account_files_dependency,
+)
 from app.customers.routes.customers import get_customer
 from app.db.db_session import get_db
 from app.incidents.models import Alert
@@ -230,7 +233,11 @@ async def get_cases_export_customer_route(
 @incidents_report_router.post(
     "/generate-report-docx",
     description="Generate a docx report for a case.",
-    dependencies=[Security(AuthHandler().require_any_scope("admin", "analyst"))],
+    dependencies=[
+        Security(AuthHandler().require_any_scope("admin", "analyst")),
+        # Reads the stored report template: never the Talon service account.
+        Depends(refuse_talon_service_account_files_dependency),
+    ],
 )
 async def get_cases_export_docx_route(
     request: CaseDownloadDocxRequest,
@@ -258,7 +265,11 @@ async def get_cases_export_docx_route(
 @incidents_report_router.post(
     "/generate-report-pdf",
     description="Generate a PDF report for a case.",
-    dependencies=[Security(AuthHandler().require_any_scope("admin", "analyst"))],
+    dependencies=[
+        Security(AuthHandler().require_any_scope("admin", "analyst")),
+        # Reads the stored report template: never the Talon service account.
+        Depends(refuse_talon_service_account_files_dependency),
+    ],
 )
 async def get_cases_export_pdf_route(
     request: CaseDownloadDocxRequest,

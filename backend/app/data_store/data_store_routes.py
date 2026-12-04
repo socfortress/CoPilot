@@ -16,6 +16,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.auth.utils import AuthHandler
+from app.connectors.talon.services.talon_service_account import (
+    refuse_talon_service_account_files_dependency,
+)
 from app.data_store.data_store_operations import delete_agent_artifact_file
 from app.data_store.data_store_operations import download_agent_artifact_file
 from app.data_store.data_store_operations import upload_file_to_datastore
@@ -40,7 +43,10 @@ agent_data_store_router = APIRouter()
     # cross-tenant (GHSA-6j26-wcv6-gp3f). The customer portal uploads case files
     # via /incidents/db_operations/case/data-store/upload, not this route, so
     # removing customer_user here does not affect the portal.
-    dependencies=[Depends(AuthHandler().require_any_scope("admin", "analyst"))],
+    dependencies=[
+        Depends(AuthHandler().require_any_scope("admin", "analyst")),
+        Depends(refuse_talon_service_account_files_dependency),
+    ],
 )
 async def upload_file(
     file: UploadFile = File(...),
@@ -99,6 +105,7 @@ async def upload_file(
     description="List all artifact files for an agent",
     dependencies=[
         Depends(AuthHandler().require_any_scope("admin", "analyst")),
+        Depends(refuse_talon_service_account_files_dependency),
         Depends(verify_agent_id_access),
     ],
 )
@@ -168,6 +175,7 @@ async def list_agent_artifacts(
     description="Get details of a specific artifact file",
     dependencies=[
         Depends(AuthHandler().require_any_scope("admin", "analyst")),
+        Depends(refuse_talon_service_account_files_dependency),
         Depends(verify_agent_id_access),
     ],
 )
@@ -231,6 +239,7 @@ async def get_agent_artifact_details(
     description="Download an artifact file",
     dependencies=[
         Depends(AuthHandler().require_any_scope("admin", "analyst")),
+        Depends(refuse_talon_service_account_files_dependency),
         Depends(verify_agent_id_access),
     ],
 )
@@ -281,6 +290,7 @@ async def download_agent_artifact(
     description="Delete an artifact file",
     dependencies=[
         Depends(AuthHandler().require_any_scope("admin")),
+        Depends(refuse_talon_service_account_files_dependency),
         Depends(verify_agent_id_access),
     ],
 )
