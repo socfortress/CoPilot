@@ -5,7 +5,10 @@ export interface Agent {
 	os: string
 	hostname: string
 	label: string
+	/** Always criticality === "Critical": kept for talon-analyst and older clients (#1410). */
 	critical_asset: boolean
+	/** Null until someone assesses the asset (Not set), never read as Low (#1410). */
+	criticality?: AssetCriticality | null
 	wazuh_last_seen: string
 	velociraptor_id: string
 	velociraptor_last_seen: string
@@ -141,4 +144,113 @@ export interface BulkDeleteAgentsResponse {
 	successful_deletions: number
 	failed_deletions: number
 	results: BulkDeleteAgentResult[]
+}
+
+/** An agent's criticality, least to most critical (#1410). Null is Not set: nobody has assessed it. */
+export type AssetCriticality = "Low" | "Medium" | "High" | "Critical"
+
+/** A tag on an agent: a plain label (`value` is "") or a key and a value. */
+export interface AssetTag {
+	key: string
+	value: string
+}
+
+export interface AssetTagOut extends AssetTag {
+	id: number
+	created_at: string | null
+	created_by: string | null
+}
+
+/** A Customer Knowledge `asset_role` fact recorded for the agent's host (read-only beside the context). */
+export interface AssetKnowledgeRole {
+	id: number
+	/** Customer Knowledge's value, e.g. `domain_controller`. */
+	role: string
+	crown_jewel: boolean
+	owner: string | null
+	note: string | null
+}
+
+/** What the SOC records about one agent (`GET /agents/{agent_id}/asset-context`). */
+export interface AssetContext {
+	agent_id: string
+	hostname: string
+	customer_code: string | null
+	criticality: AssetCriticality | null
+	critical_asset: boolean
+	role: string | null
+	services: string[]
+	owner: string | null
+	business_unit: string | null
+	notes: string | null
+	tags: AssetTagOut[]
+	/** 0 while nothing has been recorded; an edit sends the version it was made from. */
+	version: number
+	updated_at: string | null
+	updated_by: string | null
+	knowledge_roles: AssetKnowledgeRole[]
+}
+
+/** Replaces the role, services, owner, business unit and notes (a field left empty is cleared). */
+export interface AssetContextPayload {
+	role: string | null
+	services: string[]
+	owner: string | null
+	business_unit: string | null
+	notes: string | null
+	expected_version: number
+}
+
+/** An agent's context as the agent list shows it: no notes. */
+export interface AssetContextSummary {
+	agent_id: string
+	hostname: string
+	customer_code: string | null
+	criticality: AssetCriticality | null
+	role: string | null
+	services: string[]
+	owner: string | null
+	business_unit: string | null
+	tags: AssetTag[]
+}
+
+export interface AssetTagOption {
+	key: string
+	/** The values in use with this key; a plain label has none. */
+	values: string[]
+}
+
+/** What is in use across the agents the caller can see, for pickers and filters. */
+export interface AssetContextOptions {
+	roles: string[]
+	services: string[]
+	owners: string[]
+	business_units: string[]
+	tags: AssetTagOption[]
+}
+
+export interface CriticalityResult {
+	agent_id: string
+	criticality: AssetCriticality | null
+	critical_asset: boolean
+}
+
+/** How an alert's asset was matched to an agent, among the alert's own customer's agents only. */
+export type AssetMatch = "agent_id" | "hostname" | "velociraptor_id" | "none" | "ambiguous"
+
+/** One of an alert's assets with its agent's context (`GET …/alert/{id}/asset-context`). */
+export interface AlertAssetContext {
+	asset_id: number
+	asset_name: string
+	match: AssetMatch
+	agent_id: string | null
+	hostname: string | null
+	criticality: AssetCriticality | null
+	role: string | null
+	services: string[]
+	owner: string | null
+	business_unit: string | null
+	notes: string | null
+	tags: AssetTag[]
+	knowledge_roles: AssetKnowledgeRole[]
 }

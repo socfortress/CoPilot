@@ -1,6 +1,7 @@
 """One page of the Customer Portal agents list (``GET /customer_portal/agents``)."""
 
 from typing import List
+from typing import Optional
 
 from pydantic import BaseModel
 from pydantic import Field
@@ -23,5 +24,23 @@ class PortalAgentsResponse(BaseModel):
     stats: PortalAgentStats = Field(default_factory=PortalAgentStats)
     statuses: List[str] = Field(default_factory=list, description="Distinct Wazuh statuses in scope, for the status filter")
     os_list: List[str] = Field(default_factory=list, description="Distinct operating systems in scope, for the OS filter")
+    success: bool
+    message: str
+
+
+class PortalAssetContext(BaseModel):
+    """An agent's asset context as the portal shows it (#1410), read-only: deliberately narrower than
+    the SOC's ``AssetContextOut``. Tags and notes are the SOC's, and never come here."""
+
+    agent_id: str
+    criticality: Optional[str] = Field(None, description="Low, Medium, High or Critical; null for Not set")
+    role: Optional[str] = None
+    services: List[str] = Field(default_factory=list)
+    owner: Optional[str] = None
+    business_unit: Optional[str] = None
+
+
+class PortalAssetContextResponse(BaseModel):
+    asset_context: PortalAssetContext
     success: bool
     message: str

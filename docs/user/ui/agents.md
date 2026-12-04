@@ -63,6 +63,30 @@ On the dedicated agent page you can typically access:
 - **File Collection** (collect a file)
 - **Data Store** (endpoint data store)
 
+### Record what an asset is (asset context)
+
+Every agent carries an **asset context**: what the SOC knows about the machine that an alert can't say.
+
+| Field | What it holds |
+|---|---|
+| **Criticality** | `Critical`, `High`, `Medium`, `Low`, or **Not set** (nobody has assessed it yet). Not set is never read as Low. |
+| **Role** | What the asset is, in one line: `Domain controller`, `Jump host`, `Payroll database`. Customer Knowledge's asset roles are offered as suggestions; any other role can be typed. |
+| **Hosted services** | The services and applications it runs (up to 32): `AD DS`, `IIS`, `SQL Server`. |
+| **Owner**, **Business unit** | Who answers for it, and which part of the business it serves. |
+| **Tags** | Labels (`PCI`) or key=value pairs (`env=prod`, `tier=1`), up to 50, added and removed one at a time. |
+| **Notes** | Anything an analyst should know (up to 4,000 characters), for the SOC only. |
+
+**Where you set it:** the agent's page. The criticality is the picker in the page's header (and on each card of the agent lists); the rest is the **Asset context** card at the top of the Overview tab (**Add context** / **Edit**, **Clear**). Admins, analysts and responders edit it. Clearing removes everything but the criticality.
+
+**Where you see it:**
+- **Agents list**: each card shows its criticality, role and tags. Filter by criticality (Not set included), role and tags, and sort with the most critical first. The Critical Assets list beside it holds the agents set to Critical.
+- **Alert view**: the alert's Overview lists its assets with their agent's criticality, role, tags, owner and notes, and links the agent. An asset is matched to an agent of the alert's own customer only; when no agent, or several, answer to its name, it says so instead.
+- **Customer Portal**: the customer's users see the criticality, role, services, owner and business unit of their agents, and set the criticality (unless they are read-only). Tags and notes stay with the SOC.
+
+If the customer's **Knowledge** section records a role for the host (an *asset role* fact), the card shows it beside the agent's own role, read-only, with a link to it. The two are recorded separately: the agent's role describes this machine, Customer Knowledge's is one of the customer's facts, edited in its Knowledge section.
+
+> **Upgrading:** agents marked critical before this release start as **Critical**; every other agent starts as **Not set**, and new agents arrive Not set. The older on/off `critical_asset` flag is still returned, true exactly when the criticality is Critical.
+
 ### Other pages in this section
 
 - View agents: [Agents](/user/ui/agents)

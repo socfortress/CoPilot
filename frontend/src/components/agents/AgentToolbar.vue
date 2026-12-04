@@ -40,6 +40,53 @@
 						size="small"
 					/>
 				</n-form-item>
+				<div class="grid grid-cols-2 gap-x-3 gap-y-2">
+					<n-form-item label="Criticality" :show-feedback="false" class="mb-0!">
+						<n-select
+							v-model:value="criticality"
+							:options="CRITICALITY_FILTER_OPTIONS"
+							:render-label="renderCriticalityLabel"
+							placeholder="Any"
+							multiple
+							clearable
+							max-tag-count="responsive"
+							size="small"
+							data-testid="agents-filter-criticality"
+						/>
+					</n-form-item>
+					<n-form-item label="Sort by" :show-feedback="false" class="mb-0!">
+						<n-select
+							v-model:value="sortBy"
+							:options="SORT_OPTIONS"
+							size="small"
+							data-testid="agents-sort"
+						/>
+					</n-form-item>
+					<n-form-item label="Role" :show-feedback="false" class="mb-0!">
+						<n-select
+							v-model:value="role"
+							:options="roleOptions"
+							placeholder="Any"
+							filterable
+							clearable
+							size="small"
+							data-testid="agents-filter-role"
+						/>
+					</n-form-item>
+					<n-form-item label="Tags" :show-feedback="false" class="mb-0!">
+						<n-select
+							v-model:value="tags"
+							:options="tagOptions"
+							placeholder="Any"
+							multiple
+							filterable
+							clearable
+							max-tag-count="responsive"
+							size="small"
+							data-testid="agents-filter-tags"
+						/>
+					</n-form-item>
+				</div>
 			</div>
 
 			<!-- Selection Mode & Bulk Delete Section -->
@@ -115,8 +162,10 @@
 </template>
 
 <script setup lang="ts">
+import type { SelectOption } from "naive-ui"
 import type { DropdownMixedOption } from "naive-ui/es/dropdown/src/interface"
-import type { Agent } from "@/types/agents"
+import type { AgentsSort, CriticalityFilterValue } from "./assetContext/criticality"
+import type { Agent, AssetContextOptions } from "@/types/agents"
 import type { ApiError } from "@/types/common"
 import type { Customer } from "@/types/customers"
 import { useWindowSize } from "@vueuse/core"
@@ -127,6 +176,9 @@ import Api from "@/api"
 import Icon from "@/components/common/Icon.vue"
 import { useGlobalCustomerFilter } from "@/composables/useGlobalCustomerFilter"
 import { getApiErrorMessage } from "@/utils"
+import { tagFilterOptions } from "./assetContext/assetContext"
+import { CRITICALITY_FILTER_OPTIONS, NOT_SET } from "./assetContext/criticality"
+import CriticalityTag from "./assetContext/CriticalityTag.vue"
 
 const props = defineProps<{
 	modelValue: string
@@ -138,6 +190,8 @@ const props = defineProps<{
 	agentsOnline?: Agent[]
 	selectedCount?: number
 	hideSelectionSwitch?: boolean
+	/** Roles and tags in use, for the asset context filters (#1410). */
+	assetOptions?: AssetContextOptions | null
 }>()
 
 const emit = defineEmits<{
@@ -158,7 +212,8 @@ const {
 	agentsOnline,
 	enableSyncVulnerabilitiesDropdown,
 	selectedCount,
-	hideSelectionSwitch
+	hideSelectionSwitch,
+	assetOptions
 } = toRefs(props)
 
 const SearchIcon = "carbon:search"
@@ -167,6 +222,22 @@ const message = useMessage()
 const { applyGlobalCustomerPrefill, onGlobalCustomerFilterChange } = useGlobalCustomerFilter()
 
 const customerCodes = defineModel<string[]>("customerCodes", { default: () => [] })
+const criticality = defineModel<CriticalityFilterValue[]>("criticality", { default: () => [] })
+const role = defineModel<string | null>("role", { default: null })
+const tags = defineModel<string[]>("tags", { default: () => [] })
+const sortBy = defineModel<AgentsSort>("sortBy", { default: "agent_id" })
+
+const SORT_OPTIONS: { label: string; value: AgentsSort }[] = [
+	{ label: "Agent ID", value: "agent_id" },
+	{ label: "Criticality", value: "criticality" }
+]
+
+const roleOptions = computed(() => (assetOptions.value?.roles ?? []).map(value => ({ label: value, value })))
+const tagOptions = computed(() => tagFilterOptions(assetOptions.value?.tags ?? []))
+
+function renderCriticalityLabel(option: SelectOption) {
+	return h(CriticalityTag, { criticality: option.value === NOT_SET ? null : (option.value as Agent["criticality"]) })
+}
 
 const textFilter = computed<string>({
 	get() {

@@ -18,6 +18,8 @@ from sqlalchemy import or_
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.agents.asset_context.utils.criticality import NOT_SET
+from app.agents.asset_context.utils.criticality import normalize_criticality
 from app.auth.models.users import User
 from app.customer_portal.schema.agents import PortalAgentStats
 from app.db.universal_models import Agents
@@ -33,6 +35,8 @@ class AgentFilters:
     status: Optional[str] = None
     os: Optional[str] = None
     critical: bool = False
+    # Levels (Low…Critical) and/or NOT_SET; any of them (#1410). Unknown values are dropped by the route.
+    criticality: Optional[List[str]] = None
 
 
 @dataclass
@@ -63,6 +67,14 @@ def _filter_clauses(filters: AgentFilters) -> list:
         clauses.append(Agents.os == filters.os)
     if filters.critical:
         clauses.append(Agents.critical_asset.is_(True))
+    if filters.criticality:
+        wanted = [str(value).strip() for value in filters.criticality]
+        levels = sorted({level for level in map(normalize_criticality, wanted) if level})
+        options = [Agents.criticality.in_(levels)] if levels else []
+        if any(value.lower() == NOT_SET for value in wanted):
+            options.append(Agents.criticality.is_(None))
+        if options:
+            clauses.append(or_(*options))
     return clauses
 
 
@@ -123,6 +135,8 @@ CSV_HEADERS = [
     "Critical Asset",
     "Agent Version",
     "Customer Code",
+    # Added at the end (#1410), so a spreadsheet that reads the columns by position keeps working.
+    "Criticality",
 ]
 
 
@@ -152,6 +166,7 @@ async def export_portal_agents_csv(
                     "Yes" if agent.critical_asset else "No",
                     agent.wazuh_agent_version,
                     agent.customer_code,
+                    normalize_criticality(agent.criticality) or "Not set",
                 ],
             )
     return buffer.getvalue()

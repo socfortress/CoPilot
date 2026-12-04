@@ -1,23 +1,27 @@
 <template>
-	<EntityDetailsCard :fields>
-		<template #suffix>
-			<CardKV label="wazuh_agent_status">
-				<Chip
-					v-bind="statusTagProps(agent.wazuh_agent_status)"
-					:value="agentStatusLabel(agent.wazuh_agent_status).toUpperCase()"
-				/>
-			</CardKV>
+	<div class="flex flex-col gap-4">
+		<EntityDetailsCard :fields>
+			<template #suffix>
+				<CardKV label="wazuh_agent_status">
+					<Chip
+						v-bind="statusTagProps(agent.wazuh_agent_status)"
+						:value="agentStatusLabel(agent.wazuh_agent_status).toUpperCase()"
+					/>
+				</CardKV>
 
-			<CardKV label="critical_asset">
-				<AgentCriticalSelect
-					:agent-id="agent.agent_id"
-					:customer-code="agent.customer_code"
-					:critical="agent.critical_asset"
-					@success="handleCriticalAssetUpdateSuccess"
-				/>
-			</CardKV>
-		</template>
-	</EntityDetailsCard>
+				<CardKV label="criticality">
+					<AgentCriticalSelect
+						:agent-id="agent.agent_id"
+						:customer-code="agent.customer_code"
+						:criticality="agent.criticality"
+						@success="handleCriticalAssetUpdateSuccess"
+					/>
+				</CardKV>
+			</template>
+		</EntityDetailsCard>
+
+		<AgentAssetContext :agent-id="agent.agent_id" />
+	</div>
 </template>
 
 <script setup lang="ts">
@@ -32,6 +36,7 @@ import EntityDetailsCard from "@/components/common/entity/EntityDetailsCard.vue"
 import { statusTagProps } from "@/utils"
 import AgentCriticalSelect from "../AgentCriticalSelect.vue"
 import { agentStatusLabel } from "../agentStats"
+import AgentAssetContext from "./AgentAssetContext.vue"
 
 const props = defineProps<{
 	agent: Agent
@@ -42,7 +47,9 @@ const emit = defineEmits<{
 }>()
 
 const fields = computed<Field[]>(() =>
-	Object.entries(_omit(props.agent, ["critical_asset", "wazuh_agent_status"])).map(([key, value]) => ({
+	// The status chip and the criticality select have cards of their own, after these
+	// (critical_asset is the select's flag).
+	Object.entries(_omit(props.agent, ["critical_asset", "criticality", "wazuh_agent_status"])).map(([key, value]) => ({
 		label: key,
 		value
 	}))

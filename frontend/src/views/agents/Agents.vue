@@ -5,6 +5,11 @@
 				<AgentToolbar
 					v-model="textFilter"
 					v-model:customer-codes="customerCodesFilter"
+					v-model:criticality="criticalityFilter"
+					v-model:role="roleFilter"
+					v-model:tags="tagsFilter"
+					v-model:sort-by="sortBy"
+					:asset-options
 					:syncing="loadingSync"
 					:agents-length="agents.length"
 					:agents-filtered-length="agentsFiltered.length"
@@ -31,6 +36,7 @@
 									:agent
 									:selectable="selectionMode"
 									:selected="isAgentSelected(agent)"
+									:asset-summary="summaries.get(summaryKey(agent))"
 									show-actions
 									hoverable
 									clickable
@@ -69,7 +75,8 @@
 </template>
 
 <script setup lang="ts">
-import type { Agent } from "@/types/agents"
+import type { AgentsSort, CriticalityFilterValue } from "@/components/agents/assetContext/criticality"
+import type { Agent, AssetContextOptions, AssetContextSummary } from "@/types/agents"
 import type { ApiError } from "@/types/common"
 import axios from "axios"
 import _debounce from "lodash/debounce"
@@ -79,6 +86,8 @@ import { computed, onBeforeUnmount, ref, watch } from "vue"
 import Api from "@/api"
 import AgentCard from "@/components/agents/AgentCard.vue"
 import AgentToolbar from "@/components/agents/AgentToolbar.vue"
+import { summariesByAgent, summaryKey } from "@/components/agents/assetContext/assetContext"
+import { sortAgents } from "@/components/agents/assetContext/criticality"
 import BulkDeleteModal from "@/components/agents/BulkDeleteModal.vue"
 import { useNavigation } from "@/composables/useNavigation"
 import { AgentStatus } from "@/types/agents"
@@ -90,6 +99,13 @@ const loadingAgents = ref(false)
 const loadingSync = ref(false)
 const agents = ref<Agent[]>([])
 const customerCodesFilter = ref<string[]>([])
+// Asset context (#1410): criticality, role and tags filter on the server, the order is the page's.
+const criticalityFilter = ref<CriticalityFilterValue[]>([])
+const roleFilter = ref<string | null>(null)
+const tagsFilter = ref<string[]>([])
+const sortBy = ref<AgentsSort>("agent_id")
+const assetOptions = ref<AssetContextOptions | null>(null)
+const summaries = ref(new Map<string, AssetContextSummary>())
 const textFilter = ref("")
 const page = ref(1)
 const pageSize = ref(20)
@@ -110,21 +126,20 @@ watch(textFilter, val => {
 	update(val)
 })
 
-// Every filter change (text search and Customer select) restarts the list from the first page,
-// otherwise a narrower result set leaves the user on a page that no longer exists.
-watch([textFilterDebounced, customerCodesFilter], () => {
+// Every filter change (text search, Customer select, asset context) and a new order restart the list
+// from the first page, otherwise a narrower result set leaves the user on a page that no longer exists.
+watch([textFilterDebounced, customerCodesFilter, criticalityFilter, roleFilter, tagsFilter, sortBy], () => {
 	page.value = 1
 })
 
 const agentsFiltered = computed(() => {
-	return agents.value
-		.filter(({ hostname, ip_address, agent_id, label }) =>
-			(hostname + ip_address + agent_id + label)
-				.toString()
-				.toLowerCase()
-				.includes(textFilterDebounced.value.toString().toLowerCase())
-		)
-		.sort((a, b) => Number.parseInt(a.agent_id) - Number.parseInt(b.agent_id))
+	const matching = agents.value.filter(({ hostname, ip_address, agent_id, label }) =>
+		(hostname + ip_address + agent_id + label)
+			.toString()
+			.toLowerCase()
+			.includes(textFilterDebounced.value.toString().toLowerCase())
+	)
+	return sortAgents(matching, sortBy.value)
 })
 
 const itemsPaginated = computed(() => {
@@ -135,7 +150,7 @@ const itemsPaginated = computed(() => {
 })
 
 const agentsCritical = computed(() => {
-	return agents.value.filter(({ critical_asset }) => critical_asset)
+	return agents.value.filter(({ criticality }) => criticality === "Critical")
 })
 
 const agentsOnline = computed(() => {
@@ -199,11 +214,17 @@ function getAgents() {
 	loadingAgents.value = true
 
 	abortController = new AbortController()
+	const signal = abortController.signal
 
 	Api.agents
 		.getAgents(
-			customerCodesFilter.value.length ? { customerCodes: customerCodesFilter.value } : {},
-			abortController.signal
+			{
+				customerCodes: customerCodesFilter.value,
+				criticality: criticalityFilter.value,
+				role: roleFilter.value ?? undefined,
+				tags: tagsFilter.value
+			},
+			signal
 		)
 		.then(res => {
 			if (res.data.success) {
@@ -219,6 +240,27 @@ function getAgents() {
 				loadingAgents.value = false
 			}
 		})
+
+	getAssetContext(signal)
+}
+
+/** The cards' roles and tags, and the filters' choices: only extras, so a failure leaves them out. */
+function getAssetContext(signal: AbortSignal) {
+	const codes = customerCodesFilter.value
+
+	Api.agents
+		.getAssetContextSummaries(codes, signal)
+		.then(res => {
+			summaries.value = summariesByAgent(res.data.summaries || [])
+		})
+		.catch(() => {})
+
+	Api.agents
+		.getAssetContextOptions(codes, signal)
+		.then(res => {
+			assetOptions.value = res.data
+		})
+		.catch(() => {})
 }
 
 function syncAgents() {
@@ -271,7 +313,7 @@ function syncVulnerabilities(customerCode: string) {
 		})
 }
 watch(
-	() => customerCodesFilter.value,
+	[customerCodesFilter, criticalityFilter, roleFilter, tagsFilter],
 	() => {
 		getAgents()
 	},

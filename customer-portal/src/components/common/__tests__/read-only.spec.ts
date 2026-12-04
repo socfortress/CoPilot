@@ -83,7 +83,12 @@ describe("read-only portal users", () => {
 		expect(disabled(inProviders(AlertStatusSelect, { alertId: 1, status: "OPEN", customerCode: "ACME" }))).toBe(true)
 		expect(disabled(inProviders(AlertStatusSelect, { alertId: 1, status: "OPEN", customerCode: "GLOBEX" }))).toBe(false)
 		expect(disabled(inProviders(CaseStatusSelect, { caseId: 1, status: "OPEN", customerCode: "ACME" }))).toBe(true)
-		expect(disabled(inProviders(AgentCriticalSelect, { agentId: "001", critical: false, customerCode: "ACME" }))).toBe(true)
+		expect(
+			disabled(inProviders(AgentCriticalSelect, { agentId: "001", criticality: null, customerCode: "ACME" }))
+		).toBe(true)
+		expect(
+			disabled(inProviders(AgentCriticalSelect, { agentId: "001", criticality: "High", customerCode: "GLOBEX" }))
+		).toBe(false)
 	})
 
 	it("see the comments of a read-only customer's alert, but no composer and no edit", () => {

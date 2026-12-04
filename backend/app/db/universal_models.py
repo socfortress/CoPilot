@@ -11,6 +11,7 @@ from sqlalchemy import Column
 from sqlalchemy import Float
 from sqlalchemy import ForeignKey
 from sqlalchemy import Index
+from sqlalchemy import Integer
 from sqlalchemy import LargeBinary
 from sqlalchemy import String
 from sqlalchemy import Text
@@ -112,7 +113,13 @@ class Agents(SQLModel, table=True):
     # (migration d5b11a2b3c4d): the Talon action re-check locks a host's rows by them (M5-11a).
     hostname: str = Field(max_length=256, index=True)
     label: str = Field(max_length=256)
+    # Always equal to criticality == "Critical": talon-analyst reads it over its read-only MySQL
+    # user, and older clients still send /critical and /noncritical (#1410).
     critical_asset: bool = Field(default=False)
+    # Low, Medium, High or Critical; None until someone assesses the asset, so Not set never reads as
+    # Low (#1410). Only `app.agents.asset_context.services.criticality.set_criticality` writes it and
+    # `critical_asset`.
+    criticality: Optional[str] = Field(default=None, max_length=16, index=True)
     wazuh_last_seen: datetime
     velociraptor_id: Optional[str] = Field(max_length=256)
     velociraptor_last_seen: Optional[datetime]
@@ -291,6 +298,71 @@ class AgentDataStore(SQLModel, table=True):
 
     # Relationship to Agents table
     agent: Optional["Agents"] = Relationship(back_populates="data_store")
+
+
+class AgentAssetContext(SQLModel, table=True):
+    """What the SOC records about one agent (#1410): its role, the services it hosts, its owner and
+    business unit, and notes. The criticality is a column of ``agents`` itself.
+
+    One row per agent, keyed by the agent's row id: the Wazuh sync updates an agent in place (by host
+    name), so the row survives a re-registration, and deleting the agent deletes it. No relationship
+    is declared on ``Agents`` (``back_populates`` under ``AsyncSession`` is a MissingGreenlet waiting to
+    happen); the services query it explicitly.
+
+    ``customer_code`` is the customer the context was written for. It is shown only while that is still
+    the agent's customer, so when the sync moves an agent to another customer, the new customer never
+    sees the old one's context, and the next save replaces it. ``version`` rises on every change, so two
+    edits can't undo each other.
+
+    SOC-side: the Customer Portal reads role, services, owner and business unit through its own narrower
+    route (``customer_portal/services/asset_context.py``); notes never reach it. Not a column of
+    ``agents`` for the same reason: the portal receives whole ``agents`` rows.
+    """
+
+    __tablename__ = "agent_asset_context"
+
+    agent_row_id: int = Field(
+        sa_column=Column(Integer, ForeignKey("agents.id", ondelete="CASCADE"), primary_key=True, autoincrement=False),
+    )
+    customer_code: str = Field(
+        sa_column=Column(String(50), ForeignKey("customers.customer_code", ondelete="CASCADE"), nullable=False, index=True),
+    )
+    role: Optional[str] = Field(default=None, max_length=64, nullable=True)
+    services: List[str] = Field(default_factory=list, sa_column=Column(JSON, nullable=False))
+    owner: Optional[str] = Field(default=None, max_length=128, nullable=True)
+    business_unit: Optional[str] = Field(default=None, max_length=128, nullable=True)
+    notes: Optional[str] = Field(default=None, sa_column=Column(Text, nullable=True))
+    version: int = Field(default=1, nullable=False)
+    created_at: datetime = Field(default_factory=now_utc, nullable=False)
+    updated_at: datetime = Field(default_factory=now_utc, nullable=False)
+    updated_by_user_id: Optional[int] = Field(default=None, nullable=True)
+    updated_by_username: Optional[str] = Field(default=None, max_length=256, nullable=True)
+
+
+class AgentAssetTag(SQLModel, table=True):
+    """A tag on an agent (#1410): a plain label (``tag_value`` is '') or a key and a value.
+
+    Like ``AgentAssetContext``, it carries the customer it was written for and is shown only while that
+    is still the agent's customer. SOC-only: the Customer Portal never reads it. Unique per agent; the
+    service compares case-insensitively first, so ``Env=prod`` and ``env=prod`` are one tag whatever the
+    database's collation.
+    """
+
+    __tablename__ = "agent_asset_tag"
+    __table_args__ = (
+        UniqueConstraint("agent_row_id", "tag_key", "tag_value", name="uq_agent_asset_tag"),
+        Index("ix_agent_asset_tag_customer_key_value", "customer_code", "tag_key", "tag_value"),
+    )
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    agent_row_id: int = Field(sa_column=Column(Integer, ForeignKey("agents.id", ondelete="CASCADE"), nullable=False))
+    customer_code: str = Field(
+        sa_column=Column(String(50), ForeignKey("customers.customer_code", ondelete="CASCADE"), nullable=False),
+    )
+    tag_key: str = Field(max_length=64, nullable=False)
+    tag_value: str = Field(default="", max_length=128, nullable=False)
+    created_at: datetime = Field(default_factory=now_utc, nullable=False)
+    created_by_username: Optional[str] = Field(default=None, max_length=256, nullable=True)
 
 
 class LogEntry(SQLModel, table=True):

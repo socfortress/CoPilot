@@ -18,6 +18,8 @@ from loguru import logger
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.agents.asset_context.schema.asset_context import AlertAssetContextResponse
+from app.agents.asset_context.services.alert_assets import alert_asset_context
 from app.audit.models.audit import AuditAction
 from app.audit.services.audit import record_audit_event
 from app.auth.models.users import RoleEnum
@@ -1937,6 +1939,22 @@ async def get_alert_comment_authors_endpoint(
     """The role of each author of the alert's comments, for their role badges."""
     authors = await alert_comment_authors(alert_id, current_user, db)
     return CommentAuthorsResponse(authors=authors, success=True, message="Comment authors retrieved successfully")
+
+
+@incidents_db_operations_router.get(
+    "/alert/{alert_id}/asset-context",
+    response_model=AlertAssetContextResponse,
+    dependencies=[Security(AuthHandler().require_any_scope("admin", "analyst"))],
+)
+async def get_alert_asset_context_endpoint(
+    alert_id: int,
+    current_user: User = Depends(AuthHandler().get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Each of the alert's assets with its agent's criticality and asset context (#1410), the agent
+    found among the alert's own customer's agents only."""
+    assets = await alert_asset_context(alert_id, current_user, db)
+    return AlertAssetContextResponse(assets=assets, success=True, message="Asset context retrieved")
 
 
 @incidents_db_operations_router.delete(

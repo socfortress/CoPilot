@@ -1,3 +1,5 @@
+import type { AssetCriticality } from "./agents"
+
 // required on create/update: customer_code, customer_name, contact_last_name, contact_first_name.
 // A stored row may still lack the contact names (the columns are nullable), and the API returns it as is.
 export interface Customer {
@@ -49,6 +51,8 @@ export interface CustomerAgentHealth {
 	agent_id: string
 	hostname: string
 	critical_asset: boolean
+	/** Low, Medium, High or Critical; null for Not set (#1410). */
+	criticality?: AssetCriticality | null
 	velociraptor_id: string
 	wazuh_agent_version: string
 	customer_code: string

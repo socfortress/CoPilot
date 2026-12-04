@@ -63,6 +63,8 @@ ALLOWED_CUSTOMER_USER_WRITES = frozenset(
         # Asset criticality of the customer's own agents.
         ("POST", "/api/agents/{agent_id}/critical"),
         ("POST", "/api/agents/{agent_id}/noncritical"),
+        # Its four levels (#1410); the context, tags and notes beside it stay the SOC's.
+        ("PUT", "/api/agents/{agent_id}/criticality"),
         # Their own event search memory: saved and recent searches, columns and templates (#1258).
         # Rows belong to the caller (the user comes from the token), per customer they see.
         ("POST", "/api/siem/event_search/{customer_code}/saved"),

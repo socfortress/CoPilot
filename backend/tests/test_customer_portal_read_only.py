@@ -101,6 +101,7 @@ REFUSED = frozenset(
         ("POST", "/api/customer_portal/soc_requests/case/{case_id}"),
         ("POST", "/api/agents/{agent_id}/critical"),
         ("POST", "/api/agents/{agent_id}/noncritical"),
+        ("PUT", "/api/agents/{agent_id}/criticality"),
         # A Talon portal chat draft sent to the SOC (talon-analyst D97): refused with code read_only.
         ("POST", "/api/customer_portal/talon_chat/drafts/{draft_id}/submit"),
     },

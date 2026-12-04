@@ -1,5 +1,12 @@
 <template>
-	<CardEntity :loading :embedded :hoverable :clickable :highlighted="agent.critical_asset" @click="$emit('click')">
+	<CardEntity
+		:loading
+		:embedded
+		:hoverable
+		:clickable
+		:highlighted="agent.criticality === 'Critical'"
+		@click="$emit('click')"
+	>
 		<template #headerMain>
 			<div class="flex items-center gap-3">
 				<div v-if="selectable" class="selection-checkbox" @click.stop>
@@ -24,22 +31,15 @@
 					</template>
 				</n-tooltip>
 
-				<n-tooltip>
-					<span class="text-sm">Toggle Critical Assets</span>
-					<template #trigger>
-						<n-button
-							:type="agent.critical_asset ? 'error' : 'default'"
-							ghost
-							size="tiny"
-							@click.stop="toggleCritical(agent.agent_id, agent.critical_asset)"
-						>
-							<template #icon>
-								<Icon :name="agent.critical_asset ? 'carbon:warning-alt' : 'carbon:checkmark'" />
-							</template>
-							{{ agent.critical_asset ? "Critical Asset" : "Non-Critical Asset" }}
-						</n-button>
-					</template>
-				</n-tooltip>
+				<div class="flex" @click.stop>
+					<CriticalitySelect
+						:agent-id="agent.agent_id"
+						:customer-code="agent.customer_code"
+						:criticality="agent.criticality"
+						size="tiny"
+						@updated="onCriticalityUpdated"
+					/>
+				</div>
 
 				<n-tag v-if="agent.quarantined" type="warning" round class="rounded-lg!" :bordered="false" size="small">
 					Quarantined
@@ -76,6 +76,19 @@
 						{{ agent.wazuh_agent_status || "-" }}
 					</template>
 				</Badge>
+				<Badge v-if="assetSummary?.role" type="splitted" color="primary" data-testid="agent-card-role">
+					<template #label>role</template>
+					<template #value>{{ assetSummary.role }}</template>
+				</Badge>
+				<n-tag
+					v-for="tag of assetSummary?.tags ?? []"
+					:key="tagText(tag)"
+					size="small"
+					:bordered="false"
+					data-testid="agent-card-tag"
+				>
+					{{ tagText(tag) }}
+				</n-tag>
 			</div>
 		</template>
 
@@ -101,7 +114,7 @@
 </template>
 
 <script setup lang="ts">
-import type { Agent } from "@/types/agents"
+import type { Agent, AssetContextSummary, CriticalityResult } from "@/types/agents"
 import { NButton, NCheckbox, NTag, NTooltip, useDialog, useMessage } from "naive-ui"
 import { computed, ref, toRefs } from "vue"
 import Badge from "@/components/common/Badge.vue"
@@ -111,7 +124,9 @@ import { useSettingsStore } from "@/stores/settings"
 import { AgentStatus } from "@/types/agents"
 import { iconFromOs } from "@/utils"
 import dayjs from "@/utils/dayjs"
-import { handleDeleteAgent, toggleAgentCritical } from "./utils"
+import { tagText } from "./assetContext/assetContext"
+import CriticalitySelect from "./assetContext/CriticalitySelect.vue"
+import { handleDeleteAgent } from "./utils"
 
 const props = defineProps<{
 	agent: Agent
@@ -121,6 +136,8 @@ const props = defineProps<{
 	clickable?: boolean
 	selectable?: boolean
 	selected?: boolean
+	/** The agent's role and tags (#1410), from the list's summaries. */
+	assetSummary?: AssetContextSummary | null
 }>()
 
 const emit = defineEmits<{
@@ -129,7 +146,7 @@ const emit = defineEmits<{
 	(e: "toggle-selection"): void
 }>()
 
-const { agent, showActions, embedded, hoverable, clickable, selectable, selected } = toRefs(props)
+const { agent, showActions, embedded, hoverable, clickable, selectable, selected, assetSummary } = toRefs(props)
 
 const DeleteIcon = "ph:trash"
 const dFormats = useSettingsStore().dateFormat
@@ -163,20 +180,8 @@ function handleDelete() {
 	})
 }
 
-function toggleCritical(agentId: string, criticalStatus: boolean) {
-	toggleAgentCritical({
-		agentId,
-		criticalStatus,
-		message,
-		cbBefore: () => {
-			loading.value = true
-		},
-		cbSuccess: () => {
-			agent.value.critical_asset = !criticalStatus
-		},
-		cbAfter: () => {
-			loading.value = false
-		}
-	})
+function onCriticalityUpdated(result: CriticalityResult) {
+	agent.value.criticality = result.criticality
+	agent.value.critical_asset = result.critical_asset
 }
 </script>

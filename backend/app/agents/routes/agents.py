@@ -23,6 +23,15 @@ from packaging import version
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.future import select
 
+from app.agents.asset_context.services.asset_context import attribute_filters
+from app.agents.asset_context.services.asset_context import (
+    refuse_talon_service_account_writes,
+)
+from app.agents.asset_context.services.asset_context import visible_agent
+from app.agents.asset_context.services.criticality import VIA_CRITICAL
+from app.agents.asset_context.services.criticality import clear_critical
+from app.agents.asset_context.services.criticality import set_criticality
+from app.agents.asset_context.utils.criticality import CRITICAL
 from app.agents.schema.agents import AgentModifyResponse
 from app.agents.schema.agents import AgentsResponse
 from app.agents.schema.agents import AgentWazuhUpgradeResponse
@@ -161,6 +170,12 @@ async def fetch_velociraptor_id(db: AsyncSession, agent_id: str) -> str:
 async def get_agents(
     customer_codes: Optional[List[str]] = Depends(customer_codes_query),
     search_params: SearchParams = Depends(search_query),
+    criticality: Optional[List[str]] = Query(
+        None,
+        description="Only these criticalities: Low, Medium, High, Critical, or not_set for none (repeatable)",
+    ),
+    role: Optional[str] = Query(None, description="Only agents whose asset context names this role (ignoring case)"),
+    tag: Optional[List[str]] = Query(None, description="Only agents with every tag given: key, or key=value (repeatable)"),
     current_user: User = Depends(AuthHandler().get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> AgentsResponse:
@@ -172,6 +187,9 @@ async def get_agents(
     hostname, label, IP, or agent id contains the string and cap the count, so the
     global search palette never has to pull the whole agent fleet.
 
+    ``criticality``, ``role`` and ``tag`` narrow it by asset context (#1410); a context or
+    tag counts only while it is the agent's customer's.
+
     Returns:
         AgentsResponse: The response containing the list of agents, success status, and message.
 
@@ -179,9 +197,11 @@ async def get_agents(
         HTTPException: If there is an error while fetching the agents.
     """
     logger.info(f"Fetching agents (customer_codes={customer_codes or 'all'}, search={search_params.search or 'none'})")
+    # Before the try: a bad filter is its 400, not a 500.
+    attribute_clauses = attribute_filters(criticality, role, tag)
     try:
         # Apply customer access filtering (optionally narrowed to a requested subset)
-        base_query = select(Agents)
+        base_query = select(Agents).where(*attribute_clauses)
         filtered_query = await customer_access_handler.filter_query_by_customer_access(
             current_user,
             db,
@@ -499,8 +519,9 @@ async def get_agent(
     """
     logger.info(f"Fetching agent with agent_id: {agent_id}")
     try:
-        # Apply customer access filtering
-        base_query = select(Agents).filter(Agents.agent_id == agent_id)
+        # Apply customer access filtering. An agent id is unique per Wazuh manager only: the lowest row
+        # id is the one this page shows, and the one its asset context is read for (#1410).
+        base_query = select(Agents).filter(Agents.agent_id == agent_id).order_by(Agents.id)
         filtered_query = await customer_access_handler.filter_query_by_customer_access(current_user, db, base_query, Agents.customer_code)
 
         result = await db.execute(filtered_query)
@@ -624,16 +645,20 @@ async def sync_all_agents() -> SyncedAgentsResponse:
 @agents_router.post(
     "/{agent_id}/critical",
     response_model=AgentModifyResponse,
-    description="Mark agent as critical",
-    dependencies=[Security(AuthHandler().require_any_scope("admin", "analyst", "customer_user"))],
+    description="Mark agent as critical: its criticality becomes Critical (older clients; PUT /{agent_id}/criticality sets any level)",
+    dependencies=[
+        Security(AuthHandler().require_any_scope("admin", "analyst", "customer_user")),
+        Depends(refuse_talon_service_account_writes),
+    ],
 )
 async def mark_agent_as_critical(
     agent_id: str,
+    request: Request,
     current_user: User = Depends(AuthHandler().get_current_user),
     session: AsyncSession = Depends(get_db),
 ) -> AgentModifyResponse:
     """
-    Marks the specified agent as critical.
+    Marks the specified agent as critical: its criticality becomes Critical (#1410).
     User must have access to the agent's customer.
 
     Args:
@@ -646,28 +671,10 @@ async def mark_agent_as_critical(
     """
     logger.info(f"Marking agent {agent_id} as critical")
     try:
-        # Check customer access - first find the agent
-        base_query = select(Agents).filter(Agents.agent_id == agent_id)
-        filtered_query = await customer_access_handler.filter_query_by_customer_access(
-            current_user,
-            session,
-            base_query,
-            Agents.customer_code,
-        )
-
-        result = await session.execute(filtered_query)
-        agent = result.scalars().first()
-
-        if not agent:
-            raise HTTPException(
-                status_code=404,
-                detail=f"Agent with agent_id {agent_id} not found or access denied",
-            )
-
+        agent = await visible_agent(agent_id, current_user, session)
         # Criticality is the customer's data: a portal user who may only read it is refused (#1312).
         await ensure_may_write(current_user, agent.customer_code, session)
-        agent.critical_asset = True
-        await session.commit()
+        await set_criticality(agent, CRITICAL, current_user, session, request, via=VIA_CRITICAL)
 
         return AgentModifyResponse(
             success=True,
@@ -679,25 +686,28 @@ async def mark_agent_as_critical(
         raise
     except Exception as e:
         await session.rollback()  # Roll back the session in case of error
-        raise HTTPException(
-            status_code=500,
-            detail=f"Failed to mark agent as critical: {str(e)}",
-        )
+        logger.error(f"Failed to mark agent {agent_id} as critical: {e}")
+        raise HTTPException(status_code=500, detail="Failed to mark agent as critical")
 
 
 @agents_router.post(
     "/{agent_id}/noncritical",
     response_model=AgentModifyResponse,
-    description="Mark agent as not critical",
-    dependencies=[Security(AuthHandler().require_any_scope("admin", "analyst", "customer_user"))],
+    description="Mark agent as not critical: a Critical agent becomes Not set, any other level stays (older clients)",
+    dependencies=[
+        Security(AuthHandler().require_any_scope("admin", "analyst", "customer_user")),
+        Depends(refuse_talon_service_account_writes),
+    ],
 )
 async def mark_agent_as_not_critical(
     agent_id: str,
+    request: Request,
     current_user: User = Depends(AuthHandler().get_current_user),
     session: AsyncSession = Depends(get_db),
 ) -> AgentModifyResponse:
     """
-    Marks the specified agent as not critical.
+    Marks the specified agent as not critical (#1410): a Critical agent becomes Not set, and any
+    other level stays as it is (High stays High).
     User must have access to the agent's customer.
 
     Args:
@@ -713,28 +723,10 @@ async def mark_agent_as_not_critical(
     """
     logger.info(f"Marking agent {agent_id} as not critical")
     try:
-        # Check customer access - first find the agent
-        base_query = select(Agents).filter(Agents.agent_id == agent_id)
-        filtered_query = await customer_access_handler.filter_query_by_customer_access(
-            current_user,
-            session,
-            base_query,
-            Agents.customer_code,
-        )
-
-        result = await session.execute(filtered_query)
-        agent = result.scalars().first()
-
-        if not agent:
-            raise HTTPException(
-                status_code=404,
-                detail=f"Agent with agent_id {agent_id} not found or access denied",
-            )
-
+        agent = await visible_agent(agent_id, current_user, session)
         # Criticality is the customer's data: a portal user who may only read it is refused (#1312).
         await ensure_may_write(current_user, agent.customer_code, session)
-        agent.critical_asset = False
-        await session.commit()
+        await clear_critical(agent, current_user, session, request)
 
         return AgentModifyResponse(
             success=True,
@@ -746,10 +738,8 @@ async def mark_agent_as_not_critical(
         raise
     except Exception as e:
         await session.rollback()  # Roll back the session in case of error
-        raise HTTPException(
-            status_code=500,
-            detail=f"Failed to mark agent as not critical: {str(e)}",
-        )
+        logger.error(f"Failed to mark agent {agent_id} as not critical: {e}")
+        raise HTTPException(status_code=500, detail="Failed to mark agent as not critical")
 
 
 @agents_router.post(

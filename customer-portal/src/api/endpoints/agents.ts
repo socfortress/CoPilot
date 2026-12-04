@@ -1,10 +1,13 @@
 import type {
 	Agent,
+	AgentCriticality,
+	AgentCriticalityUpdate,
 	AgentScaCheck,
 	AgentScaPolicy,
 	AgentsPageQuery,
 	AgentsPageResponse,
 	AgentVulnerability,
+	PortalAssetContext,
 	VulnerabilitySeverity
 } from "@/types/agents"
 import type { Case } from "@/types/cases"
@@ -19,16 +22,21 @@ function agentsParams(query: Partial<AgentsPageQuery>) {
 		search: query.search || undefined,
 		status: query.status || undefined,
 		os: query.os || undefined,
-		critical: query.critical || undefined
+		critical: query.critical || undefined,
+		// Repeated (`criticality=High&criticality=not_set`): any of them.
+		criticality: query.criticality?.length ? query.criticality : undefined
 	}
 }
+
+/** Lists go out as repeated query params, the shape FastAPI's `List[str] = Query(...)` reads. */
+const REPEATED = { indexes: null } as const
 
 export default {
 	/** One page of agents, filtered server-side, with the page's cards and filter options. */
 	getAgentsPage(query: AgentsPageQuery, signal?: AbortSignal) {
 		return HttpClient.get<CommonResponse<AgentsPageResponse>>(
 			"/customer_portal/agents",
-			withCustomerCodes(query.customerCodes, { params: agentsParams(query), signal })
+			withCustomerCodes(query.customerCodes, { params: agentsParams(query), paramsSerializer: REPEATED, signal })
 		)
 	},
 
@@ -38,6 +46,7 @@ export default {
 			"/customer_portal/agents/export",
 			withCustomerCodes(query.customerCodes, {
 				params: agentsParams(query),
+				paramsSerializer: REPEATED,
 				responseType: "blob",
 				keepOnNavigation: true
 			})
@@ -98,17 +107,23 @@ export default {
 		})
 	},
 
-	/**
-	 * Mark agent as critical
-	 */
-	markAgentAsCritical(agentId: string) {
-		return HttpClient.post<CommonResponse>(`/agents/${agentId}/critical`)
+	/** What the SOC recorded about the asset (#1410): role, services, owner, business unit. Read-only here. */
+	getAssetContext(agentId: string, signal?: AbortSignal) {
+		return HttpClient.get<CommonResponse<{ asset_context: PortalAssetContext }>>(
+			`/customer_portal/agents/${encodeURIComponent(agentId)}/asset-context`,
+			{ signal }
+		)
 	},
 
 	/**
-	 * Mark agent as not critical
+	 * Set the agent's criticality: a level, or `null` for Not set (#1410). `customerCode` names the
+	 * agent's customer, since two customers' agents can share an agent id (it narrows, never widens).
 	 */
-	markAgentAsNotCritical(agentId: string) {
-		return HttpClient.post<CommonResponse>(`/agents/${agentId}/noncritical`)
+	setAgentCriticality(agentId: string, criticality: AgentCriticality | null, customerCode?: string | null) {
+		return HttpClient.put<CommonResponse<AgentCriticalityUpdate>>(
+			`/agents/${encodeURIComponent(agentId)}/criticality`,
+			{ criticality },
+			customerCode ? { params: { customer_code: customerCode } } : undefined
+		)
 	}
 }
