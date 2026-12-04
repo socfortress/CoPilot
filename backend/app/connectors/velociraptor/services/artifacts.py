@@ -89,8 +89,13 @@ VQL_RUN_COMMAND = (
 )
 VQL_COLLECT_FILE = (
     "SELECT collect_client(org_id=OrgId, client_id=ClientId, artifacts=[ArtifactName], "
-    "env=dict(collectionSpec=CollectionSpec, Root=Root)) AS Flow FROM scope()"
+    "env=dict(collectionSpec=CollectionSpec, Root=Root{pins}){limits}) AS Flow FROM scope()"
 )
+#: The parameters a single-file collection for Talon (talon-analyst plan AP-6f, SPEC D107) is sent
+#: with besides its spec and root, by the query variable each value travels in: the names are
+#: CoPilot's constants, written into ``VQL_COLLECT_FILE``'s ``{pins}`` slot; the values are variables.
+#: The manual file route sends none of them.
+FILE_PIN_VARIABLES = {"Accessor": "PinAccessor", "MaxFileSize": "PinMaxFileSize", "UPLOAD_IS_RESUMABLE": "PinUploadIsResumable"}
 VQL_QUARANTINE = "SELECT collect_client(org_id=OrgId, client_id=ClientId, artifacts=[ArtifactName], env=dict()) AS Flow FROM scope()"
 VQL_REMOVE_QUARANTINE = (
     "SELECT collect_client(org_id=OrgId, client_id=ClientId, artifacts=[ArtifactName], env=dict(RemovePolicy='Y')) AS Flow FROM scope()"
@@ -664,16 +669,146 @@ async def run_artifact_collection(
     return await finish_artifact_collection(collect_artifact_body, flow_id, session, velociraptor_service, agent)
 
 
+async def start_file_collection(
+    collect_file_body: CollectFileBody,
+    velociraptor_service: Optional[UniversalService] = None,
+    literal_values: bool = False,
+    pins: Optional[Dict[str, str]] = None,
+    limits: Optional[FlowLimits] = None,
+) -> str:
+    """Start a ``Generic.Collectors.File`` flow on a client and return its flow id, without waiting.
+
+    The org, client, artifact, spec and root are query variables of the constant ``VQL_COLLECT_FILE``
+    (GHSA-5542-j2fc-gqjm). The manual route's spec and root keep their VQL escapes meaning what they
+    meant when they were written between single quotes (``vql_string_literal_value``); with
+    `literal_values` (talon-analyst AP-6f, whose spec CoPilot builds itself) they are passed as
+    written, so no escape can turn one path into two glob rows. `pins`: more of the artifact's
+    parameters, by name (``FILE_PIN_VARIABLES`` only). `limits`: the flow's resource limits.
+    """
+    # Validate the identifier fields (GHSA-5542-j2fc-gqjm). They and the free-form `file` and
+    # `root_disk` values are passed as query variables, never as query text.
+    validate_org_id(collect_file_body.velociraptor_org)
+    validate_client_id(collect_file_body.velociraptor_id)
+    validate_artifact_name(collect_file_body.artifact_name)
+    unknown = sorted(set(pins or {}) - set(FILE_PIN_VARIABLES))
+    if unknown:
+        raise ValueError(f"not a pinnable Generic.Collectors.File parameter: {unknown[0]}")
+    velociraptor_service = velociraptor_service or await UniversalService.create("Velociraptor")
+    spec, root = collect_file_body.file, collect_file_body.root_disk or ""
+    # The glob and root used to be written between single quotes (and
+    # format_file_path_for_os escapes Windows backslashes for that), so keep their VQL
+    # escapes meaning what they meant (see vql_string_literal_value).
+    env = collection_env(
+        collect_file_body.velociraptor_org,
+        collect_file_body.velociraptor_id,
+        collect_file_body.artifact_name,
+        CollectionSpec=spec if literal_values else vql_string_literal_value(spec),
+        Root=root if literal_values else vql_string_literal_value(root),
+    )
+    pin_vql = ""
+    for name, value in (pins or {}).items():
+        pin_vql += f", {name}={FILE_PIN_VARIABLES[name]}"
+        env[FILE_PIN_VARIABLES[name]] = str(value)
+    query = create_query(VQL_COLLECT_FILE.format(pins=pin_vql, limits=limits.vql() if limits is not None else ""))
+
+    logger.info(f"Query: {query}")
+    flow = await velociraptor_service.execute_query_async(query, org_id=collect_file_body.velociraptor_org, env=env)
+
+    # Check if results are available
+    if not flow.get("results") or len(flow["results"]) == 0:
+        logger.error("No results returned from query execution")
+        raise HTTPException(
+            status_code=500,
+            detail="Query execution did not return any results",
+        )
+
+    flow_id = extract_flow_id(flow)
+
+    if not flow_id:
+        # Not the row itself: a started flow echoes its request, the path included.
+        logger.error("Could not find flow_id in the file collection's results")
+        raise HTTPException(
+            status_code=500,
+            detail="Failed to extract flow ID from results",
+        )
+
+    logger.info(f"Extracted flow_id: {flow_id}")
+    return flow_id
+
+
+async def finish_file_collection(
+    collect_file_body: CollectFileBody,
+    flow_id: str,
+    session: AsyncSession,
+    agent,
+    velociraptor_service: Optional[UniversalService] = None,
+) -> CollectArtifactResponse:
+    """The manual file route after ``start_file_collection``: wait for the flow, read its results,
+    store its zip in MinIO and record it (``agent_datastore``)."""
+    from app.db.universal_models import AgentDataStore
+
+    velociraptor_service = velociraptor_service or await UniversalService.create("Velociraptor")
+    completed = await velociraptor_service.watch_flow_completion_async(flow_id, org_id=collect_file_body.velociraptor_org)
+    logger.info(f"Successfully watched flow completion on {completed}")
+
+    results = await velociraptor_service.read_collection_results_async(
+        client_id=collect_file_body.velociraptor_id,
+        flow_id=flow_id,
+        org_id=collect_file_body.velociraptor_org,
+        artifact=collect_file_body.artifact_name,
+    )
+
+    logger.info("Successfully read collection results")
+
+    # Fetch the collected file from filestore and upload to MinIO
+    logger.info("Fetching collected file from filestore and uploading to MinIO")
+    file_data = await fetch_file_from_filestore(
+        client_id=collect_file_body.velociraptor_id,
+        flow_id=flow_id,
+        org_id=collect_file_body.velociraptor_org,
+        agent_id=agent.agent_id,
+    )
+
+    # Save metadata to database
+    if file_data.get("success"):
+        agent_data_store = AgentDataStore(
+            agent_id=agent.agent_id,
+            velociraptor_id=collect_file_body.velociraptor_id,
+            artifact_name=collect_file_body.artifact_name,
+            flow_id=flow_id,
+            bucket_name=file_data["bucket_name"],
+            object_key=file_data["object_key"],
+            file_name=file_data["file_name"],
+            content_type=file_data.get("content_type", "application/zip"),
+            file_size=file_data["file_size"],
+            file_hash=file_data["file_hash"],
+            collection_time=datetime.utcnow(),
+            status="completed",
+        )
+        session.add(agent_data_store)
+        await session.commit()
+        await session.refresh(agent_data_store)
+
+        logger.info(f"Saved artifact metadata to database with ID {agent_data_store.id}")
+
+    return CollectArtifactResponse(
+        success=results["success"],
+        message=results["message"],
+        results=results["results"],
+        file_info=file_data if file_data.get("success") else None,
+    )
+
+
 async def run_file_collection(
     collect_artifact_body: CollectFileBody,
     session: AsyncSession,  # Add this parameter
 ) -> CollectArtifactResponse:
     """
-    Run an artifact collection on a client and store the result in MinIO.
+    Run an artifact collection on a client and store the result in MinIO:
+    ``start_file_collection``, then ``finish_file_collection`` (the manual file route).
     """
     from sqlalchemy import select
 
-    from app.db.universal_models import AgentDataStore
     from app.db.universal_models import Agents
 
     # Validate the identifier fields (GHSA-5542-j2fc-gqjm). They and the free-form `file` and
@@ -697,89 +832,8 @@ async def run_file_collection(
                 detail=f"Agent with velociraptor_id {collect_artifact_body.velociraptor_id} not found",
             )
 
-        # The glob and root used to be written between single quotes (and
-        # format_file_path_for_os escapes Windows backslashes for that), so keep their VQL
-        # escapes meaning what they meant (see vql_string_literal_value).
-        query = create_query(VQL_COLLECT_FILE)
-        env = collection_env(
-            collect_artifact_body.velociraptor_org,
-            collect_artifact_body.velociraptor_id,
-            collect_artifact_body.artifact_name,
-            CollectionSpec=vql_string_literal_value(collect_artifact_body.file),
-            Root=vql_string_literal_value(collect_artifact_body.root_disk or ""),
-        )
-
-        logger.info(f"Query: {query}")
-        flow = await velociraptor_service.execute_query_async(query, org_id=collect_artifact_body.velociraptor_org, env=env)
-
-        # Check if results are available
-        if not flow.get("results") or len(flow["results"]) == 0:
-            logger.error("No results returned from query execution")
-            raise HTTPException(
-                status_code=500,
-                detail="Query execution did not return any results",
-            )
-
-        flow_id = extract_flow_id(flow)
-
-        if not flow_id:
-            logger.error(f"Could not find flow_id in results: {flow['results'][0]}")
-            raise HTTPException(
-                status_code=500,
-                detail="Failed to extract flow ID from results",
-            )
-
-        logger.info(f"Extracted flow_id: {flow_id}")
-
-        completed = await velociraptor_service.watch_flow_completion_async(flow_id, org_id=collect_artifact_body.velociraptor_org)
-        logger.info(f"Successfully watched flow completion on {completed}")
-
-        results = await velociraptor_service.read_collection_results_async(
-            client_id=collect_artifact_body.velociraptor_id,
-            flow_id=flow_id,
-            org_id=collect_artifact_body.velociraptor_org,
-            artifact=collect_artifact_body.artifact_name,
-        )
-
-        logger.info("Successfully read collection results")
-
-        # Fetch the collected file from filestore and upload to MinIO
-        logger.info("Fetching collected file from filestore and uploading to MinIO")
-        file_data = await fetch_file_from_filestore(
-            client_id=collect_artifact_body.velociraptor_id,
-            flow_id=flow_id,
-            org_id=collect_artifact_body.velociraptor_org,
-            agent_id=agent.agent_id,
-        )
-
-        # Save metadata to database
-        if file_data.get("success"):
-            agent_data_store = AgentDataStore(
-                agent_id=agent.agent_id,
-                velociraptor_id=collect_artifact_body.velociraptor_id,
-                artifact_name=collect_artifact_body.artifact_name,
-                flow_id=flow_id,
-                bucket_name=file_data["bucket_name"],
-                object_key=file_data["object_key"],
-                file_name=file_data["file_name"],
-                content_type=file_data.get("content_type", "application/zip"),
-                file_size=file_data["file_size"],
-                file_hash=file_data["file_hash"],
-                collection_time=datetime.utcnow(),
-                status="completed",
-            )
-            session.add(agent_data_store)
-            await session.commit()
-            await session.refresh(agent_data_store)
-
-            logger.info(f"Saved artifact metadata to database with ID {agent_data_store.id}")
-
-        return CollectArtifactResponse(
-            success=results["success"],
-            message=results["message"],
-            results=results["results"],
-            file_info=file_data if file_data.get("success") else None,
-        )
+        flow_id = await start_file_collection(collect_artifact_body, velociraptor_service)
+        return await finish_file_collection(collect_artifact_body, flow_id, session, agent, velociraptor_service)
 
     except HTTPException as he:
         logger.error(f"HTTPException while running artifact collection: {he.detail}")
@@ -792,7 +846,132 @@ async def run_file_collection(
         )
 
 
+# ── a started flow's state, rows, logs, uploads and removal (talon-analyst plan AP-6f) ──
+# Constant templates; the client, the flow and the artifact travel as query variables.
+VQL_FLOW_STATE = "SELECT state FROM flows(client_id=ClientId, flow_id=FlowId)"
+VQL_FLOW_ROWS = "SELECT * FROM source(client_id=ClientId, flow_id=FlowId, artifact=ArtifactName) LIMIT {limit}"
+VQL_FLOW_COLUMN = "SELECT `{column}` AS Value FROM source(client_id=ClientId, flow_id=FlowId, artifact=ArtifactName) LIMIT {limit}"
+VQL_FLOW_LOGS = "SELECT * FROM flow_logs(client_id=ClientId, flow_id=FlowId) LIMIT {limit}"
+VQL_FLOW_UPLOADS = "SELECT file_size, uploaded_size FROM uploads(client_id=ClientId, flow_id=FlowId) LIMIT {limit}"
+VQL_CANCEL_FLOW = "SELECT cancel_flow(client_id=ClientId, flow_id=FlowId) AS Cancelled FROM scope()"
+VQL_DELETE_FLOW = "SELECT * FROM delete_flow(client_id=ClientId, flow_id=FlowId, really_do_it=TRUE, sync=TRUE)"
+#: A column name CoPilot writes into ``VQL_FLOW_COLUMN``: its own constants only, checked anyway.
+_COLUMN_NAME = re.compile(r"[A-Za-z][A-Za-z0-9_]{0,63}")
+#: ``flows()``'s ``state`` (``ArtifactCollectorContext.State``), by name or number: the two that end a flow.
+FLOW_FINISHED = frozenset({"FINISHED", 2})
+FLOW_ERROR = frozenset({"ERROR", 3})
+
+
+def _flow_env(client_id: str, flow_id: str, artifact: Optional[str] = None) -> Dict[str, str]:
+    validate_client_id(client_id)
+    validate_flow_id(flow_id)
+    env = {"ClientId": client_id, "FlowId": flow_id}
+    if artifact is not None:
+        env["ArtifactName"] = validate_artifact_name(artifact)
+    return env
+
+
+def _results(answer: dict, what: str) -> List[dict]:
+    if not answer.get("success"):
+        raise HTTPException(status_code=502, detail=f"Velociraptor could not {what}")
+    return [row for row in (answer.get("results") or []) if isinstance(row, dict)]
+
+
+async def flow_state(client_id: str, flow_id: str, org_id: str = "root", velociraptor_service: Optional[UniversalService] = None):
+    """The flow's ``state`` as ``flows()`` gives it (a name such as ``RUNNING`` or ``FINISHED``), or
+    None when Velociraptor has no such flow."""
+    velociraptor_service = velociraptor_service or await UniversalService.create("Velociraptor")
+    rows = _results(await velociraptor_service.execute_query_async(VQL_FLOW_STATE, org_id=org_id, env=_flow_env(client_id, flow_id)), "read the flow")
+    return rows[0].get("state") if rows else None
+
+
+async def flow_rows(
+    client_id: str,
+    flow_id: str,
+    artifact: str,
+    limit: int,
+    org_id: str = "root",
+    velociraptor_service: Optional[UniversalService] = None,
+) -> List[dict]:
+    """At most `limit` result rows of one of the flow's sources (``Artifact/Source``)."""
+    velociraptor_service = velociraptor_service or await UniversalService.create("Velociraptor")
+    query = VQL_FLOW_ROWS.format(limit=int(limit))
+    return _results(
+        await velociraptor_service.execute_query_async(query, org_id=org_id, env=_flow_env(client_id, flow_id, artifact)),
+        "read the flow's results",
+    )
+
+
+async def flow_column(
+    client_id: str,
+    flow_id: str,
+    artifact: str,
+    column: str,
+    limit: int,
+    org_id: str = "root",
+    velociraptor_service: Optional[UniversalService] = None,
+) -> List[object]:
+    """One column of at most `limit` result rows of one of the flow's sources."""
+    if not _COLUMN_NAME.fullmatch(column):
+        raise ValueError("not a column name")
+    velociraptor_service = velociraptor_service or await UniversalService.create("Velociraptor")
+    query = VQL_FLOW_COLUMN.format(column=column, limit=int(limit))
+    rows = _results(
+        await velociraptor_service.execute_query_async(query, org_id=org_id, env=_flow_env(client_id, flow_id, artifact)),
+        "read the flow's results",
+    )
+    return [row.get("Value") for row in rows]
+
+
+async def flow_log_messages(
+    client_id: str,
+    flow_id: str,
+    limit: int,
+    org_id: str = "root",
+    velociraptor_service: Optional[UniversalService] = None,
+) -> List[str]:
+    """The messages of at most `limit` of the flow's log lines."""
+    velociraptor_service = velociraptor_service or await UniversalService.create("Velociraptor")
+    query = VQL_FLOW_LOGS.format(limit=int(limit))
+    rows = _results(await velociraptor_service.execute_query_async(query, org_id=org_id, env=_flow_env(client_id, flow_id)), "read the flow's logs")
+    messages = (row.get("message", row.get("Message")) for row in rows)
+    return [message for message in messages if isinstance(message, str)]
+
+
+async def flow_uploads(
+    client_id: str,
+    flow_id: str,
+    limit: int,
+    org_id: str = "root",
+    velociraptor_service: Optional[UniversalService] = None,
+) -> List[dict]:
+    """At most `limit` of the files the flow uploaded, as the server recorded them: the size the
+    client gave for each (``file_size``) and the bytes it stored (``uploaded_size``)."""
+    velociraptor_service = velociraptor_service or await UniversalService.create("Velociraptor")
+    query = VQL_FLOW_UPLOADS.format(limit=int(limit))
+    return _results(
+        await velociraptor_service.execute_query_async(query, org_id=org_id, env=_flow_env(client_id, flow_id)),
+        "read the flow's uploads",
+    )
+
+
+async def cancel_flow(client_id: str, flow_id: str, org_id: str = "root", velociraptor_service: Optional[UniversalService] = None) -> None:
+    """Cancel a flow that hasn't finished (a no-op on one that has)."""
+    velociraptor_service = velociraptor_service or await UniversalService.create("Velociraptor")
+    _results(await velociraptor_service.execute_query_async(VQL_CANCEL_FLOW, org_id=org_id, env=_flow_env(client_id, flow_id)), "cancel the flow")
+
+
+async def delete_flow(client_id: str, flow_id: str, org_id: str = "root", velociraptor_service: Optional[UniversalService] = None) -> None:
+    """Delete everything the flow stored on the Velociraptor server: its results, logs and uploads."""
+    velociraptor_service = velociraptor_service or await UniversalService.create("Velociraptor")
+    _results(await velociraptor_service.execute_query_async(VQL_DELETE_FLOW, org_id=org_id, env=_flow_env(client_id, flow_id)), "delete the flow")
+
+
 _UNSAFE_FILE_CHARACTERS = re.compile(r"[^A-Za-z0-9._-]+")
+
+
+class FileTooLarge(Exception):
+    """A download pack over ``fetch_file_from_filestore``'s ``max_bytes``."""
 
 
 def safe_file_component(value: Optional[str], fallback: str = "host") -> str:
@@ -820,10 +999,13 @@ async def fetch_file_from_filestore(
     password: Optional[str] = None,
     format: str = "json",
     expand_sparse: bool = False,
+    max_bytes: Optional[int] = None,
 ) -> dict:
     """
     Fetch a file from Velociraptor's filestore and save it to MinIO.
     First creates a download pack for the flow, then fetches and uploads to MinIO.
+    `max_bytes` (talon-analyst AP-6f): a download pack larger than this is refused (413) before
+    anything reaches MinIO.
     """
     import base64
 
@@ -937,8 +1119,10 @@ async def fetch_file_from_filestore(
                     if len(decoded_data) == 0:
                         break
 
-                    f.write(decoded_data)
                     chunk_bytes = len(decoded_data)
+                    if max_bytes is not None and total_bytes + chunk_bytes > max_bytes:
+                        raise FileTooLarge()
+                    f.write(decoded_data)
                     total_bytes += chunk_bytes
                     offset += chunk_bytes
 
@@ -946,6 +1130,8 @@ async def fetch_file_from_filestore(
 
                     if chunk_bytes < chunk_size:
                         break
+                except FileTooLarge:
+                    raise
                 except Exception as e:
                     logger.error(f"Failed to decode chunk: {e}")
                     break
@@ -976,6 +1162,9 @@ async def fetch_file_from_filestore(
             **upload_result,
         }
 
+    except FileTooLarge:
+        logger.warning(f"The download of flow {flow_id} is over {max_bytes} bytes; nothing was stored")
+        raise HTTPException(status_code=413, detail="The collection's download is larger than CoPilot stores") from None
     except HTTPException as he:
         logger.error(f"HTTPException while fetching file: {he.detail}")
         raise he

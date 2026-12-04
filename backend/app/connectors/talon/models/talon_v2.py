@@ -72,6 +72,12 @@ class TalonConnectorSettings(SQLModel, table=True):
     # on ``auto``. talon-analyst sends it, so it guards against honest regressions, not a hostile Talon.
     automation_model: Optional[str] = Field(default=None, max_length=80, nullable=True)
     automation_model_since: Optional[datetime] = Field(default=None, nullable=True)
+    # Level 2's single files (talon-analyst plan AP-6f, SPEC D107; ``services/talon_file_collections.py``):
+    # an admin's deployment-wide approval of ``Generic.Collectors.File``, and the SHA-256 of its and its
+    # dependencies' definitions when approved (``{definition name: SHA-256}``). Not approved, or a
+    # definition changed since, and no file is collected for any customer.
+    file_collection_approved: bool = Field(default=False, sa_column=Column(Boolean, nullable=False, server_default=false()))
+    file_definition_hash: Optional[Dict[str, str]] = Field(default=None, sa_column=Column(JSON, nullable=True))
     updated_by_user_id: Optional[int] = Field(default=None, nullable=True)
     updated_at: datetime = Field(default_factory=now_utc, nullable=False)
 
@@ -322,8 +328,13 @@ class TalonAutomationPolicy(SQLModel, table=True):
     #: Level 2's admin-chosen artifacts (names from ``talon_catalogue.TALON_CATALOGUE``), stored for
     #: AP-6, which adds their definition pins and starts them; nothing reads them for a start yet.
     level_2_artifacts: Optional[List[str]] = Field(default=None, sa_column=Column(JSON, nullable=True))
-    #: Level 2's file allow globs per OS (``{"windows": [...], "linux": [...]}``), stored for AP-6.
+    #: Level 2's file allow globs per OS (``{"windows": [...], "linux": [...]}``): a file is collected
+    #: only on a path one of its host's OS's globs matches (talon-analyst plan AP-6f, SPEC D107;
+    #: ``services/talon_file_paths.py``).
     file_allow_globs: Optional[Dict[str, List[str]]] = Field(default=None, sa_column=Column(JSON, nullable=True))
+    #: Level 2's single files have a mode of their own (AP-6f, D107 d): a file runs in the stricter of
+    #: it and ``level_2_mode``, so files can stay ``off`` or in ``shadow`` while level 2's artifacts run.
+    file_mode: str = Field(default="off", max_length=16, sa_column_kwargs={"server_default": "off"}, nullable=False)
     #: Cap overrides by name (``talon_automation.CAP_DEFAULTS``), each at most its default.
     caps: Optional[Dict[str, int]] = Field(default=None, sa_column=Column(JSON, nullable=True))
     #: The admin who last acknowledged the honest-risk text to raise level 3 or 4 (Q7: one admin).
@@ -351,12 +362,25 @@ class TalonAutomationPolicy(SQLModel, table=True):
         value = getattr(self, f"level_{level}_target_mode", None) if level in GATED_LEVELS else self.mode(level)
         return value if value in AUTOMATION_MODES else "off"
 
+    def files_mode(self) -> str:
+        """The admin's mode for files (``file_mode``); anything unknown reads as ``off``."""
+        return self.file_mode if self.file_mode in AUTOMATION_MODES else "off"
+
+    def file_effective_mode(self) -> str:
+        """What a file start or dry run runs in: the stricter of level 2's effective mode and ``file_mode``."""
+        return min(self.mode(2), self.files_mode(), key=AUTOMATION_MODES.index)
+
 
 #: ``talon_automation_start.verdict``: an ``auto`` start is ``reserved`` (its caps' slots taken and
 #: committed before the flow starts), then ``started`` (with its flow id), ``failed`` (refused after
 #: the reservation, nothing started) or ``unknown`` (it may have started; no usable flow id). A dry
 #: run (``mode = shadow``) is ``would_start`` or ``refused``.
 START_VERDICTS = ("reserved", "started", "failed", "unknown", "would_start", "refused")
+#: ``talon_automation_start.file_state`` of a file start that started (AP-6f): ``pending`` (the flow
+#: runs), ``finishing`` (CoPilot fetches it), then ``collected``, ``not_found``, ``too_large``,
+#: ``mismatch`` (what Velociraptor matched wasn't the request: nothing kept, the flow deleted) or
+#: ``failed``; ``deleted`` once retention removed it (30 days, D107 c).
+FILE_STATES = ("pending", "finishing", "collected", "not_found", "too_large", "mismatch", "failed", "deleted")
 
 
 class TalonAutomationStart(SQLModel, table=True):
@@ -371,6 +395,7 @@ class TalonAutomationStart(SQLModel, table=True):
         Index("ix_talon_automation_start_customer_created", "customer_code", "created_at"),
         Index("ix_talon_automation_start_client_created", "velociraptor_id", "created_at"),
         Index("ix_talon_automation_start_alert_created", "alert_id", "created_at"),
+        Index("ix_talon_automation_start_file_state", "file_state"),
     )
 
     id: Optional[int] = Field(default=None, primary_key=True)
@@ -389,8 +414,16 @@ class TalonAutomationStart(SQLModel, table=True):
     #: Levels 3-4 (AP-7): the command's SHA-256 and length, never its text.
     command_sha256: Optional[str] = Field(default=None, max_length=64, nullable=True)
     command_length: Optional[int] = Field(default=None, nullable=True)
-    #: Level 2 files (AP-6): the bytes collected.
+    #: Level 2's single files (talon-analyst plan AP-6f, SPEC D107; ``services/talon_file_collections.py``):
+    #: the canonical path asked for (a path the rules refused: escaped for display), the collected file's
+    #: size (``Generic.Collectors.File``'s ``FileSize``, never the zip's) and SHA-256, where the collection
+    #: is (``FILE_STATES``; null on dry runs and on starts that never started) and when CoPilot last moved
+    #: it on. Never the file's contents.
+    file_path: Optional[str] = Field(default=None, sa_column=Column(Text, nullable=True))
     file_bytes: Optional[int] = Field(default=None, sa_column=Column(BigInteger, nullable=True))
+    file_sha256: Optional[str] = Field(default=None, max_length=64, nullable=True)
+    file_state: Optional[str] = Field(default=None, max_length=16, nullable=True)
+    file_checked_at: Optional[datetime] = Field(default=None, nullable=True)
     trigger_id: Optional[int] = Field(default=None, nullable=True)
     trigger_source: Optional[str] = Field(default=None, max_length=16, nullable=True)
     trigger_user_id: Optional[int] = Field(default=None, nullable=True)

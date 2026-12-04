@@ -8,7 +8,10 @@ fixed texts, never echoing a value: a validation error's answer would carry the 
 (``services/talon_triggers.py``); ``job_id`` is recorded in the audit event, never trusted. Both are
 optional in the schema, and other callers' starts ignore them. ``model`` (talon-analyst plan AP-2b,
 D104 g): the requesting run's investigation model, optional, recorded on the service account's start
-and dry-run rows (``services/talon_automation_gate.py``).
+and dry-run rows (``services/talon_automation_gate.py``). ``file_path`` (talon-analyst plan AP-6f,
+SPEC D107): one file for the service account only, with ``artifact_name`` ``Generic.Collectors.File``
+and no ``parameters``; its rules are the service's, with fixed texts (``services/talon_file_paths.py``),
+so the schema leaves it a plain string.
 """
 from datetime import datetime
 from typing import Any
@@ -19,6 +22,7 @@ from typing import Optional
 from pydantic import BaseModel
 from pydantic import ConfigDict
 from pydantic import Field
+from pydantic import StrictBool
 
 
 class CollectStartBody(BaseModel):
@@ -67,6 +71,14 @@ class CollectStartBody(BaseModel):
             "other than the last one seen demotes every automation level 2-4 on auto"
         ),
     )
+    file_path: Optional[str] = Field(
+        None,
+        description=(
+            "One file to collect (talon-analyst plan AP-6f, D107): the Talon service account only, with artifact_name "
+            "Generic.Collectors.File and no parameters. CoPilot checks it against its path rules, its deny list, the customer's "
+            "globs and where it came from (the alert's own context, or a level-1 collection CoPilot started for the alert)"
+        ),
+    )
 
 
 class CollectStartResponse(BaseModel):
@@ -106,6 +118,22 @@ class TalonCollectionSettingsResponse(BaseModel):
         default_factory=dict,
         description="Per approved level-2 artifact, whether Velociraptor's definitions still have those hashes (null: unreadable)",
     )
+    file_collection_approved: bool = Field(
+        False,
+        description="Whether Generic.Collectors.File is approved for level 2's single files (talon-analyst plan AP-6f, D107)",
+    )
+    file_pins: Dict[str, Dict[str, str]] = Field(
+        default_factory=dict,
+        description="Per OS (windows, linux), the values a single-file collection is sent with (nothing else is settable)",
+    )
+    file_definition_hash: Optional[Dict[str, str]] = Field(
+        None,
+        description="The SHA-256 of Generic.Collectors.File's and its dependencies' definitions, as approved",
+    )
+    file_definition_matches: Optional[bool] = Field(
+        None,
+        description="Whether Velociraptor's definitions still have those hashes (null: not approved, or unreadable)",
+    )
     definition_hashes: Dict[str, Dict[str, str]] = Field(
         default_factory=dict,
         description="Per allowed artifact, the SHA-256 of its and its dependencies' definitions, as saved",
@@ -121,10 +149,18 @@ class TalonCollectionSettingsResponse(BaseModel):
 class TalonCollectionSettingsUpdate(BaseModel):
     """The first two fields every time: ``null`` puts one back to its default (the ``talon-analyst``
     name; no artifacts). ``level_2_artifacts`` (talon-analyst SPEC D105 c) only when it changes: left
-    out, the approved level-2 list and its pins stay as they are; ``null`` approves none."""
+    out, the approved level-2 list and its pins stay as they are; ``null`` approves none.
+    ``file_collection_approved`` (talon-analyst plan AP-6f, D107) likewise: left out, unchanged."""
 
     model_config = ConfigDict(extra="forbid")
 
     service_username: Optional[str] = Field(..., max_length=256)
     allowed_artifacts: Optional[List[str]] = Field(..., max_length=32)
     level_2_artifacts: Optional[List[str]] = Field(None, max_length=32)
+    file_collection_approved: Optional[StrictBool] = Field(
+        None,
+        description=(
+            "Level 2's single files (talon-analyst plan AP-6f, D107), only when it changes: true approves Generic.Collectors.File "
+            "and pins its definition as Velociraptor has it now; false withdraws the approval; left out, it stays as it is"
+        ),
+    )

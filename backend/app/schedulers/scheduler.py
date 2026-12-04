@@ -78,6 +78,9 @@ from app.schedulers.services.invoke_talon_action_outcomes import (
 from app.schedulers.services.invoke_talon_automation_gate_sweep import (
     invoke_talon_automation_gate_sweep,
 )
+from app.schedulers.services.invoke_talon_file_collections import (
+    invoke_talon_file_collections,
+)
 from app.schedulers.services.invoke_talon_job_card_reads import (
     invoke_talon_job_card_reads,
 )
@@ -282,6 +285,17 @@ async def initialize_job_metadata():
                 "time_interval": 2,
                 "function": invoke_talon_job_card_reads,
                 "description": "Reads automatic investigations' proposed actions (cards) from Talon when a read at the job's end failed or was missed.",
+            },
+            {
+                "job_id": "invoke_talon_file_collections",
+                # Every 2 minutes (talon-analyst AP-6f, D107): finishes the single-file collections a
+                # start's background task didn't (a restart, a client that was offline), then deletes
+                # files 30 days old (MinIO, the data store row, the Velociraptor flow). Runs whatever
+                # the switches say: it only finishes and deletes what started. Guarded claims, so
+                # replicas are safe.
+                "time_interval": 2,
+                "function": invoke_talon_file_collections,
+                "description": "Finishes Talon's automated single-file collections (stores the file only if it is the one asked for) and deletes them after 30 days.",
             },
             {
                 "job_id": "invoke_cloud_assessment",
@@ -517,6 +531,7 @@ def get_function_by_name(function_name: str):
         "invoke_talon_ops_notifications": invoke_talon_ops_notifications,
         "invoke_talon_automation_gate_sweep": invoke_talon_automation_gate_sweep,
         "invoke_talon_job_card_reads": invoke_talon_job_card_reads,
+        "invoke_talon_file_collections": invoke_talon_file_collections,
         "invoke_cloud_assessment": invoke_cloud_assessment,
         "refresh_wazuh_rules_cache": refresh_wazuh_rules_cache,
         "refresh_catalog_caches": refresh_catalog_caches,

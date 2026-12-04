@@ -2,6 +2,7 @@ from dataclasses import dataclass
 from typing import Any
 from typing import Dict
 from typing import List
+from typing import Mapping
 from typing import Optional
 
 from fastapi import APIRouter
@@ -17,6 +18,7 @@ from app.audit.models.audit import AuditAction
 from app.audit.services.audit import record_audit_event
 from app.auth.models.users import User
 from app.auth.utils import AuthHandler
+from app.connectors.talon.services import talon_file_paths
 from app.connectors.talon.services.talon_service_account import (
     refuse_talon_service_account,
 )
@@ -47,6 +49,7 @@ from app.connectors.velociraptor.services.artifacts import quarantine_host
 from app.connectors.velociraptor.services.artifacts import resolve_quarantine_artifact
 from app.connectors.velociraptor.services.artifacts import run_file_collection
 from app.connectors.velociraptor.services.artifacts import start_artifact_collection
+from app.connectors.velociraptor.services.artifacts import start_file_collection
 from app.connectors.velociraptor.services.artifacts import start_remote_command
 from app.connectors.velociraptor.services.artifacts import validate_artifact_parameters
 from app.connectors.velociraptor.services.collection_policy import (
@@ -450,6 +453,77 @@ async def start_collection_as(
         org_id=collect_artifact_body.velociraptor_org,
         artifact=collect_artifact_body.artifact_name,
     )
+
+
+#: The one artifact ``start_file_collection_as`` starts.
+FILE_COLLECTOR = "Generic.Collectors.File"
+SPEC_REFUSED = "not started: CoPilot could not build a collection spec that is exactly the requested file"
+
+
+async def start_file_collection_as(
+    current_user: User,
+    hostname: str,
+    os_name: str,
+    canonical_path: str,
+    request: Optional[Request],
+    session: AsyncSession,
+    pins: Mapping[str, str],
+    limits: FlowLimits,
+    audit_values: Optional[Dict[str, Any]] = None,
+) -> StartedFlow:
+    """One file, collected with ``Generic.Collectors.File`` for Talon (talon-analyst plan AP-6f, SPEC
+    D107), started without waiting: the flow id back.
+
+    ``start_collection_as``'s host checks (the caller's access to every row of the host, the one
+    agent the name resolves to, its client and org), but not the host's artifact list or the
+    analyst policy: the caller has made level 2's file checks (``talon_collections``), and the
+    artifact's definitions are held to ``enforce_auto_run_definitions``. The spec and the root are
+    built **literally** from the canonical path (``talon_file_paths.collection_spec``) and parsed back
+    as Velociraptor will parse them: exactly one ``Glob`` row, which with the root is the path, else
+    nothing starts. The ``ARTIFACT_COLLECT`` audit event names the path; then the flow starts with
+    the pins (``FILE_PIN_VARIABLES``) and the limits.
+    """
+    await enforce_hostname_access(current_user, hostname, session)
+    target = await resolve_target_host(session, current_user, hostname)
+    client_id, org_id = velociraptor_target(target, hostname)
+    await enforce_auto_run_definitions(FILE_COLLECTOR, org_id)
+    try:
+        spec, root = talon_file_paths.collection_spec(os_name, canonical_path)
+        rows = talon_file_paths.spec_rows(spec)
+        built = talon_file_paths.spec_path(os_name, root, rows[0]) if len(rows) == 1 else None
+    except talon_file_paths.PathRefused:
+        built = None
+    if built != canonical_path:
+        logger.error(f"Refused a file collection on {client_id}: the spec isn't exactly the requested path")
+        raise HTTPException(status_code=400, detail=SPEC_REFUSED)
+    await record_audit_event(
+        action=AuditAction.ARTIFACT_COLLECT,
+        actor_user_id=current_user.id,
+        actor_username=current_user.username,
+        entity_type="agent",
+        entity_id=hostname,
+        new_value={
+            "artifact_name": FILE_COLLECTOR,
+            "velociraptor_id": client_id,
+            "file_path": canonical_path,
+            **(audit_values or {}),
+        },
+        request=request,
+    )
+    flow_id = await start_file_collection(
+        CollectFileBody(
+            hostname=hostname,
+            velociraptor_id=client_id,
+            velociraptor_org=org_id,
+            artifact_name=FILE_COLLECTOR,
+            file=spec,
+            root_disk=root,
+        ),
+        literal_values=True,
+        pins=dict(pins),
+        limits=limits,
+    )
+    return StartedFlow(flow_id=flow_id, client_id=client_id, org_id=org_id, artifact=FILE_COLLECTOR)
 
 
 async def start_command_as(

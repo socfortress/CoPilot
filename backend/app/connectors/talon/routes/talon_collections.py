@@ -87,4 +87,5 @@ async def put_collection_settings(
         request,
         level_2_artifacts=body.level_2_artifacts,
         level_2_given="level_2_artifacts" in body.model_fields_set,
+        file_collection_approved=body.file_collection_approved,
     )

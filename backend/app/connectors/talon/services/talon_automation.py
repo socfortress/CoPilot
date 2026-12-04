@@ -31,7 +31,20 @@ AP-5's cards records a dry run there), the level's
 own checks (level 1: EA-4b's allowlist and definition pins; level 2, talon-analyst plan AP-6a: the
 artifact on the customer's ``level_2_artifacts`` (``check_level_2_list``), approved for the deployment
 with its definition pins, by name only at the catalogue's pins; levels 3-4 aren't startable yet), the
-host lock, AP-2a's trigger record, then the caps (``reserve_start``):
+host lock, AP-2a's trigger record, then the caps (``reserve_start``).
+
+**Level 2's single files** (talon-analyst plan AP-6f, SPEC D107) take the same route with
+``file_path``: ``Generic.Collectors.File`` is level 2 only then (``classify(artifact, file=True)``),
+runs in the stricter of level 2's mode and the customer's ``file_mode``
+(``TalonAutomationPolicy.file_effective_mode``), and is checked against the deployment's approval, the
+host's OS, the path rules, the deny list and the customer's globs for that OS (``check_file_policy``;
+``talon_file_paths``) and against where the path came from (``talon_file_collections``), each time
+with the policy as it is then. Its caps are its own (``files_per_alert``; ``files_per_customer_day``
+and ``file_bytes_per_customer_day`` over a rolling 24 hours), besides the per-host and per-customer
+hourly ones. The bytes are counted once a file is collected, so a customer's day can go over
+``file_bytes_per_customer_day`` by the files started before the sum reached it (each at most 50 MiB).
+
+The caps of every start:
 
 - **per alert**: level 1, AP-2a's ``talon_automation_alert_cap`` slot (2 per 2-hour window, every
   job together), its guarded ``UPDATE``; level 2, its own ``level_2_artifacts_per_alert`` (1 per 2
@@ -70,6 +83,7 @@ from fastapi import HTTPException
 from fastapi import Request
 from loguru import logger
 from sqlalchemy import func
+from sqlalchemy import or_
 from sqlalchemy import select
 from sqlalchemy import update
 from sqlalchemy.exc import IntegrityError
@@ -97,6 +111,7 @@ from app.connectors.talon.schema.talon_automation import TalonAutomationStartIte
 from app.connectors.talon.schema.talon_automation import TalonAutomationStartsResponse
 from app.connectors.talon.schema.talon_automation import TalonAutomationSwitchResponse
 from app.connectors.talon.services import talon_automation_gate as gate
+from app.connectors.talon.services import talon_file_paths as paths
 from app.connectors.talon.services import talon_triggers
 from app.connectors.talon.services.talon_service_account import DEFAULT_SERVICE_USERNAME
 from app.connectors.talon.services.talon_service_account import effective_username
@@ -113,7 +128,7 @@ from app.time_utils import now_utc
 
 #: The caps (plan Q9, D85 h), by name, with their defaults. A policy may only lower them. CoPilot
 #: enforces ``ENFORCED_CAPS`` on starts today; the others are stored for the levels that use them
-#: (AP-6 files, AP-7 commands).
+#: (AP-7 commands).
 CAP_DEFAULTS: Mapping[str, int] = {
     "per_alert": talon_triggers.PER_ALERT_CAP,  # level 1 per run, enforced per alert per 2 h (AP-2a)
     "per_host_hour": 6,  # automated starts per host per hour, every level together
@@ -126,11 +141,23 @@ CAP_DEFAULTS: Mapping[str, int] = {
     "free_form_per_alert": 1,
     "commands_per_customer_day": 20,
 }
-ENFORCED_CAPS = ("per_alert", "per_host_hour", "per_customer_hour", "level_2_artifacts_per_alert")
-#: The levels whose ``auto`` starts CoPilot can make today: level 2's artifacts since AP-6a (SPEC D105);
-#: level 2's files come with AP-6f, levels 3-4 with AP-7/8.
+ENFORCED_CAPS = (
+    "per_alert",
+    "per_host_hour",
+    "per_customer_hour",
+    "level_2_artifacts_per_alert",
+    "files_per_alert",
+    "files_per_customer_day",
+    "file_bytes_per_customer_day",
+)
+#: The levels whose ``auto`` starts CoPilot can make today: level 2's artifacts since AP-6a (SPEC D105)
+#: and its single files since AP-6f (D107); levels 3-4 come with AP-7/8.
 STARTABLE_LEVELS = (1, 2)
+#: Level 2's single files (talon-analyst plan AP-6f, D107): the one artifact a file is collected with.
+FILE_ARTIFACT = "Generic.Collectors.File"
 HOUR = timedelta(hours=1)
+#: The customer's file caps count a rolling day (D107 d).
+DAY = timedelta(hours=24)
 #: What ``auto`` and the dry run count.
 COUNTED_AUTO = ("reserved", "started", "failed", "unknown")
 WOULD_START = "would_start"
@@ -159,6 +186,19 @@ HOST_CAP = "not started: this host has reached its hourly cap of automated start
 NOT_ON_LIST = "not started: this artifact isn't on the customer's level-2 list in its automation policy"
 LEVEL_2_ALERT_CAP = "not started: this alert has reached its cap of automated level-2 collections"
 CUSTOMER_CAP = "not started: this customer has reached its hourly cap of automated collections"
+#: Level 2's single files (talon-analyst plan AP-6f, D107).
+FILE_OFF = "not started: the customer's automation policy has single files off (its file mode, or level 2's mode)"
+FILE_SHADOW = "not started: the customer's automation policy runs single files in shadow mode (would-have-run), which runs nothing"
+FILE_PROPOSE = "not started: the customer's automation policy runs single files in propose mode, which runs only what an analyst approves"
+FILE_NOT_APPROVED = "not started: single-file collection isn't approved for automation in CoPilot (Talon v2 settings, collections)"
+FILE_HOST_OS = "not started: CoPilot collects single files only from Windows and Linux hosts, and this host's OS is neither"
+FILE_PATH_TEXTS = {
+    paths.FILE_PATH_REFUSED: "not started: the file path isn't one CoPilot's path rules accept",
+    paths.FILE_DENIED: "not started: the file is on CoPilot's list of files it never collects automatically",
+    paths.FILE_NOT_ALLOWED: "not started: none of the customer's file globs for this host's OS allows this path",
+}
+FILE_ALERT_CAP = "not started: this alert has reached its cap of automatically collected files"
+FILE_DAY_CAP = "not started: this customer has reached its cap of automatically collected files (files or bytes) for the last 24 hours"
 DRY_RUN_UNRECORDED = "CoPilot could not record the dry run"
 DRY_RUN_CAP = "not recorded: this customer has reached its hourly bound on dry runs"
 #: The routes' own refusals.
@@ -172,7 +212,11 @@ BAD_ARTIFACTS = "level_2_artifacts may only add Talon catalogue artifacts outsid
 NOT_APPROVED_ARTIFACTS = (
     "level_2_artifacts may only add artifacts approved for automation level 2 in CoPilot (Talon v2 settings, collections)"
 )
-BAD_GLOBS = "file_allow_globs: at most 32 globs per OS, each 1 to 512 printable characters without spaces at its ends"
+BAD_GLOBS = (
+    "file_allow_globs: at most 32 globs per OS, each an absolute path in that OS's form of at most 512 characters, where * "
+    "matches within a folder, ** any number of folders and ? one character (no [ ] { }, no . or .. folders, and nothing the "
+    "file path rules refuse); globs already stored may stay"
+)
 BAD_CAPS = "caps: only known cap names, each a whole number between 0 and its default"
 #: The agreement gate's refusals (talon-analyst plan AP-2b, D104).
 NOT_TARGET_AUTO = "This level's mode isn't auto: set it to auto first (PUT), then promote it"
@@ -189,6 +233,7 @@ READ_ROLE_IDS = frozenset({RoleEnum.admin, RoleEnum.analyst, RoleEnum.responder}
 STARTS_PAGE_MAX = 200
 
 MODE_REFUSAL = {"off": LEVEL_OFF, "shadow": LEVEL_SHADOW, "propose": LEVEL_PROPOSE}
+FILE_MODE_REFUSAL = {"off": FILE_OFF, "shadow": FILE_SHADOW, "propose": FILE_PROPOSE}
 
 
 def utcnow() -> datetime:
@@ -198,10 +243,14 @@ def utcnow() -> datetime:
 # ── the gate ──────────────────────────────────────────────────────────────────
 
 
-def classify(artifact: str) -> Optional[int]:
+def classify(artifact: str, file: bool = False) -> Optional[int]:
     """CoPilot's own level for a collection (D86 d), by name: an auto-run artifact is level 1 (its
     parameters are then held to the pins, ``auto_run_violation``), another catalogue artifact level
-    2, anything else none (never startable by the service account)."""
+    2, anything else none (never startable by the service account). A single file (``file``: the
+    body names ``file_path``, talon-analyst plan AP-6f) is level 2 with ``Generic.Collectors.File``
+    and nothing else."""
+    if file:
+        return 2 if artifact == FILE_ARTIFACT else None
     if artifact in TALON_AUTO_RUN:
         return 1
     if artifact in TALON_CATALOGUE:
@@ -226,23 +275,26 @@ def check_policy(
     level: Optional[int],
     *,
     dry_run: bool,
+    file: bool = False,
 ) -> None:
     """The switch, the row, the level and its mode, in that order: a fixed 403 unless the level is
     on ``auto`` (a dry run: ``shadow`` or ``auto``, and ``propose`` at levels 2-4, so a level whose
     target is ``auto`` gathers evidence while it runs as ``propose`` on a talon-analyst that records
     dry runs there rather than AP-5's cards: talon-analyst SPEC D105 d) and startable here. Anything
     not on ``auto`` is never started (D86 i); a card runs only once a person approves it
-    (``talon_job_cards``)."""
+    (``talon_job_cards``). A single file (``file``, AP-6f) runs in the stricter of level 2's mode and
+    the customer's ``file_mode`` (``file_effective_mode``), with its own texts."""
     if settings is None or not settings.automation_enabled:
         raise HTTPException(status_code=403, detail=AUTOMATION_OFF)
     if policy is None:
         raise HTTPException(status_code=403, detail=NO_POLICY)
     if level is None:
         raise HTTPException(status_code=403, detail=NOT_AUTOMATABLE)
-    mode = policy.mode(level)
+    mode = policy.file_effective_mode() if file else policy.mode(level)
     recorded = mode == "shadow" or (mode == "propose" and level in GATED_LEVELS)
     if mode != "auto" and not (dry_run and recorded):
-        raise HTTPException(status_code=403, detail=MODE_REFUSAL.get(mode, LEVEL_OFF))
+        refusals = FILE_MODE_REFUSAL if file else MODE_REFUSAL
+        raise HTTPException(status_code=403, detail=refusals.get(mode, FILE_OFF if file else LEVEL_OFF))
     if level not in STARTABLE_LEVELS:
         raise HTTPException(status_code=403, detail=LEVEL_NOT_AVAILABLE)
 
@@ -252,6 +304,50 @@ def check_level_2_list(policy: Optional[TalonAutomationPolicy], level: Optional[
     customer's ``level_2_artifacts``. Exact names: the list is the admin's choice for this customer."""
     if level == 2 and artifact not in ((policy.level_2_artifacts if policy is not None else None) or []):
         raise HTTPException(status_code=403, detail=NOT_ON_LIST)
+
+
+def file_globs(policy: Optional[TalonAutomationPolicy], os_name: Optional[str]) -> List[str]:
+    """The customer's stored file globs for the OS, strings only (the matcher ignores the invalid ones)."""
+    stored = policy.file_allow_globs if policy is not None and isinstance(policy.file_allow_globs, dict) else {}
+    globs = stored.get(os_name) if isinstance(os_name, str) else None
+    return [glob for glob in globs if isinstance(glob, str)] if isinstance(globs, list) else []
+
+
+def check_file_policy(
+    settings: Optional[TalonConnectorSettings],
+    policy: Optional[TalonAutomationPolicy],
+    os_name: Optional[str],
+    file_path: str,
+) -> str:
+    """Level 2's file checks against the deployment and the policy as they are now (talon-analyst
+    plan AP-6f, D107 d), each a fixed 403, in order: the deployment's approval (its definition pin is
+    ``talon_collections``'), the host's OS (``os_name``: ``talon_file_collections.file_os`` of
+    CoPilot's ``agents`` row), the path rules, the deny list and the customer's globs for that OS
+    (``talon_file_paths.check``). Returns the canonical path. Where the path came from is
+    ``talon_file_collections.check_provenance``'s."""
+    if settings is None or not settings.file_collection_approved:
+        raise HTTPException(status_code=403, detail=FILE_NOT_APPROVED)
+    if os_name not in paths.OS_NAMES:
+        raise HTTPException(status_code=403, detail=FILE_HOST_OS)
+    code, canonical = paths.check(os_name, file_path, file_globs(policy, os_name))
+    if code is not None or canonical is None:
+        raise HTTPException(status_code=403, detail=FILE_PATH_TEXTS.get(code, FILE_PATH_TEXTS[paths.FILE_PATH_REFUSED]))
+    return canonical
+
+
+def stored_file_path(os_name: Optional[str], file_path: Optional[str]) -> Optional[str]:
+    """What a start or dry run row records as its path: the canonical path, or, for one the path
+    rules refuse, the request with every character outside printable ASCII written ``<U+XXXX>``
+    (so it can be stored, and shows what it held), cut at ``MAX_PATH`` characters."""
+    if file_path is None:
+        return None
+    if os_name in paths.OS_NAMES:
+        try:
+            return paths.canonical_path(os_name, file_path)
+        except paths.PathRefused:
+            pass
+    shown = "".join(ch if " " <= ch <= "~" else f"<U+{ord(ch):04X}>" for ch in file_path[: paths.MAX_PATH])
+    return shown + ("<...>" if len(file_path) > paths.MAX_PATH else "")
 
 
 def level_2_approved(settings: Optional[TalonConnectorSettings]) -> Optional[frozenset]:
@@ -297,6 +393,43 @@ async def _cap_refusal(
     return None
 
 
+async def _file_cap_refusal(
+    session: AsyncSession,
+    caps: Mapping[str, int],
+    *,
+    mode: str,
+    verdicts: Sequence[str],
+    alert_id: int,
+    customer_code: str,
+    now: datetime,
+) -> Optional[str]:
+    """Level 2's file caps (talon-analyst plan AP-6f, D107 d), counted from ``talon_automation_start``
+    file rows of ``mode``: ``files_per_alert`` in the per-alert window, then the customer's files and
+    collected bytes over a rolling day (``DAY``). A file's bytes count once it is collected."""
+    files = (
+        TalonAutomationStart.mode == mode,
+        TalonAutomationStart.verdict.in_(verdicts),
+        TalonAutomationStart.artifact == FILE_ARTIFACT,
+    )
+    if (
+        await _count(
+            session,
+            *files,
+            TalonAutomationStart.alert_id == alert_id,
+            TalonAutomationStart.created_at >= now - talon_triggers.WINDOW,
+        )
+        >= caps["files_per_alert"]
+    ):
+        return FILE_ALERT_CAP
+    day = (*files, TalonAutomationStart.customer_code == customer_code, TalonAutomationStart.created_at >= now - DAY)
+    if await _count(session, *day) >= caps["files_per_customer_day"]:
+        return FILE_DAY_CAP
+    collected = (await session.execute(select(func.coalesce(func.sum(TalonAutomationStart.file_bytes), 0)).where(*day))).scalar_one()
+    if int(collected or 0) >= caps["file_bytes_per_customer_day"]:
+        return FILE_DAY_CAP
+    return None
+
+
 def _start_row(
     *,
     user: Any,
@@ -315,9 +448,11 @@ def _start_row(
     policy: Optional[TalonAutomationPolicy],
     now: datetime,
     model: Optional[str] = None,
+    file_path: Optional[str] = None,
 ) -> TalonAutomationStart:
     return TalonAutomationStart(
         model=model,
+        file_path=file_path,
         customer_code=customer_code,
         alert_id=alert_id,
         hostname=hostname,
@@ -353,18 +488,40 @@ async def reserve_start(
     job_id: Optional[str],
     request: Optional[Request],
     model: Optional[str] = None,
+    file_path: Optional[str] = None,
+    os_name: Optional[str] = None,
 ) -> int:
     """The policy re-check, the caps, the start's row and its audit row, in one transaction under the
     customer's policy row lock, committed before the flow starts (module docstring). Returns the
-    row's id; a fixed 403 or 429 otherwise (nothing kept), or 500 ``CAP_UNRECORDED`` (no start)."""
+    row's id; a fixed 403 or 429 otherwise (nothing kept), or 500 ``CAP_UNRECORDED`` (no start).
+    ``file_path`` (a single file, AP-6f): its checks again with the policy as it is now
+    (``check_file_policy``, on ``os_name``, the locked ``agents`` row's), then its own caps; the row
+    records the canonical path."""
     try:
         async with talon_triggers.new_session() as session:
             await talon_triggers.ensure_cap_row(session, binding)
             policy = await policy_row(session, customer_code, lock=True)
-            check_policy(await settings_row(session), policy, level, dry_run=False)
-            check_level_2_list(policy, level, artifact)
+            settings = await settings_row(session)
+            file = file_path is not None
+            check_policy(settings, policy, level, dry_run=False, file=file)
+            canonical = check_file_policy(settings, policy, os_name, file_path) if file else None
+            if not file:
+                check_level_2_list(policy, level, artifact)
             caps, now = effective_caps(policy), utcnow()
-            if level == 2:
+            if file:
+                refused = await _file_cap_refusal(
+                    session,
+                    caps,
+                    mode="auto",
+                    verdicts=COUNTED_AUTO,
+                    alert_id=binding.alert_id,
+                    customer_code=customer_code,
+                    now=now,
+                )
+                if refused is not None:
+                    logger.warning(f"Refused an automated file start for alert {binding.alert_id}: {refused}")
+                    raise HTTPException(status_code=429, detail=refused)
+            elif level == 2:
                 # Level 2's own per-alert cap (Q9), counted under this lock: never one of level 1's slots.
                 if (
                     await _alert_count(session, binding.alert_id, level, mode="auto", verdicts=COUNTED_AUTO, now=now)
@@ -406,6 +563,7 @@ async def reserve_start(
                 policy=policy,
                 now=now,
                 model=model,
+                file_path=canonical,
             )
             session.add(row)
             await session.flush()
@@ -421,13 +579,14 @@ async def reserve_start(
                         "level": level,
                         "mode": "auto",
                         "artifact": artifact,
+                        **({"file_path": canonical} if file else {}),
                         "hostname": hostname,
                         "velociraptor_id": client,
                         "policy_version": row.policy_version,
                         **binding.audit_values(job_id),
                     },
                     request=request,
-                    details=f"Automated level {level} start reserved for alert {binding.alert_id} ({binding.source})",
+                    details=f"Automated level {level} {'file ' if file else ''}start reserved for alert {binding.alert_id} ({binding.source})",
                 ),
             )
             await session.commit()
@@ -439,14 +598,24 @@ async def reserve_start(
         raise HTTPException(status_code=500, detail=talon_triggers.CAP_UNRECORDED) from None
 
 
-async def finish_start(record_id: int, verdict: str, flow_id: Optional[str] = None, code: Optional[str] = None) -> None:
-    """The start's outcome on its row. Best effort: the slot is spent and audited either way."""
+async def finish_start(
+    record_id: int,
+    verdict: str,
+    flow_id: Optional[str] = None,
+    code: Optional[str] = None,
+    file_state: Optional[str] = None,
+) -> None:
+    """The start's outcome on its row. Best effort: the slot is spent and audited either way.
+
+    ``file_state`` (a single file's start: ``pending``) hands the flow to the finisher
+    (``talon_file_collections``), which moves it on from there."""
+    values = {"verdict": verdict, "flow_id": flow_id, "code": code, "finished_at": utcnow()}
+    if file_state is not None:
+        values.update(file_state=file_state, file_checked_at=utcnow().replace(microsecond=0))
     try:
         async with talon_triggers.new_session() as session:
             await session.execute(
-                update(TalonAutomationStart)
-                .where(TalonAutomationStart.id == record_id)
-                .values(verdict=verdict, flow_id=flow_id, code=code, finished_at=utcnow()),
+                update(TalonAutomationStart).where(TalonAutomationStart.id == record_id).values(**values),
             )
             await session.commit()
     except Exception as e:  # noqa: BLE001 - logged, never the start's answer
@@ -462,7 +631,8 @@ async def _alert_count(
     verdicts: Sequence[str],
     now: datetime,
 ) -> int:
-    """The alert's rows of ``level`` and ``mode`` in the per-alert window (2 hours, every job together)."""
+    """The alert's rows of ``level`` and ``mode`` in the per-alert window (2 hours, every job
+    together), single files left out: they have caps of their own (``_file_cap_refusal``)."""
     return await _count(
         session,
         TalonAutomationStart.mode == mode,
@@ -470,6 +640,7 @@ async def _alert_count(
         TalonAutomationStart.alert_id == alert_id,
         TalonAutomationStart.level == level,
         TalonAutomationStart.created_at >= now - talon_triggers.WINDOW,
+        or_(TalonAutomationStart.artifact.is_(None), TalonAutomationStart.artifact != FILE_ARTIFACT),
     )
 
 
@@ -481,16 +652,31 @@ async def dry_run_caps(
     customer_code: str,
     client: str,
     level: Optional[int] = 1,
+    file: bool = False,
 ) -> None:
     """The caps as ``auto`` would apply them, counted from the dry runs' own ``would_start`` rows: a
     fixed 429 over one. The per-alert cap is the level's own (level 1's slots, level 2's
-    ``level_2_artifacts_per_alert``), so neither level's dry runs fill the other's."""
+    ``level_2_artifacts_per_alert``, a single file's ``files_per_alert`` and day caps), so no kind's
+    dry runs fill another's. A dry run collects nothing, so the day's bytes never refuse one."""
     caps, now = effective_caps(policy), utcnow()
-    alert_runs = await _alert_count(session, alert_id, level, mode="shadow", verdicts=(WOULD_START,), now=now)
-    if level == 2 and alert_runs >= caps["level_2_artifacts_per_alert"]:
-        raise HTTPException(status_code=429, detail=LEVEL_2_ALERT_CAP)
-    if level != 2 and alert_runs >= caps["per_alert"]:
-        raise HTTPException(status_code=429, detail=talon_triggers.ALERT_CAP)
+    if file:
+        refused = await _file_cap_refusal(
+            session,
+            caps,
+            mode="shadow",
+            verdicts=(WOULD_START,),
+            alert_id=alert_id,
+            customer_code=customer_code,
+            now=now,
+        )
+        if refused is not None:
+            raise HTTPException(status_code=429, detail=refused)
+    else:
+        alert_runs = await _alert_count(session, alert_id, level, mode="shadow", verdicts=(WOULD_START,), now=now)
+        if level == 2 and alert_runs >= caps["level_2_artifacts_per_alert"]:
+            raise HTTPException(status_code=429, detail=LEVEL_2_ALERT_CAP)
+        if level != 2 and alert_runs >= caps["per_alert"]:
+            raise HTTPException(status_code=429, detail=talon_triggers.ALERT_CAP)
     refused = await _cap_refusal(session, caps, mode="shadow", verdicts=(WOULD_START,), customer_code=customer_code, client=client, now=now)
     if refused is not None:
         raise HTTPException(status_code=429, detail=refused)
@@ -510,10 +696,14 @@ async def record_dry_run(
     job_id: Optional[str],
     refusal: Optional[Tuple[int, str, str]],
     model: Optional[str] = None,
+    file_path: Optional[str] = None,
+    os_name: Optional[str] = None,
 ) -> Tuple[int, Optional[Tuple[int, str, str]], Optional[TalonAutomationPolicy]]:
     """Check the caps (when nothing refused it yet) and record the dry run's verdict (``mode =
     shadow``) in a session of its own. Returns the row's id, the refusal (status, code, text) or
-    None, and the policy it was checked against. 500 ``DRY_RUN_UNRECORDED`` if it can't be written."""
+    None, and the policy it was checked against. 500 ``DRY_RUN_UNRECORDED`` if it can't be written.
+    ``file_path`` (a single file, AP-6f): its checks again under the lock, as ``reserve_start``'s, and
+    the row records the path (``stored_file_path``)."""
     try:
         async with talon_triggers.new_session() as session:
             # The customer's row locked (when there is one), so the bound below is exact.
@@ -528,11 +718,24 @@ async def record_dry_run(
                 await session.rollback()
                 logger.warning(f"Refused a dry run for alert {alert_id}: {customer_code} has {recorded} dry runs in the last hour")
                 raise HTTPException(status_code=429, detail=DRY_RUN_CAP)
+            file = file_path is not None
             if refusal is None:
                 try:
-                    check_policy(await settings_row(session), policy, level, dry_run=True)
-                    check_level_2_list(policy, level, artifact)
-                    await dry_run_caps(session, policy, alert_id=alert_id, customer_code=customer_code, client=client, level=level)
+                    settings = await settings_row(session)
+                    check_policy(settings, policy, level, dry_run=True, file=file)
+                    if file:
+                        check_file_policy(settings, policy, os_name, file_path)
+                    else:
+                        check_level_2_list(policy, level, artifact)
+                    await dry_run_caps(
+                        session,
+                        policy,
+                        alert_id=alert_id,
+                        customer_code=customer_code,
+                        client=client,
+                        level=level,
+                        file=file,
+                    )
                 except HTTPException as e:
                     refusal = (e.status_code, *code_and_text(e))
             row = _start_row(
@@ -552,6 +755,7 @@ async def record_dry_run(
                 policy=policy,
                 now=utcnow(),
                 model=model,
+                file_path=stored_file_path(os_name, file_path),
             )
             session.add(row)
             await session.commit()
@@ -594,6 +798,14 @@ register_codes(
         ("NOT_ALERT_HOST", talon_triggers.NOT_ALERT_HOST),
         ("ALERT_CAP", talon_triggers.ALERT_CAP),
         ("CAP_UNRECORDED", talon_triggers.CAP_UNRECORDED),
+        ("FILE_OFF", FILE_OFF),
+        ("FILE_SHADOW", FILE_SHADOW),
+        ("FILE_PROPOSE", FILE_PROPOSE),
+        ("FILE_NOT_APPROVED", FILE_NOT_APPROVED),
+        ("FILE_HOST_OS", FILE_HOST_OS),
+        *FILE_PATH_TEXTS.items(),
+        ("FILE_ALERT_CAP", FILE_ALERT_CAP),
+        ("FILE_DAY_CAP", FILE_DAY_CAP),
     ],
 )
 
@@ -644,13 +856,14 @@ async def service_user_assigned(session: AsyncSession, customer_code: str) -> bo
 def _snapshot(row: Optional[TalonAutomationPolicy]) -> Dict[str, Any]:
     """What the audit records as the old or new value."""
     if row is None:
-        return {"exists": False, **{f"level_{level}_mode": "off" for level in AUTOMATION_LEVELS}, "version": 0}
+        return {"exists": False, **{f"level_{level}_mode": "off" for level in AUTOMATION_LEVELS}, "file_mode": "off", "version": 0}
     return {
         "exists": True,
         **{f"level_{level}_mode": row.mode(level) for level in AUTOMATION_LEVELS},
         **{f"level_{level}_target_mode": row.target_mode(level) for level in GATED_LEVELS},
         "gate": row.gate,
         "level_2_artifacts": row.level_2_artifacts,
+        "file_mode": row.files_mode(),
         "file_allow_globs": row.file_allow_globs,
         "caps": row.caps,
         "risk_acknowledged_by_user_id": row.risk_acknowledged_by_user_id,
@@ -682,7 +895,11 @@ async def _describe(
         no_evidence_acknowledgement_text=gate.NO_EVIDENCE_TEXT,
         level_2_artifacts=row.level_2_artifacts if row is not None else None,
         level_2_approved_artifacts=sorted(approved) if (approved := level_2_approved(settings)) is not None else None,
+        file_mode=row.files_mode() if row is not None else "off",
+        file_effective_mode=row.file_effective_mode() if row is not None else "off",
         file_allow_globs=row.file_allow_globs if row is not None else None,
+        file_invalid_globs=stored_invalid_globs(row),
+        file_collection_approved=bool(settings is not None and settings.file_collection_approved),
         caps=row.caps if row is not None else None,
         effective_caps=effective_caps(row),
         cap_defaults=dict(CAP_DEFAULTS),
@@ -730,12 +947,27 @@ def _added_artifacts(
     return None
 
 
-def _clean_globs(value: Optional[Dict[str, List[str]]]) -> Optional[Dict[str, List[str]]]:
+def stored_invalid_globs(row: Optional[TalonAutomationPolicy]) -> Dict[str, List[str]]:
+    """The stored globs, per OS, the glob syntax refuses (a policy saved before AP-6f's check): the
+    matcher never uses them (``talon_file_paths.allowed``), and the policy answer lists them."""
+    out = {}
+    for os_name in paths.OS_NAMES:
+        invalid = paths.invalid_globs(os_name, file_globs(row, os_name))
+        if invalid:
+            out[os_name] = invalid
+    return out
+
+
+def _clean_globs(value: Optional[Dict[str, List[str]]], row: Optional[TalonAutomationPolicy]) -> Optional[Dict[str, List[str]]]:
+    """Each OS's globs once each, at most 32; every glob it adds must pass the glob syntax
+    (``talon_file_paths.valid_glob``). Globs already stored for the OS may stay as they are, so a
+    form round-trips a list saved before the check (``stored_invalid_globs`` names them)."""
     if value is None:
         return None
     out = {}
     for os_name, globs in value.items():
-        if len(globs) > 32 or any(not isinstance(g, str) or not 1 <= len(g) <= 512 or g != g.strip() or not g.isprintable() for g in globs):
+        kept = set(file_globs(row, os_name))
+        if len(globs) > 32 or any(not isinstance(g, str) or (g not in kept and not paths.valid_glob(os_name, g)) for g in globs):
             raise HTTPException(status_code=400, detail=BAD_GLOBS)
         out[os_name] = sorted(set(globs))
     return out
@@ -818,11 +1050,17 @@ async def _update_policy(
 ) -> TalonAutomationPolicyResponse:
     await _refuse_non_admin(user, session)
     await _require_customer(session, customer_code)
-    artifacts, globs, caps = _clean_artifacts(body.level_2_artifacts), _clean_globs(body.file_allow_globs), _clean_caps(body.caps)
+    artifacts, caps = _clean_artifacts(body.level_2_artifacts), _clean_caps(body.caps)
     modes = {level: getattr(body, f"level_{level}_mode") for level in AUTOMATION_LEVELS}
     for attempt in range(2):
         row = await policy_row(session, customer_code, lock=True)
         old = _snapshot(row)
+        try:
+            # The globs it adds are checked against the row it replaces (globs already stored may stay).
+            globs = _clean_globs(body.file_allow_globs, row)
+        except HTTPException:
+            await session.rollback()
+            raise
         refused = _added_artifacts(artifacts, row, await settings_row(session))
         if refused is not None:
             await session.rollback()
@@ -830,6 +1068,10 @@ async def _update_policy(
         # The admin's choices (at levels 2-4 the targets, D104): a demoted level re-saved as auto isn't raised.
         current = {level: row.target_mode(level) if row is not None else "off" for level in AUTOMATION_LEVELS}
         raised = [level for level in AUTOMATION_LEVELS if RANK[modes[level]] > RANK[current[level]]]
+        # Files (AP-6f): left out, the stored mode stays; raising it is raising level 2's files.
+        file_mode = body.file_mode if body.file_mode is not None else old["file_mode"]
+        if RANK[file_mode] > RANK[old["file_mode"]] and 2 not in raised:
+            raised.append(2)
         if body.expected_version != old["version"]:
             await session.rollback()
             raise HTTPException(status_code=409, detail=VERSION_CHANGED)
@@ -847,7 +1089,7 @@ async def _update_policy(
         row.level_1_mode = modes[1]
         # Levels 2-4: the targets; auto runs as propose until earned and promoted, or overridden (D104).
         gate.apply_targets(row, modes)
-        row.level_2_artifacts, row.file_allow_globs, row.caps = artifacts, globs, caps
+        row.level_2_artifacts, row.file_mode, row.file_allow_globs, row.caps = artifacts, file_mode, globs, caps
         if risky:
             row.risk_acknowledged_by_user_id, row.risk_acknowledged_by_username, row.risk_acknowledged_at = user.id, user.username, now
         elif modes[3] == "off" and modes[4] == "off":
@@ -994,6 +1236,10 @@ def _start_item(row: TalonAutomationStart) -> TalonAutomationStartItem:
         mode=row.mode,
         artifact=row.artifact,
         parameters=[[str(key), str(value)] for key, value in parameters] if parameters else parameters,
+        file_path=row.file_path,
+        file_bytes=row.file_bytes,
+        file_sha256=row.file_sha256,
+        file_state=row.file_state,
         verdict=row.verdict,
         code=row.code,
         job_id=row.job_id,
