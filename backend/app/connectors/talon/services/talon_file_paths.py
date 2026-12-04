@@ -42,10 +42,13 @@ Velociraptor's glob compares a plain path component with ``strings.EqualFold`` o
 Linux a request can also collect a name that differs only in case (the finisher then deletes the
 flow; a case variant of a denied path is denied too, since the deny list is casefolded).
 
-**Links are not seen here.** The rules check the path asked for, and ``glob()`` follows links, so a
-link at an allowed path (a Linux symlink, a Windows junction) collects its target under the link's
-name. talon-analyst's plan records this gap (AP-6f, "Links on the endpoint"); closing it needs an
-artifact that skips links.
+**Links are not seen here.** The rules check the path asked for, not what is at it. On Windows the
+collection reads the raw NTFS (``talon_file_collections.FILE_ACCESSORS``), which follows no link. On
+Linux the OS's API reads it, so a symbolic link at an allowed path is read as its target, under the
+link's name. The finisher keeps nothing stored at another size than the one listed for the request
+(``talon_file_collections.upload_matches``): that catches a link listed at its own size, as Windows
+lists one, but not one listed (or padded) to its target's. talon-analyst's plan records what is left
+(AP-6f, "Links on the endpoint"); closing it needs an artifact that skips links.
 
 Every check fails closed: an unknown OS, a value that isn't text or a path that isn't canonical is
 refused (``canonical_path``, ``comparison_key`` and ``collection_spec`` raise ``PathRefused``; the

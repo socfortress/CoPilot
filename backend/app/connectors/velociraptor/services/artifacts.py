@@ -846,12 +846,13 @@ async def run_file_collection(
         )
 
 
-# ── a started flow's state, rows, logs and removal (talon-analyst plan AP-6f) ──
+# ── a started flow's state, rows, logs, uploads and removal (talon-analyst plan AP-6f) ──
 # Constant templates; the client, the flow and the artifact travel as query variables.
 VQL_FLOW_STATE = "SELECT state FROM flows(client_id=ClientId, flow_id=FlowId)"
 VQL_FLOW_ROWS = "SELECT * FROM source(client_id=ClientId, flow_id=FlowId, artifact=ArtifactName) LIMIT {limit}"
 VQL_FLOW_COLUMN = "SELECT `{column}` AS Value FROM source(client_id=ClientId, flow_id=FlowId, artifact=ArtifactName) LIMIT {limit}"
 VQL_FLOW_LOGS = "SELECT * FROM flow_logs(client_id=ClientId, flow_id=FlowId) LIMIT {limit}"
+VQL_FLOW_UPLOADS = "SELECT file_size, uploaded_size FROM uploads(client_id=ClientId, flow_id=FlowId) LIMIT {limit}"
 VQL_CANCEL_FLOW = "SELECT cancel_flow(client_id=ClientId, flow_id=FlowId) AS Cancelled FROM scope()"
 VQL_DELETE_FLOW = "SELECT * FROM delete_flow(client_id=ClientId, flow_id=FlowId, really_do_it=TRUE, sync=TRUE)"
 #: A column name CoPilot writes into ``VQL_FLOW_COLUMN``: its own constants only, checked anyway.
@@ -935,6 +936,23 @@ async def flow_log_messages(
     rows = _results(await velociraptor_service.execute_query_async(query, org_id=org_id, env=_flow_env(client_id, flow_id)), "read the flow's logs")
     messages = (row.get("message", row.get("Message")) for row in rows)
     return [message for message in messages if isinstance(message, str)]
+
+
+async def flow_uploads(
+    client_id: str,
+    flow_id: str,
+    limit: int,
+    org_id: str = "root",
+    velociraptor_service: Optional[UniversalService] = None,
+) -> List[dict]:
+    """At most `limit` of the files the flow uploaded, as the server recorded them: the size the
+    client gave for each (``file_size``) and the bytes it stored (``uploaded_size``)."""
+    velociraptor_service = velociraptor_service or await UniversalService.create("Velociraptor")
+    query = VQL_FLOW_UPLOADS.format(limit=int(limit))
+    return _results(
+        await velociraptor_service.execute_query_async(query, org_id=org_id, env=_flow_env(client_id, flow_id)),
+        "read the flow's uploads",
+    )
 
 
 async def cancel_flow(client_id: str, flow_id: str, org_id: str = "root", velociraptor_service: Optional[UniversalService] = None) -> None:

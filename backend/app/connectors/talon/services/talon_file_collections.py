@@ -15,19 +15,23 @@ the per-alert window (``talon_automation_start``: level 1, ``auto``, ``started``
 ``FILE_NOT_A_CANDIDATE``.
 
 **What is sent** (D107 d): ``Generic.Collectors.File`` with the spec and root built literally from the
-canonical path, ``FILE_PINS`` and nothing else settable, under ``file_limits``. The deployment's
-approval pins the artifact's definitions (``definition_violation`` checks their shape first).
+canonical path, the accessor for the host's OS (``FILE_ACCESSORS``: on Windows the raw NTFS reader,
+which follows no link), ``FILE_PINS`` and nothing else settable, under ``file_limits``. The
+deployment's approval pins the artifact's definitions (``definition_violation`` checks their shape
+first).
 
 **The finisher** (``finish``): a start that started is ``pending``. A background task, then the
 scheduled job ``invoke_talon_file_collections`` every 2 minutes (a restart, a flow still running),
 claims it (``finishing``, guarded by ``file_checked_at``; taken over after ``STALE_FINISH``) and polls
 the flow (``flows()``, never ``watch_monitoring``, which misses a flow that ended before the watch).
 Once it has finished, exactly one ``Uploads`` row whose ``SourceFile`` is the request
-(``talon_file_paths.source_matches``), with a size and SHA-256, is read **before anything is
-fetched**; otherwise nothing is fetched, the flow is deleted on the Velociraptor server and the start
-is ``mismatch`` (``FILE_PATH_MISMATCH``) or ``failed``. No row is ``not_found``, or ``too_large`` when
-the flow's log says the requested file was skipped for its size (``skipped_for_size``: the artifact's
-own line, ``Skipping file <path> Due to MaxFileSize``). Then the flow's zip, encrypted with the
+(``talon_file_paths.source_matches``), with a size and SHA-256, and exactly one stored upload of that
+size (``upload_matches``: a link's target, or a file that changed while it was read, is stored with
+another size than the one listed) are read **before anything is fetched**; otherwise nothing is
+fetched, the flow is deleted on the Velociraptor server and the start is ``mismatch``
+(``FILE_PATH_MISMATCH``, ``FILE_SIZE_MISMATCH``) or ``failed``. No row is ``not_found``, or
+``too_large`` when the flow's log says a file at the request was skipped for its size
+(``skipped_for_size``). Then the flow's zip, encrypted with the
 password ``infected``, goes to MinIO (refused over ``MAX_ZIP_BYTES``) with an ``agent_datastore`` row
 (``uploaded_by`` the service user) and the start is ``collected`` with the file's size and SHA-256.
 A flow that hasn't finished after ``GIVE_UP`` is cancelled and deleted (``FILE_TIMED_OUT``).
@@ -77,9 +81,15 @@ from app.incidents.models import Asset
 FILE_ARTIFACT = automation.FILE_ARTIFACT
 #: The largest file collected (``MaxFileSize``): 50 MiB (D85 h).
 MAX_FILE_BYTES = 52428800
-#: What every single-file collection is sent with besides its spec and root (D107 d). ``Accessor``
-#: stays ``auto`` until the lab's test shows whether ``ntfs`` ignores junctions on Windows.
-FILE_PINS: Dict[str, str] = {"Accessor": "auto", "MaxFileSize": str(MAX_FILE_BYTES), "UPLOAD_IS_RESUMABLE": "N"}
+#: The ``Accessor`` a single-file collection uses on each OS (D107 d). Windows reads the raw NTFS,
+#: which follows no link. On the lab's Velociraptor 0.76.3 (2026-12-04), a file symbolic link gave
+#: its own empty data with ``ntfs`` but its target's bytes with ``auto``, and neither accessor
+#: reached a file through a junction or a directory symbolic link. Linux has no such reader and keeps
+#: ``auto`` (the OS's API); ``upload_matches`` catches a link there listed at another size than its
+#: target's.
+FILE_ACCESSORS: Dict[str, str] = {"windows": "ntfs", "linux": "auto"}
+#: What every single-file collection is sent with besides its spec, root and accessor.
+FILE_PINS: Dict[str, str] = {"MaxFileSize": str(MAX_FILE_BYTES), "UPLOAD_IS_RESUMABLE": "N"}
 #: ``Generic.Collectors.File``'s parameters and sources the pins and the finisher rely on: an
 #: approval is refused unless its definition has them (``definition_violation``).
 REQUIRED_PARAMETERS = frozenset({"collectionSpec", "Root", "Accessor", "MaxFileSize", "UPLOAD_IS_RESUMABLE"})
@@ -146,7 +156,7 @@ LEVEL_1_COLUMNS: Dict[str, Tuple[Tuple[str, str, str], ...]] = {
 #: Linux names a running program whose file was deleted ``<path> (deleted)``: never a candidate.
 DELETED_SUFFIX = " (deleted)"
 #: ``Generic.Collectors.File``'s log line for a file over ``MaxFileSize`` (it leaves no row):
-#: ``"Skipping file " + SourceFile + " Due to MaxFileSize"``.
+#: ``"Skipping file " + SourceFile + " Due to MaxFileSize"``, after ``"Found " + SourceFile``.
 SKIPPED_PREFIX = "Skipping file "
 SKIPPED_SUFFIX = " Due to MaxFileSize"
 
@@ -159,6 +169,7 @@ automation.register_codes([("FILE_NOT_A_CANDIDATE", NOT_A_CANDIDATE), ("FILE_CAN
 
 #: Where a started file collection ends up (``talon_automation_start.file_state``) and its ``code``.
 FILE_PATH_MISMATCH = "FILE_PATH_MISMATCH"
+FILE_SIZE_MISMATCH = "FILE_SIZE_MISMATCH"
 FILE_NOT_FOUND = "FILE_NOT_FOUND"
 FILE_TOO_LARGE = "FILE_TOO_LARGE"
 FILE_TIMED_OUT = "FILE_TIMED_OUT"
@@ -184,8 +195,9 @@ def file_limits(limits: FlowLimits) -> FlowLimits:
 
 
 def file_pins(os_name: str) -> Dict[str, str]:
-    """What a collection on a host of ``os_name`` is sent with (``FILE_PINS``, the same on both OSes today)."""
-    return dict(FILE_PINS)
+    """What a collection on a host of ``os_name`` (``talon_file_paths.OS_NAMES``) is sent with: its
+    accessor (``FILE_ACCESSORS``) and ``FILE_PINS``."""
+    return {"Accessor": FILE_ACCESSORS[os_name], **FILE_PINS}
 
 
 # ── the host ──────────────────────────────────────────────────────────────────
@@ -429,11 +441,17 @@ async def _discard(client: str, flow_id: str, *, cancel: bool = False) -> None:
 
 
 def skipped_for_size(messages: Iterable[str], os_name: str, requested: str) -> bool:
-    """Whether the flow's log says the requested file was skipped for its size: a line ending in
-    ``SKIPPED_SUFFIX`` whose text after a ``SKIPPED_PREFIX`` is the request (``source_matches``). Every
-    other line, including the ones that repeat the path, says nothing: a path can hold those words."""
+    """Whether the log of a flow with no ``Uploads`` row says a file at the request was found and
+    skipped for its size. The artifact's own lines (``SKIPPED_PREFIX``) join a string and a path,
+    which Velociraptor 0.76 makes null: both arrive as an empty message (the lab, 2026-12-04), and
+    a flow that found nothing logs none, so an empty line is the found file the size check dropped.
+    Where the lines are written out, one ending in ``SKIPPED_SUFFIX`` whose text after a
+    ``SKIPPED_PREFIX`` is the request (``source_matches``) counts. Every other line, including the
+    ones that repeat the path, says nothing: a path can hold those words."""
     for message in messages:
         message = message.rstrip()
+        if not message:
+            return True
         if not message.endswith(SKIPPED_SUFFIX):
             continue
         body = message[: -len(SKIPPED_SUFFIX)]
@@ -456,6 +474,20 @@ def _upload(rows: List[dict], os_name: str, requested: str) -> Tuple[Optional[st
     if not isinstance(sha256, str) or not SHA256.fullmatch(sha256.lower()):
         return FILE_RESULT_INVALID, None
     return None, (size, sha256.lower())
+
+
+def upload_matches(uploads: List[dict], size: int) -> bool:
+    """Whether the server stored exactly one file, of the size the client listed for the request
+    (``uploads()``: ``file_size`` and ``uploaded_size``, both ``size``). What a link points to, or a
+    file that changed while it was read, is stored with another size than the one listed: on the
+    lab (2026-12-04) a Windows file symbolic link read with ``auto`` was listed at 0 bytes and stored
+    its target's 39. A sparse file, stored smaller than its size, isn't kept either."""
+    if len(uploads) != 1:
+        return False
+    listed, stored = uploads[0].get("file_size"), uploads[0].get("uploaded_size")
+    if not all(isinstance(value, int) and not isinstance(value, bool) for value in (listed, stored)):
+        return False
+    return listed == stored == size
 
 
 async def finish(record_id: int, *, wait: bool) -> Optional[str]:
@@ -501,10 +533,14 @@ async def _finish_claimed(record_id: int, token: datetime, *, wait: bool) -> Opt
         skipped = skipped_for_size(logs, os_name, row.file_path)
         return await _settle(record_id, token, "too_large" if skipped else "not_found", FILE_TOO_LARGE if skipped else FILE_NOT_FOUND)
     code, found = _upload(uploads, os_name, row.file_path)
+    if code is None and found is not None:
+        stored_uploads = await velociraptor.flow_uploads(client, flow_id, UPLOAD_ROWS + 1, ROOT_ORG)
+        if not upload_matches(stored_uploads, found[0]):
+            code = FILE_SIZE_MISMATCH
     if code is not None or found is None:
-        # Nothing is kept unless what Velociraptor matched is the request (D107 d).
+        # Nothing is kept unless what Velociraptor matched and read is the request (D107 d).
         await _discard(client, flow_id)
-        return await _settle(record_id, token, "mismatch" if code == FILE_PATH_MISMATCH else "failed", code)
+        return await _settle(record_id, token, "mismatch" if code in (FILE_PATH_MISMATCH, FILE_SIZE_MISMATCH) else "failed", code)
     agent = await _agent(row)
     if agent is None:
         # Its agents row is gone or no longer one: there is no data store row to hang the zip on.

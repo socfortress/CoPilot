@@ -67,8 +67,8 @@ startup state) on the alert's own host without an approval, as talon-analyst's C
    (``collect_start_limits``) as ``collect_client`` arguments. No wait, no MinIO upload, no rows.
    A single file starts through ``routes.artifacts.start_file_collection_as`` instead (the host
    checks, the spec built literally and parsed back to the one path, the pins
-   ``talon_file_collections.FILE_PINS``), and ``talon_file_collections``' finisher takes it from
-   there: the file reaches MinIO only if what Velociraptor matched is the request.
+   ``talon_file_collections.file_pins`` for the host's OS), and ``talon_file_collections``' finisher
+   takes it from there: the file reaches MinIO only if what Velociraptor matched and read is the request.
 
 ``POST /api/talon/v2/automation/dry-run`` (``dry_run``) runs the same checks for the service account
 on the same body, with the level on ``shadow`` or ``auto`` (and ``propose`` at levels 2-4, SPEC D105 d,
@@ -725,7 +725,7 @@ def _settings_response(
         level_2_artifacts=sorted(approved) if (approved := automation.level_2_approved(row)) is not None else None,
         level_2_catalogue={name: dict(TALON_CATALOGUE[name].pinned) for name in sorted(LEVEL_2_ARTIFACTS)},
         file_collection_approved=bool(row is not None and row.file_collection_approved),
-        file_pins=dict(files.FILE_PINS),
+        file_pins={os_name: files.file_pins(os_name) for os_name in paths.OS_NAMES},
         file_definition_hash=row.file_definition_hash if row is not None else None,
         updated_by_user_id=row.updated_by_user_id if row is not None else None,
         updated_at=row.updated_at if row is not None else None,

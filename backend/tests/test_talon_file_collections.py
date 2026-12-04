@@ -17,17 +17,19 @@ Pinned here:
   in the stricter of its mode and ``file_mode``; approved and pinned; a Windows or Linux host; the
   path rules, the deny list and the customer's globs; a path the alert named for this host, or that
   a level-1 flow CoPilot started for the alert found; each refusal its fixed text, nothing started;
-- what starts: the spec and root built literally (one row: the path), ``FILE_PINS``, the file's
-  limits, ``ARTIFACT_COLLECT`` and the start's row with the canonical path, then the finisher;
+- what starts: the spec and root built literally (one row: the path), the pins for the host's OS
+  (``Accessor`` ``ntfs`` on Windows, ``auto`` on Linux), the file's limits, ``ARTIFACT_COLLECT``
+  and the start's row with the canonical path, then the finisher;
 - the caps: one file per alert, the customer's files and bytes over a rolling day, apart from level
   2's artifacts;
 - dry runs record their verdict with the canonical path (escaped when the rules refuse it);
 - the policy: ``file_mode`` saved, audited and answered, raised only for a customer the service user
   is assigned to; new globs checked, stored invalid ones kept and listed;
-- the finisher: nothing fetched unless the one upload is the request; a mismatch, an error, an
-  invalid row and a timeout delete the flow; no row is "not found", or "too large" by the
-  artifact's own log line for the request; the zip stored once, password-protected, refused over
-  its cap; claims guarded;
+- the finisher: nothing fetched unless the one upload is the request and the server stored it at
+  the size listed for it; a mismatch, an error, an invalid row and a timeout delete the flow; no
+  row is "not found", or "too large" by the artifact's own log line for the request (an empty one
+  on Velociraptor 0.76); the zip stored once, password-protected, refused over its cap; claims
+  guarded;
 - retention after 30 days: MinIO, the data store row and the flow, then ``deleted``, audited; a
   failing step is tried again later;
 - the scheduled job: registered, admin-only, never raising;
@@ -283,7 +285,10 @@ def test_files_are_approved_by_an_admin_pinned_afresh_kept_when_not_sent_and_wit
     assert refused.status_code == 403
     assert approved.status_code == 200 and approved.json()["file_collection_approved"] is True
     assert approved.json()["file_definition_hash"] == pin and approved.json()["file_definition_matches"] is True
-    assert approved.json()["file_pins"] == {"Accessor": "auto", "MaxFileSize": "52428800", "UPLOAD_IS_RESUMABLE": "N"}
+    assert approved.json()["file_pins"] == {
+        "windows": {"Accessor": "ntfs", "MaxFileSize": "52428800", "UPLOAD_IS_RESUMABLE": "N"},
+        "linux": {"Accessor": "auto", "MaxFileSize": "52428800", "UPLOAD_IS_RESUMABLE": "N"},
+    }
     assert kept.json()["file_collection_approved"] is True and kept.json()["file_definition_hash"] == pin
     assert withdrawn.json()["file_collection_approved"] is False and withdrawn.json()["file_definition_hash"] is None
     assert withdrawn.json()["file_definition_matches"] is None
@@ -337,7 +342,11 @@ def test_a_file_start_sends_the_spec_literally_with_the_pins_and_hands_the_flow_
         VID,
         "root",
     )
-    assert kwargs["literal_values"] is True and kwargs["pins"] == files.FILE_PINS
+    assert kwargs["literal_values"] is True and kwargs["pins"] == {
+        "Accessor": "ntfs",
+        "MaxFileSize": "52428800",
+        "UPLOAD_IS_RESUMABLE": "N",
+    }
     assert kwargs["limits"] == FlowLimits(timeout=300, cpu_limit=25, max_rows=files.FILE_FLOW_ROWS, max_bytes=files.FILE_FLOW_BYTES)
     assert vr.starts == []  # never the artifact start
     (row,) = ctx.starts_after
@@ -350,6 +359,18 @@ def test_a_file_start_sends_the_spec_literally_with_the_pins_and_hands_the_flow_
     assert collect["new_value"]["automation_start_id"] == row.id
     (audit,) = [a for a in ctx.audit_rows if a.action == AuditAction.TALON_AUTOMATION_START.value]
     assert audit.new_value["file_path"] == PATH and audit.new_value["level"] == 2
+
+
+def test_a_linux_file_start_reads_the_file_through_the_os():
+    # Linux has no raw reader: ``auto`` (the OS's API), which follows a link (the plan's "Links on the endpoint").
+    setup = files_on(os_name="Ubuntu 22.04.4 LTS", context={"data_audit_exe": "/tmp/x.sh"})
+    (response,), vr, ctx = run_files([(SERVICE, "POST", ROUTE, file_body("/tmp/x.sh"))], setup=setup)
+    assert response.status_code == 200, response.json()
+    ((sent, kwargs),) = vr.files.calls
+    assert (sent.file, sent.root_disk) == ("Glob\ntmp/x.sh\n", "/")
+    assert kwargs["pins"] == {"Accessor": "auto", "MaxFileSize": "52428800", "UPLOAD_IS_RESUMABLE": "N"}
+    (row,) = ctx.starts_after
+    assert (row.file_path, row.file_state) == ("/tmp/x.sh", "pending")
 
 
 PATH_REFUSED = automation.FILE_PATH_TEXTS[paths.FILE_PATH_REFUSED]
@@ -718,7 +739,9 @@ def test_the_file_query_sends_the_spec_as_written_and_the_pins_and_limits_as_var
         root_disk=root,
     )
     limits = files.file_limits(FlowLimits(timeout=300, cpu_limit=25, max_rows=10000, max_bytes=1048576))
-    flow_id = asyncio.run(artifacts_service.start_file_collection(collect, literal_values=True, pins=files.FILE_PINS, limits=limits))
+    flow_id = asyncio.run(
+        artifacts_service.start_file_collection(collect, literal_values=True, pins=files.file_pins("windows"), limits=limits),
+    )
     vql, env, org_id = stub.call_with("collect_client(")
     assert flow_id == FLOW and org_id == ORG
     assert vql == (
@@ -728,7 +751,16 @@ def test_the_file_query_sends_the_spec_as_written_and_the_pins_and_limits_as_var
     )
     # Single backslashes, nothing unescaped: the manual route's unescaping read \x0a as a new line (a second glob row).
     assert (env["CollectionSpec"], env["Root"]) == ("Glob\nUsers\\x0a\\x27q.exe\n", "C:")
-    assert (env["PinAccessor"], env["PinMaxFileSize"], env["PinUploadIsResumable"]) == ("auto", "52428800", "N")
+    assert (env["PinAccessor"], env["PinMaxFileSize"], env["PinUploadIsResumable"]) == ("ntfs", "52428800", "N")
+
+
+def test_windows_files_are_read_from_the_raw_ntfs_and_linux_files_through_the_os():
+    # The lab (Velociraptor 0.76.3, 2026-12-04): ntfs followed no link, and auto read a Windows file
+    # symbolic link's target; neither reached a file through a junction or a directory link.
+    assert files.file_pins("windows") == {"Accessor": "ntfs", "MaxFileSize": "52428800", "UPLOAD_IS_RESUMABLE": "N"}
+    assert files.file_pins("linux") == {"Accessor": "auto", "MaxFileSize": "52428800", "UPLOAD_IS_RESUMABLE": "N"}
+    with pytest.raises(KeyError):
+        files.file_pins("macos")
 
 
 def test_only_the_known_pins_can_be_sent(stub):  # noqa: F811 - the fixture imported above
@@ -750,6 +782,7 @@ def test_the_flow_helpers_send_constant_queries_with_the_ids_as_variables(stub):
     asyncio.run(artifacts_service.flow_rows(CLIENT, FLOW, files.UPLOADS, 11, ORG))
     asyncio.run(artifacts_service.flow_column(CLIENT, FLOW, "Windows.System.Pslist", "Exe", 10000, ORG))
     asyncio.run(artifacts_service.flow_log_messages(CLIENT, FLOW, 200, ORG))
+    asyncio.run(artifacts_service.flow_uploads(CLIENT, FLOW, 11, ORG))
     asyncio.run(artifacts_service.cancel_flow(CLIENT, FLOW, ORG))
     asyncio.run(artifacts_service.delete_flow(CLIENT, FLOW, ORG))
     assert [vql for vql, _, _ in stub.calls()] == [
@@ -757,6 +790,7 @@ def test_the_flow_helpers_send_constant_queries_with_the_ids_as_variables(stub):
         artifacts_service.VQL_FLOW_ROWS.format(limit=11),
         artifacts_service.VQL_FLOW_COLUMN.format(column="Exe", limit=10000),
         artifacts_service.VQL_FLOW_LOGS.format(limit=200),
+        artifacts_service.VQL_FLOW_UPLOADS.format(limit=11),
         artifacts_service.VQL_CANCEL_FLOW,
         artifacts_service.VQL_DELETE_FLOW,
     ]
@@ -777,14 +811,19 @@ def upload(source=PATH, size=1234, sha=SHA):
 
 class FakeFlow:
     """The finisher's Velociraptor calls: the flow's state (one value, or a list consumed in turn),
-    its ``Uploads`` rows and log lines, cancel and delete (recorded; ``delete_error`` raises), and
-    the download (recorded; ``fetched`` answers it, or is raised)."""
+    its ``Uploads`` rows and log lines, the server's record of what it stored (``stored_uploads``; by
+    default each row's file at the size listed for it), cancel and delete (recorded; ``delete_error``
+    raises), and the download (recorded; ``fetched`` answers it, or is raised)."""
 
-    def __init__(self, stack, state="FINISHED", uploads=None, logs=(), fetched=None, delete_error=None):
+    def __init__(self, stack, state="FINISHED", uploads=None, logs=(), fetched=None, delete_error=None, stored_uploads=None):
         self.state, self.uploads, self.logs = state, [upload()] if uploads is None else uploads, list(logs)
+        if stored_uploads is None:
+            stored_uploads = [{"file_size": row.get("FileSize"), "uploaded_size": row.get("FileSize")} for row in self.uploads]
+        self.stored_uploads = stored_uploads
         self.fetched, self.delete_error = STORED if fetched is None else fetched, delete_error
         self.cancelled, self.deleted, self.fetches = [], [], []
-        for name in ("flow_state", "flow_rows", "flow_log_messages", "cancel_flow", "delete_flow", "fetch_file_from_filestore"):
+        names = ("flow_state", "flow_rows", "flow_log_messages", "flow_uploads", "cancel_flow", "delete_flow", "fetch_file_from_filestore")
+        for name in names:
             stack.enter_context(patch.object(artifacts_service, name, getattr(self, f"_{name}")))
 
     async def _flow_state(self, client, flow_id, org_id="root"):
@@ -796,6 +835,10 @@ class FakeFlow:
 
     async def _flow_log_messages(self, client, flow_id, limit, org_id="root"):
         return self.logs
+
+    async def _flow_uploads(self, client, flow_id, limit, org_id="root"):
+        assert org_id == "root"
+        return self.stored_uploads[:limit]
 
     async def _cancel_flow(self, client, flow_id, org_id="root"):
         self.cancelled.append(flow_id)
@@ -936,7 +979,38 @@ def test_nothing_is_fetched_unless_the_one_upload_is_the_request_and_the_flow_is
     assert (ctx.row.file_bytes, ctx.row.file_sha256) == (None, None) and ctx.file_audit.await_count == 0
 
 
+EMPTY_SHA = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+
+
+@pytest.mark.parametrize(
+    "uploads, stored_uploads",
+    [
+        # The lab (2026-12-04): a Windows file symbolic link read with auto, listed at 0 bytes, stored its target's 39.
+        ([upload(size=0)], [{"file_size": 0, "uploaded_size": 39}]),
+        ([upload()], [{"file_size": 1234, "uploaded_size": 1000}]),  # stored smaller: sparse, or changed while read
+        ([upload()], [{"file_size": 99, "uploaded_size": 99}]),  # not the size the row listed
+        ([upload()], []),  # nothing stored
+        ([upload()], [{"file_size": 1234, "uploaded_size": 1234}] * 2),  # two files stored
+        ([upload()], [{"file_size": 1234}]),  # no stored size
+        ([upload()], [{"file_size": True, "uploaded_size": True}]),
+    ],
+)
+def test_nothing_is_kept_unless_the_server_stored_the_size_listed_for_the_request(uploads, stored_uploads):
+    result, ctx = finished(uploads=uploads, stored_uploads=stored_uploads)
+    assert (result, ctx.row.file_state, ctx.row.code) == ("mismatch", "mismatch", files.FILE_SIZE_MISMATCH)
+    assert ctx.flow.fetches == [] and ctx.flow.deleted == [FLOW] and ctx.stored == []
+    assert (ctx.row.file_bytes, ctx.row.file_sha256) == (None, None) and ctx.file_audit.await_count == 0
+
+
+def test_an_empty_file_is_kept_at_its_size():
+    # The ntfs accessor reads a Windows file symbolic link as its own empty data (the lab, 2026-12-04).
+    result, ctx = finished(uploads=[upload(size=0, sha=EMPTY_SHA)])
+    assert (result, ctx.row.file_bytes, ctx.row.file_sha256) == ("collected", 0, EMPTY_SHA)
+
+
 SKIPPED = f"Generic.Collectors.File/All Matches Metadata: Skipping file {PATH} Due to MaxFileSize"
+LISTING = f"Processing Device C: with ntfs: glob is \\\\.\\{PATH}\n"
+DONE = "Collection Generic.Collectors.File/All Matches Metadata is done after 10.0359027s\n"
 
 
 @pytest.mark.parametrize(
@@ -945,6 +1019,10 @@ SKIPPED = f"Generic.Collectors.File/All Matches Metadata: Skipping file {PATH} D
         ([], "not_found", files.FILE_NOT_FOUND),
         ([f"Processing Device C: with auto: glob is {PATH}", SKIPPED], "too_large", files.FILE_TOO_LARGE),
         (["Skipping file C:\\Users\\bob\\Downloads\\other.exe Due to MaxFileSize"], "not_found", files.FILE_NOT_FOUND),
+        # Velociraptor 0.76 (the lab, 2026-12-04): the artifact's "Found" and "Skipping" lines arrive empty,
+        # and a flow that found nothing logs neither.
+        ([LISTING, "\n", DONE], "too_large", files.FILE_TOO_LARGE),
+        ([LISTING, DONE], "not_found", files.FILE_NOT_FOUND),
     ],
 )
 def test_no_upload_row_is_not_found_or_too_large_by_the_artifacts_own_line(logs, state, code):

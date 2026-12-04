@@ -122,9 +122,9 @@ class TalonCollectionSettingsResponse(BaseModel):
         False,
         description="Whether Generic.Collectors.File is approved for level 2's single files (talon-analyst plan AP-6f, D107)",
     )
-    file_pins: Dict[str, str] = Field(
+    file_pins: Dict[str, Dict[str, str]] = Field(
         default_factory=dict,
-        description="The values every single-file collection is sent with (nothing else is settable)",
+        description="Per OS (windows, linux), the values a single-file collection is sent with (nothing else is settable)",
     )
     file_definition_hash: Optional[Dict[str, str]] = Field(
         None,
