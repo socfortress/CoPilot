@@ -12,8 +12,7 @@
 			"agent": "Agent",
 			"ipAddress": "Indirizzo IP",
 			"os": "Sistema operativo",
-			"lastSeen": "Ultimo contatto",
-			"criticalAsset": "Asset critico"
+			"lastSeen": "Ultimo contatto"
 		},
 		"items": "elementi",
 		"exported": "Esportato {count} asset in CSV | Esportati {count} asset in CSV",
@@ -26,10 +25,27 @@
 		"critical": "Asset critici",
 		"reset": "Reimposta filtri"
 	},
-	"agentCriticalSelect": {
-		"critical": "Critico",
-		"notCritical": "Non critico",
-		"updated": "Criticità dell'agent aggiornata a {level}"
+	"criticality": {
+		"label": "Criticità",
+		"levels": {
+			"notSet": "Non impostata",
+			"Low": "Bassa",
+			"Medium": "Media",
+			"High": "Alta",
+			"Critical": "Critica"
+		},
+		"updated": "Criticità dell'agent aggiornata a {level}",
+		"cleared": "Criticità dell'agent rimossa"
+	},
+	"assetContext": {
+		"heading": "Contesto dell'asset",
+		"bySoc": "Registrato dal tuo SOC",
+		"role": "Ruolo",
+		"services": "Servizi",
+		"owner": "Responsabile",
+		"businessUnit": "Unità di business",
+		"empty": "Nessuna informazione registrata per questo asset",
+		"loadFailed": "Impossibile caricare il contesto dell'asset."
 	},
 	"agentDetailsButton": {
 		"title": "Dettagli dell'agent"

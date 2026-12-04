@@ -15,64 +15,6 @@ export function isAgentOnline(lastSeen: string) {
 	return lastSeenDate.isAfter(dayjs().subtract(1, "h"))
 }
 
-export interface ToggleAgentCriticalParams {
-	agentId: string
-	criticalStatus: boolean
-	cbBefore?: () => void
-	cbSuccess?: () => void
-	cbAfter?: () => void
-	cbError?: () => void
-	message: MessageApiInjection
-}
-
-export function toggleAgentCritical({
-	agentId,
-	criticalStatus,
-	cbBefore,
-	cbSuccess,
-	cbAfter,
-	cbError,
-	message
-}: ToggleAgentCriticalParams) {
-	if (cbBefore && typeof cbBefore === "function") {
-		cbBefore()
-	}
-	const method = criticalStatus ? Api.agents.markNonCritical(agentId) : Api.agents.markCritical(agentId)
-
-	method
-		.then(res => {
-			if (res.data.success) {
-				message.success("Agent Criticality Updated Successfully")
-
-				if (cbSuccess && typeof cbSuccess === "function") {
-					cbSuccess()
-				}
-			} else {
-				message.error(res.data?.message || "Failed to Update Agent Criticality.")
-
-				if (cbError && typeof cbError === "function") {
-					cbError()
-				}
-			}
-		})
-		.catch(err => {
-			if (err.response?.status === 401) {
-				message.error(getApiErrorMessage(err as ApiError) || "Agent Criticality Update returned Unauthorized.")
-			} else {
-				message.error(getApiErrorMessage(err as ApiError) || "Failed to Update Agent Criticality")
-			}
-
-			if (cbError && typeof cbError === "function") {
-				cbError()
-			}
-		})
-		.finally(() => {
-			if (cbAfter && typeof cbAfter === "function") {
-				cbAfter()
-			}
-		})
-}
-
 export interface DeleteAgentParams {
 	agent: Agent
 	cbBefore?: () => void

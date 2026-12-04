@@ -13,6 +13,7 @@
 				v-for="agent in sortedList"
 				:key="agent.agent_id"
 				:agent
+				:asset-summary="summaries.get(summaryKey(agent))"
 				embedded
 				show-actions
 				class="item-appear item-appear-bottom item-appear-005"
@@ -37,17 +38,18 @@
 </template>
 
 <script setup lang="ts">
-import type { Agent } from "@/types/agents"
+import type { Agent, AssetContextSummary } from "@/types/agents"
 import type { ApiError } from "@/types/common"
 import type { Customer } from "@/types/customers"
 import { saveAs } from "file-saver"
-import _sortBy from "lodash/sortBy"
 import { NButton, NEmpty, NSpin, NTooltip, useMessage } from "naive-ui"
 import Papa from "papaparse"
 import { computed, onBeforeMount, ref, toRefs } from "vue"
 import { useRouter } from "vue-router"
 import Api from "@/api"
 import AgentCard from "@/components/agents/AgentCard.vue"
+import { summariesByAgent, summaryKey } from "@/components/agents/assetContext/assetContext"
+import { sortAgents } from "@/components/agents/assetContext/criticality"
 import Icon from "@/components/common/Icon.vue"
 import { getApiErrorMessage } from "@/utils"
 
@@ -62,8 +64,10 @@ const loading = ref(false)
 const router = useRouter()
 const message = useMessage()
 const list = ref<Agent[] | []>([])
+const summaries = ref(new Map<string, AssetContextSummary>())
 
-const sortedList = computed(() => _sortBy(list.value, "critical_asset").reverse())
+// The most critical first (#1410), then by agent id.
+const sortedList = computed(() => sortAgents(list.value, "criticality"))
 
 function exportToCSV() {
 	if (!sortedList.value.length) {
@@ -105,6 +109,14 @@ function getAgents() {
 		.finally(() => {
 			loading.value = false
 		})
+
+	// The cards' roles and tags: only extras, so a failure leaves them out.
+	Api.agents
+		.getAssetContextSummaries([customer.value.customer_code])
+		.then(res => {
+			summaries.value = summariesByAgent(res.data.summaries || [])
+		})
+		.catch(() => {})
 }
 
 onBeforeMount(() => {

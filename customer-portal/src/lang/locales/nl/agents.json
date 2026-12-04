@@ -12,8 +12,7 @@
 			"agent": "Agent",
 			"ipAddress": "IP-adres",
 			"os": "Besturingssysteem",
-			"lastSeen": "Laatst gezien",
-			"criticalAsset": "Kritiek asset"
+			"lastSeen": "Laatst gezien"
 		},
 		"items": "items",
 		"exported": "{count} asset naar CSV geëxporteerd | {count} assets naar CSV geëxporteerd",
@@ -26,10 +25,27 @@
 		"critical": "Kritieke assets",
 		"reset": "Filters wissen"
 	},
-	"agentCriticalSelect": {
-		"critical": "Kritiek",
-		"notCritical": "Niet kritiek",
-		"updated": "Kritikaliteit van de agent gewijzigd naar {level}"
+	"criticality": {
+		"label": "Kritikaliteit",
+		"levels": {
+			"notSet": "Niet ingesteld",
+			"Low": "Laag",
+			"Medium": "Gemiddeld",
+			"High": "Hoog",
+			"Critical": "Kritiek"
+		},
+		"updated": "Kritikaliteit van de agent gewijzigd naar {level}",
+		"cleared": "Kritikaliteit van de agent gewist"
+	},
+	"assetContext": {
+		"heading": "Assetcontext",
+		"bySoc": "Vastgelegd door je SOC",
+		"role": "Rol",
+		"services": "Diensten",
+		"owner": "Eigenaar",
+		"businessUnit": "Bedrijfsonderdeel",
+		"empty": "Niets vastgelegd voor dit asset",
+		"loadFailed": "De assetcontext kon niet worden geladen."
 	},
 	"agentDetailsButton": {
 		"title": "Agentdetails"

@@ -1524,7 +1524,11 @@ def test_the_index_migration_is_idempotent_both_ways():
 
         def indexes():
             names = conn.execute(text("SELECT name FROM sqlite_master WHERE type = 'index'")).scalars().all()
-            return {n for n in names if n.startswith("ix_agents_") or n.startswith("ix_talon")} - {"ix_agents_agent_id"}
+            # ix_agents_agent_id predates this migration; ix_agents_criticality is a later one's (e1410a0b1c2d).
+            return {n for n in names if n.startswith("ix_agents_") or n.startswith("ix_talon")} - {
+                "ix_agents_agent_id",
+                "ix_agents_criticality",
+            }
 
         with Operations.context(ops.migration_context):
             module.upgrade()

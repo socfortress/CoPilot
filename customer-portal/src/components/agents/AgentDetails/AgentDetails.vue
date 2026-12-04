@@ -82,6 +82,7 @@ async function loadAgentDetails() {
 
 function handleCriticalAssetUpdated(payload: AgentCriticalUpdateSuccessPayload) {
 	if (!agent.value) return
+	agent.value.criticality = payload.criticality
 	agent.value.critical_asset = payload.critical
 	emit("criticalAssetUpdated", payload)
 }

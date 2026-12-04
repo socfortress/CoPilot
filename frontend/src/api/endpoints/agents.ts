@@ -3,9 +3,16 @@ import type {
 	AgentArtifactData,
 	AgentSca,
 	AgentVulnerabilities,
+	AssetContext,
+	AssetContextOptions,
+	AssetContextPayload,
+	AssetContextSummary,
+	AssetCriticality,
+	AssetTag,
 	BulkDeleteAgentRequest,
 	BulkDeleteAgentsResponse,
 	BulkDeleteFilterRequest,
+	CriticalityResult,
 	OutdatedVelociraptorAgents,
 	OutdatedWazuhAgents,
 	ScaPolicyResult
@@ -25,6 +32,12 @@ export interface GetAgentsQuery {
 	search?: string
 	/** Cap the number of returned agents (used by the search palette). */
 	limit?: number
+	/** Any of these levels; `not_set` for agents nobody has assessed (#1410). */
+	criticality?: (AssetCriticality | "not_set")[]
+	/** The asset context's role, exactly (ignoring case). */
+	role?: string
+	/** Every one of these tags: `key`, or `key=value`. */
+	tags?: string[]
 }
 
 export interface AgentArtifactsQuery {
@@ -40,6 +53,9 @@ export default {
 
 		const params: Record<string, number | string | string[]> = {
 			...(query.customerCodes?.length ? { customer_codes: query.customerCodes } : {}),
+			...(query.criticality?.length ? { criticality: query.criticality } : {}),
+			...(query.role?.trim() ? { role: query.role.trim() } : {}),
+			...(query.tags?.length ? { tag: query.tags } : {}),
 			...searchLimitParams(query)
 		}
 
@@ -50,11 +66,63 @@ export default {
 
 		return HttpClient.get<FlaskBaseResponse & { agents: Agent[] }>(url, requestConfig)
 	},
-	markCritical(agentId: string) {
-		return HttpClient.post<FlaskBaseResponse>(`/agents/${agentId}/critical`)
+	/**
+	 * Low, Medium, High or Critical; null for Not set (#1410). `customerCode` picks one customer's agent
+	 * where two customers' agents share the id, as the agent list can show them side by side.
+	 */
+	setCriticality(agentId: string, criticality: AssetCriticality | null, customerCode?: string | null) {
+		return HttpClient.put<FlaskBaseResponse & CriticalityResult>(
+			`/agents/${agentId}/criticality`,
+			{ criticality },
+			customerCode ? { params: { customer_code: customerCode } } : undefined
+		)
 	},
-	markNonCritical(agentId: string) {
-		return HttpClient.post<FlaskBaseResponse>(`/agents/${agentId}/noncritical`)
+	getAssetContext(agentId: string, signal?: AbortSignal) {
+		return HttpClient.get<FlaskBaseResponse & { asset_context: AssetContext }>(`/agents/${agentId}/asset-context`, {
+			signal
+		})
+	},
+	/** A 409 means the context changed after `expected_version` was read. */
+	saveAssetContext(agentId: string, payload: AssetContextPayload) {
+		return HttpClient.put<FlaskBaseResponse & { asset_context: AssetContext }>(
+			`/agents/${agentId}/asset-context`,
+			payload
+		)
+	},
+	/** Clears the role, services, owner, business unit, notes and tags; the criticality stays. */
+	clearAssetContext(agentId: string) {
+		return HttpClient.delete<FlaskBaseResponse & { asset_context: AssetContext }>(
+			`/agents/${agentId}/asset-context`
+		)
+	},
+	addAssetTag(agentId: string, tag: AssetTag) {
+		return HttpClient.post<FlaskBaseResponse & { asset_context: AssetContext }>(
+			`/agents/${agentId}/asset-context/tags`,
+			tag.value ? tag : { key: tag.key }
+		)
+	},
+	removeAssetTag(agentId: string, tagId: number) {
+		return HttpClient.delete<FlaskBaseResponse & { asset_context: AssetContext }>(
+			`/agents/${agentId}/asset-context/tags/${tagId}`
+		)
+	},
+	/** Every visible agent with asset context or tags (no notes), for the agent lists. */
+	getAssetContextSummaries(customerCodes?: string[], signal?: AbortSignal) {
+		return HttpClient.get<FlaskBaseResponse & { summaries: AssetContextSummary[] }>(
+			`/agents/asset-context/summaries`,
+			{
+				params: customerCodes?.length ? { customer_codes: customerCodes } : undefined,
+				paramsSerializer: { indexes: null },
+				signal
+			}
+		)
+	},
+	getAssetContextOptions(customerCodes?: string[], signal?: AbortSignal) {
+		return HttpClient.get<FlaskBaseResponse & AssetContextOptions>(`/agents/asset-context/options`, {
+			params: customerCodes?.length ? { customer_codes: customerCodes } : undefined,
+			paramsSerializer: { indexes: null },
+			signal
+		})
 	},
 	deleteAgent(agentId: string) {
 		return HttpClient.delete<FlaskBaseResponse>(`/agents/${agentId}/delete`)

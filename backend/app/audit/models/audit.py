@@ -73,6 +73,12 @@ class AuditAction(str, Enum):
     # Agents / assets
     AGENT_DELETE = "agent.delete"
     AGENT_CRITICALITY_CHANGE = "agent.criticality_change"
+    # What the SOC records about an agent (#1410): role, services, owner, business unit and notes
+    # (old and new values), and its tags one at a time.
+    AGENT_ASSET_CONTEXT_UPDATE = "agent.asset_context_update"
+    AGENT_ASSET_CONTEXT_DELETE = "agent.asset_context_delete"
+    AGENT_ASSET_TAG_ADD = "agent.asset_tag_add"
+    AGENT_ASSET_TAG_REMOVE = "agent.asset_tag_remove"
 
     # Velociraptor response actions
     RESPONSE_QUARANTINE = "response.quarantine"

@@ -96,6 +96,7 @@ import { formatDate } from "@/utils/format"
 import AgentCriticalSelect from "./AgentCriticalSelect.vue"
 import AgentDetailsButton from "./AgentDetailsButton.vue"
 import { agentStatusLabel } from "./agentStats"
+import { criticalityFilter } from "./criticality"
 
 const emit = defineEmits<{
 	(e: "stats", value: AgentsStats): void
@@ -124,6 +125,7 @@ const filters = ref<AgentsFilters>({
 	status: null,
 	os: null,
 	critical: false,
+	criticality: [],
 	search: null
 })
 
@@ -133,6 +135,11 @@ const search = refDebounced(
 	computed(() => filters.value.search?.trim() || null),
 	400
 )
+
+// Compared by content, through a computed: the same levels in a new array (or in another order) are
+// no change. A getter would reload on every new array: with a shallow source among them (the debounced
+// search), Vue's watcher calls back on any trigger without comparing the values.
+const criticalityKey = computed(() => criticalityFilter(filters.value.criticality).join())
 
 const data = ref<Agent[]>([])
 const paginatedTotal = ref(0)
@@ -145,6 +152,7 @@ function query() {
 		status: filters.value.status,
 		os: filters.value.os,
 		critical: filters.value.critical,
+		criticality: criticalityFilter(filters.value.criticality),
 		customerCodes: customerFilterStore.queryCustomerCodes
 	}
 }
@@ -205,15 +213,15 @@ const columns = computed<DataTableColumns<Agent>>(() => [
 		}
 	},
 	{
-		title: t("agents.list.columns.criticalAsset"),
-		key: "critical_asset",
+		title: t("agents.criticality.label"),
+		key: "criticality",
 		width: 200,
 		render: row => {
 			return (
 				<AgentCriticalSelect
 					agentId={row.agent_id}
 					customerCode={row.customer_code}
-					critical={row.critical_asset}
+					criticality={row.criticality}
 					onSuccess={handleCriticalAssetUpdated}
 				/>
 			)
@@ -265,9 +273,10 @@ async function exportCsv() {
 function handleCriticalAssetUpdated(payload: AgentCriticalUpdateSuccessPayload) {
 	const agent = data.value.find(a => a.agent_id === payload.agentId)
 	if (agent) {
+		agent.criticality = payload.criticality
 		agent.critical_asset = payload.critical
 	}
-	// The critical count in the cards (and a "critical only" page) now differ.
+	// The critical count in the cards (and a page filtered by criticality) may now differ.
 	loadAgents()
 }
 
@@ -287,6 +296,7 @@ usePaginatedLoad({
 		() => filters.value.status,
 		() => filters.value.os,
 		() => filters.value.critical,
+		criticalityKey,
 		() => customerFilterStore.queryCustomerCodes
 	],
 	load: loadAgents

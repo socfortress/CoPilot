@@ -1,4 +1,5 @@
 import type { KeysOfUnion, UnionToIntersection } from "type-fest"
+import type { AlertAssetContext } from "@/types/agents"
 import type { FlaskBaseResponse } from "@/types/flask"
 import type {
 	Alert,
@@ -281,6 +282,13 @@ export default {
 	getAlertContext(alertContextId: number, signal?: AbortSignal) {
 		return HttpClient.get<FlaskBaseResponse & { alert_context: AlertContext }>(
 			`/incidents/db_operations/alert/context/${alertContextId}`,
+			{ signal }
+		)
+	},
+	/** The alert's assets with their agents' criticality and asset context (#1410). */
+	getAlertAssetContext(alertId: number, signal?: AbortSignal) {
+		return HttpClient.get<FlaskBaseResponse & { assets: AlertAssetContext[] }>(
+			`/incidents/db_operations/alert/${alertId}/asset-context`,
 			{ signal }
 		)
 	},

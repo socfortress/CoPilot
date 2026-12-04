@@ -1,5 +1,11 @@
 export type AgentStatus = "active" | "disconnected" | "never_connected" | "pending"
 
+/** An asset's criticality (#1410), lowest first. An agent with none has `null`: Not set, never Low. */
+export type AgentCriticality = "Low" | "Medium" | "High" | "Critical"
+
+/** A criticality filter's value: a level, or `not_set` for the agents with none. */
+export type AgentCriticalityFilter = AgentCriticality | "not_set"
+
 export interface Agent {
 	id: number
 	agent_id: string
@@ -7,7 +13,10 @@ export interface Agent {
 	os: string
 	hostname: string
 	label: string
+	/** `criticality === "Critical"`: kept for the cards and older clients. */
 	critical_asset: boolean
+	/** Low to Critical, or null for Not set (#1410). */
+	criticality: AgentCriticality | null
 	quarantined: boolean
 	wazuh_last_seen: Date
 	wazuh_agent_version: string
@@ -34,6 +43,8 @@ export interface AgentsPageQuery {
 	status?: string | null
 	os?: string | null
 	critical?: boolean
+	/** Any of these criticalities; `not_set` for the agents with none. */
+	criticality?: AgentCriticalityFilter[]
 	customerCodes?: string[]
 }
 
@@ -44,6 +55,26 @@ export interface AgentsPageResponse {
 	stats: AgentsStats
 	statuses: AgentStatus[]
 	os_list: string[]
+}
+
+/** `PUT /agents/{id}/criticality`'s answer: the level saved, and the flag the cards count. */
+export interface AgentCriticalityUpdate {
+	agent_id: string
+	criticality: AgentCriticality | null
+	critical_asset: boolean
+}
+
+/**
+ * `GET /customer_portal/agents/{id}/asset-context` (#1410): what the SOC recorded about the asset,
+ * read-only in the portal. The SOC's tags and notes never come here.
+ */
+export interface PortalAssetContext {
+	agent_id: string
+	criticality: AgentCriticality | null
+	role: string | null
+	services: string[]
+	owner: string | null
+	business_unit: string | null
 }
 
 /** Severities the vulnerability endpoints filter on; `All` is every one of them. */

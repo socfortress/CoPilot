@@ -2,7 +2,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import agents from "../agents"
 
 const get = vi.hoisted(() => vi.fn())
-vi.mock("../../httpClient", () => ({ HttpClient: { get } }))
+const put = vi.hoisted(() => vi.fn())
+vi.mock("../../httpClient", () => ({ HttpClient: { get, put } }))
 
 describe("agents endpoints (server-side list, #1185)", () => {
 	beforeEach(() => {
@@ -36,6 +37,44 @@ describe("agents endpoints (server-side list, #1185)", () => {
 		expect(url).toBe("/customer_portal/agents/export")
 		expect(config.responseType).toBe("blob")
 		expect(config.params).toMatchObject({ search: "web", status: "active", page: undefined, page_size: undefined })
+	})
+
+	it("filters by criticality with repeated params, Not set as not_set, on the page and the export (#1410)", () => {
+		agents.getAgentsPage({ page: 1, pageSize: 25, criticality: ["not_set", "High"] })
+		agents.exportAgents({ criticality: ["Critical"] })
+		const [[, page], [, exported]] = get.mock.calls
+		expect(page.params.criticality).toEqual(["not_set", "High"])
+		expect(page.paramsSerializer).toEqual({ indexes: null })
+		expect(exported.params.criticality).toEqual(["Critical"])
+		expect(exported.paramsSerializer).toEqual({ indexes: null })
+	})
+
+	it("leaves the criticality out when none is picked", () => {
+		agents.getAgentsPage({ page: 1, pageSize: 25, criticality: [] })
+		expect(get.mock.calls[0]![1].params.criticality).toBeUndefined()
+	})
+})
+
+/** An agent's asset context (#1410): its criticality is set with one PUT, the rest is read-only here. */
+describe("agents endpoints: asset context", () => {
+	beforeEach(() => {
+		get.mockReset()
+		put.mockReset()
+	})
+
+	it("sets a level, or null for Not set, with the key always in the body and the agent's customer named", () => {
+		agents.setAgentCriticality("001", "High", "ACME")
+		agents.setAgentCriticality("a/b", null)
+		expect(put.mock.calls).toEqual([
+			["/agents/001/criticality", { criticality: "High" }, { params: { customer_code: "ACME" } }],
+			["/agents/a%2Fb/criticality", { criticality: null }, undefined]
+		])
+	})
+
+	it("reads the context from the portal's own route, cancellable", () => {
+		const signal = new AbortController().signal
+		agents.getAssetContext("web 01/x", signal)
+		expect(get.mock.calls[0]).toEqual(["/customer_portal/agents/web%2001%2Fx/asset-context", { signal }])
 	})
 })
 
