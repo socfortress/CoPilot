@@ -5,6 +5,7 @@ import _castArray from "lodash/castArray"
 import _toNumber from "lodash/toNumber"
 import { useAuthStore } from "@/stores/auth"
 import { AuthUserRole } from "@/types/auth"
+import { LOGIN_REDIRECT_PARAM, loginUrl, safeRedirect } from "@/utils/login-redirect"
 
 export function isDebounceTimeOver(lastCheck: Date | null) {
 	const debounceTime = useAuthStore().tokenDebounceTime
@@ -36,21 +37,25 @@ export function authCheck(route: RouteLocationNormalized) {
 	// Logout handling
 	if (route?.redirectedFrom?.name === "Logout") authStore.setLogout()
 
-	// Auth check: if not logged or role not granted
-	const loginPath = `/login${window.location.search}`
-
+	// Not signed in: the login page, which returns here once signed in (a notification's link, say).
 	if (auth && !authStore.isLogged) {
+		const loginPath = loginUrl(route.fullPath)
 		window.location.replace(loginPath)
 		return loginPath
 	}
 
+	// Role not granted
 	if (auth && roles && !authStore.isRoleGranted(roles)) {
+		const loginPath = `/login${window.location.search}`
 		window.location.replace(loginPath)
 		return loginPath
 	}
 
+	// Already signed in on the login page: where it would have returned to.
 	if (checkAuth && authStore.isLogged) {
-		return roles && !authStore.isRoleGranted(roles) ? route.path : authRedirect || "/"
+		return roles && !authStore.isRoleGranted(roles)
+			? route.path
+			: safeRedirect(route.query[LOGIN_REDIRECT_PARAM]) || authRedirect || "/"
 	}
 }
 

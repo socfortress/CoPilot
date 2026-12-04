@@ -2,6 +2,7 @@ import type { AxiosRequestHeaders } from "axios"
 import axios from "axios"
 import { useAuthStore } from "@/stores/auth"
 import { isDebounceTimeOver, isJwtExpiring } from "@/utils/auth"
+import { logoutUrl } from "@/utils/login-redirect"
 import { getNavigationSignal } from "./navigation-abort"
 import { isSessionExpiry } from "./session-expiry"
 // import { useGlobalActions } from "@/composables/useGlobalActions"
@@ -82,7 +83,8 @@ HttpClient.interceptors.response.use(
 		// a search term containing a backslash used to log the whole session out (#1133).
 		if (isSessionExpiry(error)) {
 			if (!window.location.pathname.includes("login")) {
-				window.location.href = "/logout"
+				// Signing in again returns to this page.
+				window.location.href = logoutUrl()
 			}
 			/*
 			useGlobalActions().message("You are not authorized to access the resource", { type: "error" })

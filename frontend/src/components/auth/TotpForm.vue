@@ -70,6 +70,7 @@ import { computed, onMounted, ref, watch } from "vue"
 import { useRouter } from "vue-router"
 import { useAuthStore } from "@/stores/auth"
 import { getApiErrorMessage } from "@/utils"
+import { takeLoginRedirect } from "@/utils/login-redirect"
 
 const emit = defineEmits<{
 	(e: "cancel"): void
@@ -130,7 +131,8 @@ async function verify2fa(params?: { useBackupCode?: boolean }) {
 	authStore
 		.verify2fa(payload)
 		.then(() => {
-			router.push({ path: "/", replace: true })
+			// Back to the page that sent the user to sign in, else home.
+			router.replace(takeLoginRedirect())
 		})
 		.catch(err => {
 			message.error(getApiErrorMessage(err as ApiError) || "An error occurred. Please try again later.")

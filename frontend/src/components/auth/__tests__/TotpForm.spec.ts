@@ -1,4 +1,4 @@
-import { mount } from "@vue/test-utils"
+import { flushPromises, mount } from "@vue/test-utils"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { defineComponent, h, nextTick, ref } from "vue"
 
@@ -6,12 +6,13 @@ import TotpForm from "../TotpForm.vue"
 
 const verify2fa = vi.fn((_payload?: unknown) => Promise.resolve())
 const push = vi.fn()
+const replace = vi.fn()
 
 vi.mock("naive-ui", async importOriginal => {
 	const actual = await importOriginal<typeof import("naive-ui")>()
 	return { ...actual, useMessage: () => ({ error: vi.fn(), success: vi.fn(), info: vi.fn(), warning: vi.fn() }) }
 })
-vi.mock("vue-router", () => ({ useRouter: () => ({ push }) }))
+vi.mock("vue-router", () => ({ useRouter: () => ({ push, replace }) }))
 vi.mock("@/stores/auth", () => ({ useAuthStore: () => ({ verify2fa }) }))
 vi.mock("@/utils", () => ({ getApiErrorMessage: () => "err" }))
 
@@ -29,6 +30,7 @@ describe("totpForm OTP field (issue #1095)", () => {
 	beforeEach(() => {
 		verify2fa.mockClear()
 		push.mockClear()
+		replace.mockClear()
 	})
 
 	it("renders 6 OTP boxes that request the numeric keyboard on mobile", () => {
@@ -132,5 +134,38 @@ describe("totpForm OTP field (issue #1095)", () => {
 		expect(inputs[0].attributes("inputmode")).toBeUndefined()
 		expect(inputs[0].attributes("autocomplete")).toBeUndefined()
 		expect(wrapper.find(".n-input-otp").attributes("inputprops")).toBe("[object Object]")
+	})
+})
+
+describe("totpForm after the code is accepted", () => {
+	beforeEach(() => {
+		verify2fa.mockClear()
+		replace.mockClear()
+		sessionStorage.clear()
+	})
+
+	async function signInWithCode() {
+		const wrapper = mount(TotpForm, { props: { twoFaTempToken: "tok" } })
+		const inputs = otpInputs(wrapper)
+		for (const [i, char] of [..."123456"].entries()) {
+			await type(inputs[i], char)
+		}
+		await flushPromises()
+	}
+
+	it("returns to the page that sent the user to sign in (a notification's link)", async () => {
+		window.history.replaceState(null, "", `/login?redirect=${encodeURIComponent("/ai-analyst?tab=approvals")}`)
+		await signInWithCode()
+		expect(replace).toHaveBeenCalledWith("/ai-analyst?tab=approvals")
+	})
+
+	it("goes home without one, or with another site's", async () => {
+		window.history.replaceState(null, "", "/login")
+		await signInWithCode()
+		expect(replace).toHaveBeenLastCalledWith("/")
+
+		window.history.replaceState(null, "", `/login?redirect=${encodeURIComponent("https://evil.example/")}`)
+		await signInWithCode()
+		expect(replace).toHaveBeenLastCalledWith("/")
 	})
 })
