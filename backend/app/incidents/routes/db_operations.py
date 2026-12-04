@@ -25,6 +25,9 @@ from app.auth.models.users import User
 from app.auth.services.read_only import ensure_may_write
 from app.auth.services.universal import select_all_users
 from app.auth.utils import AuthHandler
+from app.connectors.talon.services.talon_service_account import (
+    refuse_talon_service_account_files_dependency,
+)
 from app.connectors.wazuh_indexer.utils.universal import (
     get_available_indices_via_source,
 )
@@ -3110,7 +3113,10 @@ async def list_cases_by_customer_code_endpoint(
 @incidents_db_operations_router.get(
     "/case/data-store",
     response_model=ListCaseDataStoreResponse,
-    dependencies=[Security(AuthHandler().require_any_scope("admin", "analyst"))],
+    dependencies=[
+        Security(AuthHandler().require_any_scope("admin", "analyst")),
+        Depends(refuse_talon_service_account_files_dependency),
+    ],
 )
 async def list_all_case_data_store_files_endpoint(db: AsyncSession = Depends(get_db)):
     logger.info("Listing all files in the data store")
@@ -3120,7 +3126,10 @@ async def list_all_case_data_store_files_endpoint(db: AsyncSession = Depends(get
 @incidents_db_operations_router.get(
     "/case/data-store/{case_id}",
     response_model=ListCaseDataStoreResponse,
-    dependencies=[Security(AuthHandler().require_any_scope("admin", "analyst", "customer_user"))],
+    dependencies=[
+        Security(AuthHandler().require_any_scope("admin", "analyst", "customer_user")),
+        Depends(refuse_talon_service_account_files_dependency),
+    ],
 )
 async def list_case_data_store_files_endpoint(
     case_id: int,
@@ -3146,7 +3155,10 @@ async def list_case_data_store_files_endpoint(
 
 @incidents_db_operations_router.get(
     "/case/data-store/download/{case_id}/{file_name}",
-    dependencies=[Security(AuthHandler().require_any_scope("admin", "analyst", "customer_user"))],
+    dependencies=[
+        Security(AuthHandler().require_any_scope("admin", "analyst", "customer_user")),
+        Depends(refuse_talon_service_account_files_dependency),
+    ],
 )
 async def download_case_data_store_file_endpoint(
     case_id: int,
@@ -3175,7 +3187,10 @@ async def download_case_data_store_file_endpoint(
 @incidents_db_operations_router.post(
     "/case/data-store/upload",
     response_model=CaseDataStoreResponse,
-    dependencies=[Security(AuthHandler().require_any_scope("admin", "analyst", "customer_user"))],
+    dependencies=[
+        Security(AuthHandler().require_any_scope("admin", "analyst", "customer_user")),
+        Depends(refuse_talon_service_account_files_dependency),
+    ],
 )
 async def upload_case_data_store_endpoint(
     case_id: int,
@@ -3220,7 +3235,10 @@ async def upload_case_data_store_endpoint(
 
 @incidents_db_operations_router.delete(
     "/case/data-store/{case_id}/{file_name}",
-    dependencies=[Security(AuthHandler().require_any_scope("admin", "analyst"))],
+    dependencies=[
+        Security(AuthHandler().require_any_scope("admin", "analyst")),
+        Depends(refuse_talon_service_account_files_dependency),
+    ],
 )
 async def delete_case_data_store_file_endpoint(
     case_id: int,
@@ -3372,7 +3390,10 @@ async def create_case_notification_endpoint(
 @incidents_db_operations_router.get(
     "/case-report-template",
     response_model=CaseReportTemplateDataStoreListResponse,
-    dependencies=[Security(AuthHandler().require_any_scope("admin", "analyst"))],
+    dependencies=[
+        Security(AuthHandler().require_any_scope("admin", "analyst")),
+        Depends(refuse_talon_service_account_files_dependency),
+    ],
 )
 async def list_case_report_template_data_store_files_endpoint(db: AsyncSession = Depends(get_db)):
     logger.info("Listing all files in the data store")
@@ -3385,7 +3406,10 @@ async def list_case_report_template_data_store_files_endpoint(db: AsyncSession =
 
 @incidents_db_operations_router.get(
     "/case-report-template/do-default-template-exists",
-    dependencies=[Security(AuthHandler().require_any_scope("admin", "analyst"))],
+    dependencies=[
+        Security(AuthHandler().require_any_scope("admin", "analyst")),
+        Depends(refuse_talon_service_account_files_dependency),
+    ],
 )
 async def check_default_case_report_template_exists_endpoint(db: AsyncSession = Depends(get_db)):
     """
@@ -3408,7 +3432,10 @@ async def check_default_case_report_template_exists_endpoint(db: AsyncSession = 
 @incidents_db_operations_router.post(
     "/case-report-template/default-template",
     response_model=CaseReportTemplateDataStoreListResponse,
-    dependencies=[Security(AuthHandler().require_any_scope("admin", "analyst"))],
+    dependencies=[
+        Security(AuthHandler().require_any_scope("admin", "analyst")),
+        Depends(refuse_talon_service_account_files_dependency),
+    ],
 )
 async def create_default_case_report_template_endpoint(db: AsyncSession = Depends(get_db)):
     """
@@ -3430,7 +3457,10 @@ async def create_default_case_report_template_endpoint(db: AsyncSession = Depend
 
 @incidents_db_operations_router.get(
     "/case-report-template/download/{file_name}",
-    dependencies=[Security(AuthHandler().require_any_scope("admin", "analyst"))],
+    dependencies=[
+        Security(AuthHandler().require_any_scope("admin", "analyst")),
+        Depends(refuse_talon_service_account_files_dependency),
+    ],
 )
 async def download_case_report_template_endpoint(file_name: str, db: AsyncSession = Depends(get_db)) -> StreamingResponse:
     file_bytes, file_content_type = await download_report_template(file_name, db)
@@ -3444,7 +3474,10 @@ async def download_case_report_template_endpoint(file_name: str, db: AsyncSessio
 @incidents_db_operations_router.post(
     "/case-report-template/upload",
     response_model=CaseReportTemplateDataStoreResponse,
-    dependencies=[Security(AuthHandler().require_any_scope("admin", "analyst"))],
+    dependencies=[
+        Security(AuthHandler().require_any_scope("admin", "analyst")),
+        Depends(refuse_talon_service_account_files_dependency),
+    ],
 )
 async def upload_case_report_template_endpoint(
     file: UploadFile = File(...),
@@ -3490,7 +3523,10 @@ async def upload_case_report_template_endpoint(
 
 @incidents_db_operations_router.delete(
     "/case-report-template/{file_name}",
-    dependencies=[Security(AuthHandler().require_any_scope("admin", "analyst"))],
+    dependencies=[
+        Security(AuthHandler().require_any_scope("admin", "analyst")),
+        Depends(refuse_talon_service_account_files_dependency),
+    ],
 )
 async def delete_case_report_template_endpoint(file_name: str, db: AsyncSession = Depends(get_db)):
     await delete_report_template(file_name, db)

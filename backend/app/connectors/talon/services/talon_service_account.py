@@ -1,5 +1,5 @@
 """Who talon-analyst's CoPilot service account is, and the routes it may never use (talon-analyst
-plan EA-4b; SPEC D77).
+plan EA-4b, SPEC D77; plan AP-6f, SPEC D107).
 
 The service account is an analyst, assigned only to the live customers. Its one way to start
 anything on an endpoint is ``POST /api/artifacts/collect/start``, held to its auto-run allowlist
@@ -18,9 +18,28 @@ stepped around (``refuse_talon_service_account``):
 - ``/api/copilot_action/invoke``;
 - deciding a Talon v2 action proposal (``talon_action_execution.check_d47``).
 
-Routes that only read stay open to it. **Who it is**: the user whose id the setting recorded when an
-admin last saved it (``collect_service_user_id``, so a rename doesn't take it out), the user named
-by ``collect_service_username``, and the user named ``talon-analyst``, names compared
+It reads what a collection found as rows, through Velociraptor, and never needs the files CoPilot
+stores in MinIO or CoPilot's file analysis. For least privilege, the routes for those refuse it with
+a 403 too, whatever its role, with a detail of their own (``refuse_talon_service_account_files``):
+
+- the agent data store: every route of ``/api/agent_data_store`` (list, details, upload, download,
+  delete);
+- the case data store: every route of ``/api/incidents/db_operations/case/data-store`` (list, by
+  case, download, upload, delete);
+- the case report templates: every route of ``/api/incidents/db_operations/case-report-template``,
+  and the case reports rendered from them, ``/api/incidents/report/generate-report-docx`` and
+  ``/generate-report-pdf``;
+- the customer reports' stored PDFs: ``/api/incidents/customer_reports/generate/background``,
+  ``/{report_id}/download`` and ``DELETE /{report_id}``;
+- file analysis: every other route of ``/api/file-analysis``.
+
+A new route for stored files or file analysis takes
+``Depends(refuse_talon_service_account_files_dependency)`` right after its scope check, before
+anything reads (``tests/test_talon_service_account_files.py`` walks these routers).
+
+Other routes that only read stay open to it. **Who it is**: the user whose id the setting recorded
+when an admin last saved it (``collect_service_user_id``, so a rename doesn't take it out), the user
+named by ``collect_service_username``, and the user named ``talon-analyst``, names compared
 case-insensitively, whatever the role. The recorded id is cleared when that user is deleted
 (``forget_deleted_user``) and, at startup, when no user has it any more
 (``recheck_recorded_user_id``), so a reused id never gates someone else; a renamed account stays
@@ -48,6 +67,8 @@ from app.db.db_session import get_db
 #: gate, so the gate holds before an admin names the user.
 DEFAULT_SERVICE_USERNAME = "talon-analyst"
 REFUSED = "The Talon service account may start collections only through /api/artifacts/collect/start"
+#: The 403's detail on the routes for stored files and file analysis (``refuse_talon_service_account_files``).
+FILES_REFUSED = "The Talon service account may not use this route"
 
 
 async def settings_row(session: AsyncSession) -> Optional[TalonConnectorSettings]:
@@ -91,6 +112,21 @@ async def refuse_talon_service_account_dependency(
 ) -> None:
     """``refuse_talon_service_account`` as a route dependency (after the route's scope check)."""
     await refuse_talon_service_account(current_user, session)
+
+
+async def refuse_talon_service_account_files(user: Any, session: AsyncSession) -> None:
+    """403 for the service account on a route for stored files or file analysis; nothing for anyone else."""
+    if await is_talon_service_account(user, session):
+        logger.warning(f"Refused the Talon service account {getattr(user, 'username', '?')} on a route for stored files or file analysis")
+        raise HTTPException(status_code=403, detail=FILES_REFUSED)
+
+
+async def refuse_talon_service_account_files_dependency(
+    current_user: User = Depends(AuthHandler().get_current_user),
+    session: AsyncSession = Depends(get_db),
+) -> None:
+    """``refuse_talon_service_account_files`` as a route dependency (after the route's scope check)."""
+    await refuse_talon_service_account_files(current_user, session)
 
 
 async def user_id_for(session: AsyncSession, username: str) -> Optional[int]:
