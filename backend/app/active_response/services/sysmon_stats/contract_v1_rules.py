@@ -1,8 +1,9 @@
-"""Vendored from sysmon-sync (socfortress/sysmon-sync, commit 99b44fa on branch fix/glued-sid, app/reports/cka_rules.py),
-which vendors them from the installer repo, Client-Kickstart-Automated, at commit af3ca08 (branch
-fix/suggest-glued-sid-and-cmdline-uncertain). Against the previous copy (sysmon-sync 034dcbd, CKA 0d86099) only the
-SID rule changed: SID_PATTERN, no leading \\b, so a user SID glued to a word (GoogleUpdateTaskUserS-1-5-21-...Core)
-is an identity leak.
+"""Vendored from sysmon-sync (socfortress/sysmon-sync, commit b37ca7a on branch feat/eid29-file-executable-detected,
+app/reports/cka_rules.py), which vendors them from the installer repo, Client-Kickstart-Automated, at commit 18d3afb.
+Against the previous copy (sysmon-sync 99b44fa, CKA af3ca08) only the schema changed: FileExecutableDetected (EventID
+29, Sysmon config schema 4.90) is an accepted event type, with its fields. The value and identity rules are the same;
+the last change to them (af3ca08) was SID_PATTERN, with no leading \\b, so a user SID glued to a word
+(GoogleUpdateTaskUserS-1-5-21-...Core) is an identity leak.
 
 These are the value and identity rules sysmon-sync applies to every value of a fleet noise report (contract v1). CoPilot
 runs the same rules on its own report before it sends it, so the service should only ever see accepted patterns: a
@@ -20,7 +21,7 @@ from __future__ import annotations
 import re
 import unicodedata
 
-CKA_COMMIT = "af3ca08"
+CKA_COMMIT = "18d3afb"
 
 # ---- context.py --------------------------------------------------------------------------
 TOKEN = "__INSTALLDIRNAME__"
@@ -70,7 +71,7 @@ POLICY = {
     "registry_service_hives": REGISTRY_SERVICE_HIVES,
 }
 
-# ---- sysmon/schema/sysmon-4.60-fields.json (the accepted event types only) ----------------
+# ---- sysmon/schema/sysmon-4.90-fields.json (the accepted event types only) ----------------
 SCHEMA: dict[str, list[str]] = {
     "ProcessCreate": [
         "RuleName",
@@ -219,6 +220,7 @@ SCHEMA: dict[str, list[str]] = {
     ],
     "ProcessTampering": ["RuleName", "UtcTime", "ProcessGuid", "ProcessId", "Image", "Type", "User"],
     "FileDeleteDetected": ["RuleName", "UtcTime", "ProcessGuid", "ProcessId", "User", "Image", "TargetFilename", "Hashes", "IsExecutable"],
+    "FileExecutableDetected": ["RuleName", "UtcTime", "ProcessGuid", "ProcessId", "User", "Image", "TargetFilename", "Hashes"],
 }
 EVENT_IDS: dict[int, str] = {
     1: "ProcessCreate",
@@ -239,6 +241,7 @@ EVENT_IDS: dict[int, str] = {
     23: "FileDelete",
     25: "ProcessTampering",
     26: "FileDeleteDetected",
+    29: "FileExecutableDetected",
 }
 
 # ---- candidates.py: format, limits, regexes ------------------------------------------------

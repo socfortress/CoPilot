@@ -116,6 +116,21 @@ def test_drops_are_per_pattern():
     assert [p.reason for p in parsed.rejected] == ["event-not-accepted", "wildcard", "non-ascii-dns"]
 
 
+def test_a_file_executable_detected_pattern():
+    """EventID 29 (Sysmon config schema 4.90): Image and TargetFilename are its key, User its only detail; its Hashes
+    are never a field."""
+    image = "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"
+    fields = {"Image": image, "TargetFilename": "C:\\Program Files\\Fabrikam\\agent\\update\\agent-new.exe"}
+    parsed = c.validate_report(base([dns(event_id=29, fields={**fields, "User": "NT AUTHORITY\\SYSTEM"})]))
+    assert parsed.rejected == [] and parsed.accepted[0].key_fields == fields
+    assert c.EVENTS[29].allowed == {"Image", "TargetFilename", "User"}
+    assert c.absent_fields(29, fields) == ["User"]
+    assert c.validate_report(base([dns(event_id=29, fields={"Image": image})])).rejected[0].reason == "key-field-missing"
+    with pytest.raises(c.ReportRefused) as raised:
+        c.validate_report(base([dns(event_id=29, fields={**fields, "Hashes": "SHA256=" + "AB" * 32})]))
+    assert raised.value.reason == "field-not-allowed"
+
+
 def test_the_week_rules():
     assert c.week_accepted(date(2026, 11, 16), date(2026, 11, 24), 2)
     assert c.week_accepted(date(2026, 11, 9), date(2026, 11, 24), 2)
@@ -210,6 +225,8 @@ def _corpus():
         field, raw = case["field"], case["raw"]
         if field in ("TargetFilename",):
             out.append(RawPattern(11, {"Image": agent, "TargetFilename": raw}, 1, 3, 1, {"User": ["NT AUTHORITY\\\\SYSTEM"]}, ["-"]))
+            # The same path as an executable written (EventID 29, FileExecutableDetected)
+            out.append(RawPattern(29, {"Image": agent, "TargetFilename": raw}, 1, 3, 1, {"User": ["NT AUTHORITY\\\\SYSTEM"]}, ["-"]))
         elif field == "Image":
             out.append(RawPattern(1, {"Image": raw, "ParentImage": "C:\\\\Windows\\\\explorer.exe"}, 1, 3, 1, {}, None))
         elif field == "TargetObject":

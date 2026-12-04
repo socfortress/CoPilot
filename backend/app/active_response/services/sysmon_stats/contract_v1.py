@@ -1,5 +1,7 @@
-"""Vendored from sysmon-sync (socfortress/sysmon-sync, commit 034dcbd, app/reports/contract.py): the report contract v1
-("socfortress-sysmon-report/1", CoPilot to sysmon-sync), strict parsing and validation.
+"""Vendored from sysmon-sync (socfortress/sysmon-sync, commit b37ca7a on branch feat/eid29-file-executable-detected,
+app/reports/contract.py): the report contract v1 ("socfortress-sysmon-report/1", CoPilot to sysmon-sync), strict
+parsing and validation. Against the previous copy (sysmon-sync 034dcbd) only EVENTS changed: it accepts EventID 29,
+FileExecutableDetected (key fields Image and TargetFilename, detail field User).
 
 CoPilot runs the service's own validator on each report before sending it (app/active_response/services/sysmon_stats/
 report.py), so a report the service would refuse is never sent. Changes against the original: the relative imports
@@ -177,6 +179,7 @@ EVENTS: dict[int, EventSpec] = {
     23: EventSpec("FileDelete", ("Image", "TargetFilename"), ("IsExecutable", "User")),
     25: EventSpec("ProcessTampering", ("Image", "Type"), ("User",)),
     26: EventSpec("FileDeleteDetected", ("Image", "TargetFilename"), ("IsExecutable", "User")),
+    29: EventSpec("FileExecutableDetected", ("Image", "TargetFilename"), ("User",)),
 }
 # Every name any accepted event allows: the only field names a log line or a response may carry.
 ALLOW_LISTED = frozenset().union(*(spec.allowed for spec in EVENTS.values()))
