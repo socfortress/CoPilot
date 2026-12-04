@@ -183,7 +183,7 @@ Each level has a mode: **Off**, **Shadow** (records what it would have run, runs
 
 - the alert's own context named its path for that host, or a level-1 collection CoPilot started for the alert found it there;
 - the path is an exact Windows or Linux file path (nothing CoPilot would have to resolve, and no wildcard) that matches one of the customer's globs for the host's OS;
-- the file isn't on CoPilot's list of files it never collects automatically: credentials, keys and certificates, registry hives, memory, swap and crash dumps, browser stores, Wi-Fi and VPN profiles, and the agents' own configuration.
+- the file isn't on CoPilot's list of files it never collects automatically: credentials, keys and certificates, registry hives, memory, swap and crash dumps, browser stores, Wi-Fi and VPN profiles, setup answer files, NTFS metadata, and the agents' own configuration.
 
 Files have their own caps: one per alert every 2 hours, and per customer 10 files and 500 MB over the last 24 hours, each file at most 50 MB. CoPilot keeps a file only if what Velociraptor collected is exactly the file asked for, and otherwise deletes the collection from Velociraptor. It stores the file in a password-protected zip (the password is `infected`, the malware-sample convention, so a downloaded sample isn't opened or quarantined by accident), where analysts download it from the host's data store, and deletes the zip and the Velociraptor collection after 30 days. Keep the globs narrow: Velociraptor follows links, so a link on the endpoint at an allowed path collects the file it points to.
 
