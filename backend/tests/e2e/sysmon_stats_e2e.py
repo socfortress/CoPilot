@@ -19,11 +19,14 @@ Local only; nothing touches a remote host. Skipped unless these are set:
    P3 a vendor helper started by WmiPrvSE.exe (a ProcessCreate, no command line); P4 a vendor DNS query in A only
    (P4b in A and B); P5 a NetworkConnect to a vendor host; P6 an alert at rule level 10; P7 a .local DNS query; P8 the EDR's own
    install folder (a different InstallDirName in each CoPilot: the code, an admin hint, discovered from the stored
-   config); P9 the vendor agent loading clr.dll (an ImageLoad SOCFortress's config logs by its OriginalFileName). Every
+   config); P9 the vendor agent loading clr.dll (an ImageLoad SOCFortress's config logs by its OriginalFileName); P10 a
+   vendor's PowerShell updater writing an .exe into its own Program Files folder (EventID 29, FileExecutableDetected, at
+   rule level 3; the alert's Hashes must never be read). Every
    endpoint is in an AD domain that shares no word with its customer (the Windows event's Computer is its FQDN), looks
    up a file server in it, caches a Group Policy file under SYSVOL and has a TCP/IP printer port named by its address.
-   Locally: P6 and P7 are absent, P8 carries __INSTALLDIRNAME__, no payload holds a customer code, name, host name, AD
-   domain, IP address or license key, the SYSVOL and printer paths are redacted, and sysmon-sync's own validator
+   Locally: P6 and P7 are absent, P8 carries __INSTALLDIRNAME__, P10 is in every report without its hash, no payload
+   holds a customer code, name, host name, AD domain, IP address or license key, the SYSVOL and printer paths are
+   redacted, and sysmon-sync's own validator
    (loaded from SYSMON_SYNC_DIR) accepts every report.
 2. Service (sysmon-sync's venv, a subprocess, tests/e2e/sysmon_stats_sysmon_sync_driver.py): the probe while reports are
    off (404) and on (401), every report posted as the exact bytes (200, nothing rejected), a withdraw of C's second
@@ -34,7 +37,9 @@ Local only; nothing touches a remote host. Skipped unless these are set:
    baseline-incomplete); P4 (one owner) is dropped as an unknown customer's and P4b (two owners) deferred below the
    threshold: neither is suggested; P9 survives as a global suggestion (it carries OriginalFileName); P8 (a
    ProcessCreate whose main verdict hangs on the command line the fleet never reports) goes to a person, flagged
-   main-verdict-depends-on (older CKA: dropped as not logged by main), never a suggestion; P5 only has to load.
+   main-verdict-depends-on (older CKA: dropped as not logged by main), never a suggestion; P10 survives as a global
+   suggestion (main logs it as "Executable Written by PowerShell"; CKA from 18d3afb, config schema 4.90); P5 only has
+   to load.
 4. Feedback: the probe answers and the 422 go back through CoPilot's classifier (not accepting / accepting; refused and
    the pause).
 """
@@ -92,6 +97,9 @@ COPILOTS = {
 AD_DOMAINS = {"A": "alpha-dir-example.com", "B": "bravo-dir-example.com", "C": "charlie-dir-example.com"}
 PRINTER_IP = "10.20.30.40"
 CLR = "C:\\Windows\\Microsoft.NET\\Framework64\\v4.0.30319\\clr.dll"
+POWERSHELL = "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"
+UPDATE_DROP = "C:\\Program Files\\Fabrikam\\Agent\\update\\agent-new.exe"
+UPDATE_HASH = "9F2C" * 16
 WEEKS = {
     "2026-W46": ("2026-11-09", datetime(2026, 11, 18, 0, 30, tzinfo=timezone.utc)),
     "2026-W47": ("2026-11-16", datetime(2026, 11, 25, 0, 30, tzinfo=timezone.utc)),
@@ -202,6 +210,18 @@ def docs_for(copilot, code, install_dir, monday):
                     OriginalFileName="clr.dll",
                     User=SYSTEM,
                     RuleName="technique_id=T1055,technique_name=Process Injection",
+                    **base,
+                ),
+            )
+            # P10: an executable written (EventID 29) at rule level 3; its Hashes are in the alert and must never be read
+            out.append(
+                alert(
+                    eid=29,
+                    Image=POWERSHELL,
+                    TargetFilename=UPDATE_DROP,
+                    Hashes=f"SHA256={UPDATE_HASH}",
+                    User=SYSTEM,
+                    RuleName="technique_id=T1059.001,technique_name=Executable Written by PowerShell",
                     **base,
                 ),
             )
@@ -366,6 +386,7 @@ def step1():
         for code, (cname, _, _) in spec["customers"].items():
             forbidden += [code, cname, code.upper()[:4] + "-WS"]
     forbidden += ["s3cr3t", "--tenant", "203.0.113.10", "svc_fabupd", "j.doe", "-Embedding", PRINTER_IP, "dir-example"]
+    forbidden += [UPDATE_HASH, "Hashes"]
     forbidden += list(AD_DOMAINS.values())
     sysvol = (
         "C:\\Windows\\System32\\GroupPolicy\\DataStore\\0\\sysvol\\<redacted>\\Policies\\{31B2F340-016D-11D2-945F-00C04FB984F9}\\GPT.INI"
@@ -393,6 +414,9 @@ def step1():
         p9 = [p for p in doc["patterns"] if p["fields"].get("ImageLoaded") == CLR]
         if not p9 or p9[0]["fields"].get("OriginalFileName") != "clr.dll":
             fail(f"a report of CoPilot {name} lacks P9 with its OriginalFileName")
+        p10 = [p for p in doc["patterns"] if p["event_id"] == 29]
+        if [p["fields"] for p in p10] != [{"Image": POWERSHELL, "TargetFilename": UPDATE_DROP, "User": SYSTEM}]:
+            fail(f"a report of CoPilot {name} lacks P10 (EventID 29) as logged")
     if p8 != len(all_reports):
         fail(f"P8 (the install folder as __INSTALLDIRNAME__) is in {p8} of {len(all_reports)} reports")
     for row in audit_rows:
@@ -401,7 +425,8 @@ def step1():
             fail("an audit row holds a license key or a value")
     say(
         f"  local checks passed: no identity, AD domain or address, P6/P7 absent, P8 tokenized, SYSVOL and printer paths "
-        f"redacted, P9 with its OriginalFileName in every report, {len(audit_rows)} audit rows without values",
+        f"redacted, P9 with its OriginalFileName and P10 (EventID 29) without its hash in every report, {len(audit_rows)} audit "
+        "rows without values",
     )
     return manifest
 
@@ -435,6 +460,7 @@ CANDIDATE_NAMES = {
     ("DestinationHostname", "api.fabrikam-example.com"): "P5",
     ("Image", "C:\\Program Files\\__INSTALLDIRNAME__\\chainsaw\\chainsaw.exe"): "P8",
     ("ImageLoaded", CLR): "P9",
+    ("TargetFilename", UPDATE_DROP): "P10",
 }
 
 
@@ -455,7 +481,7 @@ def step3():
         for (field, value), name in CANDIDATE_NAMES.items():
             if cand["fields"].get(field) == value:
                 by_name[name] = cand
-    missing = {"P1", "P2", "P3", "P4", "P4b", "P5", "P8", "P9"} - set(by_name)
+    missing = {"P1", "P2", "P3", "P4", "P4b", "P5", "P8", "P9", "P10"} - set(by_name)
     if missing:
         fail(f"candidates missing: {sorted(missing)}")
     if "CommandLine" not in by_name["P3"]["absent"]:
@@ -484,7 +510,13 @@ def step3():
     for name in sorted(outcomes):
         say(f"  {name}: {outcomes[name]}")
     # P9: an ImageLoad main logs by OriginalFileName (review: without it, CKA read it as not logged by main and dropped it)
-    expect = {"P1": ("survivor", "global"), "P4b": ("deferred", "below-threshold"), "P9": ("survivor", "global")}
+    # P10: an executable written (EventID 29) into an admin-only folder, pinned to that file: CKA from 18d3afb
+    expect = {
+        "P1": ("survivor", "global"),
+        "P4b": ("deferred", "below-threshold"),
+        "P9": ("survivor", "global"),
+        "P10": ("survivor", "global"),
+    }
     for name, (outcome, reason) in expect.items():
         if (outcomes[name][0], outcomes[name][2]) != (outcome, reason):
             fail(f"{name}: expected {outcome}/{reason}, got {outcomes[name]}")

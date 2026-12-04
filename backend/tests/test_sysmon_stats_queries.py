@@ -497,3 +497,68 @@ def test_a_leaf_parses_into_a_raw_pattern():
     assert signed.rule_names == ["-"]
     unsigned = next(p for p in result.patterns if p.key["Signature"] == "-")
     assert unsigned.events == 1 and unsigned.details["User"] is None
+
+
+def test_file_executable_detected_is_collected_keyed_like_a_file_create():
+    """EventID 29, FileExecutableDetected (Sysmon config schema 4.90): Image and TargetFilename are its key and User a
+    detail, like a FileCreate's; its Hashes are never read. A path in a user's profile is redacted as in any event."""
+    from app.active_response.services.sysmon_stats import contract_v1
+    from app.active_response.services.sysmon_stats.redaction import build_context
+    from app.active_response.services.sysmon_stats.report import build_report
+
+    powershell = "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"
+    chrome = "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe"
+    updater_drop = "C:\\Program Files\\Fabrikam\\agent\\update\\agent-new.exe"
+    rule = "technique_id=T1059.001,technique_name=Executable Written by PowerShell"
+    docs = []
+    for i in range(5):
+        ts = ms("2026-11-17T09:00:00") + i
+        docs.append(
+            alert(
+                eid=29,
+                ts=ts,
+                agent=f"{i}",
+                label="contoso",
+                Image=powershell,
+                TargetFilename=updater_drop,
+                User="NT AUTHORITY\\SYSTEM",
+                Hashes="SHA256=" + "AB" * 32,
+                RuleName=rule,
+            ),
+        )
+    for i in range(3):
+        docs.append(
+            alert(
+                eid=29,
+                ts=ms("2026-11-18T09:00:00") + i,
+                agent=f"{i}",
+                label="contoso",
+                Image=chrome,
+                TargetFilename="C:\\Users\\it-admin\\Downloads\\FabrikamSetup.exe",
+                User="CONTOSO\\it-admin",
+                Hashes="SHA256=" + "CD" * 32,
+            ),
+        )
+    fi = FakeIndexer(docs)
+    result = _collect(fi)
+    assert result.unavailable_events == []
+    assert sorted((p.eid, p.endpoints) for p in result.patterns) == [(29, 3), (29, 5)]
+    assert "hashes" not in json.dumps([s["body"] for s in fi.searches]).lower()
+    built = build_report(
+        customer="cust_" + "0" * 32,
+        week="2026-W47",
+        config="unknown",
+        endpoints=result.endpoints,
+        raw_patterns=result.patterns,
+        ctx=build_context(customer_code="contoso", customer_name=None),
+        min_endpoints=3,
+    )
+    sent = {p["fields"]["Image"]: p for p in built.doc["patterns"]}
+    assert set(sent) == {powershell, chrome}
+    assert sent[powershell]["event_id"] == 29 and sent[powershell]["rule_name"] == rule
+    assert sent[powershell]["fields"] == {"Image": powershell, "TargetFilename": updater_drop, "User": "NT AUTHORITY\\SYSTEM"}
+    # As in any path: what follows a user's content folder is cut down (redaction_cases.json user-content-downloads)
+    assert sent[chrome]["fields"]["TargetFilename"] == "C:\\Users\\<user>\\Downloads\\<redacted>"
+    assert "it-admin" not in json.dumps(built.doc) and "Hashes" not in json.dumps(built.doc)
+    parsed = contract_v1.validate_report(built.doc)
+    assert len(parsed.accepted) == 2 and parsed.rejected == []

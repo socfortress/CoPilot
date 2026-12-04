@@ -112,7 +112,8 @@ EVENT_PLAN: Dict[int, EventPlan] = {
     22: EventPlan("Image", (Nest("QueryName", 15),), (("QueryStatus", 2), _USER), ("Image", "QueryName", "QueryStatus", "User")),
     25: EventPlan("Image", (Nest("Type", 3, missing=True),), (_USER,), ("Image", "Type", "User")),
 }
-for _eid in (2, 11, 15):
+# 29 is FileExecutableDetected (Sysmon config schema 4.90): keyed like a FileCreate. Its Hashes are never read.
+for _eid in (2, 11, 15, 29):
     EVENT_PLAN[_eid] = EventPlan("Image", (Nest("TargetFilename", 15),), (_USER,), ("Image", "TargetFilename", "User"))
 for _eid in (17, 18):
     EVENT_PLAN[_eid] = EventPlan("Image", (Nest("PipeName", 15),), (_USER,), ("Image", "PipeName", "User"))
