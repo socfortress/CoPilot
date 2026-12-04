@@ -82,6 +82,7 @@ import { computed, onBeforeMount, ref, watch } from "vue"
 import { useRouter } from "vue-router"
 import CollapseKeepAlive from "@/components/common/CollapseKeepAlive.vue"
 import { useAuthStore } from "@/stores/auth"
+import { takeLoginRedirect } from "@/utils/login-redirect"
 import PasskeySignIn from "./PasskeySignIn.vue"
 import SsoOptions from "./SsoOptions.vue"
 import TotpForm from "./TotpForm.vue"
@@ -136,9 +137,10 @@ function handleShow2faForm(token: string) {
 	show2fa.value = true
 }
 
+// Signed in: back to the page that sent the user to sign in (a notification's link, say), else home.
 function handleLoginSuccess(token: string) {
 	authStore.setLogged(token)
-	router.push({ path: "/", replace: true })
+	router.replace(takeLoginRedirect())
 }
 
 function signIn(e: Event) {
@@ -161,7 +163,7 @@ function signIn(e: Event) {
 						handleShow2faForm(res.access_token)
 						return
 					}
-					router.push({ path: "/", replace: true })
+					router.replace(takeLoginRedirect())
 				})
 				.catch(err => {
 					message.error(err?.message || "An error occurred. Please try again later.")

@@ -24,7 +24,6 @@
 <script lang="ts" setup>
 import { NButton, NTooltip, useMessage } from "naive-ui"
 import { computed, onBeforeMount, ref } from "vue"
-import { useRouter } from "vue-router"
 import Api from "@/api"
 import Icon from "@/components/common/Icon.vue"
 import { usePasskeySupport } from "@/composables/usePasskey"
@@ -41,7 +40,6 @@ const emit = defineEmits<{
 	(e: "loginSuccess", value: string): void
 }>()
 
-const router = useRouter()
 const authStore = useAuthStore()
 const message = useMessage()
 const { isSupported, originSupported, localhostUrl } = usePasskeySupport()
@@ -71,8 +69,9 @@ async function signInWithPasskey() {
 			return
 		}
 
+		// The sign-in form opens the next page (the one that sent the user to sign in, else home), as
+		// it does for SSO. A second navigation here used to send the user home regardless.
 		emit("loginSuccess", res.access_token)
-		router.push({ path: "/", replace: true })
 	} catch (err) {
 		if (typeof err === "object" && err !== null && "name" in err && err.name === "NotAllowedError") {
 			message.warning("Passkey sign-in was cancelled.")
