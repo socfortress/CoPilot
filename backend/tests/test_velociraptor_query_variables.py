@@ -440,7 +440,16 @@ def test_file_glob_and_root_never_enter_the_query(collect_file, value):
     collect_file(value, root_disk=value)
 
     vql, env, org_id = collect_file.stub.call_with("collect_client(")
-    assert vql == artifacts.VQL_COLLECT_FILE
+    # The manual route's query is the one it always sent: its pin and limit slots (talon-analyst AP-6f)
+    # stay empty.
+    assert (
+        vql
+        == artifacts.VQL_COLLECT_FILE.format(pins="", limits="")
+        == (
+            "SELECT collect_client(org_id=OrgId, client_id=ClientId, artifacts=[ArtifactName], "
+            "env=dict(collectionSpec=CollectionSpec, Root=Root)) AS Flow FROM scope()"
+        )
+    )
     assert env == {
         "OrgId": ORG,
         "ClientId": CLIENT,

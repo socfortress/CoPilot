@@ -23,9 +23,10 @@ no logging, and a refusal's ``reason`` is a fixed text that never contains the p
    ``COM1``...), or names the device namespace or a shadow copy (``GLOBALROOT``,
    ``HarddiskVolume...``, ``Device`` first). The case is kept; Windows compares ``comparison_key``
    (``str.casefold``).
-2. ``FILE_DENIED``: the deny list (``is_denied``): credentials, keys, hives, memory, NTFS metadata and
-   the agents' own configuration, by directory and by name, compared casefolded on both systems (a
-   secrets filter only refuses more that way).
+2. ``FILE_DENIED``: the deny list (``is_denied``): credentials, keys, hives, memory, swap and crash
+   dumps, Wi-Fi and VPN profiles, NTFS metadata and the agents' own configuration, by directory and by
+   name, compared casefolded on both systems (a secrets filter only refuses more that way). On Linux
+   ``/var/run`` and ``/var/lock`` are denied with ``/run``, whose aliases they are.
 3. ``FILE_NOT_ALLOWED``: no valid glob of the admin's ``file_allow_globs`` for the OS matches
    (``allowed``). An invalid glob is ignored, so a policy without a valid one collects nothing.
 
@@ -38,7 +39,13 @@ way, and ``collection_spec`` checks that its spec reads back as the path.
 
 **After the flow** each upload's ``SourceFile`` must be the requested file (``source_matches``):
 Velociraptor's glob compares a plain path component with ``strings.EqualFold`` on every OS, so on
-Linux a request can also collect a name that differs only in case.
+Linux a request can also collect a name that differs only in case (the finisher then deletes the
+flow; a case variant of a denied path is denied too, since the deny list is casefolded).
+
+**Links are not seen here.** The rules check the path asked for, and ``glob()`` follows links, so a
+link at an allowed path (a Linux symlink, a Windows junction) collects its target under the link's
+name. talon-analyst's plan records this gap (AP-6f, "Links on the endpoint"); closing it needs an
+artifact that skips links.
 
 Every check fails closed: an unknown OS, a value that isn't text or a path that isn't canonical is
 refused (``canonical_path``, ``comparison_key`` and ``collection_spec`` raise ``PathRefused``; the
@@ -318,6 +325,7 @@ _OTHER_CREDENTIALS = (
     "client.config.yaml",
 )
 _HOME_SECRETS = (".ssh", ".gnupg", ".aws", ".azure", "gcloud", ".kube", ".docker")
+_DUMPS = ("*.dmp", "*.mdmp", "*.hdmp")
 
 _DENY = {
     "windows": (
@@ -361,9 +369,7 @@ _DENY = {
                 "pagefile.sys",
                 "hiberfil.sys",
                 "swapfile.sys",
-                "*.dmp",
-                "*.mdmp",
-                "*.hdmp",
+                *_DUMPS,
                 *_BROWSER_STORES,
                 *_KEYS,
                 *_OTHER_CREDENTIALS,
@@ -376,11 +382,27 @@ _DENY = {
         )
     ),
     "linux": (
-        _entries(_ROOTED_DIR, "/", ("proc", "sys", "dev", "run"))
+        # /var/run and /var/lock are links to /run and /run/lock.
+        _entries(_ROOTED_DIR, "/", ("proc", "sys", "dev", "run", "var/run", "var/lock"))
         + _entries(
             _DIR,
             "/",
-            ("etc/sudoers.d", "etc/ssl/private", "var/lib/sss", "var/ossec/etc", "etc/velociraptor", *_HOME_SECRETS),
+            (
+                "etc/sudoers.d",
+                "etc/ssl/private",
+                "etc/pki/tls/private",
+                "var/lib/sss",
+                "var/ossec/etc",
+                "etc/velociraptor",
+                # Wi-Fi and VPN secrets
+                "etc/NetworkManager/system-connections",
+                "etc/wpa_supplicant",
+                # crash dumps
+                "var/crash",
+                "var/lib/systemd/coredump",
+                "var/lib/apport/coredump",
+                *_HOME_SECRETS,
+            ),
         )
         + (
             _entry(_DIR_NAME, "/", "etc", "shadow*"),
@@ -389,7 +411,12 @@ _DENY = {
             _entry(_DIR_NAME, "/", "etc", "sudoers"),
             _entry(_DIR_NAME, "/", "etc/ssh", "ssh_host_*"),
         )
-        + _entries(_NAME, "/", (*_BROWSER_STORES, *_KEYS, *_OTHER_CREDENTIALS))
+        + _entries(
+            _NAME,
+            "/",
+            # swap files and memory dumps, then the shared names
+            ("swapfile", "swap.img", "core", *_DUMPS, *_BROWSER_STORES, *_KEYS, *_OTHER_CREDENTIALS),
+        )
     ),
 }
 

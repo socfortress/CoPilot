@@ -52,7 +52,7 @@ VECTORS_PATH = BACKEND / "tests" / "fixtures" / "talon_file_path_vectors.json"
 MODULE_PATH = BACKEND / "app" / "connectors" / "talon" / "services" / "talon_file_paths.py"
 #: talon-analyst keeps a byte-for-byte copy of the vectors file and pins this same SHA-256: change both
 #: copies, and both pins, together.
-VECTORS_SHA256 = "14309991f8c43217f36380e9489772cd79adde98eca96b684360ae99a277eea1"
+VECTORS_SHA256 = "70b3f7cee5383cca82905b9e29a48cf033b5928d3f9d09c3fdc2ddf5e79f4e43"
 
 RAW = VECTORS_PATH.read_bytes()
 VECTORS = json.loads(RAW)

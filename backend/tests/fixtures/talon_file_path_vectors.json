@@ -2381,6 +2381,26 @@
    "canonical": "/run/secrets/token"
   },
   {
+   "id": "linux-deny-rooted-dir-var-run",
+   "os": "linux",
+   "path": "/var/run/secrets/kubernetes.io/serviceaccount/token",
+   "globs": [
+    "/**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "/var/run/secrets/kubernetes.io/serviceaccount/token"
+  },
+  {
+   "id": "linux-deny-rooted-dir-var-lock",
+   "os": "linux",
+   "path": "/var/lock/subsys/sshd",
+   "globs": [
+    "/**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "/var/lock/subsys/sshd"
+  },
+  {
    "id": "linux-deny-dir-etc-sudoers-d",
    "os": "linux",
    "path": "/etc/sudoers.d/90-cloud-init-users",
@@ -2399,6 +2419,16 @@
    ],
    "code": "FILE_DENIED",
    "canonical": "/etc/ssl/private/cert.der"
+  },
+  {
+   "id": "linux-deny-dir-etc-pki-tls-private",
+   "os": "linux",
+   "path": "/etc/pki/tls/private/localhost",
+   "globs": [
+    "/**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "/etc/pki/tls/private/localhost"
   },
   {
    "id": "linux-deny-dir-var-lib-sss",
@@ -2429,6 +2459,56 @@
    ],
    "code": "FILE_DENIED",
    "canonical": "/etc/velociraptor/server.config.yaml"
+  },
+  {
+   "id": "linux-deny-dir-networkmanager-system-connections",
+   "os": "linux",
+   "path": "/etc/NetworkManager/system-connections/Office.nmconnection",
+   "globs": [
+    "/**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "/etc/NetworkManager/system-connections/Office.nmconnection"
+  },
+  {
+   "id": "linux-deny-dir-wpa-supplicant",
+   "os": "linux",
+   "path": "/etc/wpa_supplicant/wpa_supplicant.conf",
+   "globs": [
+    "/**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "/etc/wpa_supplicant/wpa_supplicant.conf"
+  },
+  {
+   "id": "linux-deny-dir-var-crash",
+   "os": "linux",
+   "path": "/var/crash/_usr_bin_app.1000.crash",
+   "globs": [
+    "/**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "/var/crash/_usr_bin_app.1000.crash"
+  },
+  {
+   "id": "linux-deny-dir-systemd-coredump",
+   "os": "linux",
+   "path": "/var/lib/systemd/coredump/core.app.1000.zst",
+   "globs": [
+    "/**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "/var/lib/systemd/coredump/core.app.1000.zst"
+  },
+  {
+   "id": "linux-deny-dir-apport-coredump",
+   "os": "linux",
+   "path": "/var/lib/apport/coredump/core._usr_bin_app.1000.boot.1234",
+   "globs": [
+    "/**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "/var/lib/apport/coredump/core._usr_bin_app.1000.boot.1234"
   },
   {
    "id": "linux-deny-dir-ssh",
@@ -2579,6 +2659,66 @@
    ],
    "code": "FILE_DENIED",
    "canonical": "/etc/ssh/ssh_host_ed25519_key"
+  },
+  {
+   "id": "linux-deny-name-swapfile",
+   "os": "linux",
+   "path": "/swapfile",
+   "globs": [
+    "/**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "/swapfile"
+  },
+  {
+   "id": "linux-deny-name-swap-img",
+   "os": "linux",
+   "path": "/swap.img",
+   "globs": [
+    "/**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "/swap.img"
+  },
+  {
+   "id": "linux-deny-name-core",
+   "os": "linux",
+   "path": "/home/bob/core",
+   "globs": [
+    "/**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "/home/bob/core"
+  },
+  {
+   "id": "linux-deny-name-dmp",
+   "os": "linux",
+   "path": "/tmp/core.dmp",
+   "globs": [
+    "/**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "/tmp/core.dmp"
+  },
+  {
+   "id": "linux-deny-name-mdmp",
+   "os": "linux",
+   "path": "/tmp/app.mdmp",
+   "globs": [
+    "/**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "/tmp/app.mdmp"
+  },
+  {
+   "id": "linux-deny-name-hdmp",
+   "os": "linux",
+   "path": "/tmp/app.hdmp",
+   "globs": [
+    "/**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "/tmp/app.hdmp"
   },
   {
    "id": "linux-deny-name-login-data",
@@ -2899,6 +3039,26 @@
    "canonical": "/home/bob/proc/x"
   },
   {
+   "id": "linux-var-run-below-the-root-allowed",
+   "os": "linux",
+   "path": "/srv/var/run/app.pid",
+   "globs": [
+    "/**"
+   ],
+   "code": null,
+   "canonical": "/srv/var/run/app.pid"
+  },
+  {
+   "id": "linux-var-runner-allowed",
+   "os": "linux",
+   "path": "/var/runner/app.log",
+   "globs": [
+    "/**"
+   ],
+   "code": null,
+   "canonical": "/var/runner/app.log"
+  },
+  {
    "id": "linux-shadow-outside-etc-allowed",
    "os": "linux",
    "path": "/tmp/shadow",
@@ -2929,14 +3089,14 @@
    "canonical": "/tmp/SAM"
   },
   {
-   "id": "linux-memory-dump-name-not-denied",
+   "id": "linux-core-with-an-extension-not-denied",
    "os": "linux",
-   "path": "/tmp/core.dmp",
+   "path": "/tmp/core.js",
    "globs": [
     "/**"
    ],
    "code": null,
-   "canonical": "/tmp/core.dmp"
+   "canonical": "/tmp/core.js"
   },
   {
    "id": "linux-answer-file-name-not-denied",

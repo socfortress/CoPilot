@@ -53,6 +53,7 @@ from tests.test_talon_actions import HOST  # noqa: E402
 from tests.test_talon_actions import VID  # noqa: E402
 from tests.test_talon_actions import as_user  # noqa: E402
 from tests.test_talon_automation_policy import AP2B_MIGRATION  # noqa: E402
+from tests.test_talon_automation_policy import AP6F  # noqa: E402
 from tests.test_talon_automation_policy import DRY_RUN  # noqa: E402
 from tests.test_talon_automation_policy import MIGRATION  # noqa: E402
 from tests.test_talon_automation_policy import SERVICES_BOUND  # noqa: E402
@@ -686,8 +687,10 @@ def test_the_migration_backfills_demotes_and_downgrades():
             conn.execute(sa.text(insert), [{"code": ACME, "l2": "auto", "l3": "shadow"}, {"code": GLOBEX, "l2": "propose", "l3": "off"}])
             ap2b.upgrade()
             inspector = sa.inspect(conn)
-            for model in (TalonAutomationPolicy, TalonAutomationStart):
-                assert {c["name"] for c in inspector.get_columns(model.__tablename__)} == set(model.__table__.columns.keys())
+            # The models' columns, less AP-6f's (tests/test_talon_file_collections.py).
+            for model, table in ((TalonAutomationPolicy, AP6F.POLICY), (TalonAutomationStart, AP6F.STARTS)):
+                expected = set(model.__table__.columns.keys()) - set(AP6F.COLUMNS[table])
+                assert {c["name"] for c in inspector.get_columns(model.__tablename__)} == expected
             assert set(ap2b.SETTINGS_COLUMNS) <= {c["name"] for c in inspector.get_columns("talon_connector_settings")}
             rows = {
                 r.customer_code: r

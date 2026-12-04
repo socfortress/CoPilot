@@ -589,6 +589,7 @@ def test_a_put_is_audited_with_the_old_and_new_values_in_its_transaction():
         "level_2_mode": "off",
         "level_3_mode": "off",
         "level_4_mode": "off",
+        "file_mode": "off",
         "version": 0,
     }
     assert first.new_value["level_1_mode"] == "shadow" and first.new_value["version"] == 1
@@ -892,13 +893,16 @@ def _migration(name, path=MIGRATION):
 
 
 AP2B = _migration("ap2b_migration_columns", AP2B_MIGRATION)
+#: AP-6f's migration (level 2's single files): its columns and index are on the same models.
+AP6F_MIGRATION = MIGRATION.with_name("d107e4b1a9c3_add_talon_file_collection.py")
+AP6F = _migration("ap6f_migration_columns", AP6F_MIGRATION)
 
 
 def test_the_migration_is_on_ap_2as_head_and_matches_the_models():
     migration = _migration("ap2_migration")
     assert migration.down_revision == "c2a2a0b1d3e4"
     assert (migration.POLICY, migration.STARTS) == (TalonAutomationPolicy.__tablename__, TalonAutomationStart.__tablename__)
-    assert set(migration.INDEXES) == {i.name for i in TalonAutomationStart.__table__.indexes}
+    assert set(migration.INDEXES) == {i.name for i in TalonAutomationStart.__table__.indexes} - {AP6F.INDEX}
 
 
 def test_the_migration_upgrades_and_downgrades():
@@ -916,8 +920,12 @@ def test_the_migration_upgrades_and_downgrades():
             migration.upgrade()
             inspector = sa.inspect(conn)
             assert {migration.POLICY, migration.STARTS} <= set(inspector.get_table_names())
-            # The models' columns, less those AP-2b's migration adds (tests/test_talon_automation_gate.py).
-            later = {TalonAutomationPolicy: set(AP2B.POLICY_COLUMNS), TalonAutomationStart: set(AP2B.STARTS_COLUMNS)}
+            # The models' columns, less those AP-2b's migration adds (tests/test_talon_automation_gate.py)
+            # and AP-6f's (tests/test_talon_file_collections.py).
+            later = {
+                TalonAutomationPolicy: set(AP2B.POLICY_COLUMNS) | set(AP6F.COLUMNS[AP6F.POLICY]),
+                TalonAutomationStart: set(AP2B.STARTS_COLUMNS) | set(AP6F.COLUMNS[AP6F.STARTS]),
+            }
             for model in (TalonAutomationPolicy, TalonAutomationStart):
                 expected = set(model.__table__.columns.keys()) - later[model]
                 assert {c["name"] for c in inspector.get_columns(model.__tablename__)} == expected

@@ -3,7 +3,8 @@
 for levels 2-4 (talon-analyst plan AP-2b; SPEC D104; ``services/talon_automation_gate.py``).
 
 Every body is strict (``extra="forbid"``). The policy ``PUT`` is a full replacement: the four modes
-every time; ``level_2_artifacts``, ``file_allow_globs`` and ``caps`` are null when unset. The policy's
+every time; ``level_2_artifacts``, ``file_allow_globs`` and ``caps`` are null when unset;
+``file_mode`` (talon-analyst plan AP-6f, D107) left out keeps the stored one. The policy's
 ``level_N_mode`` is the admin's choice in both directions (the ``PUT`` and the answers); at levels 2-4
 the mode CoPilot enforces is each ``level_gates`` entry's ``effective_mode`` (D104: a choice of
 ``auto`` runs as ``propose`` until the level is earned and promoted, or overridden).
@@ -57,6 +58,7 @@ class TalonAutomationPolicyUpdate(BaseModel):
                 "level_3_mode": "off",
                 "level_4_mode": "off",
                 "level_2_artifacts": None,
+                "file_mode": "off",
                 "file_allow_globs": None,
                 "caps": None,
                 "acknowledge_risk": False,
@@ -66,7 +68,7 @@ class TalonAutomationPolicyUpdate(BaseModel):
     )
 
     level_1_mode: Mode = Field(..., description="Level 1: auto-run catalogue collections")
-    level_2_mode: Mode = Field(..., description="Level 2: admin-chosen catalogue collections (AP-6a); single files later (AP-6f)")
+    level_2_mode: Mode = Field(..., description="Level 2: admin-chosen catalogue collections (AP-6a) and single files (AP-6f)")
     level_3_mode: Mode = Field(..., description="Level 3: read-only commands (not startable yet)")
     level_4_mode: Mode = Field(..., description="Level 4: free-form commands (not startable yet)")
     level_2_artifacts: Optional[List[str]] = Field(
@@ -77,7 +79,20 @@ class TalonAutomationPolicyUpdate(BaseModel):
             "the auto-run subset that is approved for the deployment (Talon v2 settings, collections); names already stored stay"
         ),
     )
-    file_allow_globs: Optional[Dict[FileOs, List[str]]] = Field(None, description="Level 2 file allow globs per OS, stored for later")
+    file_mode: Optional[Mode] = Field(
+        None,
+        description=(
+            "Level 2's single files (talon-analyst plan AP-6f, D107): a file runs in the stricter of this and level 2's effective "
+            "mode. Left out (null), the stored mode stays, so a form that doesn't know files never changes it"
+        ),
+    )
+    file_allow_globs: Optional[Dict[FileOs, List[str]]] = Field(
+        None,
+        description=(
+            "Level 2's file allow globs per OS: absolute paths where * matches within a folder, ** any folders and ? one "
+            "character; a file is collected only on a path one of its host's OS's globs matches"
+        ),
+    )
     caps: Optional[Dict[str, StrictInt]] = Field(None, description="Cap overrides by name, each between 0 and its default")
     acknowledge_risk: StrictBool = Field(False, description="Required (true) to raise level 3 or 4; recorded with the admin")
     expected_version: StrictInt = Field(
@@ -144,7 +159,17 @@ class TalonAutomationPolicyResponse(BaseModel):
         None,
         description="The level-2 artifacts approved for the deployment (Talon v2 settings, collections); null: none",
     )
+    file_mode: Mode = Field("off", description="The admin's mode for files (AP-6f, D107)")
+    file_effective_mode: Mode = Field("off", description="What a file start or dry run runs in: the stricter of file_mode and level 2's")
     file_allow_globs: Optional[Dict[str, List[str]]] = None
+    file_invalid_globs: Dict[str, List[str]] = Field(
+        default_factory=dict,
+        description="Stored globs, per OS, that the glob syntax refuses: never matched (a policy saved before the check)",
+    )
+    file_collection_approved: bool = Field(
+        False,
+        description="Whether Generic.Collectors.File is approved for the deployment (Talon v2 settings, collections)",
+    )
     caps: Optional[Dict[str, int]] = Field(None, description="The overrides as stored")
     effective_caps: Dict[str, int] = Field(..., description="Every cap with the overrides applied")
     cap_defaults: Dict[str, int]
@@ -209,6 +234,13 @@ class TalonAutomationStartItem(BaseModel):
     mode: str
     artifact: Optional[str] = None
     parameters: Optional[List[List[str]]] = None
+    file_path: Optional[str] = Field(
+        None,
+        description="A single file's canonical path (AP-6f); escaped for display if the rules refused it",
+    )
+    file_bytes: Optional[int] = Field(None, description="The collected file's size, never the zip's")
+    file_sha256: Optional[str] = None
+    file_state: Optional[str] = Field(None, description="Where a started file collection is (talon_v2.FILE_STATES)")
     verdict: str
     code: Optional[str] = None
     job_id: Optional[str] = None
