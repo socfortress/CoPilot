@@ -84,9 +84,10 @@ MAX_FILE_BYTES = 52428800
 #: The ``Accessor`` a single-file collection uses on each OS (D107 d). Windows reads the raw NTFS,
 #: which follows no link. On the lab's Velociraptor 0.76.3 (2026-12-04), a file symbolic link gave
 #: its own empty data with ``ntfs`` but its target's bytes with ``auto``, and neither accessor
-#: reached a file through a junction or a directory symbolic link. Linux has no such reader and keeps
-#: ``auto`` (the OS's API); ``upload_matches`` catches a link there listed at another size than its
-#: target's.
+#: reached a file through a junction or a directory symbolic link. The raw reader reads NTFS volumes
+#: only, so a file on a FAT, exFAT or ReFS volume (a USB stick, say) isn't collected. Linux has no
+#: such reader and keeps ``auto`` (the OS's API); ``upload_matches`` catches a link there listed at
+#: another size than its target's.
 FILE_ACCESSORS: Dict[str, str] = {"windows": "ntfs", "linux": "auto"}
 #: What every single-file collection is sent with besides its spec, root and accessor.
 FILE_PINS: Dict[str, str] = {"MaxFileSize": str(MAX_FILE_BYTES), "UPLOAD_IS_RESUMABLE": "N"}
