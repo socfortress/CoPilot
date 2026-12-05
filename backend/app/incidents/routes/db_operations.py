@@ -61,7 +61,9 @@ from app.incidents.schema.db_operations import AlertIoCCreate
 from app.incidents.schema.db_operations import AlertIoCDelete
 from app.incidents.schema.db_operations import AlertIoCResponse
 from app.incidents.schema.db_operations import AlertOutResponse
+from app.incidents.schema.db_operations import AlertPriority
 from app.incidents.schema.db_operations import AlertResponse
+from app.incidents.schema.db_operations import AlertSortBy
 from app.incidents.schema.db_operations import AlertStatus
 from app.incidents.schema.db_operations import AlertTagCreate
 from app.incidents.schema.db_operations import AlertTagDelete
@@ -132,6 +134,7 @@ from app.incidents.schema.db_operations import VerdictStatsResponse
 from app.incidents.schema.db_operations import VerdictTrendPoint
 from app.incidents.schema.incident_alert import CreatedAlertPayload
 from app.incidents.schema.incident_alert import CreatedCaseNotificationPayload
+from app.incidents.services.alert_priority import priority_numbers
 from app.incidents.services.alert_severity import severity_of
 from app.incidents.services.audit_trail import record_incident_event
 from app.incidents.services.audit_trail import record_status_changes
@@ -2444,6 +2447,17 @@ async def list_alerts_multiple_filters_endpoint(
         description="Alerts that reached the SOC at or after this time: their SLA clock's opened_at, which ingest never moves",
     ),
     opened_before: Optional[datetime] = Query(None, description="Alerts that reached the SOC before this time (exclusive)"),
+    priority: Optional[List[AlertPriority]] = Query(
+        None,
+        description=(
+            "Any of these priorities (repeat the parameter): P1 (act first) to P5, from the alert's severity "
+            "and the criticality of the agents its assets are"
+        ),
+    ),
+    sort_by: AlertSortBy = Query(
+        AlertSortBy.ID,
+        description="id: by alert id (order says which way); priority: P1 first, newest first within each",
+    ),
     page: int = Query(1, ge=1),
     page_size: int = Query(25, ge=1),
     order: str = Query("desc", pattern="^(asc|desc)$"),
@@ -2461,6 +2475,7 @@ async def list_alerts_multiple_filters_endpoint(
 
     severity_levels = [level.value for level in severity] if severity else None
     statuses = [value.value for value in status] if status else None
+    priorities = priority_numbers([value.value for value in priority] if priority else None)
     date_from, date_to = to_naive_utc(date_from), to_naive_utc(date_to)
     if date_from and date_to and date_from > date_to:
         raise HTTPException(status_code=422, detail="date_from must not be after date_to")
@@ -2500,6 +2515,8 @@ async def list_alerts_multiple_filters_endpoint(
         alert_name=alert_name,
         opened_from=opened_from,
         opened_before=opened_before,
+        priority=priorities,
+        sort_by=sort_by.value,
         db=db,
         page=page,
         page_size=page_size,
@@ -2529,6 +2546,7 @@ async def list_alerts_multiple_filters_endpoint(
         alert_name=alert_name,
         opened_from=opened_from,
         opened_before=opened_before,
+        priority=priorities,
         visibility=visibility,
         db=db,
     )

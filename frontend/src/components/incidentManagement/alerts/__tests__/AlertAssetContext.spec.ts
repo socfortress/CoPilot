@@ -115,6 +115,37 @@ describe("alertAssetContext", () => {
 		expect(navigate).not.toHaveBeenCalled()
 	})
 
+	it("marks the asset that decided the alert's priority, worded by what it did (#1412)", async () => {
+		const assets = [row({ asset_id: 1, criticality: "Low" }), row({ asset_id: 2, criticality: "Critical", decides_priority: true })]
+		const raised = await render(assets, { id: 42, assets: [{}, {}], priority_change: "raised" } as never)
+		const marks = raised.findAll('[data-testid="alert-asset-decides-priority"]')
+		expect(marks.map(mark => mark.text())).toEqual(["Raised the priority"])
+		expect(raised.findAll('[data-testid="alert-asset-context-row"]')[1].text()).toContain("Raised the priority")
+
+		const lowered = await render([row({ criticality: "Low", decides_priority: true })], {
+			id: 43,
+			assets: [{}],
+			priority_change: "lowered"
+		} as never)
+		expect(lowered.get('[data-testid="alert-asset-decides-priority"]').text()).toBe("Lowered the priority")
+
+		const kept = await render([row({ criticality: "High", decides_priority: true })], {
+			id: 44,
+			assets: [{}],
+			priority_change: null
+		} as never)
+		expect(kept.get('[data-testid="alert-asset-decides-priority"]').text()).toBe("Highest criticality")
+	})
+
+	it("says when an asset's agent was found just now and doesn't count toward the priority yet", async () => {
+		const wrapper = await render([row({ criticality: "Critical", match_pending: true }), row({ asset_id: 2, agent_id: "003" })])
+
+		const pending = wrapper.findAll('[data-testid="alert-asset-match-pending"]')
+		expect(pending).toHaveLength(1)
+		expect(pending[0].text()).toBe("Found just now: the priority counts this agent once it's matched (within 10 minutes).")
+		expect(wrapper.find('[data-testid="alert-asset-decides-priority"]').exists()).toBe(false)
+	})
+
 	it("says when it couldn't read the context", async () => {
 		getAlertAssetContext.mockRejectedValue({ response: { status: 500, data: { detail: "Failed" } } })
 		const wrapper = mount(AlertAssetContext, { props: { alert: { id: 42, assets: [] } as never } })

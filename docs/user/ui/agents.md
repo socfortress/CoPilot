@@ -81,6 +81,7 @@ Every agent carries an **asset context**: what the SOC knows about the machine t
 **Where you see it:**
 - **Agents list**: each card shows its criticality, role and tags. Filter by criticality (Not set included), role and tags, and sort with the most critical first. The Critical Assets list beside it holds the agents set to Critical.
 - **Alert view**: the alert's Overview lists its assets with their agent's criticality, role, tags, owner and notes, and links the agent. An asset is matched to an agent of the alert's own customer only; when no agent, or several, answer to its name, it says so instead.
+- **Alert priority**: an alert's priority (P1 to P5) follows the criticality of its assets' agents. A Critical agent raises it one step; it is lowered one step only when every asset is a Low agent; Not set never lowers it. See [Incident alerts](/user/ui/incident-alerts#priority-what-to-act-on-first).
 - **Customer Portal**: the customer's users see the criticality, role, services, owner and business unit of their agents, and set the criticality (unless they are read-only). Tags and notes stay with the SOC.
 
 If the customer's **Knowledge** section records a role for the host (an *asset role* fact), the card shows it beside the agent's own role, read-only, with a link to it. The two are recorded separately: the agent's role describes this machine, Customer Knowledge's is one of the customer's facts, edited in its Knowledge section.

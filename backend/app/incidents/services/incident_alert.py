@@ -19,6 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.future import select
 from sqlalchemy.sql import func
 
+from app.agents.asset_context.services.agent_match import store_match
 from app.auth.models.users import User
 from app.blocking import run_blocking
 from app.connectors.shuffle.schema.integrations import ExecuteWorkflowRequest
@@ -1388,6 +1389,9 @@ async def create_asset_context_payload(
         index_name=asset_payload.index_name,
         index_id=asset_payload.index_id,
     )
+    # The agent it is among this customer's agents (#1412), which the alert's priority reads. The
+    # agent_id and velociraptor_id above came from a host name lookup across every customer.
+    await store_match(asset_context, customer_code, session)
     # Commit it to the database
     session.add(asset_context)
     await session.commit()

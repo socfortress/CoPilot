@@ -53,6 +53,18 @@
 							</template>
 						</Badge>
 
+						<n-tooltip v-if="alert.priority" :disabled="!alert.priority_reason" :style="{ maxWidth: '360px' }">
+							<template #trigger>
+								<Badge type="splitted" size="small" data-testid="alert-priority-badge">
+									<template #label>Priority</template>
+									<template #value>
+										<PriorityTag :priority="alert.priority" :change="alert.priority_change" />
+									</template>
+								</Badge>
+							</template>
+							{{ alert.priority_reason }}
+						</n-tooltip>
+
 						<Badge v-if="alert.severity" type="splitted" size="small">
 							<template #label>Severity</template>
 							<template #value>
@@ -111,6 +123,20 @@
 							</template>
 						</Badge>
 					</AlertStatusSwitch>
+
+					<n-tooltip v-if="alert.priority" :disabled="!alert.priority_reason" :style="{ maxWidth: '360px' }">
+						<template #trigger>
+							<Badge type="splitted" data-testid="alert-priority-badge">
+								<template #label>Priority</template>
+								<template #value>
+									<div class="flex h-full items-center">
+										<PriorityTag :priority="alert.priority" :change="alert.priority_change" />
+									</div>
+								</template>
+							</Badge>
+						</template>
+						{{ alert.priority_reason }}
+					</n-tooltip>
 
 					<Badge v-if="alert.severity" type="splitted">
 						<template #label>Severity</template>
@@ -353,6 +379,7 @@ import AlertDetails from "./AlertDetails.vue"
 import AlertStatusSwitch from "./AlertStatusSwitch.vue"
 import AlertTimeline from "./AlertTimeline.vue"
 import AlertVerdictSwitch from "./AlertVerdictSwitch.vue"
+import PriorityTag from "./PriorityTag.vue"
 import { handleDeleteAlert, verdictLabel } from "./utils"
 
 const props = defineProps<{
