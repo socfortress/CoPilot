@@ -72,6 +72,29 @@
 				</n-button>
 			</n-input-group>
 
+			<n-input-group v-if="filter.type === 'priority'">
+				<n-input-group-label size="small" :title="PRIORITY_HELP">
+					{{ getFilterLabel(filter.type) }}
+				</n-input-group-label>
+				<n-select
+					v-model:value="filter.value"
+					size="small"
+					:options="priorityOptions"
+					:render-label="renderPriorityLabel"
+					placeholder="Select..."
+					multiple
+					clearable
+					:max-tag-count="3"
+					class="min-w-48!"
+					data-testid="alerts-filter-priority"
+				/>
+				<n-button size="small" secondary tabindex="-1" @click="delFilter(filter.type)">
+					<template #icon>
+						<Icon :name="DelIcon" />
+					</template>
+				</n-button>
+			</n-input-group>
+
 			<n-input-group v-if="filter.type === 'opened'">
 				<n-input-group-label size="small" :title="OPENED_HELP">
 					{{ getFilterLabel(filter.type) }}
@@ -254,6 +277,7 @@ import type { AlertsFilterTypes, AlertsListFilterValue } from "@/api/endpoints/i
 import type { ApiError } from "@/types/common"
 import type { Customer } from "@/types/customers"
 import type {
+	AlertPriority,
 	AlertSeverity,
 	AlertStatus,
 	AlertVerdictFilter,
@@ -273,6 +297,8 @@ import SeverityTag from "@/components/socManagement/ui/SeverityTag.vue"
 import { SEVERITIES } from "@/components/socManagement/utils"
 import { useGlobalCustomerFilter } from "@/composables/useGlobalCustomerFilter"
 import { getApiErrorMessage } from "@/utils"
+import { PRIORITIES, PRIORITY_HELP } from "./priority"
+import PriorityTag from "./PriorityTag.vue"
 import { ASSIGNEE_UNASSIGNED, falsePositiveReasonLabel, isDay } from "./utils"
 
 const { useQueryString, preset } = defineProps<{ useQueryString?: boolean; preset?: AlertsListFilter[] }>()
@@ -329,9 +355,13 @@ const falsePositiveReasonOptions: { label: string; value: FalsePositiveReason }[
 // default (DEFAULT_ALERT_SEVERITY), so it is listed under that level (#1322).
 const severityOptions: { label: string; value: AlertSeverity }[] = SEVERITIES.map(value => ({ label: value, value }))
 const renderSeverityLabel = (option: SelectOption) => h(SeverityTag, { severity: option.value as AlertSeverity })
+// P1 first (#1412): from the severity and the criticality of the agents the alert's assets are.
+const priorityOptions: { label: string; value: AlertPriority }[] = PRIORITIES.map(value => ({ label: value, value }))
+const renderPriorityLabel = (option: SelectOption) => h(PriorityTag, { priority: option.value as AlertPriority })
 const typeOptions: { label: string; value: AlertsFilterTypes }[] = [
 	{ label: "Status", value: "status" },
 	{ label: "Severity", value: "severity" },
+	{ label: "Priority", value: "priority" },
 	{ label: "Opened", value: "opened" },
 	{ label: "Asset Name", value: "assetName" },
 	{ label: "Assigned To", value: "assignedTo" },
@@ -436,10 +466,10 @@ function getQueryString() {
 
 /**
  * The one shape each filter's value takes, wherever it comes from (query string, preset,
- * the status counters). customerCode, severity and status are multi-valued: a repeated
+ * the status counters). customerCode, severity, priority and status are multi-valued: a repeated
  * param arrives as string[], a single one as a plain string, so they become lists. A value
- * the API would refuse (a hand-edited URL) is dropped, never sent: an unknown severity or
- * status, an Opened range that is not two days in order, a yes/no that is neither.
+ * the API would refuse (a hand-edited URL) is dropped, never sent: an unknown severity,
+ * priority or status, an Opened range that is not two days in order, a yes/no that is neither.
  */
 function normalizeValue(type: AlertsFilterTypes, raw: unknown): AlertsListFilterValue {
 	if (raw === null || raw === undefined) {
@@ -453,6 +483,10 @@ function normalizeValue(type: AlertsFilterTypes, raw: unknown): AlertsListFilter
 				SEVERITIES.includes(level as AlertSeverity)
 			)
 			return levels.length ? levels : null
+		}
+		case "priority": {
+			const priorities = PRIORITIES.filter(priority => _castArray(raw).includes(priority))
+			return priorities.length ? priorities : null
 		}
 		case "status": {
 			const statuses = _castArray(raw).filter((status): status is AlertStatus =>

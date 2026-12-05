@@ -4,6 +4,21 @@
 			<template v-if="alert" #meta>
 				<span class="text-secondary font-mono text-sm">#{{ alert.id }}</span>
 				<span class="text-secondary text-sm">{{ alert.source }}</span>
+				<span
+					v-if="alert.priority"
+					class="inline-flex min-w-0 flex-wrap items-baseline gap-x-2"
+					data-testid="alert-priority"
+				>
+					<PriorityTag
+						:priority="alert.priority"
+						:change="alert.priority_change"
+						size="medium"
+						class="self-center"
+					/>
+					<span v-if="alert.priority_reason" class="text-secondary text-sm" data-testid="alert-priority-reason">
+						{{ alert.priority_reason }}
+					</span>
+				</span>
 			</template>
 		</DetailPageHeader>
 
@@ -27,6 +42,7 @@ import { NEmpty } from "naive-ui"
 import { ref, watch } from "vue"
 import DetailPageHeader from "@/components/common/DetailPageHeader.vue"
 import AlertDetails from "@/components/incidentManagement/alerts/AlertDetails.vue"
+import PriorityTag from "@/components/incidentManagement/alerts/PriorityTag.vue"
 import { useNavigation, useRouteIdParam } from "@/composables/useNavigation"
 
 const { routeIncidentManagementAlerts } = useNavigation()

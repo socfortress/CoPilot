@@ -247,6 +247,8 @@ def _call(**params):
         alert_name=None,
         opened_from=None,
         opened_before=None,
+        priority=None,
+        sort_by=routes.AlertSortBy.ID,
         page=1,
         page_size=25,
         order="desc",
@@ -355,3 +357,22 @@ def test_a_reversed_range_is_refused():
     with pytest.raises(HTTPException) as exc:
         _call(date_from=datetime(2026, 10, 13), date_to=datetime(2026, 10, 1))
     assert exc.value.status_code == 422
+
+
+def test_priorities_reach_page_and_count_as_numbers_and_the_sort_only_the_page():
+    """#1412: the list and its total are filtered by the same priorities; only the page is sorted."""
+    _, listed, counted = _run_with(
+        [],
+        priority=[routes.AlertPriority.P3, routes.AlertPriority.P1],
+        sort_by=routes.AlertSortBy.PRIORITY,
+    )
+    assert listed.await_args.kwargs["priority"] == [1, 3]
+    assert counted.await_args.kwargs["priority"] == [1, 3]
+    assert listed.await_args.kwargs["sort_by"] == "priority"
+    assert "sort_by" not in counted.await_args.kwargs
+
+
+def test_no_priority_filter_reaches_the_services_as_none_and_the_sort_stays_by_id():
+    _, listed, counted = _run_with([])
+    assert listed.await_args.kwargs["priority"] is None and counted.await_args.kwargs["priority"] is None
+    assert listed.await_args.kwargs["sort_by"] == "id"

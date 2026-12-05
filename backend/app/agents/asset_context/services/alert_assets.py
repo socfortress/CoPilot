@@ -1,31 +1,25 @@
 """An alert's assets with their agents' asset context (#1410), for the alert's Overview.
 
 The alert is checked as reading it is (``get_alert_by_id`` with the caller: its tags; then its
-customer). Each asset is then matched to an agent **of the alert's customer only**. Ingest found an
-asset's agent by host name across every customer (``incident_alert.retrieve_agent_details_from_db``),
-so the agent id an asset carries can be another customer's agent's, and two customers can each have a
-``web-01``. So here an agent id counts only together with the asset's host name; then the host name
-alone; then the Velociraptor client id; always among the alert's customer's agents. Several matches
-show nothing rather than a guess (``ambiguous``).
-
-``resolve_assets`` is the one lookup from an alert's assets to their agents, so prioritization by
-criticality (phase 2) reads the same agents the analyst sees on the alert.
+customer). Each asset shows the agent stored for it (``agent_match``: among the alert's customer's
+agents only, and only while the agent is still that customer's), which is the agent the alert's
+priority counts (#1412); the entries whose agents' criticality the priority went by say so
+(``decides_priority``: the highest level among them, every asset when they lowered it).
+An asset not matched yet (created before the match was stored, until the job reaches it) is looked up
+now and marked ``match_pending``: the priority doesn't count it until it is stored.
 """
 
 from typing import Iterable
 from typing import List
 from typing import Optional
-from typing import Sequence
-from typing import Tuple
 
 from fastapi import HTTPException
-from sqlalchemy import func
-from sqlalchemy import or_
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agents.asset_context.schema.asset_context import AlertAssetContext
 from app.agents.asset_context.schema.asset_context import AssetTag
+from app.agents.asset_context.services.agent_match import stored_matches
 from app.agents.asset_context.services.asset_context import knowledge_roles
 from app.agents.asset_context.services.asset_context import same_customer
 from app.agents.asset_context.utils.criticality import normalize_criticality
@@ -33,73 +27,10 @@ from app.auth.models.users import User
 from app.db.universal_models import AgentAssetContext
 from app.db.universal_models import AgentAssetTag
 from app.db.universal_models import Agents
-from app.incidents.schema.db_operations import AssetBase
+from app.incidents.services.alert_priority import WEIGHT_NONE
+from app.incidents.services.alert_priority import AssetFact
 from app.incidents.services.db_operations import get_alert_by_id
 from app.middleware.customer_access import customer_access_handler
-
-MATCH_AGENT_ID = "agent_id"
-MATCH_HOSTNAME = "hostname"
-MATCH_VELOCIRAPTOR = "velociraptor_id"
-MATCH_NONE = "none"
-MATCH_AMBIGUOUS = "ambiguous"
-
-
-def _client_id(value: Optional[str]) -> Optional[str]:
-    """A Velociraptor client id (``C.`` and hex), never a placeholder two agents could share."""
-    return value if isinstance(value, str) and value.startswith("C.") and len(value) > 2 else None
-
-
-def _folded(value: Optional[str]) -> str:
-    return value.casefold() if isinstance(value, str) else ""
-
-
-async def _candidates(customer_code: str, assets: Sequence[AssetBase], session: AsyncSession) -> List[Agents]:
-    ids = sorted({asset.agent_id for asset in assets if asset.agent_id})
-    names = sorted({asset.asset_name.lower() for asset in assets if asset.asset_name})
-    clients = sorted({client for client in (_client_id(asset.velociraptor_id) for asset in assets) if client})
-    conditions = []
-    if ids:
-        conditions.append(Agents.agent_id.in_(ids))
-    if names:
-        conditions.append(func.lower(Agents.hostname).in_(names))
-    if clients:
-        conditions.append(Agents.velociraptor_id.in_(clients))
-    if not conditions:
-        return []
-    query = select(Agents).where(Agents.customer_code == customer_code, or_(*conditions)).order_by(Agents.id)
-    return list((await session.execute(query)).scalars().all())
-
-
-def match_agent(asset: AssetBase, candidates: Iterable[Agents]) -> Tuple[Optional[Agents], str]:
-    """The asset's agent among ``candidates`` (the alert's customer's agents), and how it was found."""
-    agents = list(candidates)
-    name = _folded(asset.asset_name)
-    steps = []
-    if asset.agent_id and name:
-        steps.append((MATCH_AGENT_ID, [a for a in agents if a.agent_id == asset.agent_id and _folded(a.hostname) == name]))
-    if name:
-        steps.append((MATCH_HOSTNAME, [a for a in agents if _folded(a.hostname) == name]))
-    client = _client_id(asset.velociraptor_id)
-    if client:
-        steps.append((MATCH_VELOCIRAPTOR, [a for a in agents if a.velociraptor_id == client]))
-    for how, found in steps:
-        if len(found) == 1:
-            return found[0], how
-        if len(found) > 1:
-            return None, MATCH_AMBIGUOUS
-    return None, MATCH_NONE
-
-
-async def resolve_assets(
-    customer_code: Optional[str],
-    assets: Sequence[AssetBase],
-    session: AsyncSession,
-) -> List[Tuple[AssetBase, Optional[Agents], str]]:
-    """Each asset with its agent (or None) and how it was found, among ``customer_code``'s agents only."""
-    if not customer_code:
-        return [(asset, None, MATCH_NONE) for asset in assets]
-    candidates = await _candidates(customer_code, assets, session)
-    return [(asset, *match_agent(asset, candidates)) for asset in assets]
 
 
 async def alert_asset_context(alert_id: int, user: User, session: AsyncSession) -> List[AlertAssetContext]:
@@ -108,8 +39,9 @@ async def alert_asset_context(alert_id: int, user: User, session: AsyncSession) 
     alert = await get_alert_by_id(alert_id, session, user=user)
     if not await customer_access_handler.check_customer_access(user, alert.customer_code, session):
         raise HTTPException(status_code=403, detail=f"Access denied to alert {alert_id} - insufficient customer permissions")
-    resolved = await resolve_assets(alert.customer_code, alert.assets or [], session)
-    agent_ids = [agent.id for _asset, agent, _how in resolved if agent is not None]
+    assets = alert.assets or []
+    matches = await stored_matches(alert.customer_code, assets, session)
+    agent_ids = [match.agent.id for match in matches.values() if match.agent is not None]
     contexts = {}
     tags = {}
     if agent_ids:
@@ -118,26 +50,53 @@ async def alert_asset_context(alert_id: int, user: User, session: AsyncSession) 
         query = select(AgentAssetTag).where(AgentAssetTag.agent_row_id.in_(agent_ids)).order_by(AgentAssetTag.id)
         for row in (await session.execute(query)).scalars():
             tags.setdefault(row.agent_row_id, []).append(row)
-    hosts = [asset.asset_name for asset, _agent, _how in resolved] + [agent.hostname for _asset, agent, _how in resolved if agent]
+    hosts = [asset.asset_name for asset in assets] + [match.agent.hostname for match in matches.values() if match.agent is not None]
     roles = await knowledge_roles(alert.customer_code, hosts, session)
 
+    # The priority's own rule over the same stored matches: the assets at the highest criticality it went
+    # by. When they lowered it every asset is one of them, since it takes them all being Low.
+    facts = [
+        AssetFact(
+            asset_id=asset.id,
+            asset_name=asset.asset_name,
+            criticality=normalize_criticality(matches[asset.id].agent.criticality) if _counted(matches[asset.id]) else None,
+            has_agent=_counted(matches[asset.id]),
+            pending=matches[asset.id].pending,
+        )
+        for asset in sorted(assets, key=lambda asset: asset.id)
+    ]
+    top = max((fact.weight for fact in facts), default=WEIGHT_NONE)
+    deciding = {fact.asset_id for fact in facts if fact.has_agent and fact.weight == top} if top != WEIGHT_NONE else set()
+
     entries = []
-    for asset, agent, how in resolved:
+    for asset in assets:
+        match = matches[asset.id]
         names = {_folded(asset.asset_name)}
         fields = {}
-        if agent is not None:
-            names.add(_folded(agent.hostname))
-            fields = _agent_fields(agent, contexts.get(agent.id), tags.get(agent.id, []))
+        if match.agent is not None:
+            names.add(_folded(match.agent.hostname))
+            fields = _agent_fields(match.agent, contexts.get(match.agent.id), tags.get(match.agent.id, []))
         entries.append(
             AlertAssetContext(
                 asset_id=asset.id,
                 asset_name=asset.asset_name,
-                match=how,
+                match=match.how,
+                match_pending=match.pending,
+                decides_priority=asset.id in deciding,
                 knowledge_roles=_roles_for(names, roles),
                 **fields,
             ),
         )
     return entries
+
+
+def _counted(match) -> bool:
+    """Whether the priority counts this asset's agent: a stored match, not a lookup made now."""
+    return match.agent is not None and not match.pending
+
+
+def _folded(value: Optional[str]) -> str:
+    return value.casefold() if isinstance(value, str) else ""
 
 
 def _agent_fields(agent: Agents, context: Optional[AgentAssetContext], tags: List[AgentAssetTag]) -> dict:

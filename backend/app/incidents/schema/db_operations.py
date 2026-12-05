@@ -257,6 +257,24 @@ class CaseSeverity(str, Enum):
     INFORMATIONAL = "Informational"
 
 
+class AlertPriority(str, Enum):
+    """An alert's priority (`alert_priority.PRIORITIES`), for the alert list's filter (#1412)."""
+
+    P1 = "P1"
+    P2 = "P2"
+    P3 = "P3"
+    P4 = "P4"
+    P5 = "P5"
+
+
+class AlertSortBy(str, Enum):
+    """How the alert list is ordered: by id (newest first unless ``order=asc``) or by priority
+    (P1 first, newest first within each)."""
+
+    ID = "id"
+    PRIORITY = "priority"
+
+
 class UpdateCaseSeverity(BaseModel):
     """Set a case's severity, or clear it (``None``) so it follows its linked alerts again."""
 
@@ -601,6 +619,15 @@ class AlertOut(BaseModel):
     # Effective severity (`alert_severity.severity_of`): the stored value, or the
     # deployment default when the source gave none, as the severity filter reads it (#1322).
     severity: Optional[str] = None
+    # Priority (#1412): P1 (act first) to P5, from the effective severity and the highest criticality
+    # among the agents its assets were matched to (`alert_priority.decide`). Worked out when read,
+    # never stored. `priority_change` is "raised" or "lowered" when an asset moved it a step;
+    # `asset_criticality` the level that decided it (null: Not set, or no agent); `priority_reason`
+    # says why in a sentence (it can name an asset, as the source sent it).
+    priority: Optional[str] = None
+    priority_change: Optional[str] = None
+    asset_criticality: Optional[str] = None
+    priority_reason: Optional[str] = None
     verdict: Optional[str] = None
     verdict_reason: Optional[str] = None
     verdict_note: Optional[str] = None

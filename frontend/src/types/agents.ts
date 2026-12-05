@@ -243,6 +243,10 @@ export interface AlertAssetContext {
 	asset_id: number
 	asset_name: string
 	match: AssetMatch
+	/** Not matched yet: the agent shown comes from a lookup now, which the alert's priority doesn't count (#1412). */
+	match_pending?: boolean
+	/** This asset's agent is the one whose criticality the alert's priority went by. */
+	decides_priority?: boolean
 	agent_id: string | null
 	hostname: string | null
 	criticality: AssetCriticality | null

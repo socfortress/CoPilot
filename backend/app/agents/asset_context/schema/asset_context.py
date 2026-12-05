@@ -198,11 +198,18 @@ AssetMatch = Literal["agent_id", "hostname", "velociraptor_id", "none", "ambiguo
 
 class AlertAssetContext(BaseModel):
     """One of an alert's assets with its agent's context. ``match`` says how the agent was found, among
-    the alert's own customer's agents only; ``none`` and ``ambiguous`` carry no agent."""
+    the alert's own customer's agents only; ``none`` and ``ambiguous`` carry no agent.
+
+    ``match_pending``: not matched yet (stored), so the agent shown comes from a lookup now and the
+    alert's priority doesn't count it until the matching job stores it. ``decides_priority``: this
+    asset's agent is at the criticality the alert's priority went by, the highest among its assets
+    (#1412); when it lowered the priority, every asset is."""
 
     asset_id: int
     asset_name: str
     match: AssetMatch
+    match_pending: bool = False
+    decides_priority: bool = False
     agent_id: Optional[str] = None
     hostname: Optional[str] = None
     criticality: Optional[CriticalityLevel] = None

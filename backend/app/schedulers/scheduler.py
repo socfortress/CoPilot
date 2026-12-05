@@ -17,6 +17,9 @@ from app.notifications.services.outbox import drain_notification_outbox
 from app.schedulers.models.scheduler import CreateSchedulerRequest
 from app.schedulers.models.scheduler import JobMetadata
 from app.schedulers.services.agent_sync import agent_sync
+from app.schedulers.services.invoke_alert_asset_matching import (
+    invoke_alert_asset_matching,
+)
 from app.schedulers.services.invoke_alert_creation import invoke_alert_creation_collect
 from app.schedulers.services.invoke_carbonblack import (
     invoke_carbonblack_integration_collect,
@@ -364,6 +367,16 @@ async def initialize_job_metadata():
                 "description": "Delivers queued notifications the immediate attempt missed, retries transient failures with backoff, prunes old rows.",
             },
             {
+                "job_id": "invoke_alert_asset_matching",
+                # Every 10 minutes (#1412): matches alert assets to their agents for the alerts'
+                # priority. The assets never matched first, newest first (the backfill after an
+                # upgrade), then those of open alerts again (agents moved, renamed, deleted or
+                # enrolled since). Same answer however often it runs, so replicas are safe.
+                "time_interval": 10,
+                "function": invoke_alert_asset_matching,
+                "description": "Matches alert assets to their customer's agents, so an alert's priority follows the criticality of the agents it concerns.",
+            },
+            {
                 "job_id": "invoke_portal_notification_digest",
                 # The portal users' daily email digest (#1282). Every 15 minutes, but it sends
                 # only from PORTAL_NOTIFICATION_DIGEST_HOUR (UTC) on, once per user per day.
@@ -540,6 +553,7 @@ def get_function_by_name(function_name: str):
         "notify_sla_transitions": notify_sla_transitions,
         "drain_notification_outbox": drain_notification_outbox,
         "invoke_portal_notification_digest": invoke_portal_notification_digest,
+        "invoke_alert_asset_matching": invoke_alert_asset_matching,
         "sync_sysmon_default": sync_sysmon_default,
         "send_sysmon_stats": send_sysmon_stats,
         # Add other function mappings here

@@ -19,6 +19,7 @@ from sqlalchemy import delete
 from sqlalchemy import desc
 from sqlalchemy import distinct
 from sqlalchemy import func
+from sqlalchemy import literal_column
 from sqlalchemy import or_
 from sqlalchemy import update
 from sqlalchemy.exc import IntegrityError
@@ -26,6 +27,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.future import select
 from sqlalchemy.orm import selectinload
 
+from app.agents.asset_context.services.agent_match import store_match
 from app.auth.models.users import User
 from app.data_store.data_store_operations import delete_file
 from app.data_store.data_store_operations import download_data_store
@@ -87,6 +89,9 @@ from app.incidents.schema.db_operations import LinkedCaseCreate
 from app.incidents.schema.db_operations import PutNotification
 from app.incidents.schema.db_operations import UpdateAlertStatus
 from app.incidents.schema.db_operations import UpdateCaseStatus
+from app.incidents.services.alert_priority import attach_case_priority
+from app.incidents.services.alert_priority import attach_priority
+from app.incidents.services.alert_priority import priority_number_sql
 from app.incidents.services.alert_severity import default_severity
 from app.incidents.services.alert_severity import severity_of
 from app.integrations.alert_creation_settings.models.alert_creation_settings import (
@@ -496,6 +501,30 @@ def _alert_criteria(
     return filters
 
 
+#: ``sort_by`` values of the filtered alert list (#1412).
+SORT_BY_ID = "id"
+SORT_BY_PRIORITY = "priority"
+
+
+def _matching_alerts(filters: List[Any]):
+    """The ids of the alerts matching ``filters``, as a subquery for ``Alert.id.in_()``.
+
+    The filters may name the joined tables, joined as the page's and the count's own queries join
+    them; an alert matches when one joined row does, as with their ``DISTINCT``. Correlates nothing,
+    so the outer query's ``Alert`` stays its own (the visibility clauses inside correlate to this
+    subquery's ``Alert``)."""
+    return (
+        select(Alert.id)
+        .join(Asset, Asset.alert_linked == Alert.id, isouter=True)
+        .join(AlertToTag, AlertToTag.alert_id == Alert.id, isouter=True)
+        .join(AlertTag, AlertToTag.tag_id == AlertTag.id, isouter=True)
+        .join(AlertToIoC, AlertToIoC.alert_id == Alert.id, isouter=True)
+        .join(IoC, AlertToIoC.ioc_id == IoC.id, isouter=True)
+        .where(*filters)
+        .correlate(None)
+    )
+
+
 async def alerts_total_multiple_filters(
     db: AsyncSession,
     assigned_to: Optional[str] = None,
@@ -518,6 +547,7 @@ async def alerts_total_multiple_filters(
     alert_name: Optional[str] = None,
     opened_from: Optional[datetime] = None,
     opened_before: Optional[datetime] = None,
+    priority: Optional[List[int]] = None,
 ) -> int:
     """Count alerts matching the filter set.
 
@@ -548,17 +578,24 @@ async def alerts_total_multiple_filters(
         opened_before=opened_before,
     )
 
-    # Build the query with dynamic filters
-    query = (
-        select(func.count(distinct(Alert.id)))
-        .select_from(Alert)
-        .join(Asset, Asset.alert_linked == Alert.id, isouter=True)  # Join with Asset table
-        .join(AlertToTag, AlertToTag.alert_id == Alert.id, isouter=True)  # Join with AlertToTag table
-        .join(AlertTag, AlertToTag.tag_id == AlertTag.id, isouter=True)  # Join with AlertTag table
-        .join(AlertToIoC, AlertToIoC.alert_id == Alert.id, isouter=True)  # Join with AlertToIoC table
-        .join(IoC, AlertToIoC.ioc_id == IoC.id, isouter=True)  # Join with IoC table
-        .where(*filters, *(visibility or []))
-    )
+    if priority:
+        # As the page reads it (#1412): one row per alert, its priority evaluated once.
+        query = (
+            select(func.count())
+            .select_from(Alert)
+            .where(Alert.id.in_(_matching_alerts([*filters, *(visibility or [])])), priority_number_sql(Alert).in_(priority))
+        )
+    else:
+        query = (
+            select(func.count(distinct(Alert.id)))
+            .select_from(Alert)
+            .join(Asset, Asset.alert_linked == Alert.id, isouter=True)  # Join with Asset table
+            .join(AlertToTag, AlertToTag.alert_id == Alert.id, isouter=True)  # Join with AlertToTag table
+            .join(AlertTag, AlertToTag.tag_id == AlertTag.id, isouter=True)  # Join with AlertTag table
+            .join(AlertToIoC, AlertToIoC.alert_id == Alert.id, isouter=True)  # Join with AlertToIoC table
+            .join(IoC, AlertToIoC.ioc_id == IoC.id, isouter=True)  # Join with IoC table
+            .where(*filters, *(visibility or []))
+        )
 
     result = await db.execute(query)
     total = result.scalar_one()
@@ -1364,6 +1401,8 @@ async def create_asset(asset: AssetCreate, db: AsyncSession) -> Asset:
         raise HTTPException(status_code=404, detail="Alert context not found")
 
     db_asset = Asset(**asset.model_dump())
+    # Its agent among the alert's customer's agents (#1412), not the customer the body names.
+    await store_match(db_asset, alert.customer_code, db)
     db.add(db_asset)
     try:
         await db.commit()
@@ -1521,7 +1560,7 @@ async def get_alert_by_id(alert_id: int, db: AsyncSession, user: Optional[User] 
 
     alert_out = build_alert_out(alert, comments=comments, assets=assets, tags=tags, iocs=iocs, linked_cases=linked_cases)
 
-    return alert_out
+    return (await attach_priority([alert_out], db))[0]
 
 
 async def list_alerts(db: AsyncSession, page: int = 1, page_size: int = 25, order: str = "desc") -> List[AlertOut]:
@@ -1552,7 +1591,7 @@ async def list_alerts(db: AsyncSession, page: int = 1, page_size: int = 25, orde
         linked_cases = [LinkedCaseCreate(**case_alert_link.case.__dict__) for case_alert_link in alert.cases]
         alert_out = build_alert_out(alert, comments=comments, assets=assets, tags=tags, iocs=iocs, linked_cases=linked_cases)
         alerts_out.append(alert_out)
-    return alerts_out
+    return await attach_priority(alerts_out, db)
 
 
 async def create_case(
@@ -1861,7 +1900,7 @@ async def get_case_by_id(case_id: int, db: AsyncSession) -> CaseOut:
         escalated=case.escalated,
         severity=case.severity,
     )
-    return case_out
+    return (await attach_case_priority([case_out], db))[0]
 
 
 async def list_cases(db: AsyncSession) -> List[CaseOut]:
@@ -1907,7 +1946,7 @@ async def list_cases(db: AsyncSession) -> List[CaseOut]:
             severity=case.severity,
         )
         cases_out.append(case_out)
-    return cases_out
+    return await attach_case_priority(cases_out, db)
 
 
 async def list_cases_by_status(status: str, db: AsyncSession, page: int = 1, page_size: int = 25, order: str = "desc") -> List[CaseOut]:
@@ -1961,7 +2000,7 @@ async def list_cases_by_status(status: str, db: AsyncSession, page: int = 1, pag
             severity=case.severity,
         )
         cases_out.append(case_out)
-    return cases_out
+    return await attach_case_priority(cases_out, db)
 
 
 def _case_to_out(case: Case) -> CaseOut:
@@ -2022,7 +2061,7 @@ async def list_cases_by_name(
         .offset(offset)
         .limit(page_size),
     )
-    return [_case_to_out(case) for case in result.scalars().all()]
+    return await attach_case_priority([_case_to_out(case) for case in result.scalars().all()], db)
 
 
 async def list_cases_by_assigned_to(assigned_to: str, db: AsyncSession) -> List[CaseOut]:
@@ -2075,7 +2114,7 @@ async def list_cases_by_assigned_to(assigned_to: str, db: AsyncSession) -> List[
             severity=case.severity,
         )
         cases_out.append(case_out)
-    return cases_out
+    return await attach_case_priority(cases_out, db)
 
 
 async def list_cases_by_asset_name(asset_name: str, db: AsyncSession, customer_codes: Optional[List[str]] = None) -> List[CaseOut]:
@@ -2137,7 +2176,7 @@ async def list_cases_by_asset_name(asset_name: str, db: AsyncSession, customer_c
             severity=case.severity,
         )
         cases_out.append(case_out)
-    return cases_out
+    return await attach_case_priority(cases_out, db)
 
 
 async def list_cases_by_customer_code(customer_code: str, db: AsyncSession) -> List[CaseOut]:
@@ -2190,7 +2229,7 @@ async def list_cases_by_customer_code(customer_code: str, db: AsyncSession) -> L
             severity=case.severity,
         )
         cases_out.append(case_out)
-    return cases_out
+    return await attach_case_priority(cases_out, db)
 
 
 async def get_alert_context_by_id(alert_context_id: int, db: AsyncSession) -> AlertContext:
@@ -2232,7 +2271,7 @@ async def list_alerts_by_ioc(ioc_value: str, db: AsyncSession, page: int = 1, pa
         iocs: List[IoCBase] = [IoCBase(**alert_to_ioc.ioc.__dict__) for alert_to_ioc in alert.iocs]
         alert_out = build_alert_out(alert, comments=comments, assets=assets, tags=tags, iocs=iocs)
         alerts_out.append(alert_out)
-    return alerts_out
+    return await attach_priority(alerts_out, db)
 
 
 async def list_alerts_by_tag(tag: str, db: AsyncSession, page: int = 1, page_size: int = 25, order: str = "desc") -> List[AlertOut]:
@@ -2264,7 +2303,7 @@ async def list_alerts_by_tag(tag: str, db: AsyncSession, page: int = 1, page_siz
         iocs = [IoCBase(**alert_to_ioc.ioc.__dict__) for alert_to_ioc in alert.iocs]
         alert_out = build_alert_out(alert, comments=comments, assets=assets, tags=tags, iocs=iocs)
         alerts_out.append(alert_out)
-    return alerts_out
+    return await attach_priority(alerts_out, db)
 
 
 async def list_alert_by_status(status: str, db: AsyncSession, page: int = 1, page_size: int = 25, order: str = "desc") -> List[AlertOut]:
@@ -2295,7 +2334,7 @@ async def list_alert_by_status(status: str, db: AsyncSession, page: int = 1, pag
         iocs = [IoCBase(**alert_to_ioc.ioc.__dict__) for alert_to_ioc in alert.iocs]
         alert_out = build_alert_out(alert, comments=comments, assets=assets, tags=tags, iocs=iocs)
         alerts_out.append(alert_out)
-    return alerts_out
+    return await attach_priority(alerts_out, db)
 
 
 async def list_alerts_by_asset_name(
@@ -2330,7 +2369,7 @@ async def list_alerts_by_asset_name(
         tags = [AlertTagBase(**alert_to_tag.tag.__dict__) for alert_to_tag in alert.tags]
         alert_out = build_alert_out(alert, comments=comments, assets=assets, tags=tags)
         alerts_out.append(alert_out)
-    return alerts_out
+    return await attach_priority(alerts_out, db)
 
 
 async def list_alert_by_assigned_to(
@@ -2364,7 +2403,7 @@ async def list_alert_by_assigned_to(
         tags = [AlertTagBase(**alert_to_tag.tag.__dict__) for alert_to_tag in alert.tags]
         alert_out = build_alert_out(alert, comments=comments, assets=assets, tags=tags)
         alerts_out.append(alert_out)
-    return alerts_out
+    return await attach_priority(alerts_out, db)
 
 
 async def list_alerts_by_title(
@@ -2398,7 +2437,7 @@ async def list_alerts_by_title(
         tags = [AlertTagBase(**alert_to_tag.tag.__dict__) for alert_to_tag in alert.tags]
         alert_out = build_alert_out(alert, comments=comments, assets=assets, tags=tags)
         alerts_out.append(alert_out)
-    return alerts_out
+    return await attach_priority(alerts_out, db)
 
 
 async def list_alerts_by_customer_code(
@@ -2432,7 +2471,7 @@ async def list_alerts_by_customer_code(
         tags = [AlertTagBase(**alert_to_tag.tag.__dict__) for alert_to_tag in alert.tags]
         alert_out = build_alert_out(alert, comments=comments, assets=assets, tags=tags)
         alerts_out.append(alert_out)
-    return alerts_out
+    return await attach_priority(alerts_out, db)
 
 
 async def list_alerts_by_source(
@@ -2466,7 +2505,7 @@ async def list_alerts_by_source(
         tags = [AlertTagBase(**alert_to_tag.tag.__dict__) for alert_to_tag in alert.tags]
         alert_out = build_alert_out(alert, comments=comments, assets=assets, tags=tags)
         alerts_out.append(alert_out)
-    return alerts_out
+    return await attach_priority(alerts_out, db)
 
 
 async def list_alerts_multiple_filters(
@@ -2495,6 +2534,8 @@ async def list_alerts_multiple_filters(
     alert_name: Optional[str] = None,
     opened_from: Optional[datetime] = None,
     opened_before: Optional[datetime] = None,
+    priority: Optional[List[int]] = None,
+    sort_by: str = SORT_BY_ID,
 ) -> List[AlertOut]:
     """List alerts with multiple filters including tag-based RBAC.
 
@@ -2505,6 +2546,10 @@ async def list_alerts_multiple_filters(
     ``visibility`` — the clauses from ``alert_visibility_filters_for_user`` — replaces
     the ``user`` tag check below with the single definition of what a user may see;
     pass the same list to ``alerts_total_multiple_filters`` so the count matches.
+
+    ``priority`` (numbers 1 to 5) keeps alerts of those priorities; ``sort_by="priority"``
+    orders P1 first, newest first within each (``order`` then doesn't apply). Both read the
+    priority as ``alert_priority.priority_number_sql`` works it out (#1412).
     """
     from sqlalchemy import and_
     from sqlalchemy import exists
@@ -2573,24 +2618,38 @@ async def list_alerts_multiple_filters(
                 # No accessible tags and untagged not allowed - return empty
                 return []
 
-    # Build the query with dynamic filters
+    if priority or sort_by == SORT_BY_PRIORITY:
+        # The priority is worked out per alert (#1412): the joins the filters may name stay in a
+        # subquery, so each alert is one row here and its priority is evaluated once.
+        number = priority_number_sql(Alert)
+        query = select(Alert, number.label("alert_priority")).where(Alert.id.in_(_matching_alerts(filters)))
+        if priority:
+            query = query.where(number.in_(priority))
+        query = (
+            query.order_by(literal_column("alert_priority").asc(), desc(Alert.id))
+            if sort_by == SORT_BY_PRIORITY
+            else query.order_by(order_by)
+        )
+    else:
+        query = (
+            select(Alert)
+            .distinct(Alert.id)
+            .join(Asset, Asset.alert_linked == Alert.id, isouter=True)
+            .join(AlertToTag, AlertToTag.alert_id == Alert.id, isouter=True)
+            .join(AlertTag, AlertToTag.tag_id == AlertTag.id, isouter=True)
+            .join(AlertToIoC, AlertToIoC.alert_id == Alert.id, isouter=True)
+            .join(IoC, AlertToIoC.ioc_id == IoC.id, isouter=True)
+            .where(*filters)
+            .order_by(order_by)
+        )
     query = (
-        select(Alert)
-        .distinct(Alert.id)
-        .join(Asset, Asset.alert_linked == Alert.id, isouter=True)
-        .join(AlertToTag, AlertToTag.alert_id == Alert.id, isouter=True)
-        .join(AlertTag, AlertToTag.tag_id == AlertTag.id, isouter=True)
-        .join(AlertToIoC, AlertToIoC.alert_id == Alert.id, isouter=True)
-        .join(IoC, AlertToIoC.ioc_id == IoC.id, isouter=True)
-        .where(*filters)
-        .options(
+        query.options(
             selectinload(Alert.comments),
             selectinload(Alert.assets),
             selectinload(Alert.cases).selectinload(CaseAlertLink.case),
             selectinload(Alert.tags).selectinload(AlertToTag.tag),
             selectinload(Alert.iocs).selectinload(AlertToIoC.ioc),
         )
-        .order_by(order_by)
         .offset(offset)
         .limit(page_size)
     )
@@ -2608,7 +2667,7 @@ async def list_alerts_multiple_filters(
         alert_out = build_alert_out(alert, comments=comments, assets=assets, tags=tags_out, iocs=iocs, linked_cases=linked_cases)
         alerts_out.append(alert_out)
 
-    return alerts_out
+    return await attach_priority(alerts_out, db)
 
 
 async def list_alerts_for_user(
@@ -2660,7 +2719,7 @@ async def list_alerts_for_user(
         alert_out = build_alert_out(alert, comments=comments, assets=assets, tags=tags, iocs=iocs, linked_cases=linked_cases)
         alerts_out.append(alert_out)
 
-    return alerts_out
+    return await attach_priority(alerts_out, session)
 
 
 async def case_total_for_user(user: User, session: AsyncSession, customer_codes: Optional[List[str]] = None) -> int:
@@ -2771,7 +2830,7 @@ async def list_cases_for_user(
             severity=case.severity,
         )
         cases_out.append(case_out)
-    return cases_out
+    return await attach_case_priority(cases_out, session)
 
 
 async def delete_comments(alert_id: int, db: AsyncSession):
