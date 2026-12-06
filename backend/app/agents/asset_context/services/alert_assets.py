@@ -106,6 +106,7 @@ def _agent_fields(agent: Agents, context: Optional[AgentAssetContext], tags: Lis
     return {
         "agent_id": agent.agent_id,
         "hostname": agent.hostname,
+        "customer_code": agent.customer_code,
         "criticality": normalize_criticality(agent.criticality),
         "role": context.role if context else None,
         "services": list(context.services or []) if context else [],

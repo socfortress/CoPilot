@@ -15,7 +15,7 @@
 						<Icon :name="LinkIcon" :size="14" class="relative top-0.5" />
 					</code>
 				</div>
-				<div v-else-if="key === 'agent_id'">
+				<div v-else-if="key === 'agent_id' && asset.agent_id">
 					<code class="text-primary cursor-pointer" @click.stop="routeAgent(asset.agent_id).navigate()">
 						{{ asset.agent_id }}
 						<Icon :name="LinkIcon" :size="14" class="relative top-0.5" />

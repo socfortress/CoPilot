@@ -84,6 +84,7 @@
 
 <script setup lang="ts">
 import type { FormInst, FormRules } from "naive-ui"
+import type { AgentRef } from "@/types/agents"
 import type { FileCollection } from "@/types/artifacts"
 import type { ApiError } from "@/types/common"
 import { NAlert, NButton, NDivider, NForm, NFormItem, NInput, useMessage } from "naive-ui"
@@ -97,8 +98,8 @@ interface FileCollectionResult extends FileCollection {
 	message: string
 }
 
-const props = defineProps<{
-	agentId: string
+const { agent } = defineProps<{
+	agent: AgentRef
 }>()
 
 const emit = defineEmits<{
@@ -152,7 +153,7 @@ async function handleSubmit() {
 	result.value = null
 
 	Api.artifacts
-		.collectFileByAgentId(props.agentId, {
+		.collectFileFromAgent(agent, {
 			file: formData.value.file_path,
 			root_disk: formData.value.root_disk
 		})

@@ -9,6 +9,17 @@
 				})()
 			"
 		/>
+
+		<div v-if="resolvedAsset" :class="fullWidth ? 'pt-4' : 'px-6 pt-4'" data-testid="asset-agent">
+			<AlertAssetContextRow v-if="assetContext" :asset="assetContext" />
+			<div v-else class="text-secondary flex flex-wrap items-center gap-3 text-sm">
+				<span>{{ contextFailure ?? noAgentText }}</span>
+				<n-button v-if="contextFailure" size="tiny" @click="loadContext(resolvedAsset.alert_linked)">
+					Try again
+				</n-button>
+			</div>
+		</div>
+
 		<n-spin
 			:show="loadingDetails || !licenseChecked"
 			content-class="flex flex-wrap gap-3"
@@ -16,10 +27,10 @@
 			:size="18"
 		>
 			<AIVelociraptorArtifactRecommendationButton
-				v-if="resolvedAsset"
+				v-if="resolvedAsset && agentId"
 				:index-id="resolvedAsset.index_id"
 				:index-name="resolvedAsset.index_name"
-				:agent-id="resolvedAsset.agent_id"
+				:agent-id
 				:alert-id="resolvedAsset.alert_linked"
 				:force-license-response="licenseResponse"
 			/>
@@ -111,13 +122,15 @@
 			>
 				<div :class="fullWidth ? 'pt-2' : 'p-7 pt-2'">
 					<ArtifactsCollect
-						v-if="resolvedAsset"
-						:hostname="resolvedAsset.asset_name"
-						:artifacts-filter="{ hostname: resolvedAsset.asset_name }"
+						v-if="agent"
+						:agent
+						:hostname="agent.hostname"
+						:artifacts-filter="{ hostname: agent.hostname }"
 						hide-hostname-field
 						velociraptor-id="string"
 						hide-velociraptor-id-field
 					/>
+					<n-empty v-else :description="noAgentText" class="h-40 justify-center text-center" />
 				</div>
 			</n-tab-pane>
 			<n-tab-pane v-if="isWazuhSource" name="Alert Timeline" tab="Alert Timeline" display-directive="show:lazy">
@@ -127,15 +140,14 @@
 			</n-tab-pane>
 			<n-tab-pane v-if="isWazuhSource" name="File Collection" tab="File Collection" display-directive="show:lazy">
 				<div :class="fullWidth ? 'pt-2' : 'p-7 pt-2'">
-					<FileCollectionForm v-if="resolvedAsset?.agent_id" :agent-id="resolvedAsset.agent_id" />
-
-					<n-empty v-else description="No agent associated with this asset" class="h-40" />
+					<FileCollectionForm v-if="agent" :agent />
+					<n-empty v-else :description="noAgentText" class="h-40 justify-center text-center" />
 				</div>
 			</n-tab-pane>
 			<n-tab-pane v-if="isWazuhSource" name="Data Store" tab="Data Store" display-directive="show:lazy">
 				<div :class="fullWidth ? 'pt-2' : 'p-7 pt-2'">
-					<AgentDataStore v-if="resolvedAsset?.agent_id" :agent-id="resolvedAsset.agent_id" />
-					<n-empty v-else description="No agent associated with this asset" class="h-40" />
+					<AgentDataStore v-if="agent" :agent />
+					<n-empty v-else :description="noAgentText" class="h-40 justify-center text-center" />
 				</div>
 			</n-tab-pane>
 		</n-tabs>
@@ -143,14 +155,17 @@
 </template>
 
 <script setup lang="ts">
+import type { AgentRef } from "@/types/agents"
 import type { ApiError } from "@/types/common"
 import type { AlertAsset, AlertContext } from "@/types/incidentManagement/alerts"
-import { NCard, NDivider, NEmpty, NSpin, NTabPane, NTabs, useMessage } from "naive-ui"
+import { NButton, NCard, NDivider, NEmpty, NSpin, NTabPane, NTabs, useMessage } from "naive-ui"
 import { computed, defineAsyncComponent, ref, watch } from "vue"
 import Api from "@/api"
 import Badge from "@/components/common/Badge.vue"
 import { useEntityDetails } from "@/composables/useEntityDetails"
 import { getApiErrorMessage } from "@/utils"
+import AlertAssetContextRow from "./AlertAssetContextRow.vue"
+import { useAlertAssetContext } from "./useAlertAssetContext"
 
 const {
 	asset,
@@ -213,6 +228,29 @@ const { loading: loadingDetails, entity: resolvedAsset } = useEntityDetails<Aler
 	onLoaded: value => emit("loaded", value)
 })
 
+const { assets: assetContexts, loading: loadingAgent, failure: contextFailure, load: loadContext } = useAlertAssetContext()
+
+// The agent behind the asset, matched among the alert's own customer's agents only.
+const assetContext = computed(() => assetContexts.value.find(item => item.asset_id === resolvedAsset.value?.id))
+
+// The tabs that work on the agent name all of it: another customer's agent can have the same id or host name.
+const agent = computed<(AgentRef & { hostname: string }) | null>(() => {
+	const { agent_id, customer_code, hostname } = assetContext.value ?? {}
+	return agent_id && hostname ? { agent_id, customer_code, hostname } : null
+})
+
+// The alert names the agent too, so the recommendation button doesn't wait for the context.
+const agentId = computed(() => (assetContext.value ?? resolvedAsset.value)?.agent_id)
+
+const noAgentText = computed(() => {
+	if (contextFailure.value) return "Couldn't look up this asset's agent"
+	if (loadingAgent.value) return "Looking up this asset's agent…"
+	if (assetContext.value?.match === "ambiguous") {
+		return "Several of this customer's agents answer to this name. Use the agent's own page."
+	}
+	return "No agent of this customer matches this asset. If it runs one, check that the Agents page lists it under this customer."
+})
+
 const processNameList = computed<string[]>(() => alertContext.value?.context?.process_name || [])
 const isInvestigationAvailable = computed(() => processNameList.value.length)
 const isWazuhSource = computed(() => alertContext.value?.source?.toLowerCase() === "wazuh")
@@ -223,6 +261,14 @@ watch(
 		if (alertContextId != null && !alertContext.value) {
 			getAlertContext(alertContextId)
 		}
+	},
+	{ immediate: true }
+)
+
+watch(
+	() => resolvedAsset.value?.alert_linked,
+	alertLinked => {
+		if (alertLinked != null) loadContext(alertLinked)
 	},
 	{ immediate: true }
 )

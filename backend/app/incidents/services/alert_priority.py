@@ -44,6 +44,7 @@ from app.db.universal_models import Agents
 from app.incidents.models import Alert
 from app.incidents.models import Asset
 from app.incidents.schema.db_operations import AlertOut
+from app.incidents.schema.db_operations import AssetBase
 from app.incidents.schema.db_operations import CaseOut
 from app.incidents.services.alert_severity import SEVERITY_LEVELS
 from app.incidents.services.alert_severity import default_severity
@@ -119,6 +120,9 @@ class AssetFact:
     has_agent: bool
     #: Not matched yet: created before the match was stored, and the job hasn't reached it.
     pending: bool = False
+    #: The agent's ids, for the alert's responses; None with no agent.
+    agent_id: Optional[str] = None
+    velociraptor_id: Optional[str] = None
 
     @property
     def weight(self) -> int:
@@ -242,7 +246,8 @@ async def asset_facts(customers: Dict[int, str], session: AsyncSession) -> Dict[
                 Asset.id,
                 Asset.asset_name,
                 Asset.agent_matched_at,
-                Agents.id,
+                Agents.agent_id,
+                Agents.velociraptor_id,
                 Agents.customer_code,
                 Agents.criticality,
             )
@@ -251,8 +256,8 @@ async def asset_facts(customers: Dict[int, str], session: AsyncSession) -> Dict[
             .where(Asset.alert_linked.in_(ids[index : index + _CHUNK]))
             .order_by(Asset.id)
         )
-        for alert_id, asset_id, name, matched_at, agent_id, agent_customer, criticality in (await session.execute(query)).all():
-            has_agent = agent_id is not None and same_customer(agent_customer, customers[alert_id])
+        for alert_id, asset_id, name, matched_at, agent_id, client, agent_customer, criticality in (await session.execute(query)).all():
+            has_agent = same_customer(agent_customer, customers[alert_id])
             facts[alert_id].append(
                 AssetFact(
                     asset_id=asset_id,
@@ -260,13 +265,16 @@ async def asset_facts(customers: Dict[int, str], session: AsyncSession) -> Dict[
                     criticality=normalize_criticality(criticality) if has_agent else None,
                     has_agent=has_agent,
                     pending=matched_at is None,
+                    agent_id=agent_id if has_agent else None,
+                    velociraptor_id=client if has_agent else None,
                 ),
             )
     return facts
 
 
 async def attach_priority(alerts: List[AlertOut], session: AsyncSession) -> List[AlertOut]:
-    """Fill in each alert's priority, change, deciding level and reason (one query for them all)."""
+    """Fill in each alert's priority, change, deciding level and reason (one query for them all), and
+    each asset's agent (``_attach_agents``)."""
     if not alerts:
         return alerts
     facts = await asset_facts({alert.id: alert.customer_code for alert in alerts}, session)
@@ -276,7 +284,29 @@ async def attach_priority(alerts: List[AlertOut], session: AsyncSession) -> List
         alert.priority_change = decision.change
         alert.asset_criticality = decision.asset_criticality
         alert.priority_reason = decision.reason
+    await _attach_agents(alerts, facts, session)
     return alerts
+
+
+async def _attach_agents(alerts: List[AlertOut], facts: Dict[int, List[AssetFact]], session: AsyncSession) -> None:
+    """Each asset's ``agent_id`` and ``velociraptor_id``: those of the agent it is matched to, the alert's
+    own customer's, or None. The stored ones are what ingest found, and it used to look the host name up
+    across every customer. An asset not matched yet is looked up now, as the alert's asset card does."""
+    # Imported here: agent_match imports this module.
+    from app.agents.asset_context.services.agent_match import resolve_assets
+
+    pending: Dict[str, List[AssetBase]] = {}
+    for alert in alerts:
+        matched = {fact.asset_id: fact for fact in facts.get(alert.id, []) if not fact.pending}
+        for asset in alert.assets:
+            if asset.id in matched:
+                asset.agent_id, asset.velociraptor_id = matched[asset.id].agent_id, matched[asset.id].velociraptor_id
+            else:
+                pending.setdefault(alert.customer_code, []).append(asset)
+    for customer_code, assets in pending.items():
+        for asset, agent, _how in await resolve_assets(customer_code, assets, session):
+            asset.agent_id = agent.agent_id if agent is not None else None
+            asset.velociraptor_id = agent.velociraptor_id if agent is not None else None
 
 
 async def attach_case_priority(cases: List[CaseOut], session: AsyncSession) -> List[CaseOut]:

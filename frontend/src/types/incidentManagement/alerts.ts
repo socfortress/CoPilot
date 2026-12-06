@@ -87,14 +87,16 @@ export type FalsePositiveReason =
 
 export interface AlertAsset {
 	id: number
-	agent_id: string
+	/** The agent matched among the alert's own customer's agents, as it is now; null when none is. */
+	agent_id: string | null
 	alert_context_id: number
 	alert_linked: number
 	asset_name: string
 	customer_code: string
 	index_id: string
 	index_name: string
-	velociraptor_id: string
+	/** The matched agent's Velociraptor client. */
+	velociraptor_id: string | null
 }
 
 export interface AlertComment {

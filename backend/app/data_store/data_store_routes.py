@@ -1,20 +1,28 @@
 import io
+from typing import List
 from typing import Optional
+from typing import Tuple
 
 from fastapi import APIRouter
 from fastapi import Depends
 from fastapi import File
 from fastapi import Form
 from fastapi import HTTPException
+from fastapi import Query
 from fastapi import UploadFile
 from fastapi import status
 from fastapi.responses import StreamingResponse
 from loguru import logger
+from sqlalchemy import and_
 from sqlalchemy import desc
+from sqlalchemy import or_
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import selectinload
 
+from app.agents.services.agent_lookup import require_agents
+from app.agents.services.agent_rows import data_store_rows
+from app.agents.services.agent_rows import id_carried_by_another_agent
+from app.auth.models.users import User
 from app.auth.utils import AuthHandler
 from app.connectors.talon.services.talon_service_account import (
     refuse_talon_service_account_files_dependency,
@@ -28,9 +36,40 @@ from app.data_store.data_store_schema import AgentDataStoreResponse
 from app.data_store.data_store_schema import FileUploadResponse
 from app.db.db_session import get_db
 from app.db.universal_models import AgentDataStore
-from app.middleware.customer_access import verify_agent_id_access
+from app.db.universal_models import Agents
 
 agent_data_store_router = APIRouter()
+
+
+# An agent's files are named by its Wazuh agent id, which is unique per Wazuh manager only (#1414). So a
+# file is looked up among the caller's agents with that id, and while another agent carries it too, by
+# the Velociraptor client it was collected from (``agent_rows.data_store_rows``).
+
+
+async def _files_of(agents: List[Agents], session: AsyncSession):
+    """The condition picking the files of ``agents``, which all have one agent id."""
+    shared = await id_carried_by_another_agent(session, agents[0].agent_id, agents[0].id)
+    return or_(*(and_(*data_store_rows(agent.agent_id, shared=shared, velociraptor_id=agent.velociraptor_id)) for agent in agents))
+
+
+async def _agent_file(agent_id: str, artifact_id: int, user: User, session: AsyncSession) -> Tuple[AgentDataStore, List[Agents]]:
+    """One file of the caller's agents with ``agent_id``, and those agents; a 404 otherwise."""
+    agents = await require_agents(session, user, agent_id)
+    query = select(AgentDataStore).where(AgentDataStore.id == artifact_id, await _files_of(agents, session))
+    artifact = (await session.execute(query)).scalars().first()
+    if not artifact:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Artifact {artifact_id} not found for agent {agent_id}",
+        )
+    return artifact, agents
+
+
+def _file_data(artifact: AgentDataStore, agents: List[Agents]) -> AgentDataStoreData:
+    """The file as a response shows it, with the customer of the one of ``agents`` it was collected from."""
+    data = AgentDataStoreData.model_validate(artifact)
+    data.customer_code = next((a for a in agents if a.velociraptor_id == artifact.velociraptor_id), agents[0]).customer_code
+    return data
 
 
 @agent_data_store_router.post(
@@ -106,21 +145,25 @@ async def upload_file(
     dependencies=[
         Depends(AuthHandler().require_any_scope("admin", "analyst")),
         Depends(refuse_talon_service_account_files_dependency),
-        Depends(verify_agent_id_access),
     ],
 )
 async def list_agent_artifacts(
     agent_id: str,
     flow_id: Optional[str] = None,
+    customer_code: Optional[str] = Query(None, description="The agent's customer: an agent id is unique per Wazuh manager only"),
+    hostname: Optional[str] = Query(None, description="The agent's host name, when one customer has more than one agent with this id"),
+    current_user: User = Depends(AuthHandler().get_current_user),
     session: AsyncSession = Depends(get_db),
 ) -> AgentDataStoreListResponse:
     """
     List all artifact collection files for a specific agent.
     Optionally filter by flow_id.
+
+    Without `customer_code` and `hostname`, the files of every agent of the caller's customers with this id.
     """
+    agents = await require_agents(session, current_user, agent_id, customer_code=customer_code, hostname=hostname)
     try:
-        query = select(AgentDataStore).where(AgentDataStore.agent_id == agent_id)
-        query = query.options(selectinload(AgentDataStore.agent))  # Eager load agent
+        query = select(AgentDataStore).where(await _files_of(agents, session))
 
         if flow_id:
             query = query.where(AgentDataStore.flow_id == flow_id)
@@ -130,29 +173,7 @@ async def list_agent_artifacts(
         result = await session.execute(query)
         artifacts = result.scalars().all()
 
-        # Convert to response data, accessing customer_code via relationship
-        artifact_data = []
-        for artifact in artifacts:
-            # Create a dict from the artifact
-            artifact_dict = {
-                "id": artifact.id,
-                "agent_id": artifact.agent_id,
-                "velociraptor_id": artifact.velociraptor_id,
-                "customer_code": artifact.agent.customer_code if artifact.agent else None,
-                "artifact_name": artifact.artifact_name,
-                "flow_id": artifact.flow_id,
-                "bucket_name": artifact.bucket_name,
-                "object_key": artifact.object_key,
-                "file_name": artifact.file_name,
-                "content_type": artifact.content_type,
-                "file_size": artifact.file_size,
-                "file_hash": artifact.file_hash,
-                "collection_time": artifact.collection_time,
-                "uploaded_by": artifact.uploaded_by,
-                "notes": artifact.notes,
-                "status": artifact.status,
-            }
-            artifact_data.append(AgentDataStoreData(**artifact_dict))
+        artifact_data = [_file_data(artifact, agents) for artifact in artifacts]
 
         return AgentDataStoreListResponse(
             success=True,
@@ -176,52 +197,22 @@ async def list_agent_artifacts(
     dependencies=[
         Depends(AuthHandler().require_any_scope("admin", "analyst")),
         Depends(refuse_talon_service_account_files_dependency),
-        Depends(verify_agent_id_access),
     ],
 )
 async def get_agent_artifact_details(
     agent_id: str,
     artifact_id: int,
+    current_user: User = Depends(AuthHandler().get_current_user),
     session: AsyncSession = Depends(get_db),
 ) -> AgentDataStoreResponse:
     """Get details of a specific artifact collection file."""
     try:
-        query = select(AgentDataStore).where(AgentDataStore.id == artifact_id, AgentDataStore.agent_id == agent_id)
-        query = query.options(selectinload(AgentDataStore.agent))
-
-        result = await session.execute(query)
-        artifact = result.scalars().first()
-
-        if not artifact:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail=f"Artifact {artifact_id} not found for agent {agent_id}",
-            )
-
-        # Create response data with customer_code from relationship
-        artifact_dict = {
-            "id": artifact.id,
-            "agent_id": artifact.agent_id,
-            "velociraptor_id": artifact.velociraptor_id,
-            "customer_code": artifact.agent.customer_code if artifact.agent else None,
-            "artifact_name": artifact.artifact_name,
-            "flow_id": artifact.flow_id,
-            "bucket_name": artifact.bucket_name,
-            "object_key": artifact.object_key,
-            "file_name": artifact.file_name,
-            "content_type": artifact.content_type,
-            "file_size": artifact.file_size,
-            "file_hash": artifact.file_hash,
-            "collection_time": artifact.collection_time,
-            "uploaded_by": artifact.uploaded_by,
-            "notes": artifact.notes,
-            "status": artifact.status,
-        }
+        artifact, agents = await _agent_file(agent_id, artifact_id, current_user, session)
 
         return AgentDataStoreResponse(
             success=True,
             message="Artifact details retrieved successfully",
-            data=AgentDataStoreData(**artifact_dict),
+            data=_file_data(artifact, agents),
         )
 
     except HTTPException:
@@ -240,24 +231,17 @@ async def get_agent_artifact_details(
     dependencies=[
         Depends(AuthHandler().require_any_scope("admin", "analyst")),
         Depends(refuse_talon_service_account_files_dependency),
-        Depends(verify_agent_id_access),
     ],
 )
 async def download_agent_artifact(
     agent_id: str,
     artifact_id: int,
+    current_user: User = Depends(AuthHandler().get_current_user),
     session: AsyncSession = Depends(get_db),
 ):
     """Download a specific artifact collection file."""
     try:
-        result = await session.execute(select(AgentDataStore).where(AgentDataStore.id == artifact_id, AgentDataStore.agent_id == agent_id))
-        artifact = result.scalars().first()
-
-        if not artifact:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail=f"Artifact {artifact_id} not found for agent {agent_id}",
-            )
+        artifact, _agents = await _agent_file(agent_id, artifact_id, current_user, session)
 
         # Download from MinIO
         file_data = await download_agent_artifact_file(
@@ -291,24 +275,17 @@ async def download_agent_artifact(
     dependencies=[
         Depends(AuthHandler().require_any_scope("admin")),
         Depends(refuse_talon_service_account_files_dependency),
-        Depends(verify_agent_id_access),
     ],
 )
 async def delete_agent_artifact(
     agent_id: str,
     artifact_id: int,
+    current_user: User = Depends(AuthHandler().get_current_user),
     session: AsyncSession = Depends(get_db),
 ):
     """Delete a specific artifact collection file."""
     try:
-        result = await session.execute(select(AgentDataStore).where(AgentDataStore.id == artifact_id, AgentDataStore.agent_id == agent_id))
-        artifact = result.scalars().first()
-
-        if not artifact:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail=f"Artifact {artifact_id} not found for agent {agent_id}",
-            )
+        artifact, _agents = await _agent_file(agent_id, artifact_id, current_user, session)
 
         # Delete from MinIO
         await delete_agent_artifact_file(

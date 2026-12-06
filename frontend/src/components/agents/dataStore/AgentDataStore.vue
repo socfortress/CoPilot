@@ -44,7 +44,7 @@
 						v-for="artifact in itemsPaginated"
 						:key="artifact.id"
 						:artifact
-						:agent-id
+						:agent-id="agent.agent_id"
 						show-actions
 						@deleted="getArtifacts()"
 					/>
@@ -67,7 +67,7 @@
 
 <script setup lang="ts">
 import type { SelectOption } from "naive-ui"
-import type { AgentArtifactData } from "@/types/agents"
+import type { AgentArtifactData, AgentRef } from "@/types/agents"
 import type { ApiError } from "@/types/common"
 import { refDebounced } from "@vueuse/core"
 import { NEmpty, NInput, NPagination, NSelect, NSpin, useMessage } from "naive-ui"
@@ -77,8 +77,8 @@ import Icon from "@/components/common/Icon.vue"
 import { getApiErrorMessage } from "@/utils"
 import AgentArtifactCard from "./AgentArtifactCard.vue"
 
-const { agentId } = defineProps<{
-	agentId: string
+const { agent } = defineProps<{
+	agent: AgentRef
 }>()
 
 const message = useMessage()
@@ -121,7 +121,7 @@ function getArtifacts() {
 	loading.value = true
 
 	Api.agents
-		.listAgentArtifacts({ agentId })
+		.listAgentArtifacts({ agent })
 		.then(res => {
 			if (res.data.success) {
 				artifacts.value = res.data.data || []
@@ -147,7 +147,7 @@ watch(
 )
 
 watch(
-	() => agentId,
+	() => [agent.agent_id, agent.customer_code, agent.hostname].join("|"),
 	() => {
 		page.value = 1
 		textFilter.value = null

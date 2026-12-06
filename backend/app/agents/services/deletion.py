@@ -18,10 +18,10 @@ from typing import Union
 from fastapi import HTTPException
 from fastapi import Request
 from loguru import logger
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agents.schema.agents import BulkDeleteAgentResult
+from app.agents.services.agent_lookup import find_agents
 from app.agents.services.agent_rows import delete_agent_rows
 from app.agents.services.agent_rows import has_velociraptor_client
 from app.agents.velociraptor.services.agents import delete_agent_velociraptor
@@ -33,7 +33,6 @@ from app.audit.models.audit import AuditResult
 from app.audit.services.audit import record_audit_event
 from app.auth.models.users import User
 from app.db.universal_models import Agents
-from app.middleware.customer_access import customer_access_handler
 
 WAZUH = "wazuh"
 VELOCIRAPTOR = "velociraptor"
@@ -127,13 +126,7 @@ async def find_agent_to_delete(
     answers, the request is ``AMBIGUOUS`` and nothing is deleted. Another customer's agent is simply
     not found, like one that doesn't exist.
     """
-    query = select(Agents).where(Agents.agent_id == agent_id)
-    if customer_code is not None:
-        query = query.where(Agents.customer_code == customer_code)
-    if hostname is not None:
-        query = query.where(Agents.hostname == hostname)
-    query = await customer_access_handler.filter_query_by_customer_access(user, session, query, Agents.customer_code)
-    rows = (await session.execute(query.order_by(Agents.id).limit(2))).scalars().all()
+    rows = await find_agents(session, user, agent_id, customer_code=customer_code, hostname=hostname)
     if not rows:
         return AgentLookup(problem=NOT_FOUND)
     if len(rows) > 1:

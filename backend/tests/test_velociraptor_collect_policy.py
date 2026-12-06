@@ -175,7 +175,7 @@ def collect(monkeypatch):
         calls["targets"].append((body.velociraptor_id, body.velociraptor_org))
         return "F.COLLECTED"
 
-    async def finish_collection(body, flow_id, session):
+    async def finish_collection(body, flow_id, session, agent=None):
         return CollectArtifactResponse(success=True, message="collected", results=[])
 
     async def start_command(body, literal=False):

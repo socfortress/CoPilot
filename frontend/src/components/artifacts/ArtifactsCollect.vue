@@ -203,7 +203,7 @@
 
 <script setup lang="ts">
 import type { ArtifactsQuery, CollectRequest } from "@/api/endpoints/artifacts"
-import type { Agent } from "@/types/agents"
+import type { Agent, AgentRef } from "@/types/agents"
 import type { Artifact, ArtifactParameter, CollectResult } from "@/types/artifacts"
 import type { ApiError } from "@/types/common"
 import {
@@ -230,6 +230,8 @@ import CollectItem from "./CollectItem.vue"
 
 const props = defineProps<{
 	hostname?: string
+	/** With `hostname`: the host's agent, so another host with the same name is never meant. */
+	agent?: AgentRef
 	velociraptorId?: string
 	agents?: Agent[]
 	artifacts?: Artifact[]
@@ -243,8 +245,16 @@ const emit = defineEmits<{
 	(e: "loaded-artifacts", value: Artifact[]): void
 }>()
 
-const { hostname, velociraptorId, agents, artifacts, artifactsFilter, hideHostnameField, hideVelociraptorIdField } =
-	toRefs(props)
+const {
+	hostname,
+	agent,
+	velociraptorId,
+	agents,
+	artifacts,
+	artifactsFilter,
+	hideHostnameField,
+	hideVelociraptorIdField
+} = toRefs(props)
 
 const message = useMessage()
 const loadingAgents = ref(false)
@@ -358,7 +368,7 @@ function getData() {
 		}
 
 		Api.artifacts
-			.collect(payload)
+			.collect(payload, agent?.value)
 			.then(res => {
 				if (res.data.success) {
 					isDirty.value = true
@@ -416,7 +426,7 @@ function getArtifacts(cb?: (artifacts: Artifact[]) => void) {
 	loadingArtifacts.value = true
 
 	Api.artifacts
-		.getAll(artifactsFilter.value ?? {})
+		.getAll({ ...artifactsFilter.value, agent: agent?.value })
 		.then(res => {
 			if (res.data.success) {
 				artifactsList.value = res.data.artifacts || []

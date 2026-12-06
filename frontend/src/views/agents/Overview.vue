@@ -79,6 +79,7 @@
 					<n-tab-pane name="collect" tab="Collect" display-directive="show:lazy">
 						<ArtifactsCollect
 							v-if="agent"
+							:agent
 							:hostname="agent.hostname"
 							:artifacts
 							hide-hostname-field
@@ -109,12 +110,12 @@
 					</n-tab-pane>
 					<n-tab-pane name="file-collection" tab="File Collection" display-directive="show:lazy">
 						<div class="section">
-							<FileCollectionForm v-if="agent" :agent-id="agent.agent_id" />
+							<FileCollectionForm v-if="agent" :agent />
 						</div>
 					</n-tab-pane>
 					<n-tab-pane name="data-store" tab="Data Store" display-directive="show:lazy">
 						<div class="section">
-							<AgentDataStore v-if="agent" :agent-id="agent.agent_id" />
+							<AgentDataStore v-if="agent" :agent />
 						</div>
 					</n-tab-pane>
 				</n-tabs>

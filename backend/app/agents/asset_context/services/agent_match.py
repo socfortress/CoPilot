@@ -1,14 +1,15 @@
 """Matching an alert's assets to agents (#1410), and storing the match (#1412).
 
-Each asset is matched to an agent **of the alert's customer only**. Ingest found an asset's agent by
-host name across every customer (``incident_alert.retrieve_agent_details_from_db``), so the agent id
-an asset carries can be another customer's agent's, and two customers can each have a ``web-01``. So
-an agent id counts only together with the asset's host name; then the host name alone; then the
-Velociraptor client id; always among the alert's customer's agents. Several matches give no agent
-rather than a guess (``ambiguous``).
+Each asset is matched to an agent **of the alert's customer only**. The agent id an asset carries can
+be another customer's agent's (ingest looked the host name up across every customer until
+``incident_alert.retrieve_agent_details_from_db`` took the alert's customer, and an agent id is unique
+per Wazuh manager only), and two customers can each have a ``web-01``. So an agent id counts only
+together with the asset's host name; then the host name alone; then the Velociraptor client id; always
+among the alert's customer's agents. Several matches give no agent rather than a guess (``ambiguous``).
 
 The match is stored on the asset (``agent_row_id``, ``agent_match``, ``agent_matched_at``) so the
-alert's priority (``app.incidents.services.alert_priority``) can be sorted and filtered in SQL. This
+alert's priority (``app.incidents.services.alert_priority``) can be sorted and filtered in SQL; it is
+also the agent every alert response names for the asset (``alert_priority.attach_priority``). This
 module is the only writer of those columns: ``store_match`` when an asset is created (ingest and the
 create route), ``rematch_assets`` from the ``invoke_alert_asset_matching`` job, which matches the
 assets created before the columns existed and checks the assets of open alerts again (an agent
@@ -76,8 +77,8 @@ def _now() -> datetime:
 
 
 async def _candidates(customer_code: str, assets: Sequence[Any], session: AsyncSession) -> List[Agents]:
-    """The customer's agents any of ``assets`` could be (anything with ``agent_id``, ``asset_name``
-    and ``velociraptor_id``: an ``AssetBase``, an ``Asset`` or a row)."""
+    """The customer's agents any of ``assets`` could be (anything with the stored ``agent_id``,
+    ``asset_name`` and ``velociraptor_id``: an ``AssetBase``, an ``Asset`` or a row)."""
     ids = sorted({asset.agent_id for asset in assets if asset.agent_id})
     names = sorted({asset.asset_name.lower() for asset in assets if asset.asset_name})
     clients = sorted({client for client in (_client_id(asset.velociraptor_id) for asset in assets) if client})
@@ -154,14 +155,23 @@ class StoredMatch(NamedTuple):
 
 async def stored_matches(customer_code: Optional[str], assets: Sequence[Any], session: AsyncSession) -> Dict[int, StoredMatch]:
     """Each asset's stored agent (by asset id), counted only while it is still ``customer_code``'s, as
-    the priority counts it. An asset not matched yet is looked up now and marked ``pending``."""
+    the priority counts it. An asset not matched yet is looked up now, from its stored row (an alert
+    response's asset already names the agent it matched), and marked ``pending``."""
     ids = [asset.id for asset in assets]
     if not ids:
         return {}
-    query = select(Asset.id, Asset.agent_row_id, Asset.agent_match, Asset.agent_matched_at).where(Asset.id.in_(ids))
+    query = select(
+        Asset.id,
+        Asset.asset_name,
+        Asset.agent_id,
+        Asset.velociraptor_id,
+        Asset.agent_row_id,
+        Asset.agent_match,
+        Asset.agent_matched_at,
+    ).where(Asset.id.in_(ids))
     rows = {row.id: row for row in (await session.execute(query)).all()}
-    pending = [asset for asset in assets if asset.id not in rows or rows[asset.id].agent_matched_at is None]
-    live = {asset.id: (agent, how) for asset, agent, how in await resolve_assets(customer_code, pending, session)}
+    pending = [row for row in rows.values() if row.agent_matched_at is None]
+    live = {row.id: (agent, how) for row, agent, how in await resolve_assets(customer_code, pending, session)}
     agent_ids = sorted({row.agent_row_id for row in rows.values() if row.agent_matched_at is not None and row.agent_row_id is not None})
     agents = {}
     if agent_ids:
@@ -173,7 +183,10 @@ async def stored_matches(customer_code: Optional[str], assets: Sequence[Any], se
             agent, how = live[asset.id]
             matches[asset.id] = StoredMatch(agent, how, True)
             continue
-        row = rows[asset.id]
+        row = rows.get(asset.id)
+        if row is None:  # deleted since it was read
+            matches[asset.id] = StoredMatch(None, MATCH_NONE, False)
+            continue
         agent = agents.get(row.agent_row_id) if row.agent_row_id is not None else None
         if agent is not None and not same_customer(agent.customer_code, customer_code):
             agent = None
@@ -183,6 +196,14 @@ async def stored_matches(customer_code: Optional[str], assets: Sequence[Any], se
             # Moved to another customer, or deleted since (the foreign key set the row id to NULL).
             matches[asset.id] = StoredMatch(None, MATCH_AMBIGUOUS if row.agent_match == MATCH_AMBIGUOUS else MATCH_NONE, False)
     return matches
+
+
+async def alert_agents(alert_id: int, session: AsyncSession) -> List[Agents]:
+    """The agents an alert's assets are matched to (``stored_matches``): its own customer's only."""
+    customer_code = (await session.execute(select(Alert.customer_code).where(Alert.id == alert_id))).scalars().first()
+    assets = (await session.execute(select(Asset.id).where(Asset.alert_linked == alert_id).order_by(Asset.id))).all()
+    matches = await stored_matches(customer_code, assets, session)
+    return [match.agent for match in matches.values() if match.agent is not None]
 
 
 class RematchResult(NamedTuple):
