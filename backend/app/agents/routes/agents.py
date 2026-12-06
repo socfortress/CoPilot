@@ -34,6 +34,7 @@ from app.agents.asset_context.services.criticality import set_criticality
 from app.agents.asset_context.utils.criticality import CRITICAL
 from app.agents.schema.agents import AgentModifyResponse
 from app.agents.schema.agents import AgentsResponse
+from app.agents.schema.agents import AgentVelociraptorIdResponse
 from app.agents.schema.agents import AgentWazuhUpgradeResponse
 from app.agents.schema.agents import BulkDeleteAgentRequest
 from app.agents.schema.agents import BulkDeleteAgentResult
@@ -42,6 +43,7 @@ from app.agents.schema.agents import BulkDeleteFilterRequest
 from app.agents.schema.agents import OutdatedVelociraptorAgentsResponse
 from app.agents.schema.agents import OutdatedWazuhAgentsResponse
 from app.agents.schema.agents import SyncedAgentsResponse
+from app.agents.services.agent_lookup import require_agent
 from app.agents.services.deletion import AMBIGUOUS
 from app.agents.services.deletion import DATABASE_FAILED
 from app.agents.services.deletion import LOOKUP_MESSAGES
@@ -54,6 +56,8 @@ from app.agents.services.status import get_outdated_agents_velociraptor
 from app.agents.services.status import get_outdated_agents_wazuh
 from app.agents.services.sync import sync_agents_velociraptor
 from app.agents.services.sync import sync_agents_wazuh
+from app.agents.services.velociraptor_client import set_velociraptor_client
+from app.agents.services.velociraptor_client import unpin_velociraptor_client
 from app.agents.wazuh.schema.agents import VulnSeverity
 from app.agents.wazuh.schema.agents import WazuhAgentScaPolicyResultsResponse
 from app.agents.wazuh.schema.agents import WazuhAgentScaResponse
@@ -1200,99 +1204,71 @@ async def get_outdated_velociraptor_agents(
 
 @agents_router.put(
     "/{agent_id}/update",
-    response_model=AgentModifyResponse,
+    response_model=AgentVelociraptorIdResponse,
     description="Update agent",
-    dependencies=[Security(AuthHandler().require_any_scope("admin", "analyst"))],
+    dependencies=[Security(AuthHandler().require_any_scope("admin", "analyst")), Depends(refuse_talon_service_account_dependency)],
 )
 async def update_agent(
     agent_id: str,
     velociraptor_id: str,
+    request: Request,
+    customer_code: Optional[str] = Query(None, description="The agent's customer: an agent id is unique per Wazuh manager only"),
+    hostname: Optional[str] = Query(None, description="The agent's host name, when one customer has more than one agent with this id"),
     current_user: User = Depends(AuthHandler().get_current_user),
     session: AsyncSession = Depends(get_db),
-) -> AgentModifyResponse:
+) -> AgentVelociraptorIdResponse:
     """
-    Updates an agent's velociraptor_id
-    User must have access to the agent's customer.
+    Sets an agent's velociraptor_id by hand, and pins it: the sync then resolves the agent by this client
+    id only, so a hostname shared with another tenant's client can no longer overwrite it (#1195).
+    User must have access to the agent's customer, and unless they are an admin CoPilot must be able to
+    tell that the client is that customer's (``app.agents.services.velociraptor_client``).
 
     Args:
         agent_id (str): The ID of the agent to be updated.
         velociraptor_id (str): The new velociraptor_id of the agent.
+        request (Request): The request, for the audit log's source IP.
+        customer_code (str): The agent's customer.
+        hostname (str): The agent's host name.
         current_user (User): The authenticated user.
         session (AsyncSession, optional): The database session. Defaults to Depends(get_db).
 
     Returns:
-        AgentModifyResponse: The response indicating the success or failure of the update.
+        AgentVelociraptorIdResponse: The outcome, with a warning when another agent has the client too.
     """
-    logger.info(f"Updating agent {agent_id} with Velociraptor ID: {velociraptor_id}")
     # Validate the velociraptor_id format BEFORE persisting. This value is later read back
     # into VQL client_id positions and executed on the Velociraptor server, so a crafted
     # value (containing a quote) was a stored VQL-injection -> RCE sink (GHSA-5542-j2fc-gqjm).
     validate_client_id(velociraptor_id)
-    try:
-        # Check customer access - first find the agent
-        base_query = select(Agents).filter(Agents.agent_id == agent_id)
-        filtered_query = await customer_access_handler.filter_query_by_customer_access(
-            current_user,
-            session,
-            base_query,
-            Agents.customer_code,
-        )
-
-        result = await session.execute(filtered_query)
-        agent = result.scalars().first()
-
-        if not agent:
-            raise HTTPException(status_code=404, detail=f"Agent with agent_id {agent_id} not found or access denied")
-
-        agent.velociraptor_id = velociraptor_id
-        # An id entered by hand is authoritative: the sync resolves a pinned agent by this
-        # client id only, so a hostname shared with another tenant's client can no longer
-        # overwrite it (#1195). Unpin through /{agent_id}/velociraptor/unpin.
-        agent.velociraptor_id_pinned = True
-        await session.commit()
-        logger.info(f"Agent {agent_id} updated with Velociraptor ID: {velociraptor_id}")
-        return AgentModifyResponse(
-            success=True,
-            message=f"Agent {agent_id} updated with Velociraptor ID: {velociraptor_id}",
-        )
-    except Exception as e:
-        logger.error(f"Failed to update agent {agent_id} with Velociraptor ID: {velociraptor_id}: {e}")
-        raise HTTPException(
-            status_code=500,
-            detail=f"Failed to update agent {agent_id} with Velociraptor ID: {velociraptor_id}: {e}",
-        )
+    agent = await require_agent(session, current_user, agent_id, customer_code=customer_code, hostname=hostname)
+    warning = await set_velociraptor_client(agent, velociraptor_id, current_user, session, request)
+    return AgentVelociraptorIdResponse(
+        success=True,
+        message=f"Agent {agent_id} updated with Velociraptor ID: {velociraptor_id}",
+        warning=warning,
+    )
 
 
 @agents_router.put(
     "/{agent_id}/velociraptor/unpin",
     response_model=AgentModifyResponse,
     description="Let the agent sync match the agent's Velociraptor client automatically again",
-    dependencies=[Security(AuthHandler().require_any_scope("admin", "analyst"))],
+    dependencies=[Security(AuthHandler().require_any_scope("admin", "analyst")), Depends(refuse_talon_service_account_dependency)],
 )
 async def unpin_agent_velociraptor_id(
     agent_id: str,
+    request: Request,
+    customer_code: Optional[str] = Query(None, description="The agent's customer: an agent id is unique per Wazuh manager only"),
+    hostname: Optional[str] = Query(None, description="The agent's host name, when one customer has more than one agent with this id"),
     current_user: User = Depends(AuthHandler().get_current_user),
     session: AsyncSession = Depends(get_db),
 ) -> AgentModifyResponse:
     """
-    Clears the pin set when an analyst entered the agent's velociraptor_id by hand.
-    The stored id is kept; the next sync may replace it by hostname matching.
-    User must have access to the agent's customer.
+    Clears the pin set when the agent's velociraptor_id was entered by hand.
+    The stored id is kept; the next sync may replace it by hostname matching, so while CoPilot has
+    other customers only an admin may. User must have access to the agent's customer.
     """
-    base_query = select(Agents).filter(Agents.agent_id == agent_id)
-    filtered_query = await customer_access_handler.filter_query_by_customer_access(
-        current_user,
-        session,
-        base_query,
-        Agents.customer_code,
-    )
-    agent = (await session.execute(filtered_query)).scalars().first()
-    if not agent:
-        raise HTTPException(status_code=404, detail=f"Agent with agent_id {agent_id} not found or access denied")
-
-    agent.velociraptor_id_pinned = False
-    await session.commit()
-    logger.info(f"Agent {agent_id} Velociraptor ID unpinned")
+    agent = await require_agent(session, current_user, agent_id, customer_code=customer_code, hostname=hostname)
+    await unpin_velociraptor_client(agent, current_user, session, request)
     return AgentModifyResponse(success=True, message=f"Agent {agent_id} Velociraptor ID unpinned")
 
 

@@ -73,6 +73,9 @@ class AuditAction(str, Enum):
     # Agents / assets
     AGENT_DELETE = "agent.delete"
     AGENT_CRITICALITY_CHANGE = "agent.criticality_change"
+    # The Velociraptor client set by hand on an agent, or unpinned: everything CoPilot does on the
+    # agent's machine goes to that client. Refusals too, with the agents that have the client.
+    AGENT_VELOCIRAPTOR_ID_CHANGE = "agent.velociraptor_id_change"
     # What the SOC records about an agent (#1410): role, services, owner, business unit and notes
     # (old and new values), and its tags one at a time.
     AGENT_ASSET_CONTEXT_UPDATE = "agent.asset_context_update"

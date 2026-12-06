@@ -104,6 +104,7 @@ one instrumentation point.
 | `connector.create/update/delete` | `app/connectors` services | `connector` / name | new/old = sanitized config (no secrets) |
 | `agent.delete` | `app/agents/routes/agents.py` delete | `agent` / agent_id | + customer_code |
 | `agent.criticality_change` | asset critical/non-critical toggle | `agent`/`asset` / id | old/new = {critical: bool} |
+| `agent.velociraptor_id_change` | `app/agents/services/velociraptor_client.py`: the Velociraptor ID set by hand, or unpinned, when it changes | `agent` / agent_id | old/new = {velociraptor_id, velociraptor_id_pinned}; + customer_code; a refusal is a failure, its details naming the agents that have the client |
 | `response.quarantine` | `velociraptor/services/artifacts.py:quarantine_host` | `agent` / client_id | details = action (quarantine/remove) |
 | `response.command_execute` | `velociraptor/routes/artifacts.py:start_command_as` (`/command`, an approved Talon `endpoint_command`) | `agent` / client_id | details = artifact (NOT raw command) |
 | `artifact.collect` | `velociraptor/routes/artifacts.py:start_collection_as` (`/collect`, an approved Talon `collect_artifact`) | `agent` / client_id | new = {artifact_name} |
