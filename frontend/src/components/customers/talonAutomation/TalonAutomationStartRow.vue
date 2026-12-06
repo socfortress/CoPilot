@@ -39,6 +39,21 @@
 			</template>
 		</div>
 
+		<div v-if="start.file_path" class="flex flex-col gap-1" :data-testid="`automation-start-${start.id}-file`">
+			<TalonCommandText :text="start.file_path" :test-id="`automation-start-${start.id}-file-path`" />
+			<div
+				v-if="fileState"
+				class="text-secondary flex flex-wrap gap-x-3 text-xs"
+				:data-testid="`automation-start-${start.id}-file-state`"
+			>
+				<span>{{ fileState }}</span>
+				<span v-if="fileSize">{{ fileSize }}</span>
+				<span v-if="start.file_sha256">
+					SHA-256
+					<span class="font-mono break-all">{{ start.file_sha256 }}</span>
+				</span>
+			</div>
+		</div>
 		<div
 			v-if="start.parameters?.length"
 			class="text-secondary flex flex-wrap gap-x-3 text-xs"
@@ -162,7 +177,10 @@
 // One automated start or dry run, and people's decision on it (talon-analyst plan AP-2b, SPEC D104):
 // "Would run" / "Would not run" on a dry run, "Appropriate" / "Should not have run" on an automated
 // start, a disagree with a reason from CoPilot's closed list. Everything talon-analyst's request
-// named (host, artifact, parameters, model, job) is untrusted text (`TalonUntrusted`).
+// named (host, artifact, parameters, model, job) is untrusted text (`TalonUntrusted`). A single file's
+// path (plan AP-6f, SPEC D107) goes through the command renderer, since a valid path can also hold long
+// runs of spaces, other space characters and letters of another script: every one of them shows, and
+// the rows are cut to fit the box, so the end of a long path is never out of sight to the right.
 import type {
 	TalonAutomationJudgment,
 	TalonAutomationJudgmentReason,
@@ -175,9 +193,11 @@ import { RouterLink } from "vue-router"
 import Api from "@/api"
 import { talonFailure } from "@/api/endpoints/talonUsage"
 import { parseUtc } from "@/components/talonChat/v2/approvals"
+import TalonCommandText from "@/components/talonChat/v2/TalonCommandText"
 import TalonUntrusted from "@/components/talonChat/v2/TalonUntrusted"
 import { useSettingsStore } from "@/stores/settings"
-import { formatDate } from "@/utils/format"
+import { formatBytes, formatDate } from "@/utils/format"
+import { fileStateText } from "./files"
 import {
 	isDryRun,
 	isNeutralReason,
@@ -212,6 +232,11 @@ const reason = ref<TalonAutomationJudgmentReason | null>(null)
 
 const dryRun = computed(() => isDryRun(props.start))
 const canDecide = computed(() => props.canJudge && props.start.judgeable)
+const fileState = computed(() => fileStateText(props.start))
+const fileSize = computed(() => {
+	const size = props.start.file_bytes
+	return typeof size === "number" ? formatBytes(size) : null
+})
 
 function when(value: string | null): string | null {
 	const date = parseUtc(value)

@@ -15,6 +15,8 @@ const getPolicy = vi.fn()
 const putPolicy = vi.fn()
 // The Decisions card's list (AP-2b): empty here; `CustomerTalonAutomation-gate.spec.ts` covers it.
 const listStarts = vi.fn()
+// Level 2's approvals and their pin state (AP-6a, AP-6f): never answered, except where a test is about them.
+const getCollectionSettings = vi.fn()
 
 vi.mock("@/api", () => ({
 	default: {
@@ -24,8 +26,7 @@ vi.mock("@/api", () => ({
 			listStarts: (...a: unknown[]) => listStarts(...a),
 			// The verdict context card (D104 b): `TalonAutomationVerdicts.spec.ts` covers it.
 			getVerdicts: () => new Promise(() => {}),
-			// Level 2's approval and pin state (AP-6a): `TalonAutomationLevel2Artifacts.spec.ts` covers it.
-			getCollectionSettings: () => new Promise(() => {})
+			getCollectionSettings: (...a: unknown[]) => getCollectionSettings(...a)
 		}
 	}
 }))
@@ -107,6 +108,7 @@ enableAutoUnmount(afterEach)
 describe("customer AI Automation tab", () => {
 	beforeEach(() => {
 		setActivePinia(createPinia())
+		getCollectionSettings.mockReset().mockReturnValue(new Promise(() => {}))
 		getPolicy.mockReset().mockResolvedValue({ data: policy() })
 		listStarts.mockReset().mockResolvedValue({
 			data: {
@@ -185,6 +187,8 @@ describe("customer AI Automation tab", () => {
 			expected_version: 3
 		})
 		expect(checked(wrapper, 2)).toEqual(["auto"])
+		// A CoPilot before AP-6f answers no file mode: no files section, and no `file_mode` it would refuse.
+		expect(wrapper.find('[data-testid="automation-files"]').exists()).toBe(false)
 	})
 
 	it("sends a lowered cap override, and null caps for a customer with none", async () => {
@@ -243,6 +247,170 @@ describe("customer AI Automation tab", () => {
 		// Saved: the list is CoPilot's answer, and there is nothing left to save.
 		expect(prefetch().classes()).toContain("n-checkbox--checked")
 		expect(save().attributes("disabled")).toBeDefined()
+	})
+
+	describe("level 2's single files (AP-6f)", () => {
+		const DOWNLOADS = "C:\\Users\\*\\Downloads\\**"
+		const TEMP = "C:\\Windows\\Temp\\*"
+		/** Not in the order CoPilot sorts them in: an unchanged list goes back as read. */
+		const STORED = { windows: [TEMP, DOWNLOADS] }
+		const read = (over: Partial<TalonAutomationPolicy> = {}) =>
+			policy({
+				level_2_mode: "shadow",
+				file_mode: "off",
+				file_effective_mode: "off",
+				file_allow_globs: STORED,
+				file_invalid_globs: {},
+				file_collection_approved: true,
+				...over
+			})
+
+		const save = (wrapper: Wrapper) => wrapper.get('[data-testid="automation-save"]')
+		const globs = (wrapper: Wrapper, os: string) =>
+			wrapper.get<HTMLTextAreaElement>(`[data-testid="automation-files-${os}-globs"] textarea`)
+		const fileMode = (wrapper: Wrapper, mode: string) =>
+			wrapper.get<HTMLInputElement>(`[data-testid="automation-files-${mode}"] input`)
+
+		beforeEach(() => {
+			getPolicy.mockResolvedValue({ data: read() })
+			putPolicy.mockImplementation((_code: string, body: Partial<TalonAutomationPolicy>) =>
+				Promise.resolve({ data: read({ ...body, version: 4 }) })
+			)
+		})
+
+		it("saves the file mode and the globs with the rest of the policy", async () => {
+			const wrapper = render()
+			await flushPromises()
+			expect(save(wrapper).attributes("disabled")).toBeDefined()
+			await fileMode(wrapper, "shadow").setValue(true)
+			await globs(wrapper, "windows").setValue(`${TEMP}\nC:\\ProgramData\\*.exe\n`)
+			await save(wrapper).trigger("click")
+			await flushPromises()
+			expect(lastBody()).toMatchObject({
+				level_2_mode: "shadow",
+				file_mode: "shadow",
+				file_allow_globs: { windows: ["C:\\ProgramData\\*.exe", TEMP] },
+				acknowledge_risk: false,
+				expected_version: 3
+			})
+			// Saved: the boxes are CoPilot's answer, and there is nothing left to save.
+			expect(globs(wrapper, "windows").element.value).toBe(`C:\\ProgramData\\*.exe\n${TEMP}`)
+			expect(save(wrapper).attributes("disabled")).toBeDefined()
+
+			await globs(wrapper, "windows").setValue("")
+			await save(wrapper).trigger("click")
+			await flushPromises()
+			expect(lastBody()).toMatchObject({ file_mode: "shadow", file_allow_globs: null, expected_version: 4 })
+		})
+
+		it("sends files back as read when another setting changes", async () => {
+			const wrapper = render()
+			await flushPromises()
+			await choose(wrapper, 1, "shadow")
+			await save(wrapper).trigger("click")
+			await flushPromises()
+			expect(lastBody()).toMatchObject({ level_1_mode: "shadow", file_mode: "off", file_allow_globs: STORED })
+		})
+
+		it("can't save a glob CoPilot would refuse, and says where to look", async () => {
+			const wrapper = render()
+			await flushPromises()
+			await choose(wrapper, 1, "shadow")
+			expect(wrapper.find('[data-testid="automation-globs-invalid"]').exists()).toBe(false)
+			await globs(wrapper, "windows").setValue("Downloads\\*")
+			expect(save(wrapper).attributes("disabled")).toBeDefined()
+			expect(wrapper.get('[data-testid="automation-globs-invalid"]').text()).toBe(
+				"Fix level 2's file globs to save."
+			)
+			await wrapper.get('[data-testid="automation-reset"]').trigger("click")
+			expect(globs(wrapper, "windows").element.value).toBe(`${TEMP}\n${DOWNLOADS}`)
+			expect(wrapper.find('[data-testid="automation-globs-invalid"]').exists()).toBe(false)
+		})
+
+		it("keeps the files as edited when another admin changed the policy first", async () => {
+			putPolicy.mockRejectedValueOnce(
+				Object.assign(new Error("refused"), {
+					isAxiosError: true,
+					response: {
+						status: 409,
+						data: {
+							success: false,
+							message:
+								"The automation policy changed since it was read; read it again and review the change"
+						}
+					}
+				})
+			)
+			const wrapper = render()
+			await flushPromises()
+			await fileMode(wrapper, "propose").setValue(true)
+			await globs(wrapper, "windows").setValue(TEMP)
+			getPolicy.mockResolvedValue({
+				data: read({ file_mode: "shadow", file_allow_globs: { windows: ["D:\\*"] }, version: 5 })
+			})
+			await save(wrapper).trigger("click")
+			await flushPromises()
+			expect(wrapper.get('[data-testid="automation-reread"]').text()).toContain("version 5")
+			expect(fileMode(wrapper, "propose").element.checked).toBe(true)
+			expect(globs(wrapper, "windows").element.value).toBe(TEMP)
+			await save(wrapper).trigger("click")
+			await flushPromises()
+			expect(lastBody()).toMatchObject({
+				file_mode: "propose",
+				file_allow_globs: { windows: [TEMP] },
+				expected_version: 5
+			})
+		})
+
+		it("reads the collection setting once for the artifacts and the files, and again on Reload", async () => {
+			const DNS = "Windows.System.DNSCache"
+			const setting = (matches: boolean) => ({
+				data: {
+					level_2_artifacts: [DNS],
+					level_2_catalogue: { [DNS]: {} },
+					level_2_definitions_match: { [DNS]: matches },
+					file_collection_approved: true,
+					file_definition_matches: matches
+				}
+			})
+			getPolicy.mockResolvedValue({ data: read({ level_2_approved_artifacts: [DNS] }) })
+			getCollectionSettings.mockResolvedValue(setting(false))
+			const wrapper = render()
+			await flushPromises()
+			const changed = "Definition changed: won't run until approved again"
+			const artifact = `[data-testid="automation-level-2-artifact-${DNS}-tag"]`
+			expect(getCollectionSettings).toHaveBeenCalledTimes(1)
+			expect(getCollectionSettings).toHaveBeenCalledWith(expect.any(AbortSignal))
+			expect(wrapper.get(artifact).text()).toBe(changed)
+			expect(wrapper.get('[data-testid="automation-files-approval"]').text()).toBe(changed)
+
+			// Approved again through the API since.
+			getCollectionSettings.mockResolvedValue(setting(true))
+			await wrapper.get('[data-testid="automation-reload"]').trigger("click")
+			await flushPromises()
+			expect(getCollectionSettings).toHaveBeenCalledTimes(2)
+			expect(wrapper.find(artifact).exists()).toBe(false)
+			expect(wrapper.get('[data-testid="automation-files-approval"]').text()).toBe("Approved for this CoPilot")
+		})
+
+		it("marks the file caps as enforced, the bytes also as a size", async () => {
+			const caps = { files_per_alert: 1, files_per_customer_day: 10, file_bytes_per_customer_day: 524288000 }
+			getPolicy.mockResolvedValue({
+				data: read({
+					caps: { file_bytes_per_customer_day: 104857600 },
+					cap_defaults: caps,
+					effective_caps: { ...caps, file_bytes_per_customer_day: 104857600 },
+					enforced_caps: Object.keys(caps)
+				})
+			})
+			const wrapper = render()
+			await flushPromises()
+			const cap = (name: string) => wrapper.get(`[data-testid="automation-cap-${name}"]`).text()
+			expect(cap("files_per_alert")).toMatch(/^Files per alert \(per 2 hours\).*Enforced$/s)
+			expect(cap("files_per_customer_day")).toMatch(/^Files per customer \(any 24 hours\).*Enforced$/s)
+			expect(cap("file_bytes_per_customer_day")).toMatch(/524288000\s*500MB.*104857600\s*100MB.*Enforced$/s)
+			expect(cap("files_per_alert")).not.toMatch(/\dB/)
+		})
 	})
 
 	for (const level of [3, 4]) {

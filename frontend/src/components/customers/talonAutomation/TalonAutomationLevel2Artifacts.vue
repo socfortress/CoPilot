@@ -65,13 +65,12 @@
 // AI Automation section. Ticks edit the list the policy PUT sends (`v-model`); CoPilot adds a name
 // only once it is approved for the deployment, so only approved artifacts can be ticked, and a name
 // already on the list that isn't approved (any more) can only be unticked. The approval's pin state
-// comes from `GET /talon/v2/settings/collections` (admin only, whatever "Talon v2" says): a failed read
-// shows no state, never a wrong one. Names and values are CoPilot's catalogue's; the words are ours.
+// comes from the collection setting (`useCollectionSettings`): a failed read shows no state, never a
+// wrong one. Names and values are CoPilot's catalogue's; the words are ours.
 import type { TalonCollectionSettings } from "@/api/endpoints/talonAutomation"
 import { NAlert, NCheckbox, NTag } from "naive-ui"
-import { computed, onBeforeUnmount, onMounted, ref } from "vue"
-import Api from "@/api"
-import { artifactList } from "@/api/endpoints/talonAutomation"
+import { computed } from "vue"
+import { uniqueSorted } from "@/api/endpoints/talonAutomation"
 import { level2Label, LEVEL_2_ARTIFACT_TEXT, NONE_APPROVED_TEXT } from "./automation"
 
 type TagType = "default" | "warning" | "error"
@@ -81,36 +80,18 @@ const props = defineProps<{
 	approved: string[] | null | undefined
 	/** The list as saved (`level_2_artifacts`). */
 	stored: string[] | null
+	/** The Talon collection setting; null until read, or after a failed read. */
+	settings: TalonCollectionSettings | null
+	settingsFailed: boolean
 	disabled?: boolean
 }>()
 
 const model = defineModel<string[]>({ required: true })
 
-const settings = ref<TalonCollectionSettings | null>(null)
-const settingsFailed = ref(false)
-let controller: AbortController | null = null
-
-async function load() {
-	controller?.abort()
-	controller = new AbortController()
-	const signal = controller.signal
-	try {
-		settings.value = (await Api.talonAutomation.getCollectionSettings(signal)).data
-		settingsFailed.value = false
-	} catch {
-		if (signal.aborted) return
-		settings.value = null
-		settingsFailed.value = true
-	}
-}
-
-onMounted(load)
-onBeforeUnmount(() => controller?.abort())
-
-const approvedNames = computed(() => artifactList(props.approved ?? []))
-const catalogue = computed(() => settings.value?.level_2_catalogue ?? {})
-const matches = computed(() => settings.value?.level_2_definitions_match ?? {})
-const pinStateUnknown = computed(() => settingsFailed.value && approvedNames.value.length > 0)
+const approvedNames = computed(() => uniqueSorted(props.approved ?? []))
+const catalogue = computed(() => props.settings?.level_2_catalogue ?? {})
+const matches = computed(() => props.settings?.level_2_definitions_match ?? {})
+const pinStateUnknown = computed(() => props.settingsFailed && approvedNames.value.length > 0)
 
 function tagFor(name: string, approved: boolean, listed: boolean): { type: TagType; text: string } | null {
 	if (!approved) {
@@ -126,7 +107,7 @@ function tagFor(name: string, approved: boolean, listed: boolean): { type: TagTy
 
 const rows = computed(() => {
 	const stored = props.stored ?? []
-	const names = artifactList([...Object.keys(catalogue.value), ...approvedNames.value, ...stored, ...model.value])
+	const names = uniqueSorted([...Object.keys(catalogue.value), ...approvedNames.value, ...stored, ...model.value])
 	return names.map(name => {
 		const approved = approvedNames.value.includes(name)
 		const checked = model.value.includes(name)
@@ -147,6 +128,6 @@ const rows = computed(() => {
 })
 
 function toggle(name: string, checked: boolean) {
-	model.value = checked ? artifactList([...model.value, name]) : model.value.filter(item => item !== name)
+	model.value = checked ? uniqueSorted([...model.value, name]) : model.value.filter(item => item !== name)
 }
 </script>

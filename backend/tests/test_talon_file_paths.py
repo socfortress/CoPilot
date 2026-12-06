@@ -5,7 +5,8 @@ investigation may collect through Velociraptor's ``Generic.Collectors.File``
 Pinned here:
 - every shared vector (``fixtures/talon_file_path_vectors.json``): ``check``'s code and canonical path,
   ``valid_glob`` and ``source_matches``; talon-analyst runs the same file, pinned by the same SHA-256;
-- every deny-list entry is the one entry that denies some vector;
+- every deny-list entry is the one entry that denies some vector, and the list the UI shows
+  (``files.ts``' ``NEVER_COLLECTED``) is the deny list;
 - the collection spec is literal (single backslashes), and reads back as the path the way Velociraptor's
   ``parse_csv`` reads it (white space at the start of a field dropped); only a canonical path gets one;
 - why: the manual route's VQL unescaping turned ``\\x0a`` in a Linux path into a second glob row;
@@ -53,6 +54,8 @@ MODULE_PATH = BACKEND / "app" / "connectors" / "talon" / "services" / "talon_fil
 #: talon-analyst keeps a byte-for-byte copy of the vectors file and pins this same SHA-256: change both
 #: copies, and both pins, together.
 VECTORS_SHA256 = "70b3f7cee5383cca82905b9e29a48cf033b5928d3f9d09c3fdc2ddf5e79f4e43"
+#: The customer's AI Automation section: its words for single files, the deny list among them.
+FILES_TS = BACKEND.parent / "frontend" / "src" / "components" / "customers" / "talonAutomation" / "files.ts"
 
 RAW = VECTORS_PATH.read_bytes()
 VECTORS = json.loads(RAW)
@@ -138,6 +141,24 @@ def test_every_deny_entry_is_the_only_one_denying_some_vector(os_name):
             if len(matched) == 1:
                 alone.update(matched)
     assert set(labels) - alone == set()
+
+
+def test_the_ui_lists_the_deny_list():
+    literal = r'"(?:[^"\\]|\\.)*"'
+    source = FILES_TS.read_text(encoding="utf-8")
+    block = source[source.index("export const NEVER_COLLECTED:") :]
+    block = block[block.index("> = {\n") : block.index("\n}\n")]
+    shown = {
+        key: [
+            json.loads(text) for patterns in re.findall(r"patterns: \[(.*?)\]", body, re.DOTALL) for text in re.findall(literal, patterns)
+        ]
+        for key, body in re.findall(r"^\t(\w+): \[\n(.*?)\n\t\]", block, re.DOTALL | re.MULTILINE)
+    }
+    # Read whole: every string in the block is a pattern or a group's name.
+    assert len(re.findall(literal, block)) == sum(map(len, shown.values())) + block.count("what: ")
+    assert set(shown) == {"both", *OS_NAMES}
+    for os_name in OS_NAMES:
+        assert sorted(shown["both"] + shown[os_name]) == sorted(entry.label for entry in rules._DENY[os_name])
 
 
 # ── the collection spec ───────────────────────────────────────────────────────

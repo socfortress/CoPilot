@@ -6,15 +6,9 @@
  * the collection setting shows no pin state, never a wrong one.
  */
 import type { TalonCollectionSettings } from "@/api/endpoints/talonAutomation"
-import { enableAutoUnmount, flushPromises, mount } from "@vue/test-utils"
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { enableAutoUnmount, mount } from "@vue/test-utils"
+import { afterEach, describe, expect, it } from "vitest"
 import TalonAutomationLevel2Artifacts from "../TalonAutomationLevel2Artifacts.vue"
-
-const getCollectionSettings = vi.fn()
-
-vi.mock("@/api", () => ({
-	default: { talonAutomation: { getCollectionSettings: (...a: unknown[]) => getCollectionSettings(...a) } }
-}))
 
 const DNS = "Windows.System.DNSCache"
 const PREFETCH = "Windows.Forensics.Prefetch"
@@ -48,13 +42,22 @@ function settings(over: Partial<TalonCollectionSettings> = {}): TalonCollectionS
 }
 
 function render(
-	props: { approved?: string[] | null; stored?: string[] | null; modelValue?: string[]; disabled?: boolean } = {}
+	props: {
+		approved?: string[] | null
+		stored?: string[] | null
+		modelValue?: string[]
+		settings?: TalonCollectionSettings | null
+		settingsFailed?: boolean
+		disabled?: boolean
+	} = {}
 ) {
 	const wrapper = mount(TalonAutomationLevel2Artifacts, {
 		props: {
 			approved: props.approved === undefined ? [DNS, NETSTAT, PREFETCH] : props.approved,
 			stored: props.stored === undefined ? [DNS, USERS] : props.stored,
 			modelValue: props.modelValue ?? [DNS, USERS],
+			settings: props.settings === undefined ? settings() : props.settings,
+			settingsFailed: props.settingsFailed ?? false,
 			disabled: props.disabled ?? false,
 			"onUpdate:modelValue": (value: string[]) => wrapper.setProps({ modelValue: value })
 		}
@@ -92,14 +95,8 @@ function emitted(wrapper: Wrapper) {
 enableAutoUnmount(afterEach)
 
 describe("the level-2 artifacts list", () => {
-	beforeEach(() => {
-		getCollectionSettings.mockReset().mockResolvedValue({ data: settings() })
-	})
-
-	it("lists every level-2 artifact in words, with what it is always sent with", async () => {
+	it("lists every level-2 artifact in words, with what it is always sent with", () => {
 		const wrapper = render()
-		await flushPromises()
-		expect(getCollectionSettings).toHaveBeenCalledWith(expect.any(AbortSignal))
 		expect(wrapper.findAll('[data-testid^="automation-level-2-artifact-"][data-testid$="-check"]')).toHaveLength(10)
 		expect(row(wrapper, DNS).text()).toContain("DNS cache")
 		expect(row(wrapper, DNS).text()).toContain(DNS)
@@ -113,7 +110,6 @@ describe("the level-2 artifacts list", () => {
 
 	it("ticks only approved artifacts, and a listed one that isn't approved can only be unticked", async () => {
 		const wrapper = render()
-		await flushPromises()
 		// Approved: tickable. Listed but not approved: ticked, tagged, and can be taken off.
 		expect(isChecked(wrapper, DNS) && !isDisabled(wrapper, DNS)).toBe(true)
 		expect(isChecked(wrapper, USERS) && !isDisabled(wrapper, USERS)).toBe(true)
@@ -132,23 +128,22 @@ describe("the level-2 artifacts list", () => {
 		expect(isDisabled(wrapper, USERS)).toBe(true)
 	})
 
-	it("says when an approved artifact's definition changed, or couldn't be checked", async () => {
-		getCollectionSettings.mockResolvedValue({
-			data: settings({ level_2_definitions_match: { [DNS]: true, [NETSTAT]: null, [PREFETCH]: false } })
+	it("says when an approved artifact's definition changed, or couldn't be checked", () => {
+		const wrapper = render({
+			settings: settings({ level_2_definitions_match: { [DNS]: true, [NETSTAT]: null, [PREFETCH]: false } })
 		})
-		const wrapper = render()
-		await flushPromises()
 		expect(tag(wrapper, DNS)).toBeNull()
 		expect(tag(wrapper, PREFETCH)).toBe("Definition changed: won't run until approved again")
 		expect(tag(wrapper, NETSTAT)).toBe("Definition not checked")
 	})
 
-	it("says once when nothing is approved for this CoPilot yet, and still flags a listed name", async () => {
-		getCollectionSettings.mockResolvedValue({
-			data: settings({ level_2_artifacts: null, level_2_definitions_match: {} })
+	it("says once when nothing is approved for this CoPilot yet, and still flags a listed name", () => {
+		const wrapper = render({
+			approved: null,
+			stored: [USERS],
+			modelValue: [USERS],
+			settings: settings({ level_2_artifacts: null, level_2_definitions_match: {} })
 		})
-		const wrapper = render({ approved: null, stored: [USERS], modelValue: [USERS] })
-		await flushPromises()
 		expect(wrapper.get('[data-testid="automation-level-2-none-approved"]').text()).toContain(
 			"No level-2 artifacts are approved for this CoPilot yet"
 		)
@@ -158,10 +153,8 @@ describe("the level-2 artifacts list", () => {
 		expect(isDisabled(wrapper, USERS)).toBe(false) // a listed name can still be taken off
 	})
 
-	it("shows no pin state when the collection setting can't be read, and still lists what it knows", async () => {
-		getCollectionSettings.mockRejectedValue(Object.assign(new Error("404"), { response: { status: 404 } }))
-		const wrapper = render()
-		await flushPromises()
+	it("shows no pin state when the collection setting can't be read, and still lists what it knows", () => {
+		const wrapper = render({ settings: null, settingsFailed: true })
 		const names = wrapper
 			.findAll('[data-testid^="automation-level-2-artifact-"][data-testid$="-check"]')
 			.map(found => found.attributes("data-testid"))
@@ -172,7 +165,6 @@ describe("the level-2 artifacts list", () => {
 
 	it("can't be changed while the policy saves", async () => {
 		const wrapper = render({ disabled: true })
-		await flushPromises()
 		expect(isDisabled(wrapper, DNS) && isDisabled(wrapper, NETSTAT)).toBe(true)
 		await check(wrapper, NETSTAT).trigger("click")
 		expect(wrapper.emitted("update:modelValue")).toBeUndefined()

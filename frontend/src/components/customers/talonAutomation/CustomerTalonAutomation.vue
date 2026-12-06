@@ -100,6 +100,17 @@
 							v-model="level2Artifacts"
 							:approved="policy.level_2_approved_artifacts"
 							:stored="policy.level_2_artifacts"
+							:settings="collections.settings.value"
+							:settings-failed="collections.failed.value"
+							:disabled="saving"
+						/>
+						<TalonAutomationFiles
+							v-if="level === 2 && files"
+							v-model="files"
+							:policy
+							:level2-mode="modes.level_2_mode"
+							:settings="collections.settings.value"
+							:settings-failed="collections.failed.value"
 							:disabled="saving"
 						/>
 						<TalonAutomationGate
@@ -134,7 +145,12 @@
 									<div>{{ capLabel(name) }}</div>
 									<div class="text-secondary font-mono text-xs">{{ name }}</div>
 								</td>
-								<td class="text-right font-mono">{{ policy.cap_defaults[name] }}</td>
+								<td class="text-right font-mono">
+									{{ policy.cap_defaults[name] }}
+									<div v-if="capSize(name, policy.cap_defaults[name])" class="text-secondary text-xs">
+										{{ capSize(name, policy.cap_defaults[name]) }}
+									</div>
+								</td>
 								<td>
 									<n-input-number
 										v-model:value="capOverrides[name]"
@@ -145,11 +161,19 @@
 										:precision="0"
 										:placeholder="String(policy.cap_defaults[name])"
 										:disabled="saving"
-										class="w-40"
+										class="w-44"
 										:data-testid="`automation-cap-${name}-override`"
 									/>
 								</td>
-								<td class="text-right font-mono">{{ policy.effective_caps[name] }}</td>
+								<td class="text-right font-mono">
+									{{ policy.effective_caps[name] }}
+									<div
+										v-if="capSize(name, policy.effective_caps[name])"
+										class="text-secondary text-xs"
+									>
+										{{ capSize(name, policy.effective_caps[name]) }}
+									</div>
+								</td>
 								<td>
 									<n-tag
 										v-if="policy.enforced_caps.includes(name)"
@@ -193,12 +217,15 @@
 							</template>
 						</span>
 					</div>
-					<div class="flex gap-2">
+					<div class="flex flex-wrap items-center gap-2">
+						<span v-if="!globsValid" class="text-error text-xs" data-testid="automation-globs-invalid">
+							Fix level 2's file globs to save.
+						</span>
 						<n-button
 							size="small"
 							:disabled="saving || loading"
 							data-testid="automation-reload"
-							@click="load()"
+							@click="reload()"
 						>
 							Reload
 						</n-button>
@@ -213,7 +240,7 @@
 						<n-button
 							size="small"
 							type="primary"
-							:disabled="!dirty || !capsValid"
+							:disabled="!dirty || !capsValid || !globsValid"
 							:loading="saving && !riskLevels.length"
 							data-testid="automation-save"
 							@click="requestSave()"
@@ -260,8 +287,9 @@
 // card lists the customer's automated starts and dry runs to decide on (`TalonAutomationStarts`).
 // Above the levels, the verdict context (D104 b, `TalonAutomationVerdicts`): Talon's severity against
 // people's verdicts, counted by talon-analyst; context only. Level 2's card edits the customer's
-// level-2 artifacts (plan AP-6a, SPEC D105; `TalonAutomationLevel2Artifacts`), saved with the rest;
-// the file path rules aren't edited here yet and are sent back as read.
+// level-2 artifacts (plan AP-6a, SPEC D105; `TalonAutomationLevel2Artifacts`) and its single files
+// (plan AP-6f, SPEC D107; `TalonAutomationFiles`: their mode and globs), saved with the rest.
+import type { FilesForm } from "./files"
 import type {
 	TalonAutomationGatedLevel,
 	TalonAutomationLevel,
@@ -286,7 +314,6 @@ import {
 import { computed, onBeforeUnmount, reactive, ref, watch } from "vue"
 import Api from "@/api"
 import {
-	artifactList,
 	AUTOMATION_LEVELS,
 	AUTOMATION_MODES,
 	buildPolicyUpdate,
@@ -296,19 +323,23 @@ import {
 	modesOf,
 	RISK_LEVELS,
 	riskRaises,
-	sameArtifacts
+	sameValues,
+	uniqueSorted
 } from "@/api/endpoints/talonAutomation"
 import { talonFailure } from "@/api/endpoints/talonUsage"
 import { parseUtc } from "@/components/talonChat/v2/approvals"
 import { useSettingsStore } from "@/stores/settings"
 import { formatDate } from "@/utils/format"
-import { capLabel, LEVEL_TEXT, MODE_TEXT, modeDetail } from "./automation"
+import { capLabel, capSize, LEVEL_TEXT, MODE_TEXT, modeDetail } from "./automation"
+import { filesChanged, filesForm, filesValid, formGlobs } from "./files"
+import TalonAutomationFiles from "./TalonAutomationFiles.vue"
 import TalonAutomationGate from "./TalonAutomationGate.vue"
 import TalonAutomationLevel2Artifacts from "./TalonAutomationLevel2Artifacts.vue"
 import TalonAutomationPromoteDialog from "./TalonAutomationPromoteDialog.vue"
 import TalonAutomationRiskDialog from "./TalonAutomationRiskDialog.vue"
 import TalonAutomationStarts from "./TalonAutomationStarts.vue"
 import TalonAutomationVerdicts from "./TalonAutomationVerdicts.vue"
+import { useCollectionSettings } from "./useCollectionSettings"
 
 const { customerCode } = defineProps<{ customerCode: string }>()
 
@@ -337,6 +368,10 @@ const modes = reactive<TalonAutomationModes>({
 const capOverrides = reactive<Record<string, number | null>>({})
 /** The customer's level-2 artifacts as edited (each once, sorted). */
 const level2Artifacts = ref<string[]>([])
+/** Level 2's single files as edited; null from a CoPilot before AP-6f. */
+const files = ref<FilesForm | null>(null)
+/** The deployment's level-2 approvals and their pin state. */
+const collections = useCollectionSettings()
 /** The levels 3–4 a pending save raises: non-empty while the risk dialog is open. */
 const riskLevels = ref<TalonAutomationLevel[]>([])
 
@@ -351,7 +386,8 @@ function reset() {
 	const current = policy.value
 	if (!current) return
 	Object.assign(modes, modesOf(current))
-	level2Artifacts.value = artifactList(current.level_2_artifacts ?? [])
+	level2Artifacts.value = uniqueSorted(current.level_2_artifacts ?? [])
+	files.value = filesForm(current)
 	for (const name of Object.keys(capOverrides)) delete capOverrides[name]
 	for (const name of capNames.value) capOverrides[name] = storedOverride(name)
 }
@@ -360,7 +396,8 @@ const dirty = computed(() => {
 	const current = policy.value
 	if (!current) return false
 	if (AUTOMATION_LEVELS.some(level => modes[modeKey(level)] !== current[modeKey(level)])) return true
-	if (!sameArtifacts(level2Artifacts.value, current.level_2_artifacts)) return true
+	if (!sameValues(level2Artifacts.value, current.level_2_artifacts)) return true
+	if (files.value && filesChanged(current, files.value)) return true
 	return capNames.value.some(name => (capOverrides[name] ?? null) !== storedOverride(name))
 })
 
@@ -435,6 +472,7 @@ const capsValid = computed(() =>
 		return value === null || value === undefined || (max !== undefined && value >= 0 && value <= max)
 	})
 )
+const globsValid = computed(() => !policy.value || !files.value || filesValid(policy.value, files.value))
 
 let controller: AbortController | null = null
 
@@ -459,6 +497,7 @@ async function load(options: { keepEdit?: boolean; keepError?: boolean } = {}) {
 			for (const name of capNames.value) {
 				if (!(name in capOverrides)) capOverrides[name] = storedOverride(name)
 			}
+			files.value ??= filesForm(res.data)
 			rereadNote.value = `The policy was read again (version ${res.data.version}). Your edit is kept: review it against the current values, then save again.`
 		} else {
 			reset()
@@ -471,9 +510,15 @@ async function load(options: { keepEdit?: boolean; keepError?: boolean } = {}) {
 	}
 }
 
+/** Both reads: an approval made through the API since shows with its pin state. */
+function reload() {
+	load()
+	collections.load()
+}
+
 function requestSave() {
 	const current = policy.value
-	if (!current || !dirty.value || !capsValid.value) return
+	if (!current || !dirty.value || !capsValid.value || !globsValid.value) return
 	const raised = riskRaises(modesOf(current), modesOf(modes))
 	if (raised.length) {
 		riskLevels.value = raised
@@ -490,7 +535,8 @@ async function save(acknowledgeRisk: boolean) {
 	rereadNote.value = null
 	let conflict = false
 	try {
-		const body = buildPolicyUpdate(current, modes, capOverrides, acknowledgeRisk, level2Artifacts.value)
+		const filesEdit = files.value && { mode: files.value.mode, globs: formGlobs(current, files.value) }
+		const body = buildPolicyUpdate(current, modes, capOverrides, acknowledgeRisk, level2Artifacts.value, filesEdit)
 		const res = await Api.talonAutomation.putPolicy(customerCode, body)
 		policy.value = res.data
 		reset()
@@ -511,5 +557,6 @@ watch(
 	() => load(),
 	{ immediate: true }
 )
+collections.load()
 onBeforeUnmount(() => controller?.abort())
 </script>
