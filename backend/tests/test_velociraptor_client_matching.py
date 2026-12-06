@@ -5,6 +5,10 @@ orgs (or both in root). Before this fix the sync matched org by org, committing 
 each one, and preferred hostname over the stored id, so a hand-set id was overwritten
 by whichever org came last.
 
+With several customers a hostname alone gives an agent no client: the one `DC01` in
+Velociraptor may be another customer's. The network cards decide (`test_network_cards.py`
+has their rules, `test_velociraptor_sync_customers.py` the sync on a database).
+
 Pure unit tests: the resolver takes plain lists, and the sync test monkeypatches the
 Velociraptor fetches and the database session.
 
@@ -37,6 +41,7 @@ from app.agents.velociraptor.utils.matching import UNRESOLVED_NO_MATCH  # noqa: 
 from app.agents.velociraptor.utils.matching import (  # noqa: E402
     UNRESOLVED_PINNED_CLIENT_MISSING,
 )
+from app.agents.velociraptor.utils.matching import UNRESOLVED_UNCONFIRMED  # noqa: E402
 from app.agents.velociraptor.utils.matching import AgentRef  # noqa: E402
 from app.agents.velociraptor.utils.matching import OrgClient  # noqa: E402
 from app.agents.velociraptor.utils.matching import (  # noqa: E402
@@ -47,11 +52,11 @@ A_CLIENT = "C.aaaaaaaaaaaaaaaa"
 B_CLIENT = "C.bbbbbbbbbbbbbbbb"
 
 
-def make_client(client_id, hostname, last_seen_at=1_700_000_000_000_000):
+def make_client(client_id, hostname, last_seen_at=1_700_000_000_000_000, cards=()):
     return VelociraptorClient(
         client_id=client_id,
         agent_information={"version": "0.75.6", "name": "velociraptor", "build_time": "", "build_url": ""},
-        os_info={"system": "windows", "hostname": hostname, "release": "", "machine": "", "fqdn": hostname, "mac_addresses": []},
+        os_info={"system": "windows", "hostname": hostname, "release": "", "machine": "", "fqdn": hostname, "mac_addresses": list(cards)},
         first_seen_at=0,
         last_seen_at=last_seen_at,
         last_ip="10.0.0.1",
@@ -64,8 +69,8 @@ def make_client(client_id, hostname, last_seen_at=1_700_000_000_000_000):
     )
 
 
-def org_client(org_id, client_id, hostname):
-    return OrgClient(org_id=org_id, client=make_client(client_id, hostname))
+def org_client(org_id, client_id, hostname, *cards):
+    return OrgClient(org_id=org_id, client=make_client(client_id, hostname, cards=cards))
 
 
 def resolve(agents, clients):
@@ -196,6 +201,82 @@ def test_unique_hostname_still_matches():
     assert result[1].client.client_id == "C.cccccccccccccccc" and result[1].client.org_id == "OB"
 
 
+# --- several customers: a hostname is not enough ------------------------------------------
+
+A_CARD = "00:00:5e:00:53:0a"
+B_CARD = "00:00:5e:00:53:0b"
+A_DC01 = org_client("root", A_CLIENT, "DC01", A_CARD)
+B_DC01 = org_client("root", B_CLIENT, "DC01", B_CARD)
+
+
+def resolve_with_cards(agents, clients, **cards):
+    """`cards` by customer: every agent here is its customer's only one with cards."""
+    known = {agent.key: frozenset([cards[agent.customer_code]]) for agent in agents if agent.customer_code in cards}
+    return resolve_velociraptor_clients(agents, clients, cards=known)
+
+
+def test_the_only_client_with_the_hostname_can_be_another_customers():
+    # A's DC01 isn't in Velociraptor. B's is, and B's isn't in Wazuh under that name.
+    agents = [AgentRef(key=1, hostname="DC01", velociraptor_id=None, customer_code="A")]
+    for cards in ({}, {"A": A_CARD}):
+        result = resolve_with_cards(agents, [B_DC01], **cards)
+        assert not result[1].resolved and result[1].reason == UNRESOLVED_UNCONFIRMED
+        assert result[1].candidates == [f"{B_CLIENT} (org root)"]
+
+
+def test_the_network_cards_give_the_agent_its_own_client():
+    agents = [AgentRef(key=1, hostname="DC01", velociraptor_id=None, customer_code="A")]
+    for clients in ([A_DC01], [A_DC01, B_DC01], [B_DC01, A_DC01]):
+        result = resolve_with_cards(agents, clients, A=A_CARD)
+        assert result[1].client.client_id == A_CLIENT and result[1].reason == RESOLVED_HOSTNAME
+
+
+def test_the_cards_never_give_a_client_with_another_hostname():
+    agents = [AgentRef(key=1, hostname="DC01", velociraptor_id=None, customer_code="A")]
+    result = resolve_with_cards(agents, [org_client("root", A_CLIENT, "DC02", A_CARD)], A=A_CARD)
+    assert result[1].reason == UNRESOLVED_NO_MATCH
+
+
+def test_one_machine_enrolled_twice_is_still_ambiguous():
+    twice = [A_DC01, org_client("root", "C.cccccccccccccccc", "DC01", A_CARD)]
+    agents = [AgentRef(key=1, hostname="DC01", velociraptor_id=None, customer_code="A")]
+    assert resolve_with_cards(agents, twice, A=A_CARD)[1].reason == UNRESOLVED_AMBIGUOUS
+
+
+def test_pinning_a_client_elsewhere_hands_nobody_the_one_left_over():
+    # Elimination alone: A's client goes to another of A's agents, and only B's DC01 is left for A's.
+    agents = [
+        AgentRef(key=1, hostname="DC01-NEW", velociraptor_id=A_CLIENT, pinned=True, customer_code="X"),
+        AgentRef(key=2, hostname="DC01", velociraptor_id=A_CLIENT, customer_code="A"),
+        AgentRef(key=3, hostname="DC01", velociraptor_id=None, customer_code="A"),
+    ]
+    result = resolve_with_cards(agents, [A_DC01, B_DC01], A=A_CARD)
+    assert result[2].reason == UNRESOLVED_UNCONFIRMED and result[3].reason == UNRESOLVED_UNCONFIRMED
+
+
+def test_a_stale_stored_id_moves_only_to_the_agents_machine():
+    web01 = org_client("root", "C.cccccccccccccccc", "WEB01", "00:00:5e:00:53:0c")
+    agents = [AgentRef(key=1, hostname="DC01", velociraptor_id="C.cccccccccccccccc", customer_code="A")]
+    assert resolve_with_cards(agents, [web01, B_DC01], A=A_CARD)[1].reason == UNRESOLVED_UNCONFIRMED
+    assert resolve_with_cards(agents, [web01, A_DC01], A=A_CARD)[1].client.client_id == A_CLIENT
+
+
+def test_a_renamed_machine_keeps_its_client_when_another_machine_has_its_old_name():
+    renamed = org_client("root", A_CLIENT, "DC01-OLD", A_CARD)
+    agents = [AgentRef(key=1, hostname="DC01", velociraptor_id=A_CLIENT, customer_code="A")]
+    result = resolve_with_cards(agents, [renamed, B_DC01], A=A_CARD)
+    assert result[1].client.client_id == A_CLIENT and result[1].reason == RESOLVED_STORED_ID
+
+
+def test_existing_matches_need_no_cards():
+    agents = [
+        AgentRef(key=1, hostname="DC01", velociraptor_id=A_CLIENT, customer_code="A"),
+        AgentRef(key=2, hostname="renamed-in-wazuh", velociraptor_id=B_CLIENT, customer_code="B"),
+    ]
+    result = resolve_with_cards(agents, [A_DC01, B_DC01])
+    assert [result[key].client.client_id for key in (1, 2)] == [A_CLIENT, B_CLIENT]
+
+
 # --- the sync itself --------------------------------------------------------------------
 
 
@@ -217,7 +298,8 @@ class FakeSession:
     async def execute(self, _query):
         return FakeResult(list(self.rows.values()))
 
-    async def get(self, _model, key):
+    async def get(self, _model, key, with_for_update=False):
+        assert with_for_update
         return self.rows[key]
 
     def add(self, _obj):
@@ -233,6 +315,7 @@ class FakeSession:
 def agent_row(row_id, hostname, velociraptor_id, pinned, customer_code):
     row = SimpleNamespace(
         id=row_id,
+        agent_id=f"{row_id:03}",
         hostname=hostname,
         velociraptor_id=velociraptor_id,
         velociraptor_id_pinned=pinned,
@@ -258,6 +341,12 @@ def run_sync(monkeypatch, rows, clients_by_org):
     async def fake_verified():
         return True
 
+    async def fake_customer_codes(_session):
+        return ["A", "B"]
+
+    async def no_cards(_agents):
+        return {}
+
     async def fake_orgs():
         return VelociraptorOrganizations(organizations=[Organization(Name=org, OrgId=org) for org in clients_by_org])
 
@@ -271,6 +360,8 @@ def run_sync(monkeypatch, rows, clients_by_org):
     monkeypatch.setattr(sync, "fetch_velociraptor_organizations", fake_orgs)
     monkeypatch.setattr(sync, "fetch_velociraptor_clients", fake_clients)
     monkeypatch.setattr(sync, "get_db_session", fake_db_session)
+    monkeypatch.setattr(sync, "get_customer_codes", fake_customer_codes)
+    monkeypatch.setattr(sync, "network_cards", no_cards)
     return asyncio.run(sync.sync_agents_velociraptor())
 
 

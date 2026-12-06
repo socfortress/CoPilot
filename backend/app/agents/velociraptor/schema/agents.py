@@ -34,7 +34,8 @@ class VelociraptorOSInfo(BaseModel):
     release: str
     machine: str
     fqdn: str
-    mac_addresses: List[str]
+    # None for a client Velociraptor hasn't interrogated yet.
+    mac_addresses: Optional[List[str]] = None
 
 
 class VelociraptorClient(BaseModel):

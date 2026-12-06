@@ -65,7 +65,19 @@ On the dedicated agent page you can typically access:
 
 ### Set an agent's Velociraptor ID
 
-CoPilot matches each agent to its Velociraptor client by host name. When it can't (two clients have the name, or Wazuh calls the endpoint something else), set the ID on the agent's **Overview** tab. That pins it, and the sync then leaves it alone.
+CoPilot matches each agent to its Velociraptor client by host name. With more than one customer that isn't enough, since two customers can both have a `DC01`: Wazuh and Velociraptor must also report the same network cards (MAC addresses) for the endpoint.
+
+When CoPilot can't match an agent, set the ID on the agent's **Overview** tab. That pins it, and the sync then leaves it alone. It can't match an agent when:
+
+- Wazuh and Velociraptor have different names for the endpoint.
+- Two Velociraptor clients fit, for example after the client was installed again. Deleting the old one in Velociraptor also works.
+- There is more than one customer, and the endpoint is a VM on **Hyper-V** or **Google Cloud**. Their MAC addresses repeat from one customer to the next, so they prove nothing.
+- There is more than one customer, and the endpoint's network cards changed after its Velociraptor client enrolled. **Interrogate** the client in Velociraptor, and a later sync matches it.
+- There is more than one customer, and Wazuh has no network inventory for the endpoint.
+
+The backend log names every agent that waits, with the clients that have its host name.
+
+An agent keeps the client it has. The exception is an endpoint that registers in Wazuh under an existing agent's name and isn't known to be the same customer's: CoPilot removes the old endpoint's ID, pinned or not, and records it in the audit log.
 
 Everything CoPilot does on the endpoint goes to that client (collections, commands, quarantine), so who may set it depends on what CoPilot can confirm:
 
@@ -73,7 +85,7 @@ Everything CoPilot does on the endpoint goes to that client (collections, comman
 - **Analysts and responders** set a client that one of the customer's agents already has, or one in a Velociraptor org where only this customer has agents (never `root`). For any other client, CoPilot tells them to ask an admin.
 - **With a single customer in CoPilot**, analysts and responders set any client, except one that is on an agent without a customer.
 
-**Unpin** lets the sync match the agent by host name again. With more than one customer, only an admin can.
+**Unpin** lets the sync match the agent again. With more than one customer, only an admin can.
 
 ### Record what an asset is (asset context)
 
