@@ -131,10 +131,23 @@ detect_compose() {
 
 compose() { "${COMPOSE[@]}" "$@"; }
 
-service_defined() { compose config --services 2>/dev/null | grep -qx "$1"; }
+# Whether text $1 has line $2. Compose writes line by line, so never pipe it into a reader that stops
+# early (grep -q, head, awk's exit): Compose can fail on the closed pipe, and with pipefail a match
+# then counts as a miss.
+has_line() { case $'\n'$1$'\n' in *$'\n'"$2"$'\n'*) return 0 ;; *) return 1 ;; esac; }
 
-# The service's container, running or not (empty when it has none).
-service_container() { compose ps -a -q "$1" 2>/dev/null | head -n1; }
+# Whether the compose file defines a service. If Compose can't say, stop: read as "no MySQL service",
+# it would upgrade CoPilot without a backup.
+service_defined() {
+    local services
+    services=$(compose config --services 2>/dev/null) ||
+        die "Docker Compose can't list the services in the compose file. To see why, run: ${COMPOSE[*]} config --services"
+    has_line "$services" "$1"
+}
+
+# The service's container, running or not (empty when it has none). 'ps -a' lists it before any that
+# 'docker compose run' left.
+service_container() { compose ps -a -q "$1" 2>/dev/null | sed -n 1p; }
 
 # The container this project still has for a service its compose file doesn't define, left by an
 # older compose file (empty when there is none, or when the service is defined). Compose labels its
@@ -406,7 +419,7 @@ effective_mysql_block() {
     for f in "$@"; do args+=(-f "$f"); done
     compose "${args[@]}" config 2>/dev/null | awk -v SVC="$MYSQL_SERVICE" "$AWK_SERVICES"'
         $0 ~ /^[ ]*(#.*)?$/ { next }
-        in_svc && ind($0) <= svc_ind { exit }
+        in_svc && ind($0) <= svc_ind { in_svc = 0 }
         in_svc { print; next }
         starts_service($0) { in_svc = 1; svc_ind = ind($0) }
     '
@@ -415,10 +428,9 @@ effective_mysql_block() {
 # Whether a copilot-mysql block runs image $2 with every flag CoPilot needs.
 effective_block_ok() {
     local block=$1 image=$2 t
-    printf '%s\n' "$block" | grep -Fxq "image: $image" ||
-        printf '%s\n' "$block" | sed 's/^[[:space:]]*//' | grep -Fxq "image: $image" || return 1
+    has_line "$(printf '%s\n' "$block" | sed 's/^[[:space:]]*//')" "image: $image" || return 1
     for t in "${TARGET_FLAGS[@]}"; do
-        printf '%s\n' "$block" | grep -q -- "$t" || return 1
+        case $block in *"$t"*) ;; *) return 1 ;; esac
     done
 }
 
