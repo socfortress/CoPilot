@@ -5,6 +5,7 @@
  *   vectors, and says what is wrong in words;
  * - the form's globs are the box's lines and the refused globs still stored, and reading a policy and
  *   saving it back changes nothing;
+ * - an edit open while another admin saves is applied to what they saved, and never undoes it;
  * - a file runs in the stricter of its mode and what level 2 runs as;
  * - a Decisions row says where a file collection is.
  */
@@ -25,6 +26,7 @@ import {
 	globProblem,
 	keptInvalid,
 	MAX_GLOBS,
+	rebaseFiles,
 	runsAsText
 } from "../files"
 
@@ -154,6 +156,50 @@ describe("the files form", () => {
 	it("an edited mode alone is a change", () => {
 		const read = policy()
 		expect(filesChanged(read, { ...form(read), mode: "shadow" })).toBe(true)
+	})
+})
+
+describe("an edit open while another admin saves", () => {
+	const PROGRAMS = "C:\\ProgramData\\*.exe"
+	const before = policy({ file_mode: "auto", file_allow_globs: { windows: [DOWNLOADS, TEMP] } })
+	const typed = (windows: string) => ({ ...form(before), text: { windows, linux: "" } })
+
+	it("takes what they saved where this admin changed nothing", () => {
+		const after = policy({ file_mode: "off", file_allow_globs: { windows: [TEMP] } })
+		const rebased = rebaseFiles(before, form(before), after)
+		expect(rebased).toEqual(form(after))
+		expect(rebased && filesChanged(after, rebased)).toBe(false)
+	})
+
+	it("applies this admin's own globs to theirs, and never brings back one they took off", () => {
+		// They took TEMP off and added D:\\*; this admin takes DOWNLOADS off and adds PROGRAMS.
+		const after = policy({ file_mode: "off", file_allow_globs: { windows: [DOWNLOADS, "D:\\*"] } })
+		const rebased = rebaseFiles(before, typed(`${TEMP}\n${PROGRAMS}`), after)
+		expect(rebased?.text.windows).toBe(`${PROGRAMS}\nD:\\*`)
+		expect(rebased?.mode).toBe("off")
+	})
+
+	it("keeps the mode this admin chose, and their box as typed while its stored globs are the same", () => {
+		const after = policy({ file_mode: "off", file_allow_globs: { windows: [TEMP, DOWNLOADS], linux: ["/opt/*"] } })
+		const rebased = rebaseFiles(before, { ...typed(`${DOWNLOADS}\n\nC:\\Pro`), mode: "shadow" }, after)
+		expect(rebased).toMatchObject({
+			mode: "shadow",
+			text: { windows: `${DOWNLOADS}\n\nC:\\Pro`, linux: "/opt/*" }
+		})
+	})
+
+	it("keeps a refused glob off once this admin took it off", () => {
+		const refused = { file_invalid_globs: { windows: [TWO_LINES] } }
+		const read = policy({ file_allow_globs: { windows: [TWO_LINES] }, ...refused })
+		const after = policy({ file_allow_globs: { windows: [TEMP, TWO_LINES] }, ...refused })
+		const rebased = rebaseFiles(read, { ...form(read), removed: { windows: [TWO_LINES], linux: [] } }, after)
+		expect(rebased && formGlobs(after, rebased).windows).toEqual([TEMP])
+		expect(rebaseFiles(read, form(read), after)).toEqual(form(after))
+	})
+
+	it("starts from what is stored when there was no form, and has none without a file mode", () => {
+		expect(rebaseFiles(null, null, before)).toEqual(form(before))
+		expect(rebaseFiles(before, form(before), policy({ file_mode: undefined }))).toBeNull()
 	})
 })
 

@@ -80,6 +80,7 @@ describe("level 2's single files", () => {
 		expect(mode.element.checked).toBe(true)
 		expect(textOf(wrapper, "-mode-text")).toContain("nothing is collected")
 		expect(textOf(wrapper, "-runs-as")).toBeNull()
+		expect(textOf(wrapper, "-saved-mode")).toBeNull()
 		expect(box(wrapper, "windows").element.value).toBe(`C:\\Temp\\*\n${DOWNLOADS}`)
 		expect(box(wrapper, "windows").attributes("aria-label")).toBe("Windows file globs, one per line")
 		expect(textOf(wrapper, "-windows-count")).toBe("2 of at most 32")
@@ -99,6 +100,7 @@ describe("level 2's single files", () => {
 		const wrapper = render()
 		await wrapper.get('[data-testid="automation-files-auto"] input').setValue(true)
 		expect(emitted(wrapper)?.mode).toBe("auto")
+		expect(textOf(wrapper, "-saved-mode")).toBe("Saved mode: Shadow")
 		expect(textOf(wrapper, "-mode-text")).toContain("while level 2 itself runs on auto")
 		expect(textOf(wrapper, "-runs-as")).toBe(
 			"Runs as shadow: level 2 runs as shadow, and a file runs in the stricter of the two modes."

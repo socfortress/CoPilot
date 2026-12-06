@@ -5,7 +5,7 @@ import type {
 	TalonAutomationPolicy,
 	TalonAutomationStart
 } from "@/api/endpoints/talonAutomation"
-import { FILE_OSES, MODE_RANK, sameGlobs, uniqueSorted } from "@/api/endpoints/talonAutomation"
+import { FILE_OSES, MODE_RANK, sameGlobs, sameValues, uniqueSorted } from "@/api/endpoints/talonAutomation"
 
 /**
  * Level 2's single files (talon-analyst plan AP-6f, SPEC D107): their words, the form's state and its
@@ -302,6 +302,37 @@ export function filesValid(policy: TalonAutomationPolicy, form: FilesForm): bool
 
 export function filesChanged(policy: TalonAutomationPolicy, form: FilesForm): boolean {
 	return form.mode !== policy.file_mode || !sameGlobs(formGlobs(policy, form), policy.file_allow_globs)
+}
+
+/**
+ * The form once the policy was read again (`after`) with an edit open on `before`: the stored mode and
+ * globs with this admin's own edits applied. What they didn't touch is as stored now, so their save never
+ * puts back a mode or a glob another admin just took away.
+ */
+export function rebaseFiles(
+	before: TalonAutomationPolicy | null,
+	form: FilesForm | null,
+	after: TalonAutomationPolicy
+): FilesForm | null {
+	const rebased = filesForm(after)
+	if (!rebased || !before || !form) return rebased
+	if (form.mode !== before.file_mode) rebased.mode = form.mode
+	const edited = formGlobs(before, form)
+	for (const os of FILE_OSES) {
+		const was = before.file_allow_globs?.[os] ?? []
+		if (sameValues(was, after.file_allow_globs?.[os] ?? null)) {
+			// The same globs: the box stays as typed, a half-written line included.
+			rebased.text[os] = form.text[os]
+			rebased.removed[os] = form.removed[os]
+			continue
+		}
+		const added = edited[os].filter(glob => !was.includes(glob))
+		const dropped = was.filter(glob => !edited[os].includes(glob))
+		const { valid, invalid } = storedGlobs(after, os)
+		rebased.text[os] = uniqueSorted([...valid.filter(glob => !dropped.includes(glob)), ...added]).join("\n")
+		rebased.removed[os] = invalid.filter(glob => dropped.includes(glob))
+	}
+	return rebased
 }
 
 // ── the mode files run in ────────────────────────────────────────────────────

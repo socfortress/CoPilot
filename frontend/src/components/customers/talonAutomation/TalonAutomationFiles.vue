@@ -45,6 +45,14 @@
 			<p class="text-secondary text-xs" data-testid="automation-files-mode-text">
 				{{ FILE_MODE_TEXT[form.mode] }}
 			</p>
+			<!-- Beside a choice not saved yet: after a conflict, the mode another admin saved meanwhile. -->
+			<p
+				v-if="policy.file_mode && form.mode !== policy.file_mode"
+				class="text-sm"
+				data-testid="automation-files-saved-mode"
+			>
+				Saved mode: {{ MODE_TEXT[policy.file_mode].label }}
+			</p>
 			<p v-if="runsAs" class="text-sm" data-testid="automation-files-runs-as">{{ runsAs }}</p>
 		</div>
 

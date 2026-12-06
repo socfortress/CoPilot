@@ -331,7 +331,7 @@ import { parseUtc } from "@/components/talonChat/v2/approvals"
 import { useSettingsStore } from "@/stores/settings"
 import { formatDate } from "@/utils/format"
 import { capLabel, capSize, LEVEL_TEXT, MODE_TEXT, modeDetail } from "./automation"
-import { filesChanged, filesForm, filesValid, formGlobs } from "./files"
+import { filesChanged, filesForm, filesValid, formGlobs, rebaseFiles } from "./files"
 import TalonAutomationFiles from "./TalonAutomationFiles.vue"
 import TalonAutomationGate from "./TalonAutomationGate.vue"
 import TalonAutomationLevel2Artifacts from "./TalonAutomationLevel2Artifacts.vue"
@@ -478,7 +478,8 @@ let controller: AbortController | null = null
 
 /**
  * Read the policy. `keepEdit`: after a stale-version 409, take the current row (and its version)
- * but keep the admin's modes and overrides, so they review them against it and save again.
+ * but keep the admin's modes and overrides, so they review them against it and save again. Their
+ * files edits are applied to the files as stored now (`rebaseFiles`).
  * `keepError`: keep the refusal shown (a promotion refused for a stale version).
  */
 async function load(options: { keepEdit?: boolean; keepError?: boolean } = {}) {
@@ -492,12 +493,13 @@ async function load(options: { keepEdit?: boolean; keepError?: boolean } = {}) {
 	}
 	try {
 		const res = await Api.talonAutomation.getPolicy(customerCode, signal)
+		const before = policy.value
 		policy.value = res.data
 		if (options.keepEdit) {
 			for (const name of capNames.value) {
 				if (!(name in capOverrides)) capOverrides[name] = storedOverride(name)
 			}
-			files.value ??= filesForm(res.data)
+			files.value = rebaseFiles(before, files.value, res.data)
 			rereadNote.value = `The policy was read again (version ${res.data.version}). Your edit is kept: review it against the current values, then save again.`
 		} else {
 			reset()

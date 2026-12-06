@@ -327,38 +327,69 @@ describe("customer AI Automation tab", () => {
 			expect(wrapper.find('[data-testid="automation-globs-invalid"]').exists()).toBe(false)
 		})
 
-		it("keeps the files as edited when another admin changed the policy first", async () => {
-			putPolicy.mockRejectedValueOnce(
-				Object.assign(new Error("refused"), {
-					isAxiosError: true,
-					response: {
-						status: 409,
-						data: {
-							success: false,
-							message:
-								"The automation policy changed since it was read; read it again and review the change"
+		describe("when another admin changed the policy first", () => {
+			beforeEach(() => {
+				putPolicy.mockRejectedValueOnce(
+					Object.assign(new Error("refused"), {
+						isAxiosError: true,
+						response: {
+							status: 409,
+							data: {
+								success: false,
+								message:
+									"The automation policy changed since it was read; read it again and review the change"
+							}
 						}
-					}
-				})
-			)
-			const wrapper = render()
-			await flushPromises()
-			await fileMode(wrapper, "propose").setValue(true)
-			await globs(wrapper, "windows").setValue(TEMP)
-			getPolicy.mockResolvedValue({
-				data: read({ file_mode: "shadow", file_allow_globs: { windows: ["D:\\*"] }, version: 5 })
+					})
+				)
 			})
-			await save(wrapper).trigger("click")
-			await flushPromises()
-			expect(wrapper.get('[data-testid="automation-reread"]').text()).toContain("version 5")
-			expect(fileMode(wrapper, "propose").element.checked).toBe(true)
-			expect(globs(wrapper, "windows").element.value).toBe(TEMP)
-			await save(wrapper).trigger("click")
-			await flushPromises()
-			expect(lastBody()).toMatchObject({
-				file_mode: "propose",
-				file_allow_globs: { windows: [TEMP] },
-				expected_version: 5
+
+			it("a save of something else doesn't put back the files they switched off", async () => {
+				getPolicy.mockResolvedValue({ data: read({ file_mode: "auto" }) })
+				const wrapper = render()
+				await flushPromises()
+				await choose(wrapper, 1, "shadow")
+				getPolicy.mockResolvedValue({ data: read({ file_mode: "off", file_allow_globs: null, version: 5 }) })
+				await save(wrapper).trigger("click")
+				await flushPromises()
+				expect(fileMode(wrapper, "off").element.checked).toBe(true)
+				expect(globs(wrapper, "windows").element.value).toBe("")
+				await save(wrapper).trigger("click")
+				await flushPromises()
+				expect(lastBody()).toMatchObject({
+					level_1_mode: "shadow",
+					file_mode: "off",
+					file_allow_globs: null,
+					expected_version: 5
+				})
+			})
+
+			it("the files' edits are applied to what they saved, the saved mode beside the one chosen", async () => {
+				const wrapper = render()
+				await flushPromises()
+				await fileMode(wrapper, "propose").setValue(true)
+				await globs(wrapper, "windows").setValue(`${TEMP}\nC:\\ProgramData\\*.exe`)
+				// They took TEMP off, which this admin left alone.
+				getPolicy.mockResolvedValue({
+					data: read({
+						file_mode: "shadow",
+						file_allow_globs: { windows: [DOWNLOADS, "D:\\*"] },
+						version: 5
+					})
+				})
+				await save(wrapper).trigger("click")
+				await flushPromises()
+				expect(wrapper.get('[data-testid="automation-reread"]').text()).toContain("version 5")
+				expect(fileMode(wrapper, "propose").element.checked).toBe(true)
+				expect(wrapper.get('[data-testid="automation-files-saved-mode"]').text()).toBe("Saved mode: Shadow")
+				expect(globs(wrapper, "windows").element.value).toBe("C:\\ProgramData\\*.exe\nD:\\*")
+				await save(wrapper).trigger("click")
+				await flushPromises()
+				expect(lastBody()).toMatchObject({
+					file_mode: "propose",
+					file_allow_globs: { windows: ["C:\\ProgramData\\*.exe", "D:\\*"] },
+					expected_version: 5
+				})
 			})
 		})
 
