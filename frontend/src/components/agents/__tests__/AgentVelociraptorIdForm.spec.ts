@@ -40,12 +40,24 @@ describe("agentVelociraptorIdForm", () => {
 		const wrapper = render()
 		await save(wrapper, "C.1234567890abcdef")
 
-		expect(updateAgent).toHaveBeenCalledWith("001", { velociraptor_id: "C.1234567890abcdef" })
+		expect(updateAgent).toHaveBeenCalledWith(AGENT, { velociraptor_id: "C.1234567890abcdef" })
 		expect(message.success).toHaveBeenCalledWith("Velociraptor ID updated successfully")
+		expect(message.warning).not.toHaveBeenCalled()
 		expect(wrapper.emitted("updated")).toEqual([["C.1234567890abcdef"]])
 		expect(wrapper.emitted("update:velociraptorId")).toEqual([["C.1234567890abcdef"]])
 		expect(wrapper.find("input").exists()).toBe(false)
 		expect(wrapper.get("[data-icon]").attributes("data-icon")).toBe("uil:edit-alt")
+		expect(wrapper.text()).toContain("Pinned")
+	})
+
+	it("passes on the warning that another agent has the client too", async () => {
+		const warning = "This Velociraptor client is also on db-01 (GLOBEX)."
+		updateAgent.mockResolvedValue({ data: { success: true, message: "ok", warning } })
+		const wrapper = render()
+		await save(wrapper, "C.1234567890abcdef")
+
+		expect(message.success).toHaveBeenCalledWith("Velociraptor ID updated successfully")
+		expect(message.warning).toHaveBeenCalledWith(warning, { duration: 8000 })
 		expect(wrapper.text()).toContain("Pinned")
 	})
 
@@ -68,8 +80,20 @@ describe("agentVelociraptorIdForm", () => {
 		await wrapper.get(".n-tag__close, .n-base-close").trigger("click")
 		await flushPromises()
 
-		expect(unpinAgentVelociraptorId).toHaveBeenCalledWith("001")
+		expect(unpinAgentVelociraptorId).toHaveBeenCalledWith({ ...AGENT, velociraptor_id_pinned: true })
 		expect(message.success).toHaveBeenCalledWith(expect.stringContaining("unpinned"))
 		expect(wrapper.text()).not.toContain("Pinned")
+	})
+
+	it("stays pinned and says why when unpinning is refused", async () => {
+		unpinAgentVelociraptorId.mockRejectedValue({
+			response: { status: 403, data: { success: false, message: "Only an admin can unpin this agent" } }
+		})
+		const wrapper = render({ ...AGENT, velociraptor_id_pinned: true })
+		await wrapper.get(".n-tag__close, .n-base-close").trigger("click")
+		await flushPromises()
+
+		expect(message.error).toHaveBeenCalledWith(expect.stringContaining("Only an admin can unpin this agent"))
+		expect(wrapper.text()).toContain("Pinned")
 	})
 })

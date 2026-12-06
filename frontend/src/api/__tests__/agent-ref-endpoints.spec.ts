@@ -7,9 +7,14 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 
 const get = vi.fn()
 const post = vi.fn()
+const put = vi.fn()
 
 vi.mock("../http-client", () => ({
-	HttpClient: { get: (...a: unknown[]) => get(...a), post: (...a: unknown[]) => post(...a) }
+	HttpClient: {
+		get: (...a: unknown[]) => get(...a),
+		post: (...a: unknown[]) => post(...a),
+		put: (...a: unknown[]) => put(...a)
+	}
 }))
 
 const { default: agents } = await import("../endpoints/agents")
@@ -20,6 +25,7 @@ const DC01: AgentRef = { agent_id: "001", customer_code: "ACME", hostname: "DC01
 beforeEach(() => {
 	get.mockReset().mockResolvedValue({ data: {} })
 	post.mockReset().mockResolvedValue({ data: {} })
+	put.mockReset().mockResolvedValue({ data: {} })
 })
 
 describe("by agent id: the customer and host name go along", () => {
@@ -36,6 +42,26 @@ describe("by agent id: the customer and host name go along", () => {
 		expect(post).toHaveBeenLastCalledWith("/artifacts/collect/file/agent/001", file, {
 			params: { customer_code: "ACME", hostname: "DC01" }
 		})
+	})
+})
+
+describe("an agent's Velociraptor ID: the customer and host name go along", () => {
+	it("sets it", () => {
+		agents.updateAgent(DC01, { velociraptor_id: "C.1234567890abcdef" })
+		expect(put).toHaveBeenLastCalledWith(
+			"/agents/001/update",
+			{},
+			{ params: { velociraptor_id: "C.1234567890abcdef", customer_code: "ACME", hostname: "DC01" } }
+		)
+	})
+
+	it("unpins it", () => {
+		agents.unpinAgentVelociraptorId(DC01)
+		expect(put).toHaveBeenLastCalledWith(
+			"/agents/001/velociraptor/unpin",
+			{},
+			{ params: { customer_code: "ACME", hostname: "DC01" } }
+		)
 	})
 })
 

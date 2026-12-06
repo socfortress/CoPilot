@@ -35,6 +35,11 @@ class AgentModifyResponse(BaseModel):
     message: str
 
 
+class AgentVelociraptorIdResponse(AgentModifyResponse):
+    #: Set when another agent has the client too.
+    warning: Optional[str] = None
+
+
 class OutdatedWazuhAgentsResponse(BaseModel):
     outdated_wazuh_agents: List[Agents]
     success: bool

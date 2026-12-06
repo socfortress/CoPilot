@@ -202,19 +202,25 @@ export default {
 	scaResultsDownload(agentId: string | number, policyId: string, signal?: AbortSignal) {
 		return HttpClient.get<Blob>(`/agents/${agentId}/csv/sca/${policyId}`, { responseType: "blob", signal })
 	},
-	updateAgent(agentId: string, payload: AgentPayload) {
-		return HttpClient.put<FlaskBaseResponse>(
-			`/agents/${agentId}/update`,
+	/** Set the agent's Velociraptor ID by hand and pin it. `warning`: another agent has that client too. */
+	updateAgent(agent: AgentRef, payload: AgentPayload) {
+		return HttpClient.put<FlaskBaseResponse & { warning?: string | null }>(
+			`/agents/${agent.agent_id}/update`,
 			{},
 			{
 				params: {
-					velociraptor_id: payload.velociraptor_id
+					velociraptor_id: payload.velociraptor_id,
+					...agentParams(agent)
 				}
 			}
 		)
 	},
-	unpinAgentVelociraptorId(agentId: string) {
-		return HttpClient.put<FlaskBaseResponse>(`/agents/${agentId}/velociraptor/unpin`)
+	unpinAgentVelociraptorId(agent: AgentRef) {
+		return HttpClient.put<FlaskBaseResponse>(
+			`/agents/${agent.agent_id}/velociraptor/unpin`,
+			{},
+			{ params: agentParams(agent) }
+		)
 	},
 	upgradeWazuhAgent(agentId: string) {
 		return HttpClient.post<FlaskBaseResponse>(`/agents/${agentId}/wazuh/upgrade`)

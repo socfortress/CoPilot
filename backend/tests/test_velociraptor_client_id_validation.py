@@ -32,7 +32,6 @@ from app.connectors.velociraptor.utils.validation import (  # noqa: E402
     [
         "C.475df76785008b04",  # root-org client, the pre-#1015 shape
         "C.AAAAAAAAAAAAAAAA",  # uppercase hex
-        "server",  # the Velociraptor server itself (Server.Utils.DeleteClient)
     ],
 )
 def test_accepts_single_org_ids(client_id):
@@ -81,7 +80,8 @@ def test_accepts_multi_org_suffixed_ids(client_id):
         "C.475df76785008b04-",  # dangling separator, empty org
         "-O123",  # suffix with no client id
         "",
-        "SERVER",  # the literal is lowercase only
+        "server",  # the Velociraptor server itself, never an agent's client
+        "SERVER",
     ],
 )
 def test_rejects_injection_and_malformed_ids(payload):

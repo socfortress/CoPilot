@@ -63,6 +63,18 @@ On the dedicated agent page you can typically access:
 - **File Collection** (collect a file)
 - **Data Store** (endpoint data store)
 
+### Set an agent's Velociraptor ID
+
+CoPilot matches each agent to its Velociraptor client by host name. When it can't (two clients have the name, or Wazuh calls the endpoint something else), set the ID on the agent's **Overview** tab. That pins it, and the sync then leaves it alone.
+
+Everything CoPilot does on the endpoint goes to that client (collections, commands, quarantine), so who may set it depends on what CoPilot can confirm:
+
+- **Admins** set any client. CoPilot warns them when another agent has it too.
+- **Analysts and responders** set a client that one of the customer's agents already has, or one in a Velociraptor org where only this customer has agents (never `root`). For any other client, CoPilot tells them to ask an admin.
+- **With a single customer in CoPilot**, analysts and responders set any client, except one that is on an agent without a customer.
+
+**Unpin** lets the sync match the agent by host name again. With more than one customer, only an admin can.
+
 ### Record what an asset is (asset context)
 
 Every agent carries an **asset context**: what the SOC knows about the machine that an alert can't say.
