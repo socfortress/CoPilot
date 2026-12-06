@@ -33,11 +33,13 @@ fetched, the flow is deleted on the Velociraptor server and the start is ``misma
 ``too_large`` when the flow's log says a file at the request was skipped for its size
 (``skipped_for_size``). Then the flow's zip, encrypted with the
 password ``infected``, goes to MinIO (refused over ``MAX_ZIP_BYTES``) with an ``agent_datastore`` row
-(``uploaded_by`` the service user) and the start is ``collected`` with the file's size and SHA-256.
+(``uploaded_by`` the service user) and the start is ``collected`` with the file's size and SHA-256. The
+export Velociraptor made for the download is deleted from its server at once.
 A flow that hasn't finished after ``GIVE_UP`` is cancelled and deleted (``FILE_TIMED_OUT``).
 
 **Retention** (D107 c, ``run_retention``): ``RETENTION`` after a file start, CoPilot deletes its zip
-from MinIO, its ``agent_datastore`` rows and its Velociraptor flow, marks it ``deleted`` and audits
+from MinIO, its ``agent_datastore`` rows and its Velociraptor flow with everything the flow left on the
+server (a failed flow's partial upload, its exports), marks it ``deleted`` and audits
 ``datastore.file_delete``. A step that fails is tried again on the next tick; nothing is marked
 deleted until every step has succeeded.
 
@@ -431,8 +433,8 @@ async def _wait(client: str, flow_id: str, wait: bool) -> Any:
 
 
 async def _discard(client: str, flow_id: str, *, cancel: bool = False) -> None:
-    """Delete the flow on the Velociraptor server (cancelled first if it may still run). Best effort:
-    retention deletes it again."""
+    """Delete the flow and everything it left on the Velociraptor server (cancelled first if it may
+    still run). Best effort: retention deletes it again."""
     try:
         if cancel:
             await velociraptor.cancel_flow(client, flow_id, ROOT_ORG)
@@ -778,6 +780,9 @@ async def _delete_collection(row: TalonAutomationStart) -> int:
             "file_state": row.file_state,
             "object_keys": [item.object_key for item in stored],
         },
-        details=f"Talon automated file collection {row.id} deleted after {RETENTION.days} days (MinIO, the data store row and the flow)",
+        details=(
+            f"Talon automated file collection {row.id} deleted after {RETENTION.days} days "
+            "(MinIO, the data store row, the flow and its exports on the Velociraptor server)"
+        ),
     )
     return 1
