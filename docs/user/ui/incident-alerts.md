@@ -135,6 +135,15 @@ CoPilot also has **dedup/merge** behavior:
 Why this matters in triage:
 - The alert title may look “unchanged,” but the **asset list grows**, which is often your first signal that scope expanded.
 
+### The agent behind an asset
+
+On the **Assets** tab, click **View** on an asset. Above the tabs, the pop-up shows the agent the asset is and [what the SOC recorded about it](/user/ui/agents#record-what-an-asset-is-asset-context): criticality, role, tags, owner, business unit, hosted services and notes. Click the host name to open the agent's page.
+
+CoPilot looks for the agent among the alert's own customer's agents only. On a Wazuh alert, **Artifact Collection**, **File Collection** and **Data Store** work on that agent, even when another customer has a host with the same name.
+
+- **No agent of this customer matches this asset:** nothing can be collected from here. If the machine runs an agent, check that **Endpoints → Agents** lists it under this customer.
+- **Several of this customer's agents answer to this name:** CoPilot doesn't guess which one it is. Use the agent's own page, or delete the entry that is no longer in use.
+
 ---
 
 ## Step 5 — Comments and IOCs (collaboration + evidence)

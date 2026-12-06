@@ -28,6 +28,7 @@ function row(overrides: Partial<AssetRow>): AssetRow {
 		match: "hostname",
 		agent_id: "002",
 		hostname: "dc01",
+		customer_code: "ACME",
 		criticality: null,
 		role: null,
 		services: [],

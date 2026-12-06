@@ -803,15 +803,14 @@ async def finish_file_collection(
 async def run_file_collection(
     collect_artifact_body: CollectFileBody,
     session: AsyncSession,  # Add this parameter
+    agent=None,
 ) -> CollectArtifactResponse:
     """
     Run an artifact collection on a client and store the result in MinIO:
     ``start_file_collection``, then ``finish_file_collection`` (the manual file route).
+
+    The file is filed under ``agent``, else under the agent with the client's id.
     """
-    from sqlalchemy import select
-
-    from app.db.universal_models import Agents
-
     # Validate the identifier fields (GHSA-5542-j2fc-gqjm). They and the free-form `file` and
     # `root_disk` values are passed as query variables, never as query text.
     validate_org_id(collect_artifact_body.velociraptor_org)
@@ -821,17 +820,8 @@ async def run_file_collection(
     velociraptor_service = await UniversalService.create("Velociraptor")
 
     try:
-        # Get agent details from database
-        result = await session.execute(
-            select(Agents).where(Agents.velociraptor_id == collect_artifact_body.velociraptor_id),
-        )
-        agent = result.scalars().first()
-
-        if not agent:
-            raise HTTPException(
-                status_code=404,
-                detail=f"Agent with velociraptor_id {collect_artifact_body.velociraptor_id} not found",
-            )
+        if agent is None:
+            agent = await _agent_for_client(session, collect_artifact_body.velociraptor_id)
 
         flow_id = await start_file_collection(collect_artifact_body, velociraptor_service)
         return await finish_file_collection(collect_artifact_body, flow_id, session, agent, velociraptor_service)

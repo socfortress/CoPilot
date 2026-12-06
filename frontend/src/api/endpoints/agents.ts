@@ -1,8 +1,8 @@
 import type {
 	Agent,
 	AgentArtifactData,
+	AgentRef,
 	AgentSca,
-	AgentToDelete,
 	AgentVulnerabilities,
 	AssetContext,
 	AssetContextOptions,
@@ -20,7 +20,7 @@ import type {
 } from "@/types/agents"
 import type { FlaskBaseResponse } from "@/types/flask"
 import { HttpClient } from "../http-client"
-import { searchLimitParams } from "../params"
+import { agentParams, searchLimitParams } from "../params"
 
 export interface AgentPayload {
 	velociraptor_id: string
@@ -42,7 +42,7 @@ export interface GetAgentsQuery {
 }
 
 export interface AgentArtifactsQuery {
-	agentId: string
+	agent: AgentRef
 	flowId?: string
 }
 
@@ -129,17 +129,14 @@ export default {
 	 * Delete one agent. An agent id is unique per Wazuh manager only (#1414): the customer and host
 	 * name say which agent, and the backend refuses an id that more than one agent answers to.
 	 */
-	deleteAgent(agent: AgentToDelete) {
-		const params: Record<string, string> = {}
-		if (agent.customer_code) params.customer_code = agent.customer_code
-		if (agent.hostname) params.hostname = agent.hostname
-		return HttpClient.delete<FlaskBaseResponse>(`/agents/${agent.agent_id}/delete`, { params })
+	deleteAgent(agent: AgentRef) {
+		return HttpClient.delete<FlaskBaseResponse>(`/agents/${agent.agent_id}/delete`, { params: agentParams(agent) })
 	},
 	/**
 	 * Bulk delete agents, each named by its id, customer and host name
 	 * @param agents - The agents to delete
 	 */
-	bulkDeleteAgents(agents: AgentToDelete[]) {
+	bulkDeleteAgents(agents: AgentRef[]) {
 		const payload: BulkDeleteAgentRequest = { agents }
 		return HttpClient.post<FlaskBaseResponse & BulkDeleteAgentsResponse>(`/agents/bulk/delete`, payload)
 	},
@@ -225,13 +222,13 @@ export default {
 	// Agent Data Store / Artifact Collection Methods
 	/** List all artifact files for a specific agent. */
 	listAgentArtifacts(query: AgentArtifactsQuery, signal?: AbortSignal) {
-		const params = query.flowId ? { flow_id: query.flowId } : {}
+		const params = { ...agentParams(query.agent), ...(query.flowId ? { flow_id: query.flowId } : {}) }
 		return HttpClient.get<
 			FlaskBaseResponse & {
 				data: AgentArtifactData[]
 				total: number
 			}
-		>(`/agent_data_store/agent/${query.agentId}/artifacts`, signal ? { signal, params } : { params })
+		>(`/agent_data_store/agent/${query.agent.agent_id}/artifacts`, signal ? { signal, params } : { params })
 	},
 
 	/**

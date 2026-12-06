@@ -1,3 +1,4 @@
+import type { AgentRef } from "@/types/agents"
 import type {
 	Artifact,
 	CollectResult,
@@ -10,10 +11,13 @@ import type {
 import type { OsTypesFull, OsTypesLower } from "@/types/common"
 import type { FlaskBaseResponse } from "@/types/flask"
 import { HttpClient } from "../http-client"
+import { agentParams, hostAgentParams } from "../params"
 
 export interface ArtifactsQuery {
 	os?: OsTypesLower
 	hostname?: string
+	/** With `hostname`: the host's agent, for when several hosts have the name. */
+	agent?: AgentRef
 }
 
 export interface CollectRequest {
@@ -56,15 +60,17 @@ export interface FileCollectionByAgentRequest {
 export default {
 	getAll(filters: ArtifactsQuery, signal?: AbortSignal) {
 		let url = "/artifacts"
+		let params: Record<string, string> | undefined
 
 		if (filters.os) {
 			url = `/artifacts/${filters.os}`
 		}
 		if (filters.hostname) {
 			url = `/artifacts/hostname/${encodeURIComponent(filters.hostname)}`
+			params = filters.agent && hostAgentParams(filters.agent)
 		}
 
-		return HttpClient.get<FlaskBaseResponse & { artifacts: Artifact[] }>(url, { signal })
+		return HttpClient.get<FlaskBaseResponse & { artifacts: Artifact[] }>(url, { params, signal })
 	},
 	getByName(artifactName: string, signal?: AbortSignal) {
 		return HttpClient.get<FlaskBaseResponse & { artifacts: Artifact[] }>(
@@ -74,8 +80,11 @@ export default {
 			}
 		)
 	},
-	collect(payload: CollectRequest) {
-		return HttpClient.post<FlaskBaseResponse & { results: CollectResult[] }>(`/artifacts/collect`, payload)
+	/** A host name that several agents answer to is refused, unless `agent` says which of them. */
+	collect(payload: CollectRequest, agent?: AgentRef) {
+		return HttpClient.post<FlaskBaseResponse & { results: CollectResult[] }>(`/artifacts/collect`, payload, {
+			params: agent && hostAgentParams(agent)
+		})
 	},
 	command(payload: CommandRequest) {
 		return HttpClient.post<FlaskBaseResponse & { results: CommandResult[] }>(`/artifacts/command`, payload)
@@ -99,7 +108,11 @@ export default {
 			}
 		>(`/artifacts/artifact/${artifactName}/parameters/${parameterPrefix}`, { signal })
 	},
-	collectFileByAgentId(agentId: string, payload: FileCollectionByAgentRequest) {
-		return HttpClient.post<FlaskBaseResponse & FileCollection>(`/artifacts/collect/file/agent/${agentId}`, payload)
+	collectFileFromAgent(agent: AgentRef, payload: FileCollectionByAgentRequest) {
+		return HttpClient.post<FlaskBaseResponse & FileCollection>(
+			`/artifacts/collect/file/agent/${agent.agent_id}`,
+			payload,
+			{ params: agentParams(agent) }
+		)
 	}
 }

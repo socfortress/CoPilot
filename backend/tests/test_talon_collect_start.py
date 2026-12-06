@@ -849,8 +849,8 @@ FILE = ("/artifacts/collect/file/agent/021", {"file": "C:\\Windows\\Temp\\x.txt"
 
 @pytest.mark.parametrize("name", [SERVICE, "svc"])
 def test_the_service_account_is_refused_on_collect_and_file_collection(name):
-    # `svc` is the configured name; `talon-analyst` is held either way.
-    for path, payload in [("/artifacts/collect", COLLECT), FILE]:
+    # `svc` is the configured name; `talon-analyst` is held either way. An agent it names isn't looked up first.
+    for path, payload in [("/artifacts/collect", COLLECT), ("/artifacts/collect?agent_id=999", COLLECT), FILE]:
         response, vr, waited, ctx = full_call(manual_scenario(name, path, payload, username="svc"))
         assert response.status_code == 403 and response.json()["message"] == talon_service_account.REFUSED, path
         assert vr.starts == [] and waited == [] and collect_audits(ctx) == []

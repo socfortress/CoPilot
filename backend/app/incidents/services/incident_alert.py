@@ -479,25 +479,29 @@ async def add_alert_to_document(
             return False
 
 
-async def retrieve_agent_details_from_db(agent_name: str, session: AsyncSession):
+async def retrieve_agent_details_from_db(agent_name: str, customer_code: str, session: AsyncSession) -> Optional[Agents]:
     """
-    Retrieve agent details from the database.
+    Retrieve the customer's agent with this host name.
+
+    Another customer's agent never counts: an alert can name a host that runs no agent, and another
+    customer can have an agent called the same. Several agents with the name give none, never a guess;
+    MySQL ignores case here, so one written exactly like it goes first.
 
     Args:
         agent_name (str): The name of the agent.
+        customer_code (str): The alert's customer.
         session (AsyncSession): The database session.
 
     Returns:
-        Agents: The agent details.
+        Agents: The agent details, or None.
     """
     logger.info(f"Retrieving agent details for {agent_name}")
     result = await session.execute(
-        select(Agents).where(Agents.hostname == agent_name),
+        select(Agents).where(Agents.hostname == agent_name, Agents.customer_code == customer_code),
     )
-    agent = result.scalars().first()
-    if agent:
-        return agent
-    return None
+    agents = result.scalars().all()
+    agents = [agent for agent in agents if agent.hostname == agent_name] or agents
+    return agents[0] if len(agents) == 1 else None
 
 
 async def validate_syslog_type_source(source: str, session: AsyncSession) -> bool:
@@ -1375,7 +1379,7 @@ async def create_asset_context_payload(
         if trigger_time > incident.alert_creation_time:
             incident.alert_creation_time = trigger_time
 
-    agent_details = await retrieve_agent_details_from_db(asset_payload.asset_payload, session)
+    agent_details = await retrieve_agent_details_from_db(asset_payload.asset_payload, customer_code, session)
     agent_id = agent_details.agent_id if agent_details else None
     velociraptor_id = agent_details.velociraptor_id if agent_details else None
 
@@ -1389,8 +1393,8 @@ async def create_asset_context_payload(
         index_name=asset_payload.index_name,
         index_id=asset_payload.index_id,
     )
-    # The agent it is among this customer's agents (#1412), which the alert's priority reads. The
-    # agent_id and velociraptor_id above came from a host name lookup across every customer.
+    # The agent it is (#1412), which the alert's priority and its responses read. The agent_id above
+    # helps: the lookup tells two host names apart that differ by case only, and the matcher doesn't.
     await store_match(asset_context, customer_code, session)
     # Commit it to the database
     session.add(asset_context)

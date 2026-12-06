@@ -3,9 +3,14 @@
 		<CardEntity v-for="asset in alert.assets" :key="asset.id" size="small" embedded>
 			<template #header-main>#{{ asset.id }} - {{ asset.asset_name }}</template>
 			<template #header-extra>{{ asset.index_name }}</template>
-			<template #default>
+			<template v-if="asset.agent_id || asset.velociraptor_id" #default>
 				<div class="flex flex-wrap gap-2">
-					<Chip size="small" :value="asset.agent_id" :label="$t('alerts.assets.agentId')" />
+					<Chip
+						v-if="asset.agent_id"
+						size="small"
+						:value="asset.agent_id"
+						:label="$t('alerts.assets.agentId')"
+					/>
 					<Chip
 						v-if="asset.velociraptor_id"
 						size="small"
