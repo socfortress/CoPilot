@@ -9,10 +9,11 @@ import { HttpClient } from "../http-client"
  *
  * - `GET`/`PUT /talon/v2/automation/{customer_code}`: the customer's policy. No row means every
  *   level is `off` (`exists: false`, `version: 0`). The `PUT` is a full replacement: the four modes
- *   every time, and `level_2_artifacts`, `file_allow_globs` and `caps` null when unset. A `PUT` that
- *   raises level 3 or 4 must carry `acknowledge_risk: true` (400 otherwise); `expected_version` is
- *   the version read (409 if another admin changed it); raising any level for a customer the Talon
- *   service user isn't assigned is a 409.
+ *   every time, and `level_2_artifacts`, `file_allow_globs` and `caps` null when unset (`file_mode`
+ *   left out keeps the stored one). A `PUT` that raises level 3 or 4 must carry
+ *   `acknowledge_risk: true` (400 otherwise); `expected_version` is the version read (409 if another
+ *   admin changed it); raising any level, or the file mode, for a customer the Talon service user
+ *   isn't assigned is a 409.
  * - `GET`/`PUT /talon/v2/settings/automation`: the global `automation_enabled` kill switch.
  *
  * Both are admin only (token scope and database role), refuse the Talon service account, and answer
@@ -59,7 +60,13 @@ export function isVersionConflict(failure: { status: number | null; detail: stri
 	return failure.status === 409 && failure.detail === VERSION_CHANGED_TEXT
 }
 
+/** The systems CoPilot collects single files from (talon-analyst AP-6f, SPEC D107), each with its own globs. */
 export type TalonAutomationFileOs = "windows" | "linux"
+
+export const FILE_OSES: readonly TalonAutomationFileOs[] = ["windows", "linux"]
+
+/** File globs per OS; an OS left out has none. */
+export type TalonAutomationFileGlobs = Partial<Record<TalonAutomationFileOs, string[]>>
 
 /** The levels under the agreement gate (talon-analyst AP-2b, D104): `auto` there is earned. */
 export type TalonAutomationGatedLevel = 2 | 3 | 4
@@ -140,8 +147,16 @@ export interface TalonAutomationPolicy extends FlaskBaseResponse, TalonAutomatio
 	level_2_artifacts: string[] | null
 	/** The level-2 artifacts approved for this CoPilot (all customers); null: none. Absent before AP-6a. */
 	level_2_approved_artifacts?: string[] | null
-	/** Level 2's file allow globs per OS, stored for later. Not edited here; sent back unchanged. */
-	file_allow_globs: Partial<Record<TalonAutomationFileOs, string[]>> | null
+	/** The admin's mode for level 2's single files (AP-6f). Absent from a CoPilot before it, whose `PUT` refuses it. */
+	file_mode?: TalonAutomationMode
+	/** What a file start or dry run runs in: the stricter of `file_mode` and level 2's effective mode. */
+	file_effective_mode?: TalonAutomationMode
+	/** The paths a file may be collected from: absolute globs (`*` within a folder, `**` any folders, `?` one character). */
+	file_allow_globs: TalonAutomationFileGlobs | null
+	/** Stored globs CoPilot's glob syntax refuses (saved before it was checked): never matched, and may stay. */
+	file_invalid_globs?: TalonAutomationFileGlobs
+	/** Whether single-file collection is approved for this CoPilot (all customers; set through the API only). */
+	file_collection_approved?: boolean
 	/** The overrides as stored, by cap name. */
 	caps: Record<string, number> | null
 	/** Every cap with the overrides applied. */
@@ -169,7 +184,9 @@ export interface TalonAutomationPolicy extends FlaskBaseResponse, TalonAutomatio
 /** `PUT /talon/v2/automation/{customer_code}`'s body (`TalonAutomationPolicyUpdate`, strict). */
 export interface TalonAutomationPolicyUpdate extends TalonAutomationModes {
 	level_2_artifacts: string[] | null
-	file_allow_globs: Partial<Record<TalonAutomationFileOs, string[]>> | null
+	/** Left out, the stored mode stays. */
+	file_mode?: TalonAutomationMode
+	file_allow_globs: TalonAutomationFileGlobs | null
 	/** Cap overrides by name, each between 0 and its default; null: none. */
 	caps: Record<string, number> | null
 	acknowledge_risk: boolean
@@ -178,8 +195,8 @@ export interface TalonAutomationPolicyUpdate extends TalonAutomationModes {
 
 /**
  * The parts of `GET /talon/v2/settings/collections`' answer (`TalonCollectionSettingsResponse`, admin
- * only, whatever "Talon v2" says) the level-2 list shows: the approval and each approved artifact's
- * pin state.
+ * only, whatever "Talon v2" says) level 2's card shows: the deployment's approvals (artifacts, and
+ * single files) and the pin state of each.
  */
 export interface TalonCollectionSettings extends FlaskBaseResponse {
 	/** The artifacts approved for level 2 on this CoPilot; null: none. */
@@ -188,6 +205,10 @@ export interface TalonCollectionSettings extends FlaskBaseResponse {
 	level_2_catalogue?: Record<string, Record<string, string>>
 	/** Per approved artifact: Velociraptor's definition is still the approved one (null: couldn't be read). */
 	level_2_definitions_match?: Record<string, boolean | null>
+	/** Whether `Generic.Collectors.File` is approved for level 2's single files. Absent before AP-6f. */
+	file_collection_approved?: boolean
+	/** Whether its Velociraptor definition is still the approved one (null: not approved, or couldn't be read). */
+	file_definition_matches?: boolean | null
 }
 
 /** `GET`/`PUT /talon/v2/settings/automation`'s answer (`TalonAutomationSwitchResponse`). */
@@ -242,6 +263,15 @@ export interface TalonAutomationJudgmentUpdate {
 	reason: TalonAutomationJudgmentReason | null
 }
 
+/**
+ * Where a started file collection is (CoPilot's `FILE_STATES`): Velociraptor is collecting it
+ * (`pending`) or CoPilot is fetching it (`finishing`), then `collected`, `not_found`, `too_large`,
+ * `mismatch` (what Velociraptor found wasn't the file asked for: nothing kept) or `failed`, and
+ * `deleted` after 30 days.
+ */
+export type TalonAutomationFileState =
+	"pending" | "finishing" | "collected" | "not_found" | "too_large" | "mismatch" | "failed" | "deleted"
+
 /** One automated start (`mode` `auto`) or dry run (`mode` `shadow`), as CoPilot recorded it. */
 export interface TalonAutomationStart {
 	id: number
@@ -257,6 +287,17 @@ export interface TalonAutomationStart {
 	artifact: string | null
 	/** `[name, value]` pairs as sent: untrusted text. */
 	parameters: [string, string][] | null
+	/**
+	 * A single file's path (AP-6f; absent before it): in CoPilot's canonical form or, if its path rules
+	 * refused it, as asked for with every character outside printable ASCII written `<U+202E>`.
+	 * Untrusted text either way.
+	 */
+	file_path?: string | null
+	/** The collected file's own size, never its zip's. */
+	file_bytes?: number | null
+	file_sha256?: string | null
+	/** Null on a dry run, and on a start that never started. */
+	file_state?: TalonAutomationFileState | string | null
 	/** A dry run: `would_start` or `refused`; a start: `reserved`, `started`, `failed` or `unknown`. */
 	verdict: string
 	/** The refusal's code, when refused. */
@@ -360,29 +401,56 @@ export function riskRaises(before: TalonAutomationModes, after: TalonAutomationM
 	return raisedLevels(before, after).filter(level => RISK_LEVELS.includes(level))
 }
 
-/** Each name once, sorted: how CoPilot stores a level-2 list. */
-export function artifactList(names: readonly string[]): string[] {
-	return [...new Set(names)].sort()
+/** Each value once, sorted: how CoPilot stores a level-2 list and an OS's file globs. */
+export function uniqueSorted(values: readonly string[]): string[] {
+	return [...new Set(values)].sort()
 }
 
-/** Whether two level-2 lists hold the same names, whatever their order (a null list is empty). */
-export function sameArtifacts(a: readonly string[] | null, b: readonly string[] | null): boolean {
-	const left = artifactList(a ?? [])
-	const right = artifactList(b ?? [])
-	return left.length === right.length && left.every((name, index) => name === right[index])
+/** Whether two such lists hold the same values, whatever their order (a null list is empty). */
+export function sameValues(a: readonly string[] | null, b: readonly string[] | null): boolean {
+	const left = uniqueSorted(a ?? [])
+	const right = uniqueSorted(b ?? [])
+	return left.length === right.length && left.every((value, index) => value === right[index])
+}
+
+/** Whether both allow the same globs on every OS (a missing, null or empty list is none). */
+export function sameGlobs(a: TalonAutomationFileGlobs | null, b: TalonAutomationFileGlobs | null): boolean {
+	return FILE_OSES.every(os => sameValues(a?.[os] ?? null, b?.[os] ?? null))
+}
+
+/** Level 2's single files as edited. */
+export interface TalonAutomationFilesEdit {
+	mode: TalonAutomationMode
+	globs: TalonAutomationFileGlobs
+}
+
+/** The globs as the `PUT` takes them: as read when unchanged; else the systems that have any, null for none. */
+function globsUpdate(
+	stored: TalonAutomationFileGlobs | null,
+	edited: TalonAutomationFileGlobs | undefined
+): TalonAutomationFileGlobs | null {
+	if (!edited || sameGlobs(edited, stored)) return stored ? { ...stored } : null
+	const globs: TalonAutomationFileGlobs = {}
+	for (const os of FILE_OSES) {
+		const list = uniqueSorted(edited[os] ?? [])
+		if (list.length) globs[os] = list
+	}
+	return Object.keys(globs).length ? globs : null
 }
 
 /**
  * The full-replacement body: the edited modes and cap overrides (an empty override is the default,
- * and no override at all is null), level 2's artifacts as edited (`level2Artifacts`; left out, as
- * read: an unchanged empty list stays null), the file globs as read, and the version read.
+ * and no override at all is null), level 2's artifacts and single files as edited (left out, as
+ * read: an unchanged empty list stays null), and the version read. The file mode goes only to a
+ * CoPilot that answered one: an older one refuses the field.
  */
 export function buildPolicyUpdate(
 	policy: TalonAutomationPolicy,
 	modes: TalonAutomationModes,
 	capOverrides: Record<string, number | null | undefined>,
 	acknowledgeRisk: boolean,
-	level2Artifacts?: readonly string[]
+	level2Artifacts?: readonly string[],
+	files?: TalonAutomationFilesEdit | null
 ): TalonAutomationPolicyUpdate {
 	const caps: Record<string, number> = {}
 	for (const [name, value] of Object.entries(capOverrides)) {
@@ -391,12 +459,13 @@ export function buildPolicyUpdate(
 	return {
 		...modesOf(modes),
 		level_2_artifacts:
-			level2Artifacts === undefined || sameArtifacts(level2Artifacts, policy.level_2_artifacts)
+			level2Artifacts === undefined || sameValues(level2Artifacts, policy.level_2_artifacts)
 				? policy.level_2_artifacts
 					? [...policy.level_2_artifacts]
 					: null
-				: artifactList(level2Artifacts),
-		file_allow_globs: policy.file_allow_globs ? { ...policy.file_allow_globs } : null,
+				: uniqueSorted(level2Artifacts),
+		...(files && policy.file_mode !== undefined ? { file_mode: files.mode } : {}),
+		file_allow_globs: globsUpdate(policy.file_allow_globs, files?.globs),
 		caps: Object.keys(caps).length ? caps : null,
 		acknowledge_risk: acknowledgeRisk,
 		expected_version: policy.version
@@ -415,7 +484,7 @@ export default {
 	getSettings(signal?: AbortSignal) {
 		return HttpClient.get<TalonAutomationSettings>(`/talon/v2/settings/automation`, { signal })
 	},
-	/** The Talon collection setting (admin only): level 2's approval and pin state. */
+	/** The Talon collection setting (admin only): level 2's approvals and their pin state. */
 	getCollectionSettings(signal?: AbortSignal) {
 		return HttpClient.get<TalonCollectionSettings>(`/talon/v2/settings/collections`, { signal })
 	},

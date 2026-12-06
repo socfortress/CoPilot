@@ -4,12 +4,19 @@ import { openCustomerSection } from "./customer-sections"
 import { installMockBackend, mintToken, signIn } from "./mock-backend"
 
 /**
- * Level 2's artifacts on a customer's AI Automation section (talon-analyst plan AP-6a, SPEC D105),
- * behind "Talon v2": an admin sees every level-2 artifact CoPilot knows, in words, with what each is
- * always sent with and its approval's state (approved for this CoPilot or not, a definition that
- * changed since the approval), ticks an approved one, puts level 2 on shadow and saves: the PUT carries
- * the list sorted, and the page shows CoPilot's answer. With nothing approved for the CoPilot, the
- * list says so and nothing can be ticked. `E2E_SHOTS=<dir>` saves a screenshot of each state.
+ * Level 2 on a customer's AI Automation section, behind "Talon v2".
+ *
+ * Its artifacts (talon-analyst plan AP-6a, SPEC D105): an admin sees every level-2 artifact CoPilot
+ * knows, in words, with what each is always sent with and its approval's state (approved for this
+ * CoPilot or not, a definition that changed since the approval), ticks an approved one, puts level 2 on
+ * shadow and saves: the PUT carries the list sorted, and the page shows CoPilot's answer. With nothing
+ * approved for the CoPilot, the list says so and nothing can be ticked.
+ *
+ * Its single files (plan AP-6f, SPEC D107): an admin picks the files' own mode and types the globs, one
+ * per line; a wrong line is named and blocks the save; the saved PUT carries both. The Decisions list
+ * shows a file's path with every character visible, and where its collection is.
+ *
+ * `E2E_SHOTS=<dir>` saves a screenshot of each state.
  */
 
 const DNS = "Windows.System.DNSCache"
@@ -59,9 +66,31 @@ interface State {
 	level2Mode: string
 	level2Artifacts: string[] | null
 	approved: string[] | null
+	fileMode?: string
+	fileGlobs?: { windows?: string[]; linux?: string[] } | null
+	filesApproved?: boolean
+	starts?: Record<string, unknown>[]
+}
+
+const MODES = ["off", "shadow", "propose", "auto"]
+const CAPS = {
+	per_alert: 2,
+	per_host_hour: 6,
+	per_customer_hour: 10,
+	level_2_artifacts_per_alert: 1,
+	files_per_alert: 1,
+	files_per_customer_day: 10,
+	file_bytes_per_customer_day: 524288000
+}
+
+/** CoPilot answers which stored globs its syntax refuses: here, the ones with a comma. */
+function invalidGlobs(globs: State["fileGlobs"]) {
+	const windows = (globs?.windows ?? []).filter(glob => glob.includes(","))
+	return windows.length ? { windows } : {}
 }
 
 function policyBody(state: State) {
+	const fileMode = state.fileMode ?? "off"
 	return {
 		success: true,
 		message: "Talon automation policy retrieved",
@@ -82,11 +111,15 @@ function policyBody(state: State) {
 		no_evidence_acknowledgement_text: "The no-evidence text.",
 		level_2_artifacts: state.level2Artifacts,
 		level_2_approved_artifacts: state.approved,
-		file_allow_globs: null,
+		file_mode: fileMode,
+		file_effective_mode: MODES[Math.min(MODES.indexOf(fileMode), MODES.indexOf(state.level2Mode))],
+		file_allow_globs: state.fileGlobs ?? null,
+		file_invalid_globs: invalidGlobs(state.fileGlobs),
+		file_collection_approved: state.filesApproved ?? false,
 		caps: null,
-		effective_caps: { per_alert: 2, per_host_hour: 6, per_customer_hour: 10, level_2_artifacts_per_alert: 1 },
-		cap_defaults: { per_alert: 2, per_host_hour: 6, per_customer_hour: 10, level_2_artifacts_per_alert: 1 },
-		enforced_caps: ["per_alert", "per_host_hour", "per_customer_hour", "level_2_artifacts_per_alert"],
+		effective_caps: CAPS,
+		cap_defaults: CAPS,
+		enforced_caps: Object.keys(CAPS),
 		startable_levels: [1, 2],
 		service_user_assigned: true,
 		risk_acknowledgement_text: "The honest risk.",
@@ -118,6 +151,8 @@ function collectionSettings(state: State, matches: Record<string, boolean | null
 		level_2_catalogue: CATALOGUE,
 		level_2_definition_hashes: {},
 		level_2_definitions_match: matches,
+		file_collection_approved: state.filesApproved ?? false,
+		file_definition_matches: state.filesApproved ? true : null,
 		definition_hashes: {},
 		definitions_match: { "Windows.System.Pslist": true }
 	}
@@ -182,6 +217,8 @@ async function installLevel2Mock(
 				seen.puts.push(body)
 				state.level2Mode = body.level_2_mode as string
 				state.level2Artifacts = body.level_2_artifacts as string[] | null
+				state.fileMode = body.file_mode as string
+				state.fileGlobs = body.file_allow_globs as State["fileGlobs"]
 				state.version += 1
 				return json(route, { ...policyBody(state), message: "Talon automation policy saved" })
 			}
@@ -194,7 +231,7 @@ async function installLevel2Mock(
 					success: true,
 					message: "",
 					customer_code: "ACME",
-					starts: [],
+					starts: state.starts ?? [],
 					can_judge: true,
 					next_before_id: null
 				})
@@ -228,7 +265,7 @@ async function shot(page: Page, name: string) {
 	if (!dir) return
 	// The app scrolls inside its own layout, so a full-page shot is the viewport: make it tall.
 	const size = page.viewportSize()
-	await page.setViewportSize({ width: 1440, height: 3600 })
+	await page.setViewportSize({ width: 1440, height: 4600 })
 	await page.waitForTimeout(500)
 	await page.screenshot({ path: `${dir}/${name}.png` })
 	if (size) await page.setViewportSize(size)
@@ -261,7 +298,6 @@ test.describe("talon automation level 2's artifacts", () => {
 			"Not approved for this CoPilot"
 		)
 		await expect(check(page, EVTX)).toHaveClass(/n-checkbox--disabled/)
-		await expect(page.getByTestId("automation-level-2-propose-unavailable")).toHaveText("Records only")
 		await expect(page.getByTestId("automation-save")).toBeDisabled()
 		await shot(page, "automation-level-2-list")
 
@@ -300,6 +336,149 @@ test.describe("talon automation level 2's artifacts", () => {
 		await expect(check(page, PREFETCH)).toHaveClass(/n-checkbox--disabled/)
 		// Said once, by the notice, rather than on every row.
 		await expect(page.getByTestId(`automation-level-2-artifact-${DNS}-tag`)).toHaveCount(0)
+		// The files' approval is another one, for files alone.
+		await expect(page.getByTestId("automation-files-not-approved")).toContainText(
+			"Single-file collection isn't approved for this CoPilot yet"
+		)
 		await shot(page, "automation-level-2-none-approved")
+	})
+})
+
+const DOWNLOADS = "C:\\Users\\*\\Downloads\\**"
+const SHA256 = "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+
+/** A single file's row in the Decisions list, as CoPilot answers it. */
+function fileStart(id: number, over: Record<string, unknown>) {
+	return {
+		id,
+		created_at: "2026-12-06T10:00:00",
+		alert_id: 840,
+		hostname: "WIN-ACME-01",
+		velociraptor_id: "C.00000000000000a1",
+		level: 2,
+		mode: "shadow",
+		artifact: "Generic.Collectors.File",
+		parameters: null,
+		file_path: "C:\\Users\\ann\\Downloads\\setup.exe",
+		file_bytes: null,
+		file_sha256: null,
+		file_state: null,
+		verdict: "would_start",
+		code: null,
+		job_id: "copilot-inv-840-1",
+		trigger_source: "pipeline",
+		model: "claude-sonnet-5-5",
+		judgeable: true,
+		judgment: null,
+		judgment_reason: null,
+		judged_by_username: null,
+		judged_at: null,
+		...over
+	}
+}
+
+test.describe("talon automation level 2's single files", () => {
+	test("an admin sets the files' mode and globs: a wrong line blocks the save, then both are sent", async ({
+		context,
+		page
+	}) => {
+		const bad = "C:\\Temp\\*, D:\\*"
+		const state: State = {
+			version: 3,
+			level2Mode: "shadow",
+			level2Artifacts: [DNS],
+			approved: [DNS],
+			fileGlobs: { windows: [bad] },
+			filesApproved: true
+		}
+		const seen = await openAutomation(context, page, state, { [DNS]: true })
+		const windows = page.getByTestId("automation-files-windows-globs").locator("textarea").first()
+
+		await expect(page.getByTestId("automation-files-approval")).toHaveText("Approved for this CoPilot")
+		await expect(page.getByTestId("automation-files-linux-caution")).toContainText("Leave Linux empty for now.")
+		await expect(page.getByTestId("automation-cap-files_per_alert")).toContainText("Enforced")
+		await expect(windows).toHaveValue("")
+		await expect(page.getByTestId("automation-files-windows-invalid")).toContainText(bad)
+
+		await page.getByTestId("automation-files-auto").click()
+		await expect(page.getByTestId("automation-files-runs-as")).toContainText("Runs as shadow")
+		await windows.fill(`${DOWNLOADS}\nWindows\\Temp\\*`)
+		await expect(page.getByTestId("automation-files-windows-error")).toHaveText(
+			"Line 2 Windows\\Temp\\* must start with a drive, like C:\\"
+		)
+		await expect(page.getByTestId("automation-save")).toBeDisabled()
+		await expect(page.getByTestId("automation-globs-invalid")).toBeVisible()
+		await page.getByTestId("automation-files-never").click()
+		await expect(page.getByTestId("automation-files-never-list")).toContainText("id_ed25519*")
+		await shot(page, "automation-files-edit")
+
+		await windows.fill(`${DOWNLOADS}\nC:\\Windows\\Temp\\*`)
+		await page.getByTestId("automation-files-windows-invalid").getByRole("button", { name: "Remove" }).click()
+		await page.getByTestId("automation-files-shadow").click()
+		await expect(page.getByTestId("automation-files-runs-as")).toHaveCount(0)
+		await page.getByTestId("automation-save").click()
+		await expect.poll(() => seen.puts.length).toBe(1)
+		expect(seen.puts[0]).toMatchObject({
+			level_2_mode: "shadow",
+			level_2_artifacts: [DNS],
+			file_mode: "shadow",
+			file_allow_globs: { windows: [DOWNLOADS, "C:\\Windows\\Temp\\*"] },
+			expected_version: 3
+		})
+		await expect(page.getByTestId("automation-save")).toBeDisabled()
+	})
+
+	test("the Decisions list shows a file's path with every character visible, and its collection", async ({
+		context,
+		page
+	}) => {
+		const state: State = {
+			version: 3,
+			level2Mode: "shadow",
+			level2Artifacts: null,
+			approved: null,
+			fileMode: "shadow",
+			fileGlobs: { windows: [DOWNLOADS] },
+			filesApproved: true,
+			starts: [
+				fileStart(4, {
+					mode: "auto",
+					verdict: "started",
+					file_state: "collected",
+					file_bytes: 184832,
+					file_sha256: SHA256
+				}),
+				fileStart(3, { file_path: `C:\\Users\\ann\\Downloads\\invoice.pdf${" ".repeat(60)}.exe` }),
+				fileStart(2, {
+					file_path: `C:\\Users\\ann\\Downloads\\${"a long folder name\\".repeat(8)}\u0440ayload.exe`
+				}),
+				fileStart(1, {
+					file_path: "C:\\Users\\ann\\Downloads\\x<U+202E>txt.exe",
+					verdict: "refused",
+					code: "FILE_PATH_REFUSED"
+				})
+			]
+		}
+		await openAutomation(context, page, state)
+		const path = (id: number) => page.getByTestId(`automation-start-${id}-file-path`)
+		await expect(path(4)).toHaveText("C:\\Users\\ann\\Downloads\\setup.exe")
+		await expect(page.getByTestId("automation-start-4-file-state")).toContainText(
+			"Collected into the host's data store"
+		)
+		await expect(page.getByTestId("automation-start-4-file-state")).toContainText(SHA256)
+		await expect(path(3)).toHaveText("C:\\Users\\ann\\Downloads\\invoice.pdf⟨␠×60⟩.exe")
+		await expect(path(2).getByTestId("talon-command-nonascii")).toHaveText("\u0440")
+		await expect(path(1)).toHaveText("C:\\Users\\ann\\Downloads\\x<U+202E>txt.exe")
+		await shot(page, "automation-files-decisions")
+		// A long path's rows are cut to fit, on a phone too: its end is never out of sight to the right.
+		for (const width of [1440, 390]) {
+			await page.setViewportSize({ width, height: 900 })
+			await expect
+				.poll(() =>
+					page.getByTestId("automation-start-2-file-path-box").evaluate(el => el.scrollWidth - el.clientWidth)
+				)
+				.toBe(0)
+			await expect(page.getByTestId("automation-start-2-file-path-sideways-cue")).toHaveCount(0)
+		}
 	})
 })

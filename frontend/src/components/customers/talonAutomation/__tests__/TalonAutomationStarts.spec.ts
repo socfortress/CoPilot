@@ -8,7 +8,9 @@
  *   only on a row CoPilot marks `judgeable`;
  * - the customer's list filters by level, kind and decision and pages by `before_id`; an alert's list
  *   asks for that alert only, without filters or a link back to it;
- * - what talon-analyst's request named (the host) is untrusted text.
+ * - what talon-analyst's request named (the host) is untrusted text;
+ * - a single file's row (plan AP-6f, SPEC D107) shows its path with every character visible, and where
+ *   the collection is, with the file's size and SHA-256.
  */
 import type { TalonAutomationStart } from "@/api/endpoints/talonAutomation"
 import { enableAutoUnmount, flushPromises, mount, RouterLinkStub } from "@vue/test-utils"
@@ -344,6 +346,72 @@ describe("automated starts and dry runs to decide on", () => {
 		expect(host.find("bdi").exists()).toBe(true)
 		expect(host.get('[data-testid="talon-untrusted-escape"]').text()).toBe("⟨U+202E⟩")
 		expect(wrapper.get('[data-testid="automation-start-1-parameters"]').text()).toContain("C:\\x")
+	})
+
+	it("a file's row shows its path with every character visible, and no state on a dry run", async () => {
+		const FILE = { artifact: "Generic.Collectors.File", file_bytes: null, file_sha256: null, file_state: null }
+		listStarts.mockResolvedValue(
+			page([
+				// Long runs of spaces, a no-break space, a Cyrillic letter: all valid in a path.
+				start(3, { ...FILE, file_path: `C:\\Users\\ann\\invoice.pdf${" ".repeat(40)}.exe` }),
+				start(2, { ...FILE, file_path: "C:\\Temp\\a\u00A0b\\p\u0430y.exe" }),
+				// Refused by the path rules: CoPilot stores it escaped.
+				start(1, {
+					...FILE,
+					file_path: "C:\\Temp\\x<U+202E>txt.exe",
+					verdict: "refused",
+					code: "FILE_PATH_REFUSED"
+				})
+			])
+		)
+		const wrapper = render()
+		await flushPromises()
+		const path = (id: number) => wrapper.get(`[data-testid="automation-start-${id}-file-path"]`)
+		expect(path(3).text()).toBe("C:\\Users\\ann\\invoice.pdf⟨␠×40⟩.exe")
+		expect(path(2).get('[data-testid="talon-untrusted-escape"]').text()).toBe("⟨U+00A0⟩")
+		expect(path(2).get('[data-testid="talon-command-nonascii"]').text()).toBe("\u0430")
+		expect(path(1).text()).toBe("C:\\Temp\\x<U+202E>txt.exe")
+		// A box of rows cut to fit it, never one that scrolls sideways (`inline`).
+		expect(path(1).element.tagName).toBe("PRE")
+		expect(textOf(wrapper, "automation-start-1-verdict")).toBe("Refused (FILE_PATH_REFUSED)")
+		expect(wrapper.find('[data-testid="automation-start-3-file-state"]').exists()).toBe(false)
+		expect(wrapper.get('[data-testid="automation-start-3-agree"]').text()).toBe("Would run")
+	})
+
+	it("a started file collection says where it is, with the file's size and SHA-256 once kept", async () => {
+		const SHA256 = "0f".repeat(32)
+		const started = (id: number, over: Partial<TalonAutomationStart>) =>
+			start(id, {
+				mode: "auto",
+				verdict: "started",
+				artifact: "Generic.Collectors.File",
+				file_path: "C:\\Temp\\a.exe",
+				file_bytes: null,
+				file_sha256: null,
+				...over
+			})
+		listStarts.mockResolvedValue(
+			page([
+				started(5, { file_state: "pending" }),
+				started(4, { file_state: "collected", file_bytes: 184832, file_sha256: SHA256 }),
+				started(3, { file_state: "collected", file_bytes: 0, file_sha256: SHA256 }),
+				started(2, { file_state: "mismatch", code: "FILE_PATH_MISMATCH" }),
+				start(1)
+			])
+		)
+		const wrapper = render()
+		await flushPromises()
+		const state = (id: number) =>
+			wrapper
+				.findAll(`[data-testid="automation-start-${id}-file-state"] > span`)
+				.map(part => part.text().replace(/\s+/g, " "))
+		expect(state(5)).toEqual(["Being collected"])
+		expect(state(4)).toEqual(["Collected into the host's data store", "180.5KB", `SHA-256 ${SHA256}`])
+		expect(state(3)[1]).toBe("0B") // an empty file is a file
+		expect(state(2)).toEqual([
+			"Discarded: what Velociraptor collected wasn't exactly this file (FILE_PATH_MISMATCH)"
+		])
+		expect(wrapper.find('[data-testid="automation-start-1-file"]').exists()).toBe(false) // an artifact's row
 	})
 
 	it("a refused decision says CoPilot's reason and leaves the row as it was", async () => {

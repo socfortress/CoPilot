@@ -1,4 +1,5 @@
 import type { TalonAutomationLevel, TalonAutomationMode } from "@/api/endpoints/talonAutomation"
+import { formatBytes } from "@/utils/format"
 
 /** What each level may run (talon-analyst D85). */
 export const LEVEL_TEXT: Record<TalonAutomationLevel, { title: string; detail: string }> = {
@@ -8,7 +9,7 @@ export const LEVEL_TEXT: Record<TalonAutomationLevel, { title: string; detail: s
 	},
 	2: {
 		title: "Wider collections",
-		detail: "Catalogue artifacts an admin chooses for this customer, collected by name only: Talon never sets a filter or any other value. Single files under path rules come later."
+		detail: "Catalogue artifacts an admin chooses for this customer, collected by name only: Talon never sets a filter or any other value. And single files, under path rules and a mode of their own."
 	},
 	3: {
 		title: "Read-only commands",
@@ -63,9 +64,9 @@ export const CAP_LABELS: Record<string, string> = {
 	per_host_hour: "Automated starts per host per hour",
 	per_customer_hour: "Collections per customer per hour (levels 1–2)",
 	level_2_artifacts_per_alert: "Level 2 artifacts per alert (per 2 hours)",
-	files_per_alert: "Files per alert",
-	files_per_customer_day: "Files per customer per day",
-	file_bytes_per_customer_day: "File bytes per customer per day",
+	files_per_alert: "Files per alert (per 2 hours)",
+	files_per_customer_day: "Files per customer (any 24 hours)",
+	file_bytes_per_customer_day: "File bytes per customer (any 24 hours)",
 	commands_per_alert: "Commands per alert",
 	free_form_per_alert: "Free-form commands per alert",
 	commands_per_customer_day: "Commands per customer per day"
@@ -73,6 +74,11 @@ export const CAP_LABELS: Record<string, string> = {
 
 export function capLabel(name: string): string {
 	return CAP_LABELS[name] ?? name
+}
+
+/** A cap in bytes as a size ("500MB"); null for the caps that count things. */
+export function capSize(name: string, value: number): string | null {
+	return name === "file_bytes_per_customer_day" ? formatBytes(value) : null
 }
 
 /**
