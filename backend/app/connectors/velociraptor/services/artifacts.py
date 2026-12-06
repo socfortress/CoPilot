@@ -2,6 +2,7 @@ import os
 import re
 import shutil
 import tempfile
+import uuid
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Dict
@@ -855,6 +856,32 @@ VQL_FLOW_LOGS = "SELECT * FROM flow_logs(client_id=ClientId, flow_id=FlowId) LIM
 VQL_FLOW_UPLOADS = "SELECT file_size, uploaded_size FROM uploads(client_id=ClientId, flow_id=FlowId) LIMIT {limit}"
 VQL_CANCEL_FLOW = "SELECT cancel_flow(client_id=ClientId, flow_id=FlowId) AS Cancelled FROM scope()"
 VQL_DELETE_FLOW = "SELECT * FROM delete_flow(client_id=ClientId, flow_id=FlowId, really_do_it=TRUE, sync=TRUE)"
+# What Velociraptor's delete_flow leaves on the server (seen on 0.76.3): the partial upload of a flow
+# that failed while uploading, which it only lists, and the flow's exports (create_flow_download, under
+# `downloads/<client>/<flow>/`: a zip and a record of it). `Root` is a folder of one flow in the file
+# store; `**` alone stops 30 levels down. file_store_delete must get each path as a string, which
+# encodes its names as Velociraptor stored them; an OSPath's names (the endpoint's own) are used as
+# they are.
+VQL_SWEEP_FILES = (
+    "SELECT file_store_delete(path=str(str=OSPath)) AS Deleted "
+    "FROM glob(globs='/**100', root=Root, accessor='fs') WHERE NOT IsDir"
+)
+#: Whether the file store can be read (else nothing shows that the folder is empty), and has a file left.
+VQL_FILES_LEFT = (
+    "SELECT {SELECT count() AS N FROM glob(globs='/*', root='/', accessor='fs') LIMIT 1} AS Readable, "
+    "{SELECT count() AS N FROM glob(globs='/**100', root=Root, accessor='fs') WHERE NOT IsDir LIMIT 1} AS Left FROM scope()"
+)
+#: The exports' records, read through the flow (so before it is deleted): their names hold the
+#: endpoint's hostname, so one with any other character is left (it holds no file content).
+_VQL_EXPORT_RECORDS = (
+    "LET Records = SELECT _value.name AS Name, _value.path AS Zip "
+    "FROM foreach(row=get_flow(client_id=ClientId, flow_id=FlowId).AvailableDownloads.files) "
+    "WHERE Name =~ '^[A-Za-z0-9._-]+$'{only} "
+    "SELECT file_store_delete(path='ds:/downloads/' + ClientId + '/' + FlowId + '/' + Name + '.json.db') AS Deleted FROM Records"
+)
+VQL_DELETE_EXPORT_RECORDS = _VQL_EXPORT_RECORDS.format(only="")
+VQL_DELETE_EXPORT_RECORD = _VQL_EXPORT_RECORDS.format(only=" AND Zip = 'downloads/' + ClientId + '/' + FlowId + '/' + ZipName")
+VQL_DELETE_EXPORT = "SELECT file_store_delete(path='fs:/downloads/' + ClientId + '/' + FlowId + '/' + ZipName) AS Deleted FROM scope()"
 #: A column name CoPilot writes into ``VQL_FLOW_COLUMN``: its own constants only, checked anyway.
 _COLUMN_NAME = re.compile(r"[A-Za-z][A-Za-z0-9_]{0,63}")
 #: ``flows()``'s ``state`` (``ArtifactCollectorContext.State``), by name or number: the two that end a flow.
@@ -961,10 +988,36 @@ async def cancel_flow(client_id: str, flow_id: str, org_id: str = "root", veloci
     _results(await velociraptor_service.execute_query_async(VQL_CANCEL_FLOW, org_id=org_id, env=_flow_env(client_id, flow_id)), "cancel the flow")
 
 
+async def _sweep(service: UniversalService, org_id: str, root: str) -> None:
+    """Delete every file under `root`, a folder of one flow in Velociraptor's file store; a 502 if one
+    is still there afterwards, or if the file store can't be read to tell."""
+    _results(await service.execute_query_async(VQL_SWEEP_FILES, org_id=org_id, env={"Root": root}), "delete the flow's files")
+    rows = _results(await service.execute_query_async(VQL_FILES_LEFT, org_id=org_id, env={"Root": root}), "check the flow's files")
+    if not rows or not rows[0].get("Readable") or rows[0].get("Left"):
+        raise HTTPException(status_code=502, detail="Velociraptor did not delete all of the flow's files")
+
+
 async def delete_flow(client_id: str, flow_id: str, org_id: str = "root", velociraptor_service: Optional[UniversalService] = None) -> None:
-    """Delete everything the flow stored on the Velociraptor server: its results, logs and uploads."""
+    """Delete everything the flow left on the Velociraptor server: its results, logs and uploads (a
+    failed flow's partial upload too), its exports and their records. A 502 unless no file of it is
+    left, so a caller that keeps track can try again."""
     velociraptor_service = velociraptor_service or await UniversalService.create("Velociraptor")
-    _results(await velociraptor_service.execute_query_async(VQL_DELETE_FLOW, org_id=org_id, env=_flow_env(client_id, flow_id)), "delete the flow")
+    env = _flow_env(client_id, flow_id)
+    _results(await velociraptor_service.execute_query_async(VQL_DELETE_EXPORT_RECORDS, org_id=org_id, env=env), "delete the flow's export records")
+    _results(await velociraptor_service.execute_query_async(VQL_DELETE_FLOW, org_id=org_id, env=env), "delete the flow")
+    for root in (f"/clients/{client_id}/collections/{flow_id}", f"/downloads/{client_id}/{flow_id}"):
+        await _sweep(velociraptor_service, org_id, root)
+
+
+async def _delete_export(service: UniversalService, org_id: str, client_id: str, flow_id: str, zip_filename: str) -> None:
+    """Delete the export ``fetch_file_from_filestore`` made and its record. Best effort: the fetch
+    already has its answer, and deleting the flow deletes its exports too."""
+    try:
+        env = {**_flow_env(client_id, flow_id), "ZipName": zip_filename}
+        for query in (VQL_DELETE_EXPORT_RECORD, VQL_DELETE_EXPORT):
+            _results(await service.execute_query_async(query, org_id=org_id, env=env), "delete the export")
+    except Exception as e:  # noqa: BLE001 - the fetch's own outcome stands
+        logger.warning(f"The export of flow {flow_id} on {client_id} could not be deleted from Velociraptor: {type(e).__name__}")
 
 
 _UNSAFE_FILE_CHARACTERS = re.compile(r"[^A-Za-z0-9._-]+")
@@ -1003,7 +1056,8 @@ async def fetch_file_from_filestore(
 ) -> dict:
     """
     Fetch a file from Velociraptor's filestore and save it to MinIO.
-    First creates a download pack for the flow, then fetches and uploads to MinIO.
+    First creates a download pack for the flow, then fetches and uploads to MinIO. The pack (an
+    export on the Velociraptor server) is deleted again afterwards, whatever happened.
     `max_bytes` (talon-analyst AP-6f): a download pack larger than this is refused (413) before
     anything reaches MinIO.
     """
@@ -1019,6 +1073,7 @@ async def fetch_file_from_filestore(
 
     velociraptor_service = await UniversalService.create("Velociraptor")
     temp_dir = None
+    export = None
 
     try:
         # If hostname is not provided, fetch it from client metadata
@@ -1043,9 +1098,12 @@ async def fetch_file_from_filestore(
             "format=Format",
             f"expand_sparse={'true' if expand_sparse else 'false'}",
         ]
-        # The hostname is reported by the endpoint, so it only reaches a file, VFS or object
-        # name reduced to a safe component; client_id and flow_id are validated above.
-        download_name = f"{safe_file_component(hostname)}-{client_id}-{flow_id}"
+        # The hostname is reported by the endpoint, so it only reaches a file or object name
+        # reduced to a safe component; client_id and flow_id are validated above.
+        zip_filename = f"{safe_file_component(hostname)}-{client_id}-{flow_id}.zip"
+        # The export's own name, so deleting it never takes one made in Velociraptor's GUI, which
+        # is named like zip_filename.
+        download_name = f"copilot-{client_id}-{flow_id}-{uuid.uuid4().hex[:8]}"
         download_env = {
             "ClientId": client_id,
             "FlowId": flow_id,
@@ -1057,7 +1115,6 @@ async def fetch_file_from_filestore(
             download_query_parts.append("password=Password")
             download_env["Password"] = str(password)
 
-        zip_filename = f"{download_name}.zip"
         download_query_parts.append("name=DownloadName")
 
         create_download_query = create_query(
@@ -1066,6 +1123,7 @@ async def fetch_file_from_filestore(
         )
 
         logger.info(f"Create download query: {create_download_query}")
+        export = f"{download_name}.zip"  # from here on, even a query that timed out may leave one
         download_result = await velociraptor_service.execute_query_async(create_download_query, org_id=org_id, env=download_env)
 
         if not download_result.get("success"):
@@ -1077,7 +1135,7 @@ async def fetch_file_from_filestore(
         logger.info("Flow download created successfully")
 
         # Step 2: Fetch the file from Velociraptor
-        vfs_path = f"downloads/{client_id}/{flow_id}/{zip_filename}"
+        vfs_path = f"downloads/{client_id}/{flow_id}/{export}"
         logger.info(f"Fetching file from VFS path: {vfs_path}")
 
         # Save to a private temporary directory first, never the working directory.
@@ -1175,9 +1233,11 @@ async def fetch_file_from_filestore(
             detail=f"Failed to fetch file from filestore: {err}",
         )
     finally:
-        # The downloaded zip never outlives the call, whatever happened.
+        # Neither the downloaded zip nor the server's export outlives the call, whatever happened.
         if temp_dir:
             shutil.rmtree(temp_dir, ignore_errors=True)
+        if export:
+            await _delete_export(velociraptor_service, org_id, client_id, flow_id, export)
 
 
 def _command_target(run_command_body: RunCommandBody) -> str:

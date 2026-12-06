@@ -40,6 +40,7 @@ Run with: cd backend && python -m pytest tests/test_talon_file_collections.py
 
 import asyncio
 import os
+import re
 from contextlib import ExitStack
 from datetime import timedelta
 from unittest.mock import AsyncMock
@@ -792,14 +793,48 @@ def test_the_flow_helpers_send_constant_queries_with_the_ids_as_variables(stub):
         artifacts_service.VQL_FLOW_LOGS.format(limit=200),
         artifacts_service.VQL_FLOW_UPLOADS.format(limit=11),
         artifacts_service.VQL_CANCEL_FLOW,
+        artifacts_service.VQL_DELETE_EXPORT_RECORDS,
         artifacts_service.VQL_DELETE_FLOW,
+        artifacts_service.VQL_SWEEP_FILES,
+        artifacts_service.VQL_FILES_LEFT,
+        artifacts_service.VQL_SWEEP_FILES,
+        artifacts_service.VQL_FILES_LEFT,
     ]
-    assert all(env["ClientId"] == CLIENT and env["FlowId"] == FLOW and org_id == ORG for _, env, org_id in stub.calls())
+    assert all(env["ClientId"] == CLIENT and env["FlowId"] == FLOW and org_id == ORG for _, env, org_id in stub.calls()[:-4])
+    flow_files, exports = f"/clients/{CLIENT}/collections/{FLOW}", f"/downloads/{CLIENT}/{FLOW}"
+    assert [(env, org_id) for _, env, org_id in stub.calls()[-4:]] == [
+        ({"Root": root}, ORG) for root in (flow_files, flow_files, exports, exports)
+    ]
     assert stub.calls()[1][1]["ArtifactName"] == files.UPLOADS
     with pytest.raises(ValueError):
         asyncio.run(artifacts_service.flow_column(CLIENT, FLOW, "Windows.System.Pslist", "Exe` AS x FROM info() --", 1, ORG))
     with pytest.raises(HTTPException):
         asyncio.run(artifacts_service.delete_flow("C.1' OR 1=1", FLOW, ORG))
+
+
+@pytest.mark.parametrize("answer", [{"Readable": 1, "Left": 1}, {"Readable": None, "Left": None}, {}])
+def test_a_flow_is_deleted_only_once_nothing_of_it_is_left(stub, answer):  # noqa: F811 - the fixture imported above
+    # Velociraptor answers a deletion it refused or missed with success, so what is left is read back:
+    # a failed flow's partial upload (its delete_flow only lists it), the flow's exports, or a file
+    # store this API user can't read.
+    stub.files_left = answer
+    with pytest.raises(HTTPException) as refused:
+        asyncio.run(artifacts_service.delete_flow(CLIENT, FLOW, ORG))
+    assert refused.value.status_code == 502
+
+
+def test_file_store_paths_are_deleted_as_strings():
+    # A string's names are encoded as Velociraptor stored them; an OSPath's (the endpoint's own) are
+    # used as they are.
+    queries = (
+        artifacts_service.VQL_SWEEP_FILES,
+        artifacts_service.VQL_DELETE_EXPORT_RECORDS,
+        artifacts_service.VQL_DELETE_EXPORT_RECORD,
+        artifacts_service.VQL_DELETE_EXPORT,
+    )
+    for query in queries:
+        assert query.count("file_store_delete(path=") == 1
+        assert re.search(r"file_store_delete\(path=(str\(str=OSPath\)|'[fd]s:/downloads/' \+ ClientId)", query), query
 
 
 # ── the finisher ──────────────────────────────────────────────────────────────
