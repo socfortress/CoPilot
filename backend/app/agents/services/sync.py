@@ -11,6 +11,7 @@ import app.agents.velociraptor.services.agents as velociraptor_services
 import app.agents.wazuh.services.agents as wazuh_services
 from app.agents.schema.agents import SyncedAgentsResponse
 from app.agents.schema.agents import SyncedWazuhAgent
+from app.agents.services.agent_rows import move_child_rows
 from app.agents.velociraptor.schema.agents import VelociraptorAgent
 from app.agents.velociraptor.schema.agents import VelociraptorClients
 from app.agents.velociraptor.schema.agents import VelociraptorOrganizations
@@ -158,8 +159,23 @@ async def update_wazuh_agent_in_db(
         None
 
     """
+    # As they were: the agent's child rows were written with them (#1414).
+    previous_agent_id = existing_agent.agent_id
+    previous_customer_code = existing_agent.customer_code
+    velociraptor_id = existing_agent.velociraptor_id
     existing_agent.update_wazuh_agent_from_model(agent, customer_code)
     try:
+        if existing_agent.agent_id != previous_agent_id:
+            # Re-registered on the manager: its own vulnerability and data store rows follow it, in
+            # this transaction. Another agent's rows with the old id stay with that agent.
+            await move_child_rows(
+                session,
+                row_id=existing_agent.id,
+                old_agent_id=previous_agent_id,
+                new_agent_id=existing_agent.agent_id,
+                customer_code=previous_customer_code,
+                velociraptor_id=velociraptor_id,
+            )
         await session.commit()  # Use the await keyword to commit asynchronously
     except Exception:
         # Roll back so the session stays usable for the remaining agents — without this

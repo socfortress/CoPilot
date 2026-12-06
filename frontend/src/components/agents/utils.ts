@@ -36,10 +36,8 @@ export function handleDeleteAgent({
 }: DeleteAgentParams) {
 	dialog.warning({
 		title: "Confirm",
-		content: () =>
-			h("div", {
-				innerHTML: `Are you sure you want to delete the Agent:<br/><strong>${agent.hostname}</strong> ?`
-			}),
+		// The host name is what the endpoint reported: text, never markup.
+		content: () => h("div", ["Are you sure you want to delete the Agent:", h("br"), h("strong", agent.hostname), " ?"]),
 		positiveText: "Yes I'm sure",
 		negativeText: "Cancel",
 		onPositiveClick: () => {
@@ -57,7 +55,7 @@ export function deleteAgent({ agent, cbBefore, cbSuccess, cbAfter, cbError, mess
 	}
 
 	Api.agents
-		.deleteAgent(agent.agent_id)
+		.deleteAgent({ agent_id: agent.agent_id, customer_code: agent.customer_code, hostname: agent.hostname })
 		.then(res => {
 			if (res.data.success) {
 				message.success(res.data?.message || "Agent was successfully deleted.")

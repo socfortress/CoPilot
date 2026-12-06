@@ -1,4 +1,6 @@
 import asyncio
+from enum import Enum
+from typing import Optional
 
 from fastapi import HTTPException
 from loguru import logger
@@ -87,6 +89,58 @@ async def collect_wazuh_agents() -> WazuhAgentsList:
             status_code=500,
             detail=f"Failed to collect agents: {e}",
         )
+
+
+class WazuhAgentCheck(str, Enum):
+    """What the Wazuh manager's agent with an id is, against the host CoPilot's row names (#1414)."""
+
+    SAME_HOST = "same_host"
+    #: The manager has no agent with the id: nothing to delete there.
+    ABSENT = "absent"
+    #: The id is another host's on the manager now: a replaced manager starts again at 001.
+    OTHER_HOST = "other_host"
+
+
+class WazuhAgentCheckFailed(Exception):
+    """The manager couldn't be asked, or its answer couldn't be read."""
+
+
+#: The Wazuh API's error code for an agent id it doesn't know.
+WAZUH_AGENT_DOES_NOT_EXIST = 1701
+
+
+async def check_wazuh_agent(agent_id: str, hostname: Optional[str]) -> WazuhAgentCheck:
+    """Whether the Wazuh manager's agent with ``agent_id`` is still ``hostname``.
+
+    An agent id is unique per manager only, so the id a CoPilot row holds can belong to another host
+    on the manager now. The names are compared exactly: the sync sets a row's host name from the
+    manager's agent name. Raises ``WazuhAgentCheckFailed`` when the manager can't be asked or its
+    answer read, so that nothing is deleted on a guess.
+    """
+    response = await send_get_request(endpoint="/agents", params={"agents_list": agent_id})
+    if not response or not response.get("success"):
+        raise WazuhAgentCheckFailed("the Wazuh manager could not be asked about the agent")
+    body = response.get("data")
+    data = body.get("data") if isinstance(body, dict) else None
+    if not isinstance(data, dict):
+        raise WazuhAgentCheckFailed("the Wazuh manager's answer could not be read")
+    items = data.get("affected_items") or []
+    failed = data.get("failed_items") or []
+    if not isinstance(items, list) or not isinstance(failed, list):
+        raise WazuhAgentCheckFailed("the Wazuh manager's answer could not be read")
+    for item in items:
+        if isinstance(item, dict) and item.get("id") == agent_id:
+            name = item.get("name")
+            if not isinstance(name, str):
+                raise WazuhAgentCheckFailed("the Wazuh manager's answer could not be read")
+            return WazuhAgentCheck.SAME_HOST if name == hostname else WazuhAgentCheck.OTHER_HOST
+    unknown = any(
+        isinstance(item, dict) and isinstance(item.get("error"), dict) and item["error"].get("code") == WAZUH_AGENT_DOES_NOT_EXIST
+        for item in failed
+    )
+    if not items and unknown:
+        return WazuhAgentCheck.ABSENT
+    raise WazuhAgentCheckFailed("the Wazuh manager's answer did not name the agent")
 
 
 def handle_agent_deletion_response(agent_deleted: dict, agent_id: str):

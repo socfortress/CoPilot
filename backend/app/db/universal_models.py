@@ -134,8 +134,14 @@ class Agents(SQLModel, table=True):
     velociraptor_id_pinned: bool = Field(default=False)
 
     customer: Optional[Customers] = Relationship(back_populates="agents")
-    vulnerabilities: Optional[list["AgentVulnerabilities"]] = Relationship(back_populates="agent")
-    data_store: list["AgentDataStore"] = Relationship(back_populates="agent")
+    # Read-only joins on agent_id, which is unique per Wazuh manager only: another row may carry the
+    # same id. No foreign key backs them (#1414); `app.agents.services.agent_rows` keeps the rows.
+    vulnerabilities: Optional[list["AgentVulnerabilities"]] = Relationship(
+        sa_relationship_kwargs={"primaryjoin": "Agents.agent_id == foreign(AgentVulnerabilities.agent_id)", "viewonly": True},
+    )
+    data_store: list["AgentDataStore"] = Relationship(
+        sa_relationship_kwargs={"primaryjoin": "Agents.agent_id == foreign(AgentDataStore.agent_id)", "viewonly": True},
+    )
 
     @classmethod
     def create_from_model(cls, wazuh_agent, velociraptor_agent, customer_code):
@@ -259,15 +265,13 @@ class AgentDataStore(SQLModel, table=True):
     id: Optional[int] = Field(primary_key=True)
 
     # Agent information
-    # ON UPDATE CASCADE: Wazuh reassigns agent_id when an agent re-registers, and the sync
-    # updates it in place on the matching hostname. Without the cascade MySQL rejects that
-    # UPDATE (errno 1451) and the whole agent sync aborts. ON DELETE stays RESTRICT: each row
-    # points at a MinIO object that has to be removed explicitly, so a silent cascade would
-    # orphan the blobs.
+    # Not a foreign key (#1414): agents.agent_id is unique per Wazuh manager only, and InnoDB applied
+    # the key's actions to every customer's rows with the id. `app.agents.services.agent_rows` deletes
+    # an agent's own rows with it and moves them when the sync gives it a new id; a row is the agent's
+    # by its velociraptor_id when another agent carries the same id.
     agent_id: str = Field(
         sa_column=Column(
             String(256),
-            ForeignKey("agents.agent_id", onupdate="CASCADE"),
             index=True,
             nullable=False,
         ),
@@ -296,8 +300,10 @@ class AgentDataStore(SQLModel, table=True):
     status: str = Field(max_length=50, default="completed", index=True)  # completed, failed, processing
     error_message: Optional[str] = Field(sa_column=Column(Text, nullable=True))
 
-    # Relationship to Agents table
-    agent: Optional["Agents"] = Relationship(back_populates="data_store")
+    # Read-only: the agent with this id (the first one, when several share it).
+    agent: Optional["Agents"] = Relationship(
+        sa_relationship_kwargs={"primaryjoin": "foreign(AgentDataStore.agent_id) == Agents.agent_id", "viewonly": True},
+    )
 
 
 class AgentAssetContext(SQLModel, table=True):
@@ -422,22 +428,21 @@ class AgentVulnerabilities(SQLModel, table=True):
     epss_percentile: Optional[str] = Field(default=None, max_length=50)
     package_name: Optional[str] = Field(default=None, max_length=255)
 
-    # Foreign keys
-    # ON UPDATE CASCADE for the same re-registration reason as agent_datastore above.
-    # ON DELETE CASCADE is safe here where it is not there: vulnerabilities are derived data,
-    # regenerated from the Wazuh Indexer on the next scan, and hold no external blob.
+    # Not a foreign key, for the reason agent_datastore.agent_id isn't (#1414); a row is the agent's by
+    # its customer_code when another agent carries the same id.
     agent_id: str = Field(
         sa_column=Column(
             String(256),
-            ForeignKey("agents.agent_id", onupdate="CASCADE", ondelete="CASCADE"),
             index=True,
             nullable=False,
         ),
     )
     customer_code: Optional[str] = Field(foreign_key="customers.customer_code", max_length=50, index=True)
 
-    # Relationship back to the Agents model
-    agent: Optional["Agents"] = Relationship(back_populates="vulnerabilities")
+    # Read-only: the agent with this id (the first one, when several share it).
+    agent: Optional["Agents"] = Relationship(
+        sa_relationship_kwargs={"primaryjoin": "foreign(AgentVulnerabilities.agent_id) == Agents.agent_id", "viewonly": True},
+    )
 
     def update_from_model(self, vulnerability_data):
         """Update vulnerability from external data source"""

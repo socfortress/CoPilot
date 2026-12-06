@@ -95,12 +95,21 @@ def judgement_time() -> datetime:
 
 
 async def _customer_agents(session: AsyncSession, customer_code: str, agent_ids: List[str]) -> Dict[str, Agents]:
-    """The customer's rows among ``agent_ids``; another customer's agent is simply not found."""
+    """The customer's rows among ``agent_ids``; another customer's agent is simply not found.
+
+    An agent id is unique per Wazuh manager only, so two of one customer's rows may carry one (a stale
+    row beside a new one after a manager was replaced): the oldest is the one judged, the row
+    ``GET /agents/{agent_id}`` shows."""
     customer = (await session.execute(select(Customers.customer_code).where(Customers.customer_code == customer_code))).first()
     if customer is None:
         raise HTTPException(status_code=404, detail=f"Customer with customer_code {customer_code} not found")
-    rows = await session.execute(select(Agents).where(Agents.customer_code == customer_code, Agents.agent_id.in_(agent_ids)))
-    return {row.agent_id: row for row in rows.scalars().all()}
+    rows = await session.execute(
+        select(Agents).where(Agents.customer_code == customer_code, Agents.agent_id.in_(agent_ids)).order_by(Agents.id),
+    )
+    agents: Dict[str, Agents] = {}
+    for row in rows.scalars().all():
+        agents.setdefault(row.agent_id, row)
+    return agents
 
 
 async def preview_unhealthy_agents(

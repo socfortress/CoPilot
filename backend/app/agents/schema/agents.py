@@ -61,8 +61,24 @@ class AgentWazuhUpgradeResponse(BaseModel):
     message: str
 
 
+class AgentToDelete(BaseModel):
+    """One agent to delete. An agent id is unique per Wazuh manager only (#1414): the customer, and
+    within one customer the host name, say which agent when several carry the id."""
+
+    agent_id: str
+    customer_code: Optional[str] = None
+    hostname: Optional[str] = None
+
+
 class BulkDeleteAgentRequest(BaseModel):
-    agent_ids: List[str] = Field(..., description="List of agent IDs to delete")
+    agent_ids: List[str] = Field(
+        default_factory=list,
+        description="Agent IDs to delete. An id that more than one of your agents carries is refused: name those in `agents`",
+    )
+    agents: List[AgentToDelete] = Field(default_factory=list, description="Agents to delete, each with its customer and host name")
+
+    def targets(self) -> List[AgentToDelete]:
+        return [AgentToDelete(agent_id=agent_id) for agent_id in self.agent_ids] + list(self.agents)
 
 
 class BulkDeleteFilterRequest(BaseModel):
@@ -75,6 +91,9 @@ class BulkDeleteAgentResult(BaseModel):
     agent_id: str
     success: bool
     message: str
+    #: The agent's, once found; else what the request named.
+    customer_code: Optional[str] = None
+    hostname: Optional[str] = None
 
 
 class BulkDeleteAgentsResponse(BaseModel):
