@@ -1099,10 +1099,23 @@ Rules when adding a route:
   (`agents/services/velociraptor_client.py`): never one on an agent that isn't that
   customer's; one its agents already have; any other while CoPilot has no other customer;
   else one in a Velociraptor org (the id's `-<ORG>`) where that customer has agents and no
-  other does, never root. Unpinning hands the agent back to the sync's host name matching, so
+  other does, never root. Unpinning hands the agent back to the sync's matching, so
   with other customers it is an admin's too. One fixed refusal text, every change and refusal
   audited (`agent.velociraptor_id_change`). `validate_client_id` refuses `server`, the
   Velociraptor server itself: never let it back in. `tests/test_agent_velociraptor_id.py`.
+- **The agent sync gives an agent a client only on proof** (`agents/velociraptor/utils/matching.py`),
+  unless CoPilot has exactly one customer (none counts as several: they may still be added). The
+  only `DC01` in Velociraptor can be another customer's, so besides the host name the client must
+  have more than half of the agent's network cards (`utils/network_cards.py`), counting only
+  addresses one machine has. Hyper-V's and Google Cloud's repeat across customers, so those VMs
+  wait for an admin to set the id. Cards come from Wazuh's `/syscollector/{id}/netiface`, asked
+  only for agents that can't be matched without, at most 150 a sync
+  (`agents/services/network_cards.py`); no answer, no new match. A client an agent already has
+  stays. The Wazuh sync finds an agent's row by host name, so a machine that registers under a
+  gone agent's name takes over its row: with a new agent id and not known to be the same
+  customer's, the row loses its client, pin included (`sync.update_wazuh_agent_in_db`, audited as
+  `agent sync`). `tests/test_velociraptor_client_matching.py`, `tests/test_network_cards.py`,
+  `tests/test_velociraptor_sync_customers.py`.
 - **Admins stay deployment-wide everywhere.** Analysts and responders see exactly the
   customers assigned to them — **no assignment means no customer** (#1219 removed the
   pre-#1050 wildcard for unassigned analysts, which was the one remaining way an

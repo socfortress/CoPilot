@@ -130,7 +130,8 @@ class Agents(SQLModel, table=True):
     quarantined: bool = Field(default=False)
     velociraptor_org: Optional[str] = Field(max_length=256)
     # Set when an analyst enters the id by hand: the sync then resolves the agent by this
-    # client id only and never re-matches it by hostname (#1195).
+    # client id only and never re-matches it by hostname (#1195). It goes with the id when
+    # another customer's machine takes the agent's name in Wazuh.
     velociraptor_id_pinned: bool = Field(default=False)
 
     customer: Optional[Customers] = Relationship(back_populates="agents")

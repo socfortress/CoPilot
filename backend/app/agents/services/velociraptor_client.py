@@ -12,8 +12,8 @@ agent. An admin sets any client; anyone else only one CoPilot can tell is the ag
 4. else a client in a Velociraptor org where this customer has agents and no other customer does.
    Never the root org: every client enrolled without an org of its own is in it.
 
-Unpinning hands the agent back to the sync's host name matching, so while there are other customers
-it is an admin's too.
+Unpinning hands the agent back to the sync's matching, so while there are other customers it is an
+admin's too.
 """
 
 from typing import Any
