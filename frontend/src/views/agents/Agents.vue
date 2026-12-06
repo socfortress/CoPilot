@@ -32,7 +32,7 @@
 							<template v-if="agentsFiltered.length">
 								<AgentCard
 									v-for="agent in itemsPaginated"
-									:key="agent.agent_id"
+									:key="summaryKey(agent)"
 									:agent
 									:selectable="selectionMode"
 									:selected="isAgentSelected(agent)"
@@ -163,13 +163,18 @@ const uniqueCustomers = computed(() => {
 	return [...codes] as string[]
 })
 
-// Selection helpers
+// Selection helpers. An agent id is unique per Wazuh manager only (#1414): two customers' agents, or a
+// stale row beside a new one, can carry the same one, so an agent is its customer, id and host name.
+function sameAgent(a: Agent, b: Agent): boolean {
+	return summaryKey(a) === summaryKey(b)
+}
+
 function isAgentSelected(agent: Agent): boolean {
-	return selectedAgents.value.some(a => a.agent_id === agent.agent_id)
+	return selectedAgents.value.some(a => sameAgent(a, agent))
 }
 
 function toggleAgentSelection(agent: Agent) {
-	const index = selectedAgents.value.findIndex(a => a.agent_id === agent.agent_id)
+	const index = selectedAgents.value.findIndex(a => sameAgent(a, agent))
 	if (index === -1) {
 		selectedAgents.value.push(agent)
 	} else {
@@ -178,7 +183,7 @@ function toggleAgentSelection(agent: Agent) {
 }
 
 function removeFromSelection(agent: Agent) {
-	const index = selectedAgents.value.findIndex(a => a.agent_id === agent.agent_id)
+	const index = selectedAgents.value.findIndex(a => sameAgent(a, agent))
 	if (index !== -1) {
 		selectedAgents.value.splice(index, 1)
 	}

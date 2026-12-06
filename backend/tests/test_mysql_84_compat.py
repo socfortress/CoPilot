@@ -1,7 +1,9 @@
 """MySQL 8.4: what the compose stack and the migrations need to keep CoPilot's schema working.
 
-CoPilot's foreign keys to ``customers.customer_code`` and ``agents.agent_id`` point at
-non-unique indexes. MySQL 8.4 refuses new ones, and ALTERs on those two tables, unless
+CoPilot's earlier migrations make foreign keys to ``customers.customer_code`` and
+``agents.agent_id`` while those indexes are non-unique (38c2e85a670a makes the first unique and
+a1414a0b1c2d drops the keys to the second). MySQL 8.4 refuses new ones, and ALTERs on those two
+tables, unless
 ``restrict_fk_on_non_standard_key`` is off: the compose stack starts MySQL with it off, and
 every connection Alembic opens switches it off for its session (``app/db/mysql_compat.py``),
 so an external MySQL 8.4 works too. ``tests/e2e/mysql_84_upgrade_e2e.py`` runs it all against

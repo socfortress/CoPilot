@@ -42,20 +42,22 @@ from app.agents.schema.agents import BulkDeleteFilterRequest
 from app.agents.schema.agents import OutdatedVelociraptorAgentsResponse
 from app.agents.schema.agents import OutdatedWazuhAgentsResponse
 from app.agents.schema.agents import SyncedAgentsResponse
+from app.agents.services.deletion import AMBIGUOUS
+from app.agents.services.deletion import DATABASE_FAILED
+from app.agents.services.deletion import LOOKUP_MESSAGES
 from app.agents.services.deletion import AgentRef
-from app.agents.services.deletion import delete_agent_from_database
+from app.agents.services.deletion import delete_agent_everywhere
 from app.agents.services.deletion import delete_single_agent
+from app.agents.services.deletion import find_agent_to_delete
 from app.agents.services.status import get_agents_by_customer_code
 from app.agents.services.status import get_outdated_agents_velociraptor
 from app.agents.services.status import get_outdated_agents_wazuh
 from app.agents.services.sync import sync_agents_velociraptor
 from app.agents.services.sync import sync_agents_wazuh
-from app.agents.velociraptor.services.agents import delete_agent_velociraptor
 from app.agents.wazuh.schema.agents import VulnSeverity
 from app.agents.wazuh.schema.agents import WazuhAgentScaPolicyResultsResponse
 from app.agents.wazuh.schema.agents import WazuhAgentScaResponse
 from app.agents.wazuh.schema.agents import WazuhAgentVulnerabilitiesResponse
-from app.agents.wazuh.services.agents import delete_agent_wazuh
 from app.agents.wazuh.services.agents import upgrade_wazuh_agent
 from app.agents.wazuh.services.sca import collect_agent_sca
 from app.agents.wazuh.services.sca import collect_agent_sca_policy_results
@@ -63,8 +65,6 @@ from app.agents.wazuh.services.vulnerabilities import collect_agent_vulnerabilit
 from app.agents.wazuh.services.vulnerabilities import collect_agent_vulnerabilities_new
 from app.agents.wazuh.services.vulnerabilities import collect_agent_vulnerability_by_cve
 from app.agents.wazuh.services.vulnerabilities import sync_agent_vulnerabilities
-from app.audit.models.audit import AuditAction
-from app.audit.services.audit import record_audit_event
 from app.auth.models.users import User
 
 # App specific imports
@@ -129,36 +129,6 @@ async def check_wazuh_manager_version() -> bool:
 
 
 agents_router = APIRouter()
-
-
-async def fetch_velociraptor_id(db: AsyncSession, agent_id: str) -> str:
-    """
-    Fetches the velociraptor ID of an agent from the database.
-
-    Args:
-        db (AsyncSession): The database session.
-        agent_id (str): The ID of the agent.
-
-    Returns:
-        str: The velociraptor ID of the agent.
-
-    Raises:
-        HTTPException: If the agent is not found in the database.
-        HTTPException: If there is an error fetching the agent from the database.
-    """
-    try:
-        result = await db.execute(select(Agents).filter(Agents.agent_id == agent_id))
-        agent = result.scalars().first()
-        if agent:
-            return agent.velociraptor_id
-        else:
-            raise HTTPException(status_code=404, detail=f"Agent {agent_id} not found")
-    except Exception as e:
-        logger.error(f"Failed to fetch agent {agent_id} from database: {e}")
-        raise HTTPException(
-            status_code=500,
-            detail=f"Failed to fetch agent {agent_id} from database: {e}",
-        )
 
 
 @agents_router.get(
@@ -311,53 +281,52 @@ async def bulk_delete_agents(
     session: AsyncSession = Depends(get_db),
 ) -> BulkDeleteAgentsResponse:
     """
-    Delete multiple agents by their IDs.
-    User must have access to each agent's customer.
+    Delete multiple agents. User must have access to each agent's customer.
     If an agent fails to delete, the process continues with the remaining agents.
 
+    An agent id is unique per Wazuh manager only (#1414): each entry of ``agents`` names its customer
+    and host name too, and an entry that more than one of the caller's agents still answers is refused.
+
     Args:
-        request (BulkDeleteAgentRequest): The request containing agent IDs to delete.
+        request (BulkDeleteAgentRequest): The agents to delete: ``agent_ids`` and ``agents``.
         current_user (User): The authenticated user.
         session (AsyncSession): The database session.
 
     Returns:
         BulkDeleteAgentsResponse: The response containing results for each deletion attempt.
     """
-    logger.info(f"Bulk deleting {len(request.agent_ids)} agents")
+    targets = request.targets()
+    logger.info(f"Bulk deleting {len(targets)} agents")
 
     results: List[BulkDeleteAgentResult] = []
     successful_count = 0
     failed_count = 0
 
-    for agent_id in request.agent_ids:
-        # Check customer access for each agent
-        base_query = select(Agents).filter(Agents.agent_id == agent_id)
-        filtered_query = await customer_access_handler.filter_query_by_customer_access(
-            current_user,
+    for target in targets:
+        lookup = await find_agent_to_delete(
             session,
-            base_query,
-            Agents.customer_code,
+            current_user,
+            target.agent_id,
+            customer_code=target.customer_code,
+            hostname=target.hostname,
         )
-
-        result = await session.execute(filtered_query)
-        agent = result.scalars().first()
-
-        if not agent:
+        if lookup.agent is None:
             results.append(
                 BulkDeleteAgentResult(
-                    agent_id=agent_id,
+                    agent_id=target.agent_id,
+                    customer_code=target.customer_code,
+                    hostname=target.hostname,
                     success=False,
-                    message="Agent not found or access denied",
+                    message=LOOKUP_MESSAGES[lookup.problem],
                 ),
             )
             failed_count += 1
             continue
 
-        # Delete the agent
         delete_result = await delete_single_agent(
             db=session,
-            agent_id=agent_id,
-            agent=agent,
+            agent_id=target.agent_id,
+            agent=lookup.agent,
             actor=current_user,
             via="bulk_delete",
             request=http_request,
@@ -372,7 +341,7 @@ async def bulk_delete_agents(
     return BulkDeleteAgentsResponse(
         success=failed_count == 0,
         message=f"Bulk deletion completed: {successful_count} successful, {failed_count} failed",
-        total_requested=len(request.agent_ids),
+        total_requested=len(targets),
         successful_deletions=successful_count,
         failed_deletions=failed_count,
         results=results,
@@ -1336,16 +1305,22 @@ async def unpin_agent_velociraptor_id(
 async def delete_agent(
     agent_id: str,
     request: Request,
+    customer_code: Optional[str] = Query(None, description="The agent's customer: an agent id is unique per Wazuh manager only"),
+    hostname: Optional[str] = Query(None, description="The agent's host name, when one customer has more than one agent with this id"),
     current_user: User = Depends(AuthHandler().get_current_user),
     session: AsyncSession = Depends(get_db),
 ) -> AgentModifyResponse:
     """
-    Delete an agent.
-    User must have access to the agent's customer.
+    Delete an agent from Wazuh, Velociraptor and CoPilot. User must have access to the agent's customer.
+
+    An agent id is unique per Wazuh manager only (#1414): ``customer_code`` and ``hostname`` say which
+    agent, and an id that more than one of the caller's agents still answers is a 409.
 
     Args:
         agent_id (str): The ID of the agent to be deleted.
         request (Request): The incoming request (used for audit source IP).
+        customer_code (str): The agent's customer.
+        hostname (str): The agent's host name.
         current_user (User): The authenticated user.
         session (AsyncSession, optional): The database session. Defaults to Depends(get_db).
 
@@ -1353,61 +1328,21 @@ async def delete_agent(
         AgentModifyResponse: The response indicating the success or failure of the deletion.
     """
     logger.info(f"Deleting agent {agent_id}")
-
-    # Check customer access - first find the agent to verify access
-    base_query = select(Agents).filter(Agents.agent_id == agent_id)
-    filtered_query = await customer_access_handler.filter_query_by_customer_access(current_user, session, base_query, Agents.customer_code)
-
-    result = await session.execute(filtered_query)
-    agent = result.scalars().first()
-
-    if not agent:
+    lookup = await find_agent_to_delete(session, current_user, agent_id, customer_code=customer_code, hostname=hostname)
+    if lookup.problem == AMBIGUOUS:
+        raise HTTPException(
+            status_code=409,
+            detail=f"More than one of your agents has the id {agent_id}: send its customer_code and hostname",
+        )
+    if lookup.agent is None:
         raise HTTPException(status_code=404, detail=f"Agent with agent_id {agent_id} not found or access denied")
 
-    # Snapshot the agent before deletion for the audit record.
-    agent_customer_code = agent.customer_code
-    agent_snapshot = {"hostname": agent.hostname, "customer_code": agent.customer_code, "velociraptor_id": agent.velociraptor_id}
-
-    upstream_errors: list[str] = []
-
-    try:
-        await delete_agent_wazuh(agent_id)
-    except Exception as e:
-        logger.error(f"Wazuh delete failed for agent {agent_id}: {e}")
-        upstream_errors.append(f"Wazuh: {e}")
-
-    try:
-        client_id = await fetch_velociraptor_id(db=session, agent_id=agent_id)
-        logger.info(f"Client ID: {client_id}")
-        if client_id != "Unknown":
-            await delete_agent_velociraptor(client_id)
-    except Exception as e:
-        logger.error(f"Velociraptor delete failed for agent {agent_id}: {e}")
-        upstream_errors.append(f"Velociraptor: {e}")
-
-    await delete_agent_from_database(db=session, agent_id=agent_id)
-
-    await record_audit_event(
-        action=AuditAction.AGENT_DELETE,
-        actor_user_id=current_user.id,
-        actor_username=current_user.username,
-        customer_code=agent_customer_code,
-        entity_type="agent",
-        entity_id=agent_id,
-        old_value=agent_snapshot,
-        details="; ".join(upstream_errors) if upstream_errors else None,
-        request=request,
-    )
-
-    if upstream_errors:
-        return AgentModifyResponse(
-            success=True,
-            message=f"Agent {agent_id} deleted from CoPilot; upstream services reported: {'; '.join(upstream_errors)}",
-        )
-    return AgentModifyResponse(
-        success=True,
-        message=f"Agent {agent_id} deleted successfully",
-    )
+    deletion = await delete_agent_everywhere(session, lookup.agent, actor=current_user, via="single", request=request)
+    if not deletion.deleted:
+        raise HTTPException(status_code=500, detail=DATABASE_FAILED)
+    if deletion.errors:
+        return AgentModifyResponse(success=True, message=f"Agent {agent_id} deleted from CoPilot; {'; '.join(deletion.errors)}")
+    return AgentModifyResponse(success=True, message=f"Agent {agent_id} deleted successfully")
 
 
 @agents_router.get(

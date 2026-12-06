@@ -16,7 +16,7 @@
 							<div class="flex flex-wrap gap-2">
 								<n-tag
 									v-for="agent in selectedAgents"
-									:key="agent.agent_id"
+									:key="summaryKey(agent)"
 									closable
 									@close="$emit('remove-selection', agent)"
 								>
@@ -121,7 +121,7 @@
 						<div class="flex flex-col gap-2 pr-2">
 							<CardEntity
 								v-for="agent in selectedAgents"
-								:key="agent.agent_id"
+								:key="summaryKey(agent)"
 								embedded
 								size="small"
 								status="error"
@@ -167,14 +167,22 @@
 				<n-scrollbar class="max-h-50">
 					<div class="flex flex-col gap-2 pr-3">
 						<CardEntity
-							v-for="result in deleteResults.results"
-							:key="result.agent_id"
+							v-for="(result, index) in deleteResults.results"
+							:key="index"
 							embedded
 							:status="result.success ? 'success' : 'error'"
 						>
 							<template #headerMain>
-								ID:
-								<span class="text-default font-mono text-sm">{{ result.agent_id }}</span>
+								<div class="flex flex-wrap items-center gap-2">
+									<span>
+										ID:
+										<span class="text-default font-mono text-sm">{{ result.agent_id }}</span>
+									</span>
+									<span v-if="result.hostname" class="text-default text-sm">{{ result.hostname }}</span>
+									<span v-if="result.customer_code" class="text-secondary text-xs">
+										{{ result.customer_code }}
+									</span>
+								</div>
 							</template>
 							<template #headerExtra>
 								<Badge
@@ -225,6 +233,7 @@ import {
 } from "naive-ui"
 import { computed, ref, watch } from "vue"
 import Api from "@/api"
+import { summaryKey } from "@/components/agents/assetContext/assetContext"
 import Badge from "@/components/common/Badge.vue"
 import CardEntity from "@/components/common/cards/CardEntity.vue"
 import CardKV from "@/components/common/cards/CardKV.vue"
@@ -348,8 +357,13 @@ async function executeDelete() {
 	try {
 		let response
 		if (activeTab.value === "selection") {
-			const agentIds = props.selectedAgents.map(a => a.agent_id)
-			response = await Api.agents.bulkDeleteAgents(agentIds)
+			// Each agent by its id, customer and host name: an id is unique per Wazuh manager only (#1414).
+			const agents = props.selectedAgents.map(({ agent_id, customer_code, hostname }) => ({
+				agent_id,
+				customer_code,
+				hostname
+			}))
+			response = await Api.agents.bulkDeleteAgents(agents)
 		} else {
 			response = await Api.agents.bulkDeleteAgentsByFilter(filterForm.value)
 		}

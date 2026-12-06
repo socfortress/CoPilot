@@ -123,8 +123,20 @@ export interface AgentArtifactData {
 // Bulk Delete Types
 export type BulkDeleteAgentStatus = "disconnected" | "never_connected" | "active"
 
+/**
+ * One agent to delete. An agent id is unique per Wazuh manager only (#1414): the customer, and
+ * within one customer the host name, say which agent when several carry the id.
+ */
+export interface AgentToDelete {
+	agent_id: string
+	customer_code?: string | null
+	hostname?: string
+}
+
 export interface BulkDeleteAgentRequest {
-	agent_ids: string[]
+	/** An id more than one of the caller's agents carries is refused: name those in `agents`. */
+	agent_ids?: string[]
+	agents?: AgentToDelete[]
 }
 
 export interface BulkDeleteFilterRequest {
@@ -137,6 +149,9 @@ export interface BulkDeleteAgentResult {
 	agent_id: string
 	success: boolean
 	message: string
+	/** The agent's, once found; else what the request named. */
+	customer_code?: string | null
+	hostname?: string | null
 }
 
 export interface BulkDeleteAgentsResponse {

@@ -2,6 +2,7 @@ import type {
 	Agent,
 	AgentArtifactData,
 	AgentSca,
+	AgentToDelete,
 	AgentVulnerabilities,
 	AssetContext,
 	AssetContextOptions,
@@ -124,15 +125,22 @@ export default {
 			signal
 		})
 	},
-	deleteAgent(agentId: string) {
-		return HttpClient.delete<FlaskBaseResponse>(`/agents/${agentId}/delete`)
+	/**
+	 * Delete one agent. An agent id is unique per Wazuh manager only (#1414): the customer and host
+	 * name say which agent, and the backend refuses an id that more than one agent answers to.
+	 */
+	deleteAgent(agent: AgentToDelete) {
+		const params: Record<string, string> = {}
+		if (agent.customer_code) params.customer_code = agent.customer_code
+		if (agent.hostname) params.hostname = agent.hostname
+		return HttpClient.delete<FlaskBaseResponse>(`/agents/${agent.agent_id}/delete`, { params })
 	},
 	/**
-	 * Bulk delete agents by their IDs
-	 * @param agentIds - Array of agent IDs to delete
+	 * Bulk delete agents, each named by its id, customer and host name
+	 * @param agents - The agents to delete
 	 */
-	bulkDeleteAgents(agentIds: string[]) {
-		const payload: BulkDeleteAgentRequest = { agent_ids: agentIds }
+	bulkDeleteAgents(agents: AgentToDelete[]) {
+		const payload: BulkDeleteAgentRequest = { agents }
 		return HttpClient.post<FlaskBaseResponse & BulkDeleteAgentsResponse>(`/agents/bulk/delete`, payload)
 	},
 	/**
