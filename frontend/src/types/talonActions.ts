@@ -11,7 +11,8 @@
  * An automatic investigation's **card** (talon-analyst AP-5; SPEC D106, D85 e) is the same record
  * bound to the investigation's job instead of a chat thread: `job_id` set, `thread_id` null,
  * requested by `talon-investigation` (no person), with CoPilot's alert, automation level and the
- * investigation model. CoPilot mirrors it only once its binding checks passed.
+ * investigation model. CoPilot mirrors it only once its binding checks passed. A single file
+ * (`collect_endpoint_file`; talon-analyst AP-6b, SPEC D107) is only ever such a card's.
  */
 
 /** talon-analyst's own status of the record. */
@@ -40,6 +41,7 @@ export type TalonActionName =
 	| "release_host"
 	| "collect_artifact"
 	| "endpoint_command"
+	| "collect_endpoint_file"
 
 export interface TalonActionProvenance {
 	/** The thread had read text the injection defender flagged, before this turn. */
@@ -61,6 +63,11 @@ export interface TalonActionProvenance {
 	shape?: unknown
 	/** A collection only: the catalogue's one-line note for the artifact, plain text. */
 	catalogue_note?: unknown
+	/**
+	 * A single file's card only: what named its path, the alert's context field or a level-1
+	 * collection's artifact and column, as talon-analyst wrote it. CoPilot checks that itself.
+	 */
+	file_source?: unknown
 	/** An investigation's card: `investigation`. */
 	source?: unknown
 	/** A card the investigation would have run on Auto but proposed instead: `auto`; else null. */
@@ -80,6 +87,21 @@ export interface TalonActionResult {
 	message?: string
 	status_code?: number | null
 	[key: string]: unknown
+}
+
+/**
+ * Where the file an approved card collects is (`ActionFile`; talon-analyst AP-6b): the run only starts
+ * the collection. Named as the automated starts' list names them (`TalonAutomationStart`).
+ */
+export interface TalonActionFile {
+	start_id: number
+	/** `TalonAutomationFileState`; `pending` and `finishing` are still under way. */
+	file_state?: string | null
+	/** The collected file's size (never the zip's) and SHA-256. */
+	file_bytes?: number | null
+	file_sha256?: string | null
+	/** CoPilot's code for why it wasn't collected. */
+	code: string | null
 }
 
 export interface TalonAction {
@@ -110,7 +132,8 @@ export interface TalonAction {
 	/**
 	 * CoPilot's arguments for the route that runs it (a comment is in `args.comment`). A collection:
 	 * `{hostname, velociraptor_id, artifact_name, parameters: {env: [{key, value}]}}`; a command:
-	 * `{hostname, velociraptor_id, artifact_name, command}`, the command verbatim.
+	 * `{hostname, velociraptor_id, artifact_name, command}`, the command verbatim; a single file:
+	 * `{hostname, velociraptor_id, file_path}`, the path as it is collected.
 	 */
 	args: Record<string, unknown>
 	/** The model's reason as one plain line: untrusted, shown as text. */
@@ -142,6 +165,8 @@ export interface TalonAction {
 	deny_reason?: string | null
 	execution_result?: TalonActionResult | null
 	executed_at?: string | null
+	/** An executed single file's card: where its file is; null for anything else. */
+	file?: TalonActionFile | null
 	/** talon-analyst has the result (`executed` or `failed`). */
 	outcome_reported: boolean
 	can_decide: boolean

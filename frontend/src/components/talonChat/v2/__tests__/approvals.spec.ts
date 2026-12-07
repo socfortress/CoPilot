@@ -6,7 +6,8 @@
  * Endpoint actions (EA-4): labels, host targets, risk labels, the shape, a command's counts, first
  * line and runs (tabs, trailing spaces, unseen characters), a collection's parameters.
  * An investigation's cards (AP-5): what makes one, its banners in an investigation's words, the
- * downgrade's rule, and what a decision on it counts for.
+ * downgrade's rule, and what a decision on it counts for. A single file's card (AP-6b): a host action,
+ * its kind without its path, and polled while its file is under way.
  */
 import type { TalonActionProvenance } from "@/types/talonActions"
 import type { TalonV2ChatMessage } from "@/types/talonV2"
@@ -53,9 +54,18 @@ import {
 	timeLeft,
 	unscannedText,
 	whitespaceCounts,
+	whitespaceText,
 	wrapSegments
 } from "../approvals"
-import { collectAction, commandAction, investigationCard, naiveUtc, talonAction } from "./fixtures"
+import {
+	collectAction,
+	commandAction,
+	fileCard,
+	investigationCard,
+	naiveUtc,
+	startedFileCard,
+	talonAction
+} from "./fixtures"
 
 const RLO = "\u202E"
 
@@ -94,6 +104,22 @@ describe("talon approval helpers", () => {
 		expect(blocksThread(talonAction({ talon_status: "approved", result_due_by: null }))).toBe(true)
 	})
 
+	it.each([
+		["pending", "file"],
+		["finishing", "file"],
+		["collected", "final"],
+		["not_found", "final"],
+		["failed", "final"],
+		["deleted", "final"],
+		[null, "final"]
+	])("an approved card whose file is %s is polled %s", (file_state, poll) => {
+		const action = startedFileCard({ start_id: 7, file_state, code: null })
+		expect(pollClass(action)).toBe(poll)
+		expect(blocksThread(action)).toBe(false)
+		// Until talon-analyst has the result it is read like any other.
+		expect(pollClass({ ...action, talon_status: "approved", result_due_by: naiveUtc(1) })).toBe("active")
+	})
+
 	it("withdraw only for the requester of a pending, unexpired proposal", () => {
 		expect(isWithdrawable(talonAction())).toBe(true)
 		expect(isWithdrawable(talonAction({ is_requester: false }))).toBe(false)
@@ -125,8 +151,14 @@ describe("talon approval helpers", () => {
 		).toEqual([])
 	})
 
-	it("collections and commands are host actions, with their own labels", () => {
-		for (const action of ["quarantine_host", "release_host", "collect_artifact", "endpoint_command"]) {
+	it("collections, files and commands are host actions, with their own labels", () => {
+		for (const action of [
+			"quarantine_host",
+			"release_host",
+			"collect_artifact",
+			"endpoint_command",
+			"collect_endpoint_file"
+		]) {
 			expect(isHostAction({ action }), action).toBe(true)
 		}
 		for (const action of ["set_alert_status", "assign_alert", "comment_on_alert", "something_else"]) {
@@ -140,6 +172,8 @@ describe("talon approval helpers", () => {
 			detail: "Windows.System.Pslist"
 		})
 		expect(endpointKind(commandAction("x"))).toEqual({ kind: "command", label: "Command", detail: "PowerShell" })
+		expect(actionLabel("collect_endpoint_file")).toBe("Collect a file from the endpoint")
+		expect(endpointKind(fileCard())).toEqual({ kind: "file", label: "File", detail: "" })
 		expect(endpointKind(talonAction())).toBeNull()
 	})
 
@@ -249,6 +283,10 @@ describe("talon approval helpers", () => {
 		).toBe(plain)
 		expect(whitespaceCounts(command)).toEqual({ tabs: 2, trailingLines: 2, spaceRuns: 0 })
 		expect(whitespaceCounts("a     b\u2003")).toEqual({ tabs: 0, trailingLines: 1, spaceRuns: 1 })
+		expect(whitespaceText("a     b\t\u2003")).toBe(
+			"Whitespace: 1 tab, marked →; 1 run of 4 or more spaces, shown as ␠×N; 1 line ends in whitespace, highlighted."
+		)
+		expect(whitespaceText("C:\\Program Files\\a.exe")).toBeNull()
 	})
 
 	it.each([

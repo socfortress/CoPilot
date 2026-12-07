@@ -139,6 +139,44 @@ export function investigationCard(extra: Partial<TalonAction> = {}): TalonAction
 	})
 }
 
+export const FILE_PATH = "C:\\Users\\bob\\Downloads\\invoice.exe"
+export const FILE_SHA256 = "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+
+/**
+ * A single file's card (talon-analyst AP-6b, D107): an investigation's card whose arguments are the
+ * host, its client and one path, with what named the path.
+ */
+export function fileCard(extra: Partial<TalonAction> = {}, path: string = FILE_PATH): TalonAction {
+	return investigationCard({
+		action: "collect_endpoint_file",
+		executes_through: "CoPilot's single-file collection",
+		args: { hostname: "WIN-DC01", velociraptor_id: "C.1234567890abcdef", file_path: path },
+		reason: "The program the alert says ran.",
+		provenance: {
+			...investigationCard().provenance,
+			catalogue_note: undefined,
+			file_source: "data_win_eventdata_image"
+		},
+		file: null,
+		...extra
+	})
+}
+
+/** The card once approved: its run only started the collection; `file` is where it is. */
+export function startedFileCard(file: TalonAction["file"], extra: Partial<TalonAction> = {}): TalonAction {
+	return fileCard({
+		state: "executed",
+		talon_status: "executed",
+		decision: "approve",
+		approver_username: "rita",
+		can_decide: false,
+		execution_result: { success: true, message: "Collection started", flow_id: "F.FILE1" },
+		outcome_reported: true,
+		file,
+		...extra
+	})
+}
+
 /** A command run as the shell's artifact (talon-analyst EA-3's record), verbatim. */
 export function commandAction(command: string, extra: Partial<TalonAction> = {}): TalonAction {
 	return talonAction({

@@ -374,8 +374,10 @@ class TalonAutomationPolicy(SQLModel, table=True):
 #: ``talon_automation_start.verdict``: an ``auto`` start is ``reserved`` (its caps' slots taken and
 #: committed before the flow starts), then ``started`` (with its flow id), ``failed`` (refused after
 #: the reservation, nothing started) or ``unknown`` (it may have started; no usable flow id). A dry
-#: run (``mode = shadow``) is ``would_start`` or ``refused``.
-START_VERDICTS = ("reserved", "started", "failed", "unknown", "would_start", "refused")
+#: run (``mode = shadow``) is ``would_start`` or ``refused``. A file a person approved on an
+#: investigation's card (``mode = propose``, talon-analyst plan AP-6b) goes as an ``auto`` start does,
+#: to ``card_started`` instead of ``started``.
+START_VERDICTS = ("reserved", "started", "failed", "unknown", "would_start", "refused", "card_started")
 #: ``talon_automation_start.file_state`` of a file start that started (AP-6f): ``pending`` (the flow
 #: runs), ``finishing`` (CoPilot fetches it), then ``collected``, ``not_found``, ``too_large``,
 #: ``mismatch`` (what Velociraptor matched wasn't the request: nothing kept, the flow deleted) or
@@ -387,8 +389,9 @@ class TalonAutomationStart(SQLModel, table=True):
     """One row per automated start the Talon service account was given a slot for, and per dry run
     (talon-analyst plan AP-2; ``services/talon_automation.py``). The caps count these rows (never the
     audit log, whose writes are best-effort); the dry-run rows (``mode = shadow``) are the
-    would-have-run list and don't count against the ``auto`` caps. Never row contents, never a
-    command's text (its SHA-256 and length, from AP-7)."""
+    would-have-run list and don't count against the ``auto`` caps. Also one per single file a person
+    approved on an investigation's card (``mode = propose``, AP-6b), which only the customer's daily
+    file caps count. Never row contents, never a command's text (its SHA-256 and length, from AP-7)."""
 
     __tablename__ = "talon_automation_start"
     __table_args__ = (
@@ -406,7 +409,7 @@ class TalonAutomationStart(SQLModel, table=True):
     velociraptor_id: str = Field(max_length=64, nullable=False)
     #: CoPilot's own classification of the request (D86 d); null when it isn't one of a level's.
     level: Optional[int] = Field(default=None, nullable=True)
-    #: ``auto`` (a start) or ``shadow`` (a dry run).
+    #: ``auto`` (a start), ``shadow`` (a dry run) or ``propose`` (an approved card's file, AP-6b).
     mode: str = Field(max_length=16, nullable=False)
     artifact: Optional[str] = Field(default=None, max_length=256, nullable=True)
     #: The request's parameters as validated, ``[[key, value], ...]``.
@@ -437,7 +440,7 @@ class TalonAutomationStart(SQLModel, table=True):
     code: Optional[str] = Field(default=None, max_length=32, nullable=True)
     #: The policy row's ``version`` the start or dry run was checked against.
     policy_version: Optional[int] = Field(default=None, nullable=True)
-    #: The caller (the Talon service account).
+    #: The caller (the Talon service account); for ``mode = propose``, the card's approver.
     user_id: Optional[int] = Field(default=None, nullable=True)
     username: Optional[str] = Field(default=None, max_length=256, nullable=True)
     #: Naive UTC, as the ``DATETIME`` columns hold.

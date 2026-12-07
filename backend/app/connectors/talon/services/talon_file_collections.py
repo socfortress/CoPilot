@@ -3,7 +3,9 @@ SPEC D107): where a path came from, what is sent with each collection, the finis
 
 An investigation may collect **one file the alert itself named**, on the alert's own host, into
 CoPilot's MinIO. talon-analyst offers the model candidate numbers only; CoPilot checks the path
-again on the start route (``talon_collections``, ``talon_automation``) and here:
+again on the start route (``talon_collections``, ``talon_automation``) and here. A file its card asks for
+(talon-analyst plan AP-6b, ``talon_job_cards``) meets the same checks when the card arrives and when a
+person approves it, and from then on the same finisher and retention:
 
 **Where the path came from** (D107 a, ``check_provenance``): the canonical path must equal (by
 ``talon_file_paths.comparison_key``) a value of one of ``CONTEXT_FIELDS`` (or a ``file:_`` entry of
@@ -11,7 +13,8 @@ Defender's ``DEFENDER_FIELD``) in the stored context (``incident_management_aler
 the alert's assets on the target host, of the alert's customer, skipping a context whose event names
 another computer (``COMPUTER_FIELD``: a forwarded event's agent is the collector); or a value of one of
 ``LEVEL_1_COLUMNS`` in the results of a level-1 flow CoPilot started for the same alert and client in
-the per-alert window (``talon_automation_start``: level 1, ``auto``, ``started``). Otherwise 403
+the per-alert window (``talon_automation_start``: level 1, ``auto``, ``started``); for a card, which
+may be approved hours later, the window that began with its job (``as_of``). Otherwise 403
 ``FILE_NOT_A_CANDIDATE``.
 
 **What is sent** (D107 d): ``Generic.Collectors.File`` with the spec and root built literally from the
@@ -33,8 +36,9 @@ fetched, the flow is deleted on the Velociraptor server and the start is ``misma
 ``too_large`` when the flow's log says a file at the request was skipped for its size
 (``skipped_for_size``). Then the flow's zip, encrypted with the
 password ``infected``, goes to MinIO (refused over ``MAX_ZIP_BYTES``) with an ``agent_datastore`` row
-(``uploaded_by`` the service user) and the start is ``collected`` with the file's size and SHA-256. The
-export Velociraptor made for the download is deleted from its server at once.
+(``uploaded_by`` the service user, or the card's approver) and the start is ``collected`` with the
+file's size and SHA-256. The export Velociraptor made for the download is deleted from its server at
+once.
 A flow that hasn't finished after ``GIVE_UP`` is cancelled and deleted (``FILE_TIMED_OUT``).
 
 **Retention** (D107 c, ``run_retention``): ``RETENTION`` after a file start, CoPilot deletes its zip
@@ -312,8 +316,19 @@ async def _from_context(session: AsyncSession, alert_id: int, customer_code: str
     return False
 
 
-async def _from_level_1(session: AsyncSession, alert_id: int, client: str, os_name: str, canonical: str) -> bool:
+async def _from_level_1(
+    session: AsyncSession,
+    alert_id: int,
+    client: str,
+    os_name: str,
+    canonical: str,
+    as_of: Optional[datetime] = None,
+) -> bool:
     t = TalonAutomationStart
+    if as_of is None:
+        started = (t.created_at >= utcnow() - talon_triggers.WINDOW,)
+    else:
+        started = (t.created_at >= as_of, t.created_at <= as_of + talon_triggers.WINDOW)
     flows = (
         await session.execute(
             select(t.flow_id, t.artifact)
@@ -324,7 +339,7 @@ async def _from_level_1(session: AsyncSession, alert_id: int, client: str, os_na
                 t.mode == "auto",
                 t.verdict == "started",
                 t.flow_id.is_not(None),
-                t.created_at >= utcnow() - talon_triggers.WINDOW,
+                *started,
             )
             .order_by(t.id.desc()),
         )
@@ -353,12 +368,14 @@ async def check_provenance(
     client: str,
     os_name: str,
     canonical: str,
+    as_of: Optional[datetime] = None,
 ) -> str:
     """Where the path came from (D107 a, module docstring): ``"context"`` or ``"level_1"``; a fixed 403
-    ``FILE_NOT_A_CANDIDATE`` otherwise (502 when a level-1 flow's results can't be read)."""
+    ``FILE_NOT_A_CANDIDATE`` otherwise (502 when a level-1 flow's results can't be read). ``as_of``: an
+    investigation's card, whose job began then: the level-1 flows started within the window from there."""
     if await _from_context(session, alert_id, customer_code, hostname, os_name, canonical):
         return "context"
-    if await _from_level_1(session, alert_id, client, os_name, canonical):
+    if await _from_level_1(session, alert_id, client, os_name, canonical, as_of):
         return "level_1"
     logger.warning(f"Refused a file start for alert {alert_id} on {client}: the path is no candidate of the alert's")
     raise HTTPException(status_code=403, detail=NOT_A_CANDIDATE)
@@ -514,6 +531,14 @@ def path_os(canonical: Optional[str]) -> Optional[str]:
     return "linux" if isinstance(canonical, str) and canonical.startswith("/") else None
 
 
+def _called(row: TalonAutomationStart, what: str) -> str:
+    """What the data store's note and the audit events call the collection: an automated one, or one
+    a person approved on an investigation's card (talon-analyst plan AP-6b)."""
+    if row.mode == automation.CARD_START_MODE:
+        return f"Talon {what} approved by {row.username}"
+    return f"Talon automated {what}"
+
+
 async def _finish_claimed(record_id: int, token: datetime, *, wait: bool) -> Optional[str]:
     row = await _row(record_id)
     flow_id, client = (row.flow_id, row.velociraptor_id) if row is not None else (None, None)
@@ -582,7 +607,7 @@ async def _finish_claimed(record_id: int, token: datetime, *, wait: bool) -> Opt
                 "file_sha256": sha256,
                 "object_key": stored.object_key,
             },
-            details=f"Talon automated file collection {row.id} stored (password-protected zip, deleted after {RETENTION.days} days)",
+            details=(f"{_called(row, f'file collection {row.id}')}: stored (password-protected zip, deleted after {RETENTION.days} days)"),
         )
     return state
 
@@ -626,8 +651,8 @@ async def _store(row: TalonAutomationStart, agent: Agents, flow_id: str) -> Agen
         collection_time=utcnow(),
         uploaded_by=row.user_id,
         notes=(
-            f"Talon automated single-file collection (automation start {row.id}, alert {row.alert_id}): a zip encrypted with the "
-            f"password {ZIP_PASSWORD}, deleted after {RETENTION.days} days"
+            f"{_called(row, 'single-file collection')} (automation start {row.id}, alert {row.alert_id}): a zip encrypted with "
+            f"the password {ZIP_PASSWORD}, deleted after {RETENTION.days} days"
         ),
         status="completed",
     )
@@ -781,7 +806,7 @@ async def _delete_collection(row: TalonAutomationStart) -> int:
             "object_keys": [item.object_key for item in stored],
         },
         details=(
-            f"Talon automated file collection {row.id} deleted after {RETENTION.days} days "
+            f"{_called(row, f'file collection {row.id}')}: deleted after {RETENTION.days} days "
             "(MinIO, the data store row, the flow and its exports on the Velociraptor server)"
         ),
     )

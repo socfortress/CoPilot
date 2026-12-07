@@ -130,7 +130,7 @@ When a customer's automation level is on *Propose*, an automatic investigation t
 
 Both are **Medium**, or **High** when Talon proposed the card instead of running it on *Auto* because the investigation read text the injection defender flagged or couldn't fully scan (or for a reason this CoPilot doesn't know). A card proposed because the level was lowered while the investigation ran stays Medium. Nothing is sent for a card already decided or expired when CoPilot records it, for a card that is decided or expires before its reminder, or for a chat proposal.
 
-The default message names the customer, the alert, the automation level, the collection (artifact and host), the investigation model and when the card expires, with a link to the alert's page and one to the Approvals tab. It never includes the reason the model gave for the collection: every value is CoPilot's own record of the card, checked against its own job, alert, agent and artifact catalogue. A host name's invisible characters (zero-width, direction overrides) are written out as `⟨U+XXXX⟩`. A template gets the card as `context.talon_card` ([below](#the-talon_card-block)).
+The default message names the customer, the alert, the automation level, the collection (artifact and host), the investigation model and when the card expires, with a link to the alert's page and one to the Approvals tab. It never includes the reason the model gave for the collection: every value is CoPilot's own record of the card, checked against its own job, alert, agent and artifact catalogue. A card for one file is called a single-file collection, with the artifact `Generic.Collectors.File`: the file's path is never in a message, only on the card. A host name's invisible characters (zero-width, direction overrides) are written out as `⟨U+XXXX⟩`. A template gets the card as `context.talon_card` ([below](#the-talon_card-block)).
 
 Assignment triggers only fire on an **actual change**. Re-saving the same assignee sends nothing. By default, assigning something to *yourself* also sends nothing — there's a per-route **Notify on self-assign** option if your team wants the audit trail anyway.
 
@@ -694,7 +694,7 @@ A Talon card notification carries the card as data. On a webhook route with no t
 | `talon_card.alert_id` | integer | The alert the investigation ran for |
 | `talon_card.job_id` | string | The investigation's job |
 | `talon_card.level` | integer or null | The collection's automation level, 1 to 4 |
-| `talon_card.artifact` | string | The Velociraptor artifact it would collect |
+| `talon_card.artifact` | string | The Velociraptor artifact it would collect; `Generic.Collectors.File` for a single file, whose path is never in the block |
 | `talon_card.hostname` | string | The host it would collect from (invisible characters written as `⟨U+XXXX⟩`) |
 | `talon_card.model` | string or null | The investigation model that proposed it |
 | `talon_card.downgrade` | string or null | Why Talon proposed it instead of running it on *Auto*: `flagged`, `policy` or `other`; `null` when it didn't |

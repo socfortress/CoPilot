@@ -146,8 +146,9 @@
 // polled list (`useTalonApprovals`): what the user may decide now and their own that wait. "Mine"
 // is every proposal of theirs, read when shown. A row opens its approval card, which reads the
 // record from talon-analyst again and decides it. A collection or a command (EA-4) shows its kind,
-// with the artifact or the shell. An automatic investigation's card (talon-analyst AP-5) is listed
-// with "Pending" too, tagged with its level and linked to its alert. Every value is text.
+// with the artifact or the shell; a single file (AP-6b) only its kind. An automatic investigation's
+// card (talon-analyst AP-5) is listed with "Pending" too, tagged with its level and linked to its
+// alert. Every value is text.
 import type { TalonAction, TalonActionScope } from "@/types/talonActions"
 import axios from "axios"
 import { NAlert, NButton, NModal, NSpin, NTag } from "naive-ui"

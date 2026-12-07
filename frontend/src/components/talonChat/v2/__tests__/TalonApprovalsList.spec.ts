@@ -2,7 +2,8 @@
  * The Approvals tab's list (M5-11b, decision b): the shared pending list (what the user may decide,
  * and their own that wait), "Mine" read when shown, each row opening the card; and the shared list's
  * poll (`useTalonApprovals`): only while watched and the page visible, stopped at logout. An
- * investigation's card (AP-5) is tagged with its level and links its alert without opening the row.
+ * investigation's card (AP-5) is tagged with its level and links its alert without opening the row; a
+ * single file's (AP-6b) says it is a file, never its path.
  */
 import type { TalonAction } from "@/types/talonActions"
 import { enableAutoUnmount, flushPromises, mount } from "@vue/test-utils"
@@ -17,7 +18,7 @@ import {
 	watchApprovals
 } from "@/composables/useTalonApprovals"
 import TalonApprovalsList from "../TalonApprovalsList.vue"
-import { collectAction, commandAction, investigationCard, quarantineAction, talonAction } from "./fixtures"
+import { collectAction, commandAction, fileCard, investigationCard, quarantineAction, talonAction } from "./fixtures"
 
 const list = vi.fn()
 
@@ -212,6 +213,22 @@ describe("talon approvals list", () => {
 		// A hidden character inside a collection's parameters flags the row.
 		expect(first.find('[data-testid="talon-approvals-row-hidden"]').exists()).toBe(false)
 		expect(fourth.find('[data-testid="talon-approvals-row-hidden"]').exists()).toBe(true)
+	})
+
+	it("a single file's card says it is a file, on its host, never its path", async () => {
+		list.mockResolvedValueOnce(answer([fileCard({ id: "a-7" }), fileCard({ id: "a-8" }, "C:\\a\u200Bb.exe")]))
+		await refreshApprovals()
+		const wrapper = render()
+		await flushPromises()
+		const [row, hidden] = wrapper.findAll('[data-testid="talon-approvals-row"]')
+		expect(row.get('[data-testid="talon-approvals-row-action"]').text()).toBe("Collect a file from the endpoint")
+		const kind = row.get('[data-testid="talon-approvals-row-kind"]')
+		expect([kind.attributes("data-kind"), kind.text()]).toEqual(["file", "File"])
+		expect(row.get('[data-testid="talon-approvals-row-origin"]').text()).toBe("Investigation · level 2")
+		expect(row.get('[data-testid="talon-approvals-row-target"]').text()).toBe("WIN-DC01")
+		expect(row.text()).not.toContain("invoice")
+		expect(row.find('[data-testid="talon-approvals-row-hidden"]').exists()).toBe(false)
+		expect(hidden.find('[data-testid="talon-approvals-row-hidden"]').exists()).toBe(true)
 	})
 
 	it("an empty list says so; a refused read shows its text", async () => {

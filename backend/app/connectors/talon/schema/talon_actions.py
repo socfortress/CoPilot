@@ -87,6 +87,21 @@ class TalonOutcomeAnswer(TalonActionBody):
     recorded: Optional[StrictBool] = None
 
 
+class ActionFile(BaseModel):
+    """Where the file an approved card collects is (talon-analyst plan AP-6b): the card's start row
+    (``talon_automation_start``), as CoPilot's finisher and retention move it on. Named as the automated
+    starts' list names them. Never the file's contents."""
+
+    start_id: int
+    #: One of ``FILE_STATES``; ``pending`` and ``finishing`` are still under way.
+    file_state: Optional[str] = None
+    #: The collected file's size (never the zip's) and SHA-256.
+    file_bytes: Optional[int] = None
+    file_sha256: Optional[str] = None
+    #: Why it wasn't collected.
+    code: Optional[str] = None
+
+
 class ActionOut(BaseModel):
     """One mirrored proposal, as CoPilot's action routes show it."""
 
@@ -133,6 +148,8 @@ class ActionOut(BaseModel):
     deny_reason: Optional[str] = None
     execution_result: Optional[Dict[str, Any]] = None
     executed_at: Optional[datetime] = None
+    #: An executed ``collect_endpoint_file`` card's file; null for anything else.
+    file: Optional[ActionFile] = None
     #: Whether talon-analyst has the result (``executed`` or ``failed``).
     outcome_reported: bool
     can_decide: bool

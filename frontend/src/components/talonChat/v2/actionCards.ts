@@ -12,7 +12,9 @@
  *   heal (every `HEAL_MS`). The tick starts at `FAST_MS`, backs off to `MAX_MS` while nothing
  *   changes, and returns to `FAST_MS` on any change, decision or return to the page. Nothing is
  *   read while the page is hidden. A record whose CoPilot state is settled but talon-analyst's
- *   isn't (`refused`, `unreported`) is read every `SLOW_MS`, so the thread heals.
+ *   isn't (`refused`, `unreported`) is read every `SLOW_MS`, so the thread heals. An approved
+ *   card whose file is still being collected (talon-analyst AP-6b) is read every tick, and no list
+ *   for it: no list holds it any more.
  * - **The resume guard** (`claimResume`).
  *
  * An investigation's card (talon-analyst AP-5) is a proposal like any other here, read and polled
@@ -143,7 +145,8 @@ function signature(action: TalonAction): string {
 		action.decision ?? null,
 		action.approver_username ?? null,
 		action.state_reason ?? null,
-		action.result_due_by ?? null
+		action.result_due_by ?? null,
+		action.file?.file_state ?? null
 	])
 }
 
@@ -299,7 +302,9 @@ function shouldRead(
 	now: number
 ): boolean {
 	if (!action) return since >= TALON_CARDS_FAST_MS // a failed first read: try again
-	if (pollClass(action, now) === "slow") return since >= TALON_CARDS_SLOW_MS
+	const cls = pollClass(action, now)
+	if (cls === "file") return since >= TALON_CARDS_FAST_MS
+	if (cls === "slow") return since >= TALON_CARDS_SLOW_MS
 	if (moved) return true
 	if (!row || !listed) return since >= TALON_CARDS_SLOW_MS
 	return since >= TALON_CARDS_HEAL_MS
@@ -318,7 +323,7 @@ async function tick() {
 	const scopes = new Set<"mine" | "pending">()
 	for (const id of ids) {
 		const action = entries.get(id)?.action
-		if (action) scopes.add(action.is_requester ? "mine" : "pending")
+		if (action && pollClass(action, now) !== "file") scopes.add(action.is_requester ? "mine" : "pending")
 	}
 	const rows = new Map<string, TalonAction>()
 	let listed = scopes.size > 0

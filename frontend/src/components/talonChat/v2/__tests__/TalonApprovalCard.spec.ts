@@ -12,6 +12,10 @@
  * nodes, whole, its counts shown and its tabs and trailing spaces marked, never markup, Markdown or
  * links; its shell, shape and risk labels; a collection's parameters as a table; the new provenance
  * banners; the confirm names the host and the command's first line.
+ *
+ * A single file's card (talon-analyst AP-6b, D107): its path whole, in the command's renderer, on the
+ * card and in the confirm, with what it holds that could mislead; what named it; and where the file is
+ * once approved.
  */
 import type { TalonAction } from "@/types/talonActions"
 import { enableAutoUnmount, flushPromises, mount } from "@vue/test-utils"
@@ -39,11 +43,15 @@ import {
 	axiosError,
 	collectAction,
 	commandAction,
+	FILE_PATH,
+	FILE_SHA256,
+	fileCard,
 	investigationCard,
 	JOB_ID,
 	listOf,
 	quarantineAction,
 	response,
+	startedFileCard,
 	talonAction
 } from "./fixtures"
 
@@ -1498,5 +1506,156 @@ describe("talon approval card: an investigation's card (AP-5)", () => {
 		const wrapper = await mounted(investigationCard({ model: "claude\u200Bsonnet" }))
 		expect(find(wrapper, "hidden-chars").text()).toBe(HIDDEN_CHARS_WARNING)
 		expect(textOf(wrapper, "model")).toBe("Model claude⟨U+200B⟩sonnet")
+	})
+})
+
+describe("talon approval card: a single file (AP-6b)", () => {
+	beforeEach(() => {
+		resetTalonActions()
+		for (const fn of [get, list, approve, deny, withdraw]) fn.mockReset()
+		list.mockResolvedValue(listOf([]))
+	})
+
+	it("shows the path on its own, what named it, and how the file is kept", async () => {
+		const wrapper = await mounted(fileCard(), { alertPage: true })
+		expect(find(wrapper, "title").text()).toBe("Collect a file from the endpoint")
+		expect(textOf(wrapper, "origin")).toBe("proposed by this alert's investigation, decided in CoPilot")
+		expect(find(wrapper, "hostname").text()).toBe("WIN-DC01")
+		expect(find(wrapper, "file-path").text()).toBe(FILE_PATH)
+		expect(textOf(wrapper, "arg-file_path")).toBe("shown below")
+		expect(textOf(wrapper, "file-source")).toBe(
+			"CoPilot checked that the alert's event, or a level-1 collection of its investigation, named this file. An attacker may have written either. Named by data_win_eventdata_image"
+		)
+		expect(textOf(wrapper, "file-kept")).toBe(
+			"At most 50 MB. CoPilot keeps it in the host's data store as a zip with the password “infected” and deletes it after 30 days."
+		)
+		expect(textOf(wrapper, "summary")).toBe("Approve: collect one file from WIN-DC01 (agent 001) for customer ACME")
+		expect(find(wrapper, "evidence").text()).toContain("evidence for level 2's automation")
+		for (const id of ["hidden-chars", "file-warning", "file-whitespace", "file-state", "collection", "command"]) {
+			expect(find(wrapper, id).exists(), id).toBe(false)
+		}
+	})
+
+	it("a path made to mislead shows what it holds, on the card and in the confirm", async () => {
+		// Spaces that push .exe away, a Cyrillic letter and a no-break space: all allowed in a path.
+		const path = `C:\\Users\\bob\\Downloads\\invoic\u0435\u00A0.pdf${" ".repeat(60)}.exe`
+		const wrapper = await mounted(fileCard({}, path))
+		const shown = "C:\\Users\\bob\\Downloads\\invoic\u0435⟨U+00A0⟩.pdf⟨␠×60⟩.exe"
+		expect(find(wrapper, "file-path").text()).toBe(shown)
+		expect(find(wrapper, "hidden-chars").text()).toBe(HIDDEN_CHARS_WARNING)
+		expect(
+			wrapper.findAll('[data-testid="talon-approval-file-warning"]').map(w => w.attributes("data-flag"))
+		).toEqual(["non_ascii", "mixed_scripts"])
+		expect(find(wrapper, "file-whitespace").text()).toBe("Whitespace: 1 run of 4 or more spaces, shown as ␠×N.")
+		await find(wrapper, "approve").trigger("click")
+		expect(find(wrapper, "confirm-file-path").text()).toBe(shown)
+		expect(
+			wrapper.findAll('[data-testid="talon-approval-confirm-file-warning"]').map(w => w.attributes("data-flag"))
+		).toEqual(["hidden", "non_ascii", "mixed_scripts", "whitespace"])
+	})
+
+	it("markup in a path and in its source is text; a source that isn't text is left out", async () => {
+		const path = "/tmp/<img src=x onerror=alert(1)>[x](https:evil.invalid).sh"
+		const source = "<b>field</b>\u202E"
+		const wrapper = await mounted(fileCard({ provenance: { file_source: source } }, path))
+		expect(find(wrapper, "file-path").text()).toBe(path)
+		expect(textOf(wrapper, "file-source")).toContain("Named by <b>field</b>⟨U+202E⟩")
+		expect(find(wrapper, "hidden-chars").exists()).toBe(true)
+		for (const tag of ["img", "b", "a"]) expect(find(wrapper, "file").find(tag).exists(), tag).toBe(false)
+
+		resetTalonActions()
+		const other = await mounted(fileCard({ provenance: { file_source: { x: 1 } } }))
+		expect(textOf(other, "file-source")).not.toContain("Named by")
+	})
+
+	it("a Linux path says it may lead to another file, on the card and in the confirm", async () => {
+		const warning = "On Linux, Velociraptor follows links, so this path may lead to another file."
+		const wrapper = await mounted(fileCard({}, "/home/bob/Downloads/invoice.sh"))
+		expect(find(wrapper, "file-warning").text()).toBe(warning)
+		await find(wrapper, "approve").trigger("click")
+		expect(find(wrapper, "confirm-file-warning").text()).toBe(warning)
+	})
+
+	it("says how the file is kept only while it can be, or is", async () => {
+		const decided = { talon_status: "denied", can_decide: false } as const
+		const started = (file_state: string) => startedFileCard({ start_id: 7, file_state, code: null })
+		const cases: [string, TalonAction, boolean][] = [
+			["denied", fileCard({ ...decided, state: "denied" }), false],
+			["expired", fileCard({ ...decided, talon_status: "expired", state: "expired" }), false],
+			["failed", fileCard({ ...decided, talon_status: "failed", state: "failed" }), false],
+			["being collected", started("pending"), true],
+			["collected", started("collected"), true],
+			["not found", started("not_found"), false],
+			["deleted", started("deleted"), false]
+		]
+		for (const [name, card, kept] of cases) {
+			resetTalonActions()
+			const wrapper = await mounted(card)
+			expect(find(wrapper, "file-kept").exists(), name).toBe(kept)
+		}
+	})
+
+	it("the longest path CoPilot takes shows whole, without scrolling", async () => {
+		const path = `C:\\${"a".repeat(1021)}`
+		const wrapper = await mounted(fileCard({}, path))
+		await find(wrapper, "approve").trigger("click")
+		for (const id of ["file-path", "confirm-file-path"]) {
+			expect(find(wrapper, id).text(), id).toBe(path)
+			expect(wrapper.find(`[data-testid="talon-approval-${id}-scroll-cue"]`).exists(), id).toBe(false)
+		}
+	})
+
+	it("approving confirms first, then follows the file until it is collected", async () => {
+		vi.useFakeTimers()
+		try {
+			get.mockResolvedValueOnce(response(fileCard()))
+			const wrapper = render({ alertPage: true })
+			await vi.advanceTimersByTimeAsync(0)
+			await find(wrapper, "approve").trigger("click")
+			expect(approve).not.toHaveBeenCalled()
+			const text = textOf(wrapper, "confirm-text")
+			expect(text).toContain("Approve: collect one file from WIN-DC01 (agent 001) for customer ACME")
+			expect(find(wrapper, "confirm-file-path").text()).toBe(FILE_PATH)
+			expect(text).toContain(
+				"Velociraptor collects this one file from the host. CoPilot keeps it in the host's data store as a zip with the password “infected” and deletes it after 30 days. The investigation has already ended, so nothing about the file goes into its report."
+			)
+			expect(find(wrapper, "confirm-run").text()).toBe("Collect the file")
+
+			approve.mockResolvedValueOnce(response(startedFileCard({ start_id: 7, file_state: "pending", code: null })))
+			await find(wrapper, "confirm-run").trigger("click")
+			await vi.advanceTimersByTimeAsync(0)
+			expect(approve).toHaveBeenCalledWith(APPROVAL_ID)
+			expect(textOf(wrapper, "flow")).toBe("Velociraptor flow F.FILE1")
+			expect(textOf(wrapper, "file-state")).toBe("The file: Being collected")
+
+			get.mockResolvedValueOnce(
+				response(
+					startedFileCard({
+						start_id: 7,
+						file_state: "collected",
+						file_bytes: 2048,
+						file_sha256: FILE_SHA256,
+						code: null
+					})
+				)
+			)
+			await vi.advanceTimersByTimeAsync(TALON_CARDS_FAST_MS)
+			const state = textOf(wrapper, "file-state")
+			expect(state).toContain("The file: Collected into the host's data store")
+			expect(state).toMatch(/2(?:\.0+)? ?KB/)
+			expect(state).toContain(`SHA-256 ${FILE_SHA256}`)
+		} finally {
+			vi.useRealTimers()
+		}
+	})
+
+	it("a file that wasn't collected says why", async () => {
+		const wrapper = await mounted(
+			startedFileCard({ start_id: 7, file_state: "mismatch", code: "FILE_PATH_MISMATCH" })
+		)
+		expect(textOf(wrapper, "file-state")).toBe(
+			"The file: Discarded: what Velociraptor collected wasn't exactly this file (FILE_PATH_MISMATCH)"
+		)
+		expect(find(wrapper, "actions").exists()).toBe(false)
 	})
 })

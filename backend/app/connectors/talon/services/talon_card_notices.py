@@ -19,7 +19,8 @@ runs and its decision is lost as evidence (D104). Two internal-only triggers tel
 Both are internal only (``INTERNAL_ONLY_ROUTE_TRIGGERS``): a card is the SOC's to decide. Severity
 Medium; High when talon-analyst proposed it instead of running it on ``auto`` because the run was
 flagged, or for a reason CoPilot doesn't know (``event_builders.CARD_HIGH_DOWNGRADES``). Every value is
-the mirror's, after the binding; never the model's reason.
+the mirror's, after the binding; never the model's reason, and never a single file's path (talon-analyst
+plan AP-6b), which is the endpoint's text: the card shows it.
 
 A queued row is kicked after the commit (``deliver``); an event the outbox couldn't take in the
 transaction is emitted after it instead (durable, not atomic), as the agreement gate does.
@@ -35,6 +36,7 @@ from loguru import logger
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.connectors.talon.models.talon_v2 import TalonActionRequest
+from app.connectors.talon.services.talon_automation import FILE_ARTIFACT
 from app.notifications.schema.events import NotificationEvent
 from app.notifications.services import outbox
 from app.notifications.services.emit import emit
@@ -44,6 +46,9 @@ from app.notifications.services.event_builders import talon_card_event
 DEFAULT_LIFETIME = timedelta(hours=24)
 #: The reminder comes in the last 1/``REMIND_SHARE`` of a card's lifetime: 6 h of 24.
 REMIND_SHARE = 4
+#: A single file's action (``talon_action_sync.CARD_ONLY_ACTIONS``, whose module imports this one): its
+#: card's arguments name no artifact, it is always collected with ``FILE_ARTIFACT``.
+FILE_ACTION = "collect_endpoint_file"
 #: talon-analyst's downgrade rules the card's banner names (``approvals.ts`` ``downgradeWarning``).
 KNOWN_DOWNGRADES = frozenset({"flagged", "policy"})
 
@@ -88,7 +93,8 @@ def card_event(row: TalonActionRequest, *, expiring: bool, now: datetime) -> Opt
     if row.job_id is None or row.alert_id is None:
         return None
     hostname = (row.target or {}).get("hostname")
-    artifact = (row.args or {}).get("artifact_name")
+    file = row.action == FILE_ACTION
+    artifact = FILE_ARTIFACT if file else (row.args or {}).get("artifact_name")
     if not isinstance(hostname, str) or not hostname or not isinstance(artifact, str) or not artifact:
         return None
     return talon_card_event(
@@ -99,6 +105,7 @@ def card_event(row: TalonActionRequest, *, expiring: bool, now: datetime) -> Opt
         job_id=row.job_id,
         level=row.level,
         artifact=artifact,
+        file=file,
         hostname=hostname,
         model=row.model,
         downgrade=downgrade_of(row.provenance),
