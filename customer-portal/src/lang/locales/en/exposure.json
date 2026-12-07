@@ -19,8 +19,17 @@
 		"severityFilter": "Filter by severity",
 		"all": "All",
 		"searchPlaceholder": "Search a CVE id or a package",
+		"criticalityFilter": "Agent criticality",
+		"sort": {
+			"cvss": "Highest CVSS first",
+			"epss": "Highest EPSS first",
+			"hosts": "Most agents first"
+		},
 		"totals": "{cves} on {agents} · {findings}",
 		"exportCsv": "Export CSV",
+		"noEpss": "Sorting by EPSS isn't available right now, so the list is sorted by CVSS.",
+		"unassessed": "{count} agent has no criticality set, so the filter leaves it out. | {count} agents have no criticality set, so the filter leaves them out.",
+		"includeUnassessed": "Include it | Include them",
 		"columns": {
 			"vulnerability": "Vulnerability",
 			"agents": "Agents",
@@ -34,8 +43,8 @@
 		"noMatch": "No vulnerability matches the filters",
 		"none": "No vulnerabilities found on your agents",
 		"range": "{start}–{end} of {total} CVEs",
-		"truncated": "Only the 10,000 highest-scoring CVEs are ranked: narrow the search or the severity to see the rest.",
-		"exportTruncated": "The CSV holds the first 100,000 findings: narrow the severity or the search for the rest.",
+		"truncated": "Only the first 10,000 CVEs are listed: narrow the filters to see the rest.",
+		"exportTruncated": "The CSV holds the first 100,000 findings: narrow the filters for the rest.",
 		"exportFailed": "Could not export the vulnerabilities.",
 		"loadFailed": "Could not load the vulnerabilities."
 	},
@@ -44,6 +53,7 @@
 		"published": "Published",
 		"epssTitle": "The probability of exploitation in the next 30 days",
 		"agentsHeading": "Your agents with it · {count}",
+		"filter": "Criticality filter: {levels}",
 		"none": "None of your agents has it any more.",
 		"truncated": "Only the first 1,000 are listed; the CSV export has them all.",
 		"references": "References · {count}",

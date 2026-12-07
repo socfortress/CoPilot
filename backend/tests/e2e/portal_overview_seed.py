@@ -342,6 +342,7 @@ async def seed(quiet: bool = False) -> dict:
                         hostname=f"ov-{code}-{i}",
                         label=f"ov-{code}-{i}",
                         critical_asset=critical,
+                        criticality="Critical" if critical else None,
                         customer_code=code,
                         quarantined=False,
                         velociraptor_id="",

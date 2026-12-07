@@ -24,9 +24,13 @@ from contextlib import asynccontextmanager
 from dataclasses import asdict
 from dataclasses import dataclass
 from datetime import datetime
+from functools import partial
 from typing import Any
 from typing import AsyncIterator
+from typing import Awaitable
+from typing import Callable
 from typing import Dict
+from typing import Iterable
 from typing import List
 from typing import Optional
 from typing import Set
@@ -202,12 +206,14 @@ def any_of(field: str, values: List[str]) -> dict:
     return {"bool": {"should": [{"terms": {field: values[at : at + MAX_BUCKETS]}} for at in range(0, len(values), MAX_BUCKETS)]}}
 
 
-def _script(source: str, **params: dict) -> dict:
+def painless(source: str, **params: dict) -> dict:
+    """One of the scripts above, with what it looks up."""
     return {"lang": "painless", "source": source, "params": params}
 
 
-def _highest(source: str, **params: dict) -> dict:
-    return {"_script": {"type": "number", "order": "desc", "script": _script(source, **params)}}
+def highest(source: str, **params: dict) -> dict:
+    """Sorts by a script's number, highest first."""
+    return {"_script": {"type": "number", "order": "desc", "script": painless(source, **params)}}
 
 
 def ranking(sort_by: VulnerabilitySort, epss: Dict[str, float], levels: Dict[str, int]) -> List[dict]:
@@ -215,8 +221,8 @@ def ranking(sort_by: VulnerabilitySort, epss: Dict[str, float], levels: Dict[str
     total, so pages neither repeat nor skip a finding."""
     if sort_by is VulnerabilitySort.DETECTED_AT:
         return [{"vulnerability.detected_at": {"order": "desc"}}, {"vulnerability.severity": {"order": "asc"}}, {"_id": {"order": "asc"}}]
-    by_epss = [_highest(EPSS_SCRIPT, epss=epss)] if epss else []
-    by_criticality = [_highest(CRITICALITY_SCRIPT, levels=levels)] if levels else []
+    by_epss = [highest(EPSS_SCRIPT, epss=epss)] if epss else []
+    by_criticality = [highest(CRITICALITY_SCRIPT, levels=levels)] if levels else []
     by_cvss = [{"vulnerability.score.base": {"order": "desc", "missing": "_last"}}]
     first = {
         VulnerabilitySort.EPSS: [*by_epss, *by_criticality, *by_cvss],
@@ -250,14 +256,14 @@ def page_body(clauses: List[dict], order: List[dict], start: int, size: int, by_
 def hosts_body(clauses: List[dict], cves: List[str], levels: Dict[str, int]) -> dict:
     """For each CVE: its hosts, how many at each level, its newest detection, and its finding on the
     most critical host."""
-    hosts = _distinct(HOSTS_PRECISION, script=_script(AGENT_SCRIPT))  # agents, not names: two customers can each have a DC01
+    hosts = _distinct(HOSTS_PRECISION, script=painless(AGENT_SCRIPT))  # agents, not names: two customers can each have a DC01
     details = {
         "hosts": hosts,
         "newest": {"max": {"field": "vulnerability.detected_at"}},
         "top": {"top_hits": {"size": 1, "_source": FINDING_FIELDS, "sort": ranking(VulnerabilitySort.CRITICALITY, {}, levels)}},
     }
     if levels:
-        by_level = {"script": _script(CRITICALITY_SCRIPT, levels=levels), "size": len(CRITICALITY_LEVELS) + 1}
+        by_level = {"script": painless(CRITICALITY_SCRIPT, levels=levels), "size": len(CRITICALITY_LEVELS) + 1}
         details["levels"] = {"terms": by_level, "aggs": {"hosts": hosts}}
     return _body(
         [*clauses, {"terms": {"vulnerability.id": cves}}],
@@ -276,7 +282,7 @@ def summary_aggs(epss: Dict[str, float]) -> dict:
     aggs = {"severities": _SEVERITIES, "cves": _CVES, "packages": _distinct(field="package.name"), "agents": agents_agg()}
     if epss:
         by_score = {"field": "package.name", "size": TOP_PACKAGES, "shard_size": 1000, "order": [{"epss": "desc"}, {"_count": "desc"}]}
-        aggs["top_packages"] = {"terms": by_score, "aggs": {"epss": {"max": {"script": _script(EPSS_SCRIPT, epss=epss)}}}}
+        aggs["top_packages"] = {"terms": by_score, "aggs": {"epss": {"max": {"script": painless(EPSS_SCRIPT, epss=epss)}}}}
     return aggs
 
 
@@ -371,17 +377,23 @@ def _count(answer: dict, name: str) -> int:
     return int(_get(answer, f"{name}.value") or 0)
 
 
-async def distinct_cves(client: Any, clauses: List[dict], **options: Any) -> List[str]:
-    """Every CVE the clauses match: in one answer, or in parts when there are more than it holds."""
+async def distinct_cves(search: Callable[[dict], Awaitable[dict]], clauses: List[dict]) -> List[str]:
+    """Every CVE the clauses match: in one answer, or in parts when there are more than it holds.
+    ``search`` asks the indexer."""
 
     async def read(**part: dict) -> dict:
         cves = {"terms": {"field": "vulnerability.id", "size": MAX_BUCKETS, **part}}
-        return _get(await _search(client, _body(clauses, {"cves": cves}), **options), "aggregations.cves") or {}
+        return _get(await search(_body(clauses, {"cves": cves})), "aggregations.cves") or {}
 
     answers = [await read()]
     if answers[0].get("sum_other_doc_count"):
         answers = [await read(include={"partition": part, "num_partitions": CVE_PARTITIONS}) for part in range(CVE_PARTITIONS)]
     return [bucket["key"] for answer in answers for bucket in answer.get("buckets") or []]
+
+
+def known_scores(cves: Iterable[str], scores: EpssScores) -> Dict[str, float]:
+    """The scores of the CVEs EPSS knows, as ``EPSS_SCRIPT`` looks them up."""
+    return {cve: score.epss for cve, score in ((cve, scores.get(cve)) for cve in cves) if score}
 
 
 async def with_scores(
@@ -397,8 +409,8 @@ async def with_scores(
     clauses = finding_clauses(scope, filters)
     if scores is None or not (rank or filters.epss_min is not None):
         return clauses, {}
-    cves = [filters.cve_id] if filters.cve_id else await distinct_cves(client, clauses, **options)
-    epss = {cve: score.epss for cve, score in ((cve, scores.get(cve)) for cve in cves) if score}
+    cves = [filters.cve_id] if filters.cve_id else await distinct_cves(partial(_search, client, **options), clauses)
+    epss = known_scores(cves, scores)
     if filters.epss_min is not None:
         epss = {cve: score for cve, score in epss.items() if score >= filters.epss_min}
         clauses.append(any_of("vulnerability.id", list(epss)))
@@ -594,7 +606,7 @@ async def _top_packages(client: Any, clauses: List[dict], counts: dict) -> List[
     if not epss:
         return []
     details = {
-        "agents": _distinct(HOSTS_PRECISION, script=_script(AGENT_SCRIPT)),
+        "agents": _distinct(HOSTS_PRECISION, script=painless(AGENT_SCRIPT)),
         "cvss": {"max": {"field": "vulnerability.score.base"}},
         "severities": _SEVERITIES,
     }

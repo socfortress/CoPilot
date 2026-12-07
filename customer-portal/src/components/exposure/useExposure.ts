@@ -20,19 +20,23 @@ export function useExposureVulnerabilities(state: Ref<VulnerabilityState>) {
 	const customerFilterStore = useCustomerFilterStore()
 	const data = ref<ExposureVulnerabilities | null>(null)
 	const error = ref<string | null>(null)
+	// EPSS order was asked for, and CoPilot had no scores to rank by. Judged on the answer shown,
+	// never on the order just picked, whose answer is still on the way.
+	const unranked = ref(false)
 	const { loading, run } = useLatestRequest()
 
 	function load() {
-		const { severity, search, page } = state.value
+		const query = { ...state.value, pageSize: PAGE_SIZE }
 		return run(
 			async signal => {
 				const response = await Api.exposure.getVulnerabilities(
-					{ severity, search, page, pageSize: PAGE_SIZE },
+					query,
 					customerFilterStore.queryCustomerCodes,
 					signal
 				)
 				if (signal.aborted) return
 				data.value = response.data
+				unranked.value = query.sort === "epss" && response.data.sorted_by !== "epss"
 				error.value = null
 			},
 			err => {
@@ -41,11 +45,14 @@ export function useExposureVulnerabilities(state: Ref<VulnerabilityState>) {
 		)
 	}
 
-	// The store replaces the selection array on every change: no deep watch needed.
+	// The store replaces the selection array on every change: no deep watch needed. The criticality
+	// is a new array on every navigation, another tab's included, so its values are watched.
 	watch(
 		[
 			() => state.value.severity,
 			() => state.value.search,
+			() => state.value.criticality.join(),
+			() => state.value.sort,
 			() => state.value.page,
 			() => customerFilterStore.queryCustomerCodes
 		],
@@ -53,7 +60,7 @@ export function useExposureVulnerabilities(state: Ref<VulnerabilityState>) {
 		{ immediate: true }
 	)
 
-	return { data, error, loading, reload: load }
+	return { data, error, loading, unranked, reload: load }
 }
 
 export function useExposureCompliance() {

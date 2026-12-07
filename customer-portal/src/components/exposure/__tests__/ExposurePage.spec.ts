@@ -1,3 +1,5 @@
+import type { VueWrapper } from "@vue/test-utils"
+import type { LocationQueryRaw } from "vue-router"
 import type { CveDetail, CveRow, ExposureCompliance, ExposureVulnerabilities, PolicyRow } from "@/types/exposure"
 import { flushPromises, mount } from "@vue/test-utils"
 import { NMessageProvider } from "naive-ui"
@@ -38,12 +40,14 @@ function vulnerabilities(overrides: Partial<ExposureVulnerabilities> = {}): Expo
 		enabled: true,
 		customer_codes: ["ACME"],
 		agents_in_scope: 3,
+		agents_without_criticality: 0,
 		severities: [
 			{ severity: "Critical", cves: 1, hosts: 1, findings: 1 },
 			{ severity: "High", cves: 1, hosts: 2, findings: 2 }
 		],
 		totals: { cves: 2, hosts: 2, findings: 3 },
 		cves: [cve("CVE-2026-0001", { severity: "Critical", cvss: 9.8, hosts: 1 }), cve("CVE-2026-0002")],
+		sorted_by: "cvss",
 		total_cves: 2,
 		page: 1,
 		page_size: 25,
@@ -67,6 +71,7 @@ function detail(overrides: Partial<CveDetail> = {}): CveDetail {
 				agent_id: "001",
 				hostname: "web-01",
 				customer_code: "ACME",
+				criticality: "High",
 				package: "openssl",
 				version: "3.0.2",
 				detected: "2026-10-01T08:00:00Z"
@@ -113,7 +118,17 @@ function compliance(overrides: Partial<ExposureCompliance> = {}): ExposureCompli
 
 const respond = <T>(data: T) => Promise.resolve({ data })
 
-async function mountPage(query: Record<string, string> = {}) {
+/** What the list asks the API for before anyone filters it. */
+const DEFAULT_QUERY = { severity: null, search: "", criticality: [], sort: "cvss", page: 1, pageSize: 25 }
+
+/** Picks a value in one of the toolbar's selects. */
+function pick(wrapper: VueWrapper, testid: string, value: unknown) {
+	const select = wrapper.getComponent(`[data-testid=${testid}]`) as VueWrapper
+	select.vm.$emit("update:value", value)
+	return flushPromises()
+}
+
+async function mountPage(query: LocationQueryRaw = {}) {
 	const router = createRouter({
 		history: createMemoryHistory(),
 		routes: [
@@ -174,7 +189,7 @@ describe("exposure vulnerabilities", () => {
 	it("counts each severity, states the totals, and reads the filters from the URL", async () => {
 		const { wrapper } = await mountPage({ severity: "High", q: "openssl", page: "2" })
 		expect(api.getVulnerabilities).toHaveBeenCalledWith(
-			{ severity: "High", search: "openssl", page: 2, pageSize: 25 },
+			{ ...DEFAULT_QUERY, severity: "High", search: "openssl", page: 2 },
 			undefined,
 			expect.any(AbortSignal)
 		)
@@ -192,7 +207,7 @@ describe("exposure vulnerabilities", () => {
 		await flushPromises()
 		expect(router.currentRoute.value.query).toEqual({ severity: "Critical" })
 		expect(api.getVulnerabilities).toHaveBeenLastCalledWith(
-			{ severity: "Critical", search: "", page: 1, pageSize: 25 },
+			{ ...DEFAULT_QUERY, severity: "Critical" },
 			undefined,
 			expect.any(AbortSignal)
 		)
@@ -206,6 +221,70 @@ describe("exposure vulnerabilities", () => {
 		await flushPromises()
 		expect(router.currentRoute.value.query).toEqual({ q: "curl" })
 		expect(api.getVulnerabilities).toHaveBeenCalledTimes(2)
+	})
+
+	it("an order and a criticality write the URL, back on the first page, and load again", async () => {
+		const { wrapper, router } = await mountPage({ page: "3" })
+		await pick(wrapper, "exposure-sort", "hosts")
+		expect(router.currentRoute.value.query).toEqual({ sort: "hosts" })
+		await pick(wrapper, "exposure-criticality", ["Critical", "High"])
+		expect(router.currentRoute.value.query).toEqual({ sort: "hosts", criticality: ["High", "Critical"] })
+		expect(api.getVulnerabilities).toHaveBeenCalledTimes(3)
+		expect(api.getVulnerabilities).toHaveBeenLastCalledWith(
+			{ ...DEFAULT_QUERY, sort: "hosts", criticality: ["High", "Critical"] },
+			undefined,
+			expect.any(AbortSignal)
+		)
+	})
+
+	it("doesn't load again when only the tab changes under a criticality filter", async () => {
+		const { router } = await mountPage({ criticality: ["High"] })
+		await router.replace({ query: { criticality: ["High"], tab: "compliance" } })
+		await flushPromises()
+		expect(api.getCompliance).toHaveBeenCalledTimes(1)
+		expect(api.getVulnerabilities).toHaveBeenCalledTimes(1)
+	})
+
+	it("says how many agents a criticality filter left out for having none, and includes them", async () => {
+		api.getVulnerabilities.mockImplementation(({ criticality }) =>
+			respond(
+				criticality.includes("not_set")
+					? vulnerabilities()
+					: vulnerabilities({ agents_without_criticality: 2, cves: [], total_cves: 0 })
+			)
+		)
+		const { wrapper, router } = await mountPage({ criticality: ["Critical"] })
+		const note = wrapper.get("[data-testid=exposure-unassessed]")
+		expect(note.text()).toContain("2 agents have no criticality set, so the filter leaves them out.")
+		expect(wrapper.get("[data-testid=exposure-empty]").text()).toContain("No vulnerability matches the filters")
+
+		await note.get("button").trigger("click")
+		await flushPromises()
+		expect(router.currentRoute.value.query).toEqual({ criticality: ["not_set", "Critical"] })
+		expect(wrapper.find("[data-testid=exposure-unassessed]").exists()).toBe(false)
+		expect(wrapper.findAll("[data-testid=exposure-cve-row]")).toHaveLength(2)
+	})
+
+	it("says when there are no EPSS scores to sort by, and not before the answer is in", async () => {
+		const { wrapper } = await mountPage()
+		let answer!: (response: { data: ExposureVulnerabilities }) => void
+		api.getVulnerabilities.mockImplementationOnce(() => new Promise(resolve => (answer = resolve)))
+		await pick(wrapper, "exposure-sort", "epss")
+		expect(wrapper.find("[data-testid=exposure-no-epss]").exists()).toBe(false)
+
+		answer({ data: vulnerabilities({ sorted_by: "cvss" }) })
+		await flushPromises()
+		expect(wrapper.get("[data-testid=exposure-no-epss]").text()).toBe(
+			"Sorting by EPSS isn't available right now, so the list is sorted by CVSS."
+		)
+		// A list that couldn't be read has no order to explain.
+		api.getVulnerabilities.mockImplementationOnce(() => respond(vulnerabilities({ error: "down" })))
+		await pick(wrapper, "exposure-criticality", ["High"])
+		expect(wrapper.find("[data-testid=exposure-no-epss]").exists()).toBe(false)
+
+		api.getVulnerabilities.mockImplementationOnce(() => respond(vulnerabilities({ sorted_by: "epss" })))
+		await pick(wrapper, "exposure-criticality", [])
+		expect(wrapper.find("[data-testid=exposure-no-epss]").exists()).toBe(false)
 	})
 
 	it("follows the customer filter", async () => {
@@ -276,11 +355,14 @@ describe("exposure vulnerabilities", () => {
 			data: new Blob(["csv"]),
 			headers: { "x-export-truncated": "true" }
 		})
-		const { wrapper } = await mountPage({ severity: "Critical", q: "openssl" })
+		const { wrapper } = await mountPage({ severity: "Critical", q: "openssl", criticality: "High", sort: "epss" })
 		await wrapper.get("[data-testid=exposure-export]").trigger("click")
 		await flushPromises()
-		expect(api.exportVulnerabilities).toHaveBeenCalledWith({ severity: "Critical", search: "openssl" }, undefined)
-		expect(saveAs.mock.calls[0]![1]).toMatch(/^vulnerabilities-critical-openssl-[\d-]+\.csv$/)
+		expect(api.exportVulnerabilities).toHaveBeenCalledWith(
+			{ severity: "Critical", search: "openssl", criticality: ["High"] },
+			undefined
+		)
+		expect(saveAs.mock.calls[0]![1]).toMatch(/^vulnerabilities-critical-openssl-agents_high-[\d-]+\.csv$/)
 		expect(document.body.textContent).toContain("The CSV holds the first 100,000 findings")
 	})
 
@@ -303,7 +385,7 @@ describe("exposure CVE drawer", () => {
 		await wrapper.get("[data-testid=exposure-cve-row][data-cve='CVE-2026-0001']").trigger("click")
 		await flushPromises()
 
-		expect(api.getCve).toHaveBeenCalledWith("CVE-2026-0001", undefined, expect.any(AbortSignal))
+		expect(api.getCve).toHaveBeenCalledWith("CVE-2026-0001", [], undefined, expect.any(AbortSignal))
 		const drawer = document.querySelector("[data-testid=exposure-cve-drawer]")!
 		expect(drawer.querySelector("[data-testid=exposure-cve-id]")!.textContent).toBe("CVE-2026-0001")
 		expect(drawer.querySelector("[data-testid=exposure-cve-epss]")!.textContent!.trim()).toBe("50.0%")
@@ -312,11 +394,54 @@ describe("exposure CVE drawer", () => {
 		// The whole row is the link: the package and its version too, not only the name.
 		expect(link.textContent).toContain("web-01")
 		expect(link.textContent).toContain("openssl 3.0.2")
+		expect(link.querySelector("[data-criticality=High]")!.textContent).toBe("High")
 		// Only the web link is a link; the other reference is text.
 		expect([...drawer.querySelectorAll("a[target=_blank]")].map(a => a.getAttribute("href"))).toEqual([
 			"https://nvd.nist.gov/vuln/detail/CVE-2026-0001"
 		])
 		expect(drawer.textContent).toContain("javascript:alert(1)")
+	})
+
+	it("lists the agents of the list's criticality filter, each counted once, and reads again when reopened", async () => {
+		const [agent] = detail().agents
+		api.getCve.mockImplementation(() =>
+			respond(
+				detail({
+					agents: [
+						agent!,
+						{ ...agent!, package: "libssl3" },
+						{ ...agent!, hostname: "db-01", criticality: null }
+					]
+				})
+			)
+		)
+		const { wrapper, router } = await mountPage({ criticality: ["not_set", "High"] })
+		const row = wrapper.get("[data-testid=exposure-cve-row][data-cve='CVE-2026-0001']")
+		await row.trigger("click")
+		await flushPromises()
+		expect(api.getCve).toHaveBeenLastCalledWith(
+			"CVE-2026-0001",
+			["not_set", "High"],
+			undefined,
+			expect.any(AbortSignal)
+		)
+		const drawer = document.querySelector("[data-testid=exposure-cve-drawer]")!
+		expect(drawer.textContent).toContain("Your agents with it · 2")
+		expect(drawer.querySelector("[data-testid=exposure-cve-filter]")!.textContent!.trim()).toBe(
+			"Criticality filter: Not set, High"
+		)
+		expect(
+			[...drawer.querySelectorAll("[data-testid=exposure-cve-agent] [data-criticality]")].map(c => c.textContent)
+		).toEqual(["High", "High", "Not set"])
+
+		;(wrapper.getComponent({ name: "Drawer" }) as VueWrapper).vm.$emit("update:show", false)
+		await router.replace({ query: {} })
+		await flushPromises()
+		await row.trigger("click")
+		await flushPromises()
+		expect(api.getCve).toHaveBeenCalledTimes(2)
+		expect(api.getCve).toHaveBeenLastCalledWith("CVE-2026-0001", [], undefined, expect.any(AbortSignal))
+		expect(document.querySelector("[data-testid=exposure-cve-filter]")).toBeNull()
 	})
 
 	it("says when none of the agents has it any more, and when Wazuh failed", async () => {

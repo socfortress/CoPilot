@@ -1,5 +1,5 @@
 import type { SelectOption } from "naive-ui"
-import type { VNodeChild } from "vue"
+import type { FunctionalComponent, VNodeChild } from "vue"
 import type { AgentCriticality, AgentCriticalityFilter } from "@/types/agents"
 import { h } from "vue"
 import { i18nGlobal } from "@/lang"
@@ -101,3 +101,8 @@ export function renderCriticalityLabel(option: SelectOption): VNodeChild {
 		h("span", String(option.label ?? ""))
 	])
 }
+
+/** A criticality as text: its dot, then its name. */
+export const CriticalityLabel: FunctionalComponent<{ criticality: unknown }> = ({ criticality }) =>
+	renderCriticalityLabel({ value: criticalityChoice(criticality), label: criticalityLabel(criticality) })
+CriticalityLabel.props = ["criticality"]
