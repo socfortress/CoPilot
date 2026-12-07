@@ -49,6 +49,17 @@ class SocfortressRecommendsWazuhFieldNames(Enum):
     # ! Extra Use for Within CoPilot
     process_id = "process_id"
     sha256 = "sha256"
+    # ! Talon's Single Files: with image and parentImage above, every field CoPilot may take a file's path
+    # ! from (talon_file_collections.CONTEXT_FIELDS, DEFENDER_FIELD), and the computer the event names,
+    # ! which the host is checked against (COMPUTER_FIELD). A new alert stores only its source's fields
+    data_win_eventdata_targetFilename = "data_win_eventdata_targetFilename"
+    data_win_eventdata_imageLoaded = "data_win_eventdata_imageLoaded"
+    data_win_eventdata_sourceImage = "data_win_eventdata_sourceImage"
+    data_win_eventdata_targetImage = "data_win_eventdata_targetImage"
+    data_win_eventdata_path = "data_win_eventdata_path"
+    syscheck_path = "syscheck_path"
+    data_audit_exe = "data_audit_exe"
+    data_win_system_computer = "data_win_system_computer"
 
 
 class DeleteAlertsResponse(BaseModel):

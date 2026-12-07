@@ -17,6 +17,7 @@ Pinned here:
   in the stricter of its mode and ``file_mode``; approved and pinned; a Windows or Linux host; the
   path rules, the deny list and the customer's globs; a path the alert named for this host, or that
   a level-1 flow CoPilot started for the alert found; each refusal its fixed text, nothing started;
+- the recommended Wazuh source keeps every field a path may come from, and the event's computer;
 - what starts: the spec and root built literally (one row: the path), the pins for the host's OS
   (``Accessor`` ``ntfs`` on Windows, ``auto`` on Linux), the file's limits, ``ARTIFACT_COLLECT``
   and the start's row with the canonical path, then the finisher;
@@ -75,6 +76,12 @@ from app.db.universal_models import AgentDataStore  # noqa: E402
 from app.db.universal_models import Agents  # noqa: E402
 from app.incidents.models import AlertContext  # noqa: E402
 from app.incidents.models import Asset  # noqa: E402
+from app.incidents.routes.db_operations import (  # noqa: E402
+    get_socfortress_recommends_wazuh,
+)
+from app.incidents.services.incident_alert import (  # noqa: E402
+    build_alert_context_payload,
+)
 from tests.test_talon_actions import ACME  # noqa: E402
 from tests.test_talon_actions import GLOBEX  # noqa: E402
 from tests.test_talon_actions import HOST  # noqa: E402
@@ -470,6 +477,28 @@ def test_another_hosts_asset_of_the_alert_names_nothing_for_this_host():
 
     (response,), vr, ctx = run_files([(SERVICE, "POST", ROUTE, file_body())], setup=setup)
     assert (response.status_code, message(response)) == (403, files.NOT_A_CANDIDATE)
+
+
+def recommended_source():
+    return asyncio.run(get_socfortress_recommends_wazuh(session=None))
+
+
+def test_the_recommended_wazuh_source_keeps_every_field_a_path_may_come_from():
+    read = {field for fields in files.CONTEXT_FIELDS.values() for field in fields} | {files.DEFENDER_FIELD, files.COMPUTER_FIELD}
+    assert read <= set(recommended_source().field_names)
+
+
+@pytest.mark.parametrize("computer, status", [(f"{HOST}.acme.local", 200), ("WIN-ACME-02.acme.local", 403)])
+def test_an_event_stored_by_the_recommended_source_names_the_file_it_dropped(computer, status):
+    event = {
+        "agent_name": HOST,
+        "data_win_system_computer": computer,  # another one: an event forwarded to HOST's agent
+        "data_win_eventdata_image": "C:\\Windows\\System32\\curl.exe",
+        "data_win_eventdata_targetFilename": PATH,
+    }
+    context = asyncio.run(build_alert_context_payload(event, recommended_source()))
+    (response,), vr, ctx = run_files([(SERVICE, "POST", ROUTE, file_body())], setup=files_on(context=context))
+    assert response.status_code == status, response.json()
 
 
 async def add_level_1_flow(ctx, *, artifact="Windows.System.Pslist", alert_id=None, mode="auto", verdict="started", flow_id="F.LEVEL1"):
