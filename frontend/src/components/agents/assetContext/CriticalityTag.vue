@@ -18,14 +18,22 @@ import type { AssetCriticality } from "@/types/agents"
 import { computed } from "vue"
 import { criticalityLabel, criticalityTone, normalizeCriticality, NOT_SET } from "./criticality"
 
-const { criticality, size = "small" } = defineProps<{
+const {
+	criticality,
+	count,
+	size = "small"
+} = defineProps<{
 	criticality: AssetCriticality | null | undefined
+	/** How many agents have it: "2 Critical". */
+	count?: number
 	size?: "small" | "medium"
 }>()
 
 const level = computed(() => normalizeCriticality(criticality))
 const tone = computed(() => criticalityTone(criticality))
-const label = computed(() => criticalityLabel(criticality))
+const label = computed(() =>
+	count === undefined ? criticalityLabel(criticality) : `${count.toLocaleString()} ${criticalityLabel(criticality)}`
+)
 </script>
 
 <style lang="scss" scoped>

@@ -48,14 +48,6 @@ class ExposureScope:
     def enabled(self) -> bool:
         return bool(self.customer_codes)
 
-    @property
-    def agent_ids(self) -> List[str]:
-        return sorted({agent.agent_id for agent in self.agents})
-
-    @property
-    def hostnames(self) -> List[str]:
-        return sorted({agent.hostname for agent in self.agents})
-
     def by_agent(self) -> Dict[Tuple[str, str], ScopedAgent]:
         """Agents keyed by (Wazuh id, name): what a Wazuh document names."""
         return {(agent.agent_id, agent.hostname): agent for agent in self.agents}

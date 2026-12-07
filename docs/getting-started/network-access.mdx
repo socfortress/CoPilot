@@ -62,7 +62,7 @@ To upgrade, carry the new release's images over the same way and run `./upgrade.
 
 | Host | Used for | When |
 |---|---|---|
-| `api.first.org` | EPSS scores: **Exposure → Vulnerabilities**, vulnerability reports, an agent's vulnerabilities CSV, Patch Tuesday, the Customer Portal's Exposure page | On demand. Without it, the EPSS columns stay empty |
+| `api.first.org` | EPSS scores: **Exposure → Vulnerabilities**, vulnerability reports, an agent's vulnerabilities CSV, Patch Tuesday, the Customer Portal's Exposure page | Once a day, all of them (about 40 MB), which CoPilot keeps; until the day's scores are out, it asks every hour. Without it, CoPilot uses the last scores it got, and with none the EPSS columns stay empty. `EPSS_ENABLED=false` turns the scores off. Patch Tuesday looks up its own CVEs on demand |
 | `api.msrc.microsoft.com` | **Exposure → Patch Tuesday**: Microsoft's monthly security updates | On demand. Without it, Patch Tuesday has no data |
 | `www.cisa.gov` | Patch Tuesday: CISA's Known Exploited Vulnerabilities catalog | On demand. Without it, no CVE is flagged as known exploited |
 | `www.virustotal.com` | VirusTotal lookups (Threat Intel, IoCs on alerts), File Analysis (a hash lookup per file; the file itself only with `ENRICHMENT_SUBMIT_FILES=true`), the Customer Portal's IoC enrichment | Once the VirusTotal connector has an API key |
@@ -162,11 +162,11 @@ Only one integration needs the Internet to reach you: Bitdefender GravityZone's 
 
 ## Running without Internet access
 
-Everything that needs only your own stack works offline: alerts and cases, the connectors, Event Search and dashboards, SOC Management and the Customer Portal. CoPilot reads EPSS, Patch Tuesday and the KEV catalog live from their sources and has no way to import them by hand, so without the hosts above these stop working:
+Everything that needs only your own stack works offline: alerts and cases, the connectors, Event Search and dashboards, SOC Management and the Customer Portal. CoPilot gets the EPSS scores, Patch Tuesday and the KEV catalog from their sources and has no way to import them by hand, so without the hosts above these stop working:
 
 - Licensed features, within an hour: adding customers beyond the first, General Reports, and the rest your license unlocks.
 - SOCFortress Threat Intel, the SOCFortress AI actions, the AI Chatbot and the CoPilot Actions catalogue.
-- EPSS scores, Patch Tuesday and VirusTotal.
+- EPSS scores (a CoPilot that once got them keeps using the last ones), Patch Tuesday and VirusTotal.
 - CoPilot Searches, the Catalog's Coverage Gaps, the case template and SCA policy libraries, and Atomic Red Team.
 - SSO with Microsoft, Google or Cloudflare Access. Local accounts keep working.
 - The analyst console's icons, unless the browsers can reach `api.iconify.design`.
@@ -176,6 +176,7 @@ Turn off the background calls that would only fail, in `.env`:
 
 ```bash
 ANNOUNCEMENTS_ENABLED=false
+EPSS_ENABLED=false
 TALON_RELEASE_CHECK_ENABLED=false
 SYSMON_DEFAULT_SYNC=off
 SYSMON_STATS_SHARING=off

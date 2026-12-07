@@ -13,6 +13,8 @@ Pure: no FastAPI, no database.
 """
 
 from typing import Any
+from typing import Iterable
+from typing import List
 from typing import Optional
 from typing import Tuple
 
@@ -21,6 +23,7 @@ CRITICALITY_LEVELS: Tuple[str, ...] = ("Low", "Medium", "High", "Critical")
 CRITICAL = "Critical"
 #: The query value that selects agents nobody has assessed.
 NOT_SET = "not_set"
+BAD_CRITICALITY_FILTER = "criticality must be " + ", ".join(CRITICALITY_LEVELS) + f" or {NOT_SET}"
 
 _BY_LOWER = {level.lower(): level for level in CRITICALITY_LEVELS}
 
@@ -36,6 +39,16 @@ def criticality_rank(value: Any) -> int:
     """0 for Not set (or anything that isn't a level), then 1 (Low) to 4 (Critical)."""
     level = normalize_criticality(value)
     return CRITICALITY_LEVELS.index(level) + 1 if level is not None else 0
+
+
+def requested_levels(values: Optional[Iterable[Any]]) -> List[str]:
+    """What a criticality filter asks for, its values repeated or comma-separated: the levels as stored,
+    most critical first, then ``not_set``. Empty for no filter; a ``ValueError`` for anything else."""
+    asked = [part.strip() for value in values or [] for part in str(value).split(",") if part.strip()]
+    wanted = {NOT_SET if part.lower() == NOT_SET else normalize_criticality(part) for part in asked}
+    if None in wanted:
+        raise ValueError(BAD_CRITICALITY_FILTER)
+    return [level for level in (*reversed(CRITICALITY_LEVELS), NOT_SET) if level in wanted]
 
 
 def is_critical(value: Any) -> bool:

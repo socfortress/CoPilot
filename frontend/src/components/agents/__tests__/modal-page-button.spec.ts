@@ -117,7 +117,9 @@ describe("overview entity modals", () => {
 	it("vulnerability overview → its agent + CVE page", async () => {
 		const vulnerability = {
 			cve_id: "CVE-2026-2",
+			agent_id: "007",
 			agent_name: "host-1",
+			customer_code: "ACME",
 			package_name: "curl",
 			package_version: "8.0",
 			severity: "Critical",
@@ -131,7 +133,7 @@ describe("overview entity modals", () => {
 		await expectPageLink(
 			wrapper,
 			router,
-			"/agents/vulnerability-overview/host-1/CVE-2026-2?package=curl&version=8.0",
+			"/agents/vulnerability-overview/host-1/CVE-2026-2?package=curl&version=8.0&customer=ACME&agent=007",
 			"Open the vulnerability's page"
 		)
 	})

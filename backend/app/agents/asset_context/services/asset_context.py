@@ -47,9 +47,10 @@ from app.agents.asset_context.schema.asset_context import AssetTagOut
 from app.agents.asset_context.schema.asset_context import KnowledgeRole
 from app.agents.asset_context.schema.asset_context import TagOption
 from app.agents.asset_context.utils import text
-from app.agents.asset_context.utils.criticality import CRITICALITY_LEVELS
+from app.agents.asset_context.utils.criticality import BAD_CRITICALITY_FILTER
 from app.agents.asset_context.utils.criticality import NOT_SET
 from app.agents.asset_context.utils.criticality import normalize_criticality
+from app.agents.asset_context.utils.criticality import requested_levels
 from app.audit.models.audit import AuditAction
 from app.audit.services.audit import record_audit_event
 from app.auth.models.users import User
@@ -78,7 +79,6 @@ VERSION_CHANGED = "The asset context changed after you opened it: open it again 
 DUPLICATE_TAG = "This tag is already on the agent"
 TOO_MANY_TAGS = f"An agent can hold at most {MAX_TAGS} tags: remove some first"
 TAG_NOT_FOUND = "Tag not found"
-BAD_CRITICALITY_FILTER = "criticality must be " + ", ".join(CRITICALITY_LEVELS) + f" or {NOT_SET}"
 BAD_TAG_FILTER = "a tag filter is key or key=value, a key of at most 64 characters and a value of at most 128"
 TOO_MANY_TAG_FILTERS = f"at most {MAX_TAG_FILTERS} tag filters"
 TALON_REFUSED = "The Talon service account can't change an agent's criticality or asset context"
@@ -458,6 +458,15 @@ async def summaries(user: User, session: AsyncSession, customer_codes: Optional[
     return [by_agent[row_id] for row_id in sorted(by_agent)]
 
 
+async def report_contexts(customer_code: str, session: AsyncSession) -> Dict[int, Tuple[Optional[str], ...]]:
+    """Role, owner and business unit of a customer's agents, by ``agents.id``, for a report that may be
+    handed to the customer: never tags or notes."""
+    context = AgentAssetContext
+    query = select(context.agent_row_id, context.role, context.owner, context.business_unit).join(Agents, _context_join())
+    rows = await session.execute(query.where(Agents.customer_code == customer_code))
+    return {row_id: (role, owner, business_unit) for row_id, role, owner, business_unit in rows.all()}
+
+
 def _distinct(values: Iterable[Optional[str]]) -> List[str]:
     """Each value once, case-insensitively (the first spelling kept), sorted, at most ``MAX_OPTIONS``."""
     kept: Dict[str, str] = {}
@@ -496,24 +505,21 @@ async def options(user: User, session: AsyncSession, customer_codes: Optional[Li
 # ── filters for GET /agents ──────────────────────────────────────────────────────────────────────
 
 
+def requested_criticality(requested: Optional[List[str]]) -> List[str]:
+    """``requested_levels``, with a 400 for a value that isn't one."""
+    try:
+        return requested_levels(requested)
+    except ValueError:
+        raise HTTPException(status_code=400, detail=BAD_CRITICALITY_FILTER) from None
+
+
 def _criticality_clause(requested: List[str]):
-    levels, not_set = set(), False
-    for raw in requested:
-        for part in str(raw).split(","):
-            part = part.strip()
-            if not part:
-                continue
-            if part.lower() == NOT_SET:
-                not_set = True
-                continue
-            level = normalize_criticality(part)
-            if level is None:
-                raise HTTPException(status_code=400, detail=BAD_CRITICALITY_FILTER)
-            levels.add(level)
+    wanted = requested_criticality(requested)
+    levels = [level for level in wanted if level != NOT_SET]
     options = []
     if levels:
-        options.append(Agents.criticality.in_(sorted(levels)))
-    if not_set:
+        options.append(Agents.criticality.in_(levels))
+    if NOT_SET in wanted:
         options.append(Agents.criticality.is_(None))
     return or_(*options) if options else None
 

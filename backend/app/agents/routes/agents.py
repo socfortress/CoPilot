@@ -79,6 +79,7 @@ from app.connectors.talon.services.talon_service_account import (
 )
 from app.connectors.velociraptor.utils.validation import validate_client_id
 from app.connectors.wazuh_manager.utils.universal import send_get_request
+from app.csv_utils import csv_cell
 from app.db.db_session import get_db
 
 # App specific imports
@@ -927,17 +928,17 @@ async def get_agent_vulnerabilities_csv(
         writer.writerow(
             [
                 vulnerability.severity,
-                vulnerability.version,
-                vulnerability.type,
-                vulnerability.name,
-                ", ".join(vulnerability.external_references) if vulnerability.external_references else "",
+                csv_cell(vulnerability.version),
+                csv_cell(vulnerability.type),
+                csv_cell(vulnerability.name),
+                csv_cell(", ".join(vulnerability.external_references or [])),
                 vulnerability.detection_time,
                 vulnerability.cvss3_score,
                 vulnerability.published,
-                vulnerability.architecture,
+                csv_cell(vulnerability.architecture),
                 vulnerability.cve,
                 vulnerability.status,
-                vulnerability.title,
+                csv_cell(vulnerability.title),
                 epss_scores.get(vulnerability.cve or "", ""),
             ],
         )

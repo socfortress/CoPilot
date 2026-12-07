@@ -1,7 +1,6 @@
 import io
-import json
-from datetime import datetime
 from typing import List
+from typing import Literal
 from typing import Optional
 
 from fastapi import APIRouter
@@ -15,6 +14,7 @@ from loguru import logger
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.future import select
 
+from app.agents.asset_context.services.asset_context import requested_criticality
 from app.agents.vulnerabilities.schema.vulnerabilities import (
     AgentVulnerabilitiesResponse,
 )
@@ -33,9 +33,17 @@ from app.agents.vulnerabilities.schema.vulnerabilities import (
 from app.agents.vulnerabilities.schema.vulnerabilities import (
     VulnerabilitySearchResponse,
 )
+from app.agents.vulnerabilities.schema.vulnerabilities import VulnerabilitySort
 from app.agents.vulnerabilities.schema.vulnerabilities import VulnerabilityStatsResponse
+from app.agents.vulnerabilities.schema.vulnerabilities import (
+    VulnerabilitySummaryResponse,
+)
 from app.agents.vulnerabilities.schema.vulnerabilities import VulnerabilitySyncRequest
 from app.agents.vulnerabilities.schema.vulnerabilities import VulnerabilitySyncResponse
+from app.agents.vulnerabilities.services.findings import FindingFilters
+from app.agents.vulnerabilities.services.findings import search_findings
+from app.agents.vulnerabilities.services.findings import summarize_findings
+from app.agents.vulnerabilities.services.vulnerabilities import check_report_customer
 from app.agents.vulnerabilities.services.vulnerabilities import delete_vulnerabilities
 from app.agents.vulnerabilities.services.vulnerabilities import (
     generate_vulnerability_csv_report,
@@ -52,9 +60,7 @@ from app.agents.vulnerabilities.services.vulnerabilities import (
 from app.agents.vulnerabilities.services.vulnerabilities import (
     list_vulnerability_reports,
 )
-from app.agents.vulnerabilities.services.vulnerabilities import (
-    search_vulnerabilities_from_indexer,
-)
+from app.agents.vulnerabilities.services.vulnerabilities import new_report
 from app.agents.vulnerabilities.services.vulnerabilities import sync_all_vulnerabilities
 from app.agents.vulnerabilities.services.vulnerabilities import (
     sync_vulnerabilities_for_agent,
@@ -385,111 +391,90 @@ async def delete_vulnerabilities_endpoint(
         raise HTTPException(status_code=500, detail=f"Failed to delete vulnerabilities: {e}")
 
 
-@vulnerabilities_router.get(
-    "/search",
-    response_model=VulnerabilitySearchResponse,
-    description="Search vulnerabilities directly from Wazuh indexer with filtering and pagination",
-    dependencies=[Security(AuthHandler().require_any_scope("admin", "analyst"))],
-)
-async def search_vulnerabilities(
+def finding_filters(
     customer_codes: Optional[List[str]] = Depends(customer_codes_query),
     agent_name: Optional[str] = Query(None, description="Filter by agent hostname"),
     severity: Optional[str] = Query(None, description="Filter by severity (Critical, High, Medium, Low)"),
     cve_id: Optional[str] = Query(None, description="Filter by specific CVE ID"),
-    package_name: Optional[str] = Query(None, description="Filter by package name"),
+    package_name: Optional[str] = Query(None, description="Filter by package name (supports partial matching)"),
+    criticality: Optional[List[str]] = Query(
+        None,
+        description="Only on agents of these criticalities: Low, Medium, High, Critical, or not_set for none (repeatable)",
+    ),
+    epss_min: Optional[float] = Query(None, description="Only CVEs with at least this EPSS score", ge=0, le=1, allow_inf_nan=False),
+) -> FindingFilters:
+    """The filters the search and its summary share. A criticality that isn't one is a 400."""
+    return FindingFilters(
+        customer_codes=customer_codes,
+        agent_name=agent_name,
+        severity=severity,
+        cve_id=cve_id,
+        package_name=package_name,
+        criticality=requested_criticality(criticality),
+        epss_min=epss_min,
+    )
+
+
+@vulnerabilities_router.get(
+    "/search",
+    response_model=VulnerabilitySearchResponse,
+    description="Search vulnerabilities directly from Wazuh indexer with filtering, sorting and pagination",
+    dependencies=[Security(AuthHandler().require_any_scope("admin", "analyst"))],
+)
+async def search_vulnerabilities(
+    filters: FindingFilters = Depends(finding_filters),
+    sort_by: Optional[VulnerabilitySort] = Query(
+        None,
+        description="epss (then criticality, CVSS), criticality (then EPSS, CVSS), cvss or detected_at; "
+        "without it epss, or detected_at with include_epss=false",
+    ),
+    group_by: Optional[Literal["cve"]] = Query(None, description="cve: one row per CVE, with its hosts per criticality"),
     page: int = Query(1, description="Page number for pagination", ge=1),
     page_size: int = Query(50, description="Number of vulnerabilities per page", ge=1, le=1000),
-    include_epss: bool = Query(True, description="Include EPSS scores (may impact performance)"),
+    include_epss: bool = Query(True, description="Include EPSS scores"),
     current_user: User = Depends(AuthHandler().get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> VulnerabilitySearchResponse:
     """
     Search vulnerabilities directly from Wazuh indexer without storing them in database.
 
-    This endpoint provides fast, real-time vulnerability data with advanced filtering
-    and pagination capabilities. Perfect for exploring vulnerability data without
-    the overhead of database synchronization.
+    Filters, order and counts are the indexer's own over everything the caller may see, so the order
+    holds across pages (#1424, ``services/findings.py``). Admins see every customer's vulnerabilities,
+    analysts their customers'.
 
-    **Customer Access Control:**
-    - Admin/analyst users: Can access vulnerabilities for all customers
-    - Customer users: Can only access vulnerabilities for their assigned customers
-    - Customer filtering is automatically applied based on user permissions
-
-    **Features:**
-    - Real-time data directly from Wazuh indexer
-    - Advanced filtering by customer, agent, severity, CVE, or package
-    - Efficient pagination for large result sets
-    - No database storage required
-    - Optional EPSS scoring integration
-    - Automatic customer access filtering based on user role
-
-    **Performance:**
-    - Handles large datasets efficiently with pagination
-    - Optimized Elasticsearch queries for fast response times
-    - Automatic sorting by EPSS score (highest to lowest) when include_epss=True
-    - Falls back to detection date and severity sorting when include_epss=False
-    - EPSS scoring can be disabled for faster response times
-
-    **Filtering Options:**
-    - **customer_code**: Filter by specific customer (subject to user access permissions)
-    - **agent_name**: Filter by specific agent hostname
-    - **severity**: Filter by vulnerability severity (Critical, High, Medium, Low)
-    - **cve_id**: Search for specific CVE identifier
-    - **package_name**: Filter by package name (supports partial matching)
-
-    **EPSS Integration:**
-    - **include_epss**: Include EPSS scores and percentiles for vulnerabilities
-    - Provides risk assessment data from FIRST.org
-    - Results are automatically sorted by EPSS score (highest to lowest)
-    - May impact response time due to external API calls
-
-    **Pagination:**
-    - **page**: Page number (starts at 1)
-    - **page_size**: Results per page (1-1000, default: 50)
-
-    **Sorting Behavior:**
-    - When **include_epss=True**: Results sorted by EPSS score (highest to lowest), then by severity, then by CVE ID
-    - When **include_epss=False**: Results sorted by detection date (newest first), then by severity
-
-    Args:
-        customer_codes: Optional filter by one or more customer codes (narrowed by user access)
-        agent_name: Optional agent hostname filter
-        severity: Optional severity filter
-        cve_id: Optional CVE ID filter
-        package_name: Optional package name filter (partial matching)
-        page: Page number for pagination
-        page_size: Number of results per page
-        current_user: Current authenticated user (automatically injected)
-        db: Database session
-
-    Returns:
-        VulnerabilitySearchResponse: Paginated vulnerability search results filtered by user access
+    - A CVE EPSS doesn't know comes after every scored one, and never passes ``epss_min``.
+    - An agent nobody has given a criticality comes after Low. ``agents_without_criticality`` says how
+      many such agents the ``criticality`` filter left out.
+    - ``epss_date`` is the day of the scores. While CoPilot has none it is null, and ``epss`` sorts by
+      criticality, then CVSS.
+    - At most 10,000 results can be paged through; a CSV report has all of them.
     """
-    logger.info(
-        f"Searching vulnerabilities from indexer with filters: "
-        f"customer_codes={customer_codes}, agent_name={agent_name}, "
-        f"severity={severity}, cve_id={cve_id}, package_name={package_name}, "
-        f"page={page}, page_size={page_size}, include_epss={include_epss}",
+    logger.info(f"Searching vulnerabilities: {filters.applied()}, sort_by={sort_by}, group_by={group_by}, page={page}, size={page_size}")
+    return await search_findings(
+        user=current_user,
+        session=db,
+        filters=filters,
+        sort_by=sort_by or (VulnerabilitySort.EPSS if include_epss else VulnerabilitySort.DETECTED_AT),
+        by_cve=group_by == "cve",
+        page=page,
+        page_size=page_size,
+        include_epss=include_epss,
     )
 
-    try:
-        result = await search_vulnerabilities_from_indexer(
-            db_session=db,
-            current_user=current_user,
-            customer_codes=customer_codes,
-            agent_name=agent_name,
-            severity=severity,
-            cve_id=cve_id,
-            package_name=package_name,
-            page=page,
-            page_size=page_size,
-            include_epss=include_epss,
-        )
-        return result
 
-    except Exception as e:
-        logger.error(f"Error in vulnerability search endpoint: {e}")
-        raise HTTPException(status_code=500, detail=f"Failed to search vulnerabilities: {e}")
+@vulnerabilities_router.get(
+    "/search/summary",
+    response_model=VulnerabilitySummaryResponse,
+    description="Count everything a vulnerability search matches, and list the packages with the highest EPSS scores",
+    dependencies=[Security(AuthHandler().require_any_scope("admin", "analyst"))],
+)
+async def summarize_vulnerabilities(
+    filters: FindingFilters = Depends(finding_filters),
+    current_user: User = Depends(AuthHandler().get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> VulnerabilitySummaryResponse:
+    """The vulnerabilities, CVEs, agents, packages and customers behind ``GET /search`` with the same filters."""
+    return await summarize_findings(current_user, db, filters)
 
 
 @vulnerabilities_router.post(
@@ -523,6 +508,9 @@ async def generate_report(
     - Detection and publication dates
     - EPSS scores (if enabled)
     - References
+    - The agent's criticality, role, owner and business unit
+
+    A report that can't read every vulnerability fails rather than come out short.
 
     Args:
         request: Report generation request with filters
@@ -584,36 +572,13 @@ async def generate_report_background(
     """
     logger.info(f"Queueing vulnerability report generation for customer: {request.customer_code}")
 
+    # Before the try, and before a row is written for the customer
+    await check_report_customer(db, current_user, request.customer_code)
+
     try:
         # Create a "processing" report record immediately
-        timestamp = datetime.utcnow().strftime("%Y%m%d_%H%M%S")
-        report_name = request.report_name or f"vulnerability_report_{timestamp}"
-
-        # Build filters JSON
-        filters = {}
-        if request.agent_name:
-            filters["agent_name"] = request.agent_name
-        if request.severity:
-            filters["severity"] = request.severity
-        if request.cve_id:
-            filters["cve_id"] = request.cve_id
-        if request.package_name:
-            filters["package_name"] = request.package_name
-        filters["include_epss"] = request.include_epss
-
-        # Create placeholder report record
-        report_record = VulnerabilityReport(
-            report_name=report_name,
-            customer_code=request.customer_code,
-            bucket_name="vulnerability-reports",
-            object_key=f"{request.customer_code}/{report_name}.csv",
-            file_name=f"{report_name}.csv",
-            file_size=0,
-            file_hash="pending",
-            generated_by=current_user.id,
-            filters_json=json.dumps(filters),
-            status="processing",
-        )
+        report_record = new_report(request, current_user)
+        report_name = report_record.report_name
 
         db.add(report_record)
         await db.commit()

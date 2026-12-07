@@ -28,6 +28,7 @@ from typing import Iterable
 from typing import List
 from typing import Optional
 from typing import Set
+from typing import Tuple
 
 from fastapi import HTTPException
 from loguru import logger
@@ -50,6 +51,18 @@ CUSTOMER_FIELDS = (*LABEL_FIELDS, *CODE_FIELDS, OFFICE365_FIELD, AWS_FIELD, CLUS
 
 #: Matches nothing: the filter of a caller who sees no customer.
 MATCH_NONE = {"bool": {"must_not": [{"match_all": {}}]}}
+
+#: Keeps a document only when its (agent id, agent name) is one of the agents asked for.
+#: The two ``terms`` filters before it narrow the candidates cheaply, but alone they let a
+#: document pairing one of the ids with another of the names through: an agent of another
+#: customer, on another manager, that happens to share an id with one agent and a name with
+#: another. One script clause, whatever the number of agents (a bool clause per agent would
+#: hit the indexer's clause limit on a large tenant).
+PAIR_SCRIPT = (
+    "String id = doc['agent.id'].size() == 0 ? '' : doc['agent.id'].value;"
+    " String name = doc['agent.name'].size() == 0 ? '' : doc['agent.name'].value;"
+    " return params.pairs.containsKey(id + '|' + name);"
+)
 
 #: How long the field types of an index pattern are kept (mappings change only with new templates).
 FIELD_TYPES_TTL_SECONDS = 300
@@ -269,34 +282,44 @@ async def visible_index_names(codes: List[str], names: Iterable[str], session: A
     return [name for name in names if index_matches_customer(name, matchers)]
 
 
-async def agent_filters(user: User, session: AsyncSession) -> Optional[List[dict]]:
-    """For Wazuh's state indices, which name an agent but no customer: ``None`` for an admin, else
-    filters keeping the documents of the caller's customers' agents, by id, name and the exact pair
-    (the Exposure page's rule, ``exposure_vulnerabilities.scope_filter``: an agent id is unique per
-    manager only, so neither the id nor the name alone is an agent)."""
-    codes = await scoped_codes(user, session)
-    if codes is None:
-        return None
-    from app.customer_portal.services.exposure_vulnerabilities import PAIR_SCRIPT
-    from app.customer_portal.services.exposure_vulnerabilities import pair_key
-    from app.db.universal_models import Agents
+def pair_key(agent_id: str, hostname: str) -> str:
+    """An agent as the scripts name it: its Wazuh id and its name."""
+    return f"{agent_id}|{hostname}"
 
-    if not codes:
-        return [MATCH_NONE]
-    rows = await session.execute(select(Agents.agent_id, Agents.hostname).where(Agents.customer_code.in_(codes)))
-    agents = sorted({(str(agent_id), hostname) for agent_id, hostname in rows.all() if agent_id and hostname})
-    if not agents:
+
+def agent_pair_filters(agents: Iterable[Tuple[str, str]]) -> List[dict]:
+    """Filters keeping the documents of exactly these agents, each ``(Wazuh id, name)``, in Wazuh's
+    state indices, which name an agent but no customer. An agent id is unique per manager only and
+    two customers can share a name, so neither alone is an agent (``PAIR_SCRIPT``). No agents, no
+    documents. The one definition the Exposure page, the vulnerability search and reports, and the
+    package search share."""
+    pairs = sorted(set(agents))
+    if not pairs:
         return [MATCH_NONE]
     return [
-        {"terms": {"agent.id": sorted({agent_id for agent_id, _ in agents})}},
-        {"terms": {"agent.name": sorted({hostname for _, hostname in agents})}},
+        {"terms": {"agent.id": sorted({agent_id for agent_id, _ in pairs})}},
+        {"terms": {"agent.name": sorted({hostname for _, hostname in pairs})}},
         {
             "script": {
                 "script": {
                     "source": PAIR_SCRIPT,
                     "lang": "painless",
-                    "params": {"pairs": {pair_key(agent_id, hostname): 1 for agent_id, hostname in agents}},
+                    "params": {"pairs": {pair_key(agent_id, hostname): 1 for agent_id, hostname in pairs}},
                 },
             },
         },
     ]
+
+
+async def agent_filters(user: User, session: AsyncSession) -> Optional[List[dict]]:
+    """For Wazuh's state indices: ``None`` for an admin, else filters keeping the documents of the
+    caller's customers' agents (``agent_pair_filters``)."""
+    codes = await scoped_codes(user, session)
+    if codes is None:
+        return None
+    from app.db.universal_models import Agents
+
+    if not codes:
+        return [MATCH_NONE]
+    rows = await session.execute(select(Agents.agent_id, Agents.hostname).where(Agents.customer_code.in_(codes)))
+    return agent_pair_filters((str(agent_id), hostname) for agent_id, hostname in rows.all() if agent_id and hostname)

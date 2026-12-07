@@ -111,22 +111,19 @@ async def _read(response):
     return "".join([chunk if isinstance(chunk, str) else chunk.decode() async for chunk in response.body_iterator])
 
 
-def test_the_csv_carries_each_known_score_and_leaves_the_others_empty():
+def _export(*vulnerabilities, scores):
+    """The route's response, its rows, and the EPSS lookup it made."""
     session = AsyncMock()
     result = MagicMock()
     result.scalars.return_value.first.return_value = SimpleNamespace(agent_id="001", customer_code="ACME")
     session.execute = AsyncMock(return_value=result)
-    vulnerabilities = WazuhAgentVulnerabilitiesResponse(
-        vulnerabilities=[_vuln("CVE-1"), _vuln("CVE-2")],
-        success=True,
-        message="ok",
-    )
-    lookup = AsyncMock(return_value={"CVE-1": "0.97"})
+    found = WazuhAgentVulnerabilitiesResponse(vulnerabilities=list(vulnerabilities), success=True, message="ok")
+    lookup = AsyncMock(return_value=scores)
 
     with (
         patch.object(agent_routes.customer_access_handler, "filter_query_by_customer_access", AsyncMock(side_effect=lambda u, s, q, f: q)),
         patch.object(agent_routes, "check_wazuh_manager_version", AsyncMock(return_value=True)),
-        patch.object(agent_routes, "collect_agent_vulnerabilities_new", AsyncMock(return_value=vulnerabilities)),
+        patch.object(agent_routes, "collect_agent_vulnerabilities_new", AsyncMock(return_value=found)),
         patch.object(agent_routes, "collect_epss_scores", lookup),
     ):
 
@@ -140,8 +137,27 @@ def test_the_csv_carries_each_known_score_and_leaves_the_others_empty():
             return response, await _read(response)
 
         response, body = asyncio.run(run())
+    return response, list(csv.DictReader(io.StringIO(body))), lookup
+
+
+def test_the_csv_carries_each_known_score_and_leaves_the_others_empty():
+    response, rows, lookup = _export(_vuln("CVE-1"), _vuln("CVE-2"), scores={"CVE-1": "0.97"})
 
     assert lookup.await_count == 1  # one lookup for the whole export
-    rows = list(csv.DictReader(io.StringIO(body)))
     assert [(r["CVE"], r["EPSS Score"]) for r in rows] == [("CVE-1", "0.97"), ("CVE-2", "")]
     assert response.headers["content-disposition"] == "attachment; filename=001_vulnerabilities.csv"
+
+
+def test_a_cell_a_host_wrote_is_never_a_formula():
+    package = WazuhAgentVulnerabilities(
+        cve="CVE-1",
+        severity="High",
+        name="=1+1",
+        version="@2",
+        title="-3",
+        external_references=["+4", "b"],
+    )
+
+    _, (row,), _ = _export(package, scores={})
+
+    assert (row["Name"], row["Version"], row["Title"], row["External References"]) == ("'=1+1", "'@2", "'-3", "'+4, b")

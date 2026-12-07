@@ -91,6 +91,7 @@ from app.schedulers.services.invoke_talon_ops_notifications import (
     invoke_talon_ops_notifications,
 )
 from app.schedulers.services.refresh_catalog_caches import refresh_catalog_caches
+from app.schedulers.services.refresh_epss_scores import refresh_epss_scores
 from app.schedulers.services.refresh_sidebar_health import refresh_sidebar_health
 from app.schedulers.services.refresh_sidebar_indicators import (
     refresh_sidebar_indicators,
@@ -328,6 +329,15 @@ async def initialize_job_metadata():
                 "description": "Refreshes the Detections Catalog GitHub-backed caches (CoPilot Searches rules, MITRE matrix) off the request path.",
             },
             {
+                "job_id": "refresh_epss_scores",
+                # Hourly (#1424): asks FIRST for nothing while CoPilot has today's scores, and reads
+                # the new day once it is out (one set a day, around 13:30 UTC). EPSS_ENABLED=false:
+                # the tick does nothing.
+                "time_interval": 60,
+                "function": refresh_epss_scores,
+                "description": "Keeps FIRST's daily EPSS scores in CoPilot, so vulnerabilities can be ranked by them.",
+            },
+            {
                 "job_id": "refresh_sidebar_health",
                 # Below the indicator's TTL (600s) so the sidebar never finds the
                 # value expired and has to render "checking".
@@ -548,6 +558,7 @@ def get_function_by_name(function_name: str):
         "invoke_cloud_assessment": invoke_cloud_assessment,
         "refresh_wazuh_rules_cache": refresh_wazuh_rules_cache,
         "refresh_catalog_caches": refresh_catalog_caches,
+        "refresh_epss_scores": refresh_epss_scores,
         "refresh_sidebar_health": refresh_sidebar_health,
         "refresh_sidebar_indicators": refresh_sidebar_indicators,
         "notify_sla_transitions": notify_sla_transitions,

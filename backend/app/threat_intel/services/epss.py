@@ -8,6 +8,9 @@ from loguru import logger
 from app.threat_intel.schema.epss import EpssData
 from app.threat_intel.schema.epss import EpssThreatIntelRequest
 from app.threat_intel.schema.epss import EpssThreatIntelResponse
+from app.threat_intel.services import epss_scores
+
+EPSS_URL = epss_scores.API_URL
 
 
 async def invoke_epss_api(
@@ -39,18 +42,19 @@ async def invoke_epss_api(
 async def collect_epss_score(
     request: EpssThreatIntelRequest,
 ) -> EpssThreatIntelResponse:
-    """
-    Retrieves IoC response from Socfortress Threat Intel API.
+    """A CVE's EPSS score (or a comma-separated list's), from the scores CoPilot keeps. FIRST is asked
+    only while CoPilot has none yet, and never with ``EPSS_ENABLED=false``. A CVE EPSS doesn't know
+    has no entry."""
+    if not epss_scores.epss_enabled():
+        return EpssThreatIntelResponse(data=[], success=True, message="EPSS is switched off (EPSS_ENABLED=false)")
+    kept = await epss_scores.current()
+    if kept is not None:
+        wanted = [cve.strip().upper() for cve in request.cve.split(",")]
+        known = [(cve, kept.get(cve)) for cve in wanted]
+        data = [EpssData(cve=cve, epss=score.epss_text, percentile=score.percentile_text, date=kept.day) for cve, score in known if score]
+        return EpssThreatIntelResponse(data=data, success=True, message="EPSS score retrieved successfully")
 
-    Args:
-        request (SocfortressProcessNameAnalysisRequest): The request object containing the IoC data.
-        session (AsyncSession): The async session object for making HTTP requests.
-
-    Returns:
-        SocfortressProcessNameAnalysisResponse: The response object containing the IoC data and success status.
-    """
-    url = "https://api.first.org/data/v1/epss"
-    response_data = await invoke_epss_api(url, request)
+    response_data = await invoke_epss_api(EPSS_URL, request)
 
     # If status-code is not 200, raise an HTTPException
     if response_data.get("status-code") != 200:
@@ -65,7 +69,6 @@ async def collect_epss_score(
     return EpssThreatIntelResponse(data=data, success=True, message="EPSS score retrieved successfully")
 
 
-EPSS_URL = "https://api.first.org/data/v1/epss"
 # The API takes a comma-separated list and answers up to `limit` rows a page: one request
 # per batch instead of one per CVE.
 EPSS_BATCH_SIZE = 100
@@ -73,13 +76,21 @@ EPSS_TIMEOUT_SECONDS = 15.0
 
 
 async def collect_epss_scores(cves: Iterable[str]) -> Dict[str, str]:
-    """EPSS score per CVE, looked up in batches; a CVE EPSS does not know is absent.
+    """EPSS score per CVE, from the scores CoPilot keeps (``epss_scores``); a CVE EPSS does not know
+    is absent.
 
+    While CoPilot has none yet, FIRST is asked in batches (never with ``EPSS_ENABLED=false``).
     Best-effort by design: a batch that fails (EPSS down, an air-gapped deployment) is
     logged and skipped, so a report that merely *adds* EPSS scores still comes out —
     with the column empty — instead of failing as a whole.
     """
     unique = sorted({cve for cve in cves if cve})
+    if not unique or not epss_scores.epss_enabled():
+        return {}
+    kept = await epss_scores.current()
+    if kept is not None:
+        known = ((cve, kept.get(cve)) for cve in unique)
+        return {cve: score.epss_text for cve, score in known if score}
     scores: Dict[str, str] = {}
     async with httpx.AsyncClient(timeout=EPSS_TIMEOUT_SECONDS) as client:
         for start in range(0, len(unique), EPSS_BATCH_SIZE):
