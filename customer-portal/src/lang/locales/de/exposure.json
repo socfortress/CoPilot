@@ -19,8 +19,17 @@
 		"severityFilter": "Nach Schweregrad filtern",
 		"all": "Alle",
 		"searchPlaceholder": "CVE-ID oder Paket suchen",
+		"criticalityFilter": "Kritikalität des Agents",
+		"sort": {
+			"cvss": "Höchster CVSS zuerst",
+			"epss": "Höchster EPSS zuerst",
+			"hosts": "Meiste Agents zuerst"
+		},
 		"totals": "{cves} auf {agents} · {findings}",
 		"exportCsv": "CSV exportieren",
+		"noEpss": "Die Sortierung nach EPSS ist derzeit nicht verfügbar, daher ist die Liste nach CVSS sortiert.",
+		"unassessed": "Für {count} Agent ist keine Kritikalität festgelegt, daher lässt der Filter ihn aus. | Für {count} Agents ist keine Kritikalität festgelegt, daher lässt der Filter sie aus.",
+		"includeUnassessed": "Einbeziehen | Einbeziehen",
 		"columns": {
 			"vulnerability": "Schwachstelle",
 			"agents": "Agents",
@@ -34,8 +43,8 @@
 		"noMatch": "Keine Schwachstelle entspricht den Filtern",
 		"none": "Auf Ihren Agents wurden keine Schwachstellen gefunden",
 		"range": "{start}–{end} von {total} CVEs",
-		"truncated": "Nur die 10.000 CVEs mit den höchsten Werten werden eingestuft: Grenzen Sie die Suche oder den Schweregrad ein, um den Rest zu sehen.",
-		"exportTruncated": "Die CSV-Datei enthält die ersten 100.000 Befunde: Grenzen Sie den Schweregrad oder die Suche für den Rest ein.",
+		"truncated": "Nur die ersten 10.000 CVEs werden aufgeführt: Grenzen Sie die Filter ein, um den Rest zu sehen.",
+		"exportTruncated": "Die CSV-Datei enthält die ersten 100.000 Befunde: Grenzen Sie die Filter für den Rest ein.",
 		"exportFailed": "Die Schwachstellen konnten nicht exportiert werden.",
 		"loadFailed": "Die Schwachstellen konnten nicht geladen werden."
 	},
@@ -44,6 +53,7 @@
 		"published": "Veröffentlicht",
 		"epssTitle": "Die Wahrscheinlichkeit einer Ausnutzung in den nächsten 30 Tagen",
 		"agentsHeading": "Ihre betroffenen Agents · {count}",
+		"filter": "Kritikalitätsfilter: {levels}",
 		"none": "Keiner Ihrer Agents ist mehr betroffen.",
 		"truncated": "Nur die ersten 1.000 werden aufgeführt; der CSV-Export enthält alle.",
 		"references": "Referenzen · {count}",

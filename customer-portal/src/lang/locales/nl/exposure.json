@@ -19,8 +19,17 @@
 		"severityFilter": "Filteren op ernst",
 		"all": "Alle",
 		"searchPlaceholder": "Zoek een CVE-id of een pakket",
+		"criticalityFilter": "Kritikaliteit van de agent",
+		"sort": {
+			"cvss": "Hoogste CVSS eerst",
+			"epss": "Hoogste EPSS eerst",
+			"hosts": "Meeste agents eerst"
+		},
 		"totals": "{cves} op {agents} · {findings}",
 		"exportCsv": "CSV exporteren",
+		"noEpss": "Sorteren op EPSS is momenteel niet beschikbaar, dus de lijst is gesorteerd op CVSS.",
+		"unassessed": "Voor {count} agent is geen kritikaliteit ingesteld, dus het filter laat deze weg. | Voor {count} agents is geen kritikaliteit ingesteld, dus het filter laat ze weg.",
+		"includeUnassessed": "Ook tonen | Ook tonen",
 		"columns": {
 			"vulnerability": "Kwetsbaarheid",
 			"agents": "Agents",
@@ -34,8 +43,8 @@
 		"noMatch": "Geen kwetsbaarheid komt overeen met de filters",
 		"none": "Geen kwetsbaarheden gevonden op je agents",
 		"range": "{start}–{end} van {total} CVE's",
-		"truncated": "Alleen de 10.000 CVE's met de hoogste score worden gerangschikt: verfijn de zoekopdracht of de ernst om de rest te zien.",
-		"exportTruncated": "De CSV bevat de eerste 100.000 bevindingen: verfijn de ernst of de zoekopdracht voor de rest.",
+		"truncated": "Alleen de eerste 10.000 CVE's worden getoond: verfijn de filters om de rest te zien.",
+		"exportTruncated": "De CSV bevat de eerste 100.000 bevindingen: verfijn de filters voor de rest.",
 		"exportFailed": "De kwetsbaarheden konden niet worden geëxporteerd.",
 		"loadFailed": "De kwetsbaarheden konden niet worden geladen."
 	},
@@ -44,6 +53,7 @@
 		"published": "Gepubliceerd",
 		"epssTitle": "De kans op misbruik in de komende 30 dagen",
 		"agentsHeading": "Je agents waarop deze voorkomt · {count}",
+		"filter": "Kritikaliteitsfilter: {levels}",
 		"none": "Geen van je agents heeft deze nog.",
 		"truncated": "Alleen de eerste 1.000 worden getoond; de CSV-export bevat ze allemaal.",
 		"references": "Referenties · {count}",

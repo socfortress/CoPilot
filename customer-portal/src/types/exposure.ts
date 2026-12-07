@@ -5,7 +5,12 @@
  * Wazuh could not answer for is an `error` on the response; times are ISO 8601 UTC.
  */
 
+import type { AgentCriticality, AgentCriticalityFilter } from "./agents"
+
 export type ExposureSeverity = "Critical" | "High" | "Medium" | "Low"
+
+/** The order of the CVEs: the highest CVSS, the highest EPSS score or the most agents first (#1424). */
+export type CveSort = "cvss" | "epss" | "hosts"
 
 export interface ExposureAvailability {
 	customer_code: string | null
@@ -40,9 +45,13 @@ export interface ExposureVulnerabilities {
 	enabled: boolean
 	customer_codes: string[]
 	agents_in_scope: number
+	/** Agents the criticality filter left out because nobody has set theirs. */
+	agents_without_criticality: number
 	severities: SeverityCount[]
 	totals: ExposureTotals
 	cves: CveRow[]
+	/** The order asked for, or `cvss` when that was EPSS and CoPilot has no scores. */
+	sorted_by: CveSort
 	total_cves: number
 	page: number
 	page_size: number
@@ -54,6 +63,8 @@ export interface CveAgent {
 	agent_id: string
 	hostname: string
 	customer_code: string
+	/** `null`: not set. */
+	criticality: AgentCriticality | null
 	package: string | null
 	version: string | null
 	detected: string | null
@@ -121,6 +132,9 @@ export interface PolicyAgents {
 export interface VulnerabilityQuery {
 	severity?: ExposureSeverity | null
 	search?: string | null
+	/** Only on agents of these criticalities; empty for every agent. */
+	criticality?: AgentCriticalityFilter[]
+	sort?: CveSort
 	page?: number
 	pageSize?: number
 }

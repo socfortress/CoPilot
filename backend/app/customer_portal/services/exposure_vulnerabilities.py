@@ -11,8 +11,14 @@ into CoPilot to be counted.
   is unique per manager only.
 * **One request for the page**: the counts per severity (not narrowed by the severity
   filter, so they can serve as one), the totals and the ranked CVEs under the filter, then
-  one more for the details of the page's CVEs. CVEs are ranked by their highest CVSS, then
-  by how many agents they affect, at most ``CVE_RANK_LIMIT`` of them.
+  one more for the details of the page's CVEs. At most ``CVE_RANK_LIMIT`` CVEs are ranked.
+* **The order** (``RANKING``, #1424) is the highest CVSS first, the highest EPSS score or the
+  most agents. Wazuh has no EPSS scores, so that order sends along those of the CVEs in scope,
+  which takes one more request to list them. A CVE without a score comes after every scored
+  one. While CoPilot has no scores at all, the order is CVSS and ``sorted_by`` says so.
+* **Agents are counted to the precision the scope needs** (``_hosts``). The indexer sets memory
+  aside for each CVE's count by its precision: at the highest, 256 KB each, a tenant with a few
+  thousand CVEs took gigabytes and the page failed.
 * **EPSS is best-effort** (``collect_epss_scores``, batched): an unreachable EPSS leaves the
   column empty, it never fails the page.
 * **The indexer's errors stay in the log**: the response says only that the data could not
@@ -35,11 +41,22 @@ from typing import Dict
 from typing import Iterable
 from typing import List
 from typing import Optional
+from typing import Sequence
 from typing import Tuple
 
 from fastapi import HTTPException
 from loguru import logger
 
+from app.agents.asset_context.utils.criticality import NOT_SET
+from app.agents.asset_context.utils.criticality import criticality_rank
+from app.agents.vulnerabilities.services.findings import AGENT_SCRIPT
+from app.agents.vulnerabilities.services.findings import CRITICALITY_SCRIPT
+from app.agents.vulnerabilities.services.findings import EPSS_SCRIPT
+from app.agents.vulnerabilities.services.findings import SEARCH_TIMEOUT_SECONDS
+from app.agents.vulnerabilities.services.findings import distinct_cves
+from app.agents.vulnerabilities.services.findings import highest
+from app.agents.vulnerabilities.services.findings import known_scores
+from app.agents.vulnerabilities.services.findings import painless
 from app.connectors.wazuh_indexer.utils.universal import (
     create_wazuh_indexer_client_async,
 )
@@ -48,12 +65,15 @@ from app.customer_portal.schema.exposure import SEVERITIES
 from app.customer_portal.schema.exposure import CveAgent
 from app.customer_portal.schema.exposure import CveDetailResponse
 from app.customer_portal.schema.exposure import CveRow
+from app.customer_portal.schema.exposure import CveSort
 from app.customer_portal.schema.exposure import ExposureTotals
 from app.customer_portal.schema.exposure import SeverityCount
 from app.customer_portal.schema.exposure import VulnerabilitiesResponse
 from app.customer_portal.services.exposure import ExposureScope
 from app.middleware.document_access import agent_pair_filters
+from app.middleware.document_access import pair_key
 from app.threat_intel.services.epss import collect_epss_scores
+from app.threat_intel.services.epss_scores import current as kept_epss_scores
 
 INDEX_PATTERN = "wazuh-states-vulnerabilities*"
 #: How many distinct CVEs are ranked (the terms aggregation's size): well under the
@@ -65,8 +85,14 @@ CVE_AGENTS_LIMIT = 1000
 #: Rows of the CSV export, read in batches of EXPORT_BATCH.
 EXPORT_LIMIT = 100000
 EXPORT_BATCH = 5000
-#: Precision of the distinct counts: exact below it.
+#: Precision of the distinct CVE counts: exact below it.
 CARDINALITY_PRECISION = 40000
+#: What CVEs are ranked by, in turn; equal ones go by id.
+RANKING: Dict[CveSort, List[str]] = {
+    "cvss": ["max_score", "hosts"],
+    "epss": ["epss", "max_score", "hosts"],
+    "hosts": ["hosts", "max_score"],
+}
 #: A search longer than this matches nothing useful: it is cut.
 SEARCH_MAX_LENGTH = 100
 
@@ -106,11 +132,11 @@ def search_clause(search: Optional[str]) -> Optional[dict]:
     return {"wildcard": {"package.name": {"value": f"*{_escape_wildcard(text)}*", "case_insensitive": True}}}
 
 
-def scope_filter(scope: ExposureScope, search: Optional[str] = None) -> List[dict]:
-    """The scope's agents (by id, name and the exact pair), the four severities, and the search."""
+def scope_filter(scope: ExposureScope, search: Optional[str] = None, severity: Optional[str] = None) -> List[dict]:
+    """The scope's agents (by id, name and the exact pair), the severity or all four, and the search."""
     filters: List[dict] = [
         *agent_pair_filters((agent.agent_id, agent.hostname) for agent in scope.agents),
-        {"terms": {"vulnerability.severity": SEVERITIES}},
+        {"terms": {"vulnerability.severity": [severity] if severity else SEVERITIES}},
     ]
     clause = search_clause(search)
     if clause:
@@ -122,9 +148,30 @@ def _distinct(field_name: str) -> dict:
     return {"cardinality": {"field": field_name, "precision_threshold": CARDINALITY_PRECISION}}
 
 
-def overview_body(scope: ExposureScope, severity: Optional[str], search: Optional[str], page: int, page_size: int) -> dict:
-    """Counts per severity (unfiltered by it), totals and one page of ranked CVEs under the filter."""
+def _hosts(scope: ExposureScope) -> dict:
+    """Distinct agents: by id, or by id and name (slower) when two of the scope's agents share an id, since
+    two managers can each have a 001. There are never more than the scope's, so that much precision is exact."""
+    shared_id = len({agent.agent_id for agent in scope.agents}) < len(scope.agents)
+    counted = {"script": painless(AGENT_SCRIPT)} if shared_id else {"field": "agent.id"}
+    return {"cardinality": {**counted, "precision_threshold": len(scope.agents)}}
+
+
+def overview_body(
+    scope: ExposureScope,
+    severity: Optional[str],
+    search: Optional[str],
+    page: int,
+    page_size: int,
+    sort_by: CveSort = "cvss",
+    epss: Optional[Dict[str, float]] = None,
+) -> dict:
+    """Counts per severity (unfiltered by it), totals and one page of ranked CVEs under the filter.
+    ``epss`` has the scores to rank by."""
     filtered = {"term": {"vulnerability.severity": severity}} if severity else {"match_all": {}}
+    ranking = RANKING[sort_by]
+    metrics = {"max_score": {"max": {"field": "vulnerability.score.base"}}, "hosts": _hosts(scope)}
+    if "epss" in ranking:
+        metrics["epss"] = {"max": {"script": painless(EPSS_SCRIPT, epss=epss or {})}}
     return {
         "size": 0,
         "track_total_hits": True,
@@ -132,21 +179,20 @@ def overview_body(scope: ExposureScope, severity: Optional[str], search: Optiona
         "aggs": {
             "severities": {
                 "terms": {"field": "vulnerability.severity", "size": 10},
-                "aggs": {"cves": _distinct("vulnerability.id"), "hosts": _distinct("agent.id")},
+                "aggs": {"cves": _distinct("vulnerability.id"), "hosts": _hosts(scope)},
             },
             "filtered": {
                 "filter": filtered,
                 "aggs": {
                     "cves": _distinct("vulnerability.id"),
-                    "hosts": _distinct("agent.id"),
+                    "hosts": _hosts(scope),
                     "by_cve": {
-                        "terms": {"field": "vulnerability.id", "size": CVE_RANK_LIMIT, "order": {"max_score": "desc"}},
+                        "terms": {"field": "vulnerability.id", "size": CVE_RANK_LIMIT, "order": {ranking[0]: "desc"}},
                         "aggs": {
-                            "max_score": {"max": {"field": "vulnerability.score.base"}},
-                            "hosts": _distinct("agent.id"),
+                            **metrics,
                             "page": {
                                 "bucket_sort": {
-                                    "sort": [{"max_score": {"order": "desc"}}, {"hosts": {"order": "desc"}}, {"_key": {"order": "asc"}}],
+                                    "sort": [*({metric: {"order": "desc"}} for metric in ranking), {"_key": {"order": "asc"}}],
                                     "from": (page - 1) * page_size,
                                     "size": page_size,
                                     "gap_policy": "insert_zeros",
@@ -180,19 +226,19 @@ def details_body(scope: ExposureScope, cve_ids: List[str]) -> dict:
 
 
 def cve_body(scope: ExposureScope, cve_id: str) -> dict:
-    """The scope's documents of one CVE, one per agent × package, by agent name."""
+    """The scope's documents of one CVE, one per agent × package: the most critical agents first, then by name."""
+    levels = {pair_key(agent.agent_id, agent.hostname): criticality_rank(agent.criticality) for agent in scope.agents if agent.criticality}
+    by_criticality = [highest(CRITICALITY_SCRIPT, levels=levels)] if levels else []
     return {
         "size": CVE_AGENTS_LIMIT + 1,
         "_source": DOC_FIELDS,
         "query": {"bool": {"filter": [*scope_filter(scope), {"term": {"vulnerability.id": cve_id}}]}},
-        "sort": [{"agent.name": {"order": "asc"}}, {"package.name": {"order": "asc", "missing": "_last"}}],
+        "sort": [*by_criticality, {"agent.name": {"order": "asc"}}, {"package.name": {"order": "asc", "missing": "_last"}}],
     }
 
 
 def export_body(scope: ExposureScope, severity: Optional[str], search: Optional[str]) -> dict:
-    filters = scope_filter(scope, search)
-    if severity:
-        filters.append({"term": {"vulnerability.severity": severity}})
+    filters = scope_filter(scope, search, severity)
     return {"size": EXPORT_BATCH, "_source": DOC_FIELDS, "query": {"bool": {"filter": filters}}, "sort": ["_doc"]}
 
 
@@ -310,6 +356,7 @@ def parse_cve(cve_id: str, hits: List[dict], scope: ExposureScope) -> CveDetailR
                 agent_id=owner.agent_id,
                 hostname=owner.hostname,
                 customer_code=owner.customer_code,
+                criticality=owner.criticality,
                 package=_get(source, "package.name"),
                 version=_get(source, "package.version"),
                 detected=utc_iso(_get(source, "vulnerability.detected_at")),
@@ -328,7 +375,19 @@ def parse_cve(cve_id: str, hits: List[dict], scope: ExposureScope) -> CveDetailR
     )
 
 
-CSV_HEADER = ["CVE", "Severity", "CVSS", "EPSS", "Package", "Version", "Host", "Customer", "Detected (UTC)", "Published (UTC)"]
+CSV_HEADER = [
+    "CVE",
+    "Severity",
+    "CVSS",
+    "EPSS",
+    "Package",
+    "Version",
+    "Host",
+    "Customer",
+    "Detected (UTC)",
+    "Published (UTC)",
+    "Criticality",
+]
 
 
 def csv_row(source: dict, owner, epss: Dict[str, str]) -> List[str]:
@@ -346,6 +405,7 @@ def csv_row(source: dict, owner, epss: Dict[str, str]) -> List[str]:
             owner.customer_code,
             utc_iso(_get(source, "vulnerability.detected_at")),
             utc_iso(_get(source, "vulnerability.published_at")),
+            owner.criticality or "Not set",
         )
     ]
 
@@ -355,9 +415,10 @@ def csv_row(source: dict, owner, epss: Dict[str, str]) -> List[str]:
 
 async def indexer_search(body: dict) -> dict:
     """One search across the vulnerability states; a missing index is no match, not an error."""
+    options = {"ignore_unavailable": True, "allow_no_indices": True, "request_timeout": SEARCH_TIMEOUT_SECONDS}
     client = await create_wazuh_indexer_client_async("Wazuh-Indexer")
     try:
-        return await client.search(index=INDEX_PATTERN, body=body, ignore_unavailable=True, allow_no_indices=True)
+        return await client.search(index=INDEX_PATTERN, body=body, **options)
     finally:
         await client.close()
 
@@ -409,13 +470,22 @@ async def vulnerabilities(
     search: Optional[str] = None,
     page: int = 1,
     page_size: int = 25,
+    sort_by: CveSort = "cvss",
+    criticality: Sequence[str] = (),
 ) -> VulnerabilitiesResponse:
+    """``criticality`` is ``requested_levels``'s: the agents whose vulnerabilities count."""
     page_size = max(1, min(page_size, MAX_PAGE_SIZE))
     response = _empty(scope, page, page_size)
+    if criticality and NOT_SET not in criticality:
+        response.agents_without_criticality = len(scope.at([NOT_SET]).agents)
+    scores = await kept_epss_scores() if sort_by == "epss" else None
+    response.sorted_by = "cvss" if sort_by == "epss" and scores is None else sort_by
+    scope = scope.at(criticality)
     if not scope.agents:
         return response
     try:
-        answer = await indexer_search(overview_body(scope, severity, search, page, page_size))
+        epss = known_scores(await distinct_cves(indexer_search, scope_filter(scope, search, severity)), scores) if scores else {}
+        answer = await indexer_search(overview_body(scope, severity, search, page, page_size, response.sorted_by, epss))
         aggregations = answer.get("aggregations") or {}
         response.severities = parse_severities(aggregations)
         response.totals, ranked, response.total_cves = parse_page(aggregations)
@@ -446,8 +516,9 @@ async def vulnerabilities(
     return response
 
 
-async def cve_detail(scope: ExposureScope, cve_id: str) -> CveDetailResponse:
+async def cve_detail(scope: ExposureScope, cve_id: str, criticality: Sequence[str] = ()) -> CveDetailResponse:
     """One CVE on the scope's agents. A CVE they do not have is an empty list, like any other."""
+    scope = scope.at(criticality)
     if not scope.agents:
         return CveDetailResponse(cve_id=cve_id)
     try:
@@ -477,11 +548,17 @@ async def export_rows(scope: ExposureScope, severity: Optional[str], search: Opt
     return rows, False
 
 
-async def export_csv(scope: ExposureScope, severity: Optional[str], search: Optional[str]) -> Tuple[str, bool]:
+async def export_csv(
+    scope: ExposureScope,
+    severity: Optional[str],
+    search: Optional[str],
+    criticality: Sequence[str] = (),
+) -> Tuple[str, bool]:
     """The findings as CSV, one row per CVE × package × agent, and whether it was cut at EXPORT_LIMIT.
 
     An indexer that cannot be read is a 502 with the generic text: a file cannot carry an error.
     """
+    scope = scope.at(criticality)
     try:
         rows, truncated = await export_rows(scope, severity, search) if scope.agents else ([], False)
     except Exception as e:

@@ -13,19 +13,42 @@
 				testid="exposure-severity"
 			/>
 
-			<!-- Narrow: the search on a row of its own, the totals and the export below it. -->
+			<!-- Narrow: the search on a row of its own, then the filter and the order, then the totals and the export. -->
 			<div class="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 @xl:flex @xl:flex-wrap">
 				<n-input
 					v-model:value="searchInput"
 					size="small"
 					clearable
 					:placeholder="$t('exposure.vulnerabilities.searchPlaceholder')"
-					class="col-span-2 min-w-0 @xl:flex-1 @2xl:max-w-80!"
+					class="col-span-2 min-w-0 @xl:max-w-80! @xl:min-w-64 @xl:flex-1"
 					:maxlength="100"
 					data-testid="exposure-search"
 				>
 					<template #prefix><Icon name="carbon:search" :size="14" /></template>
 				</n-input>
+				<div class="col-span-2 grid grid-cols-2 gap-2 @xl:contents">
+					<n-select
+						v-model:value="criticalityModel"
+						multiple
+						size="small"
+						clearable
+						:options="criticalityChoices"
+						:render-label="renderCriticalityLabel"
+						:placeholder="$t('exposure.vulnerabilities.criticalityFilter')"
+						:consistent-menu-width="false"
+						max-tag-count="responsive"
+						class="min-w-0 @xl:w-64!"
+						data-testid="exposure-criticality"
+					/>
+					<n-select
+						v-model:value="sortModel"
+						size="small"
+						:options="sortChoices"
+						:consistent-menu-width="false"
+						class="min-w-0 @xl:w-52!"
+						data-testid="exposure-sort"
+					/>
+				</div>
 				<span
 					v-if="data && !data.error"
 					class="text-tertiary min-w-0 truncate font-mono text-xs tabular-nums"
@@ -47,6 +70,26 @@
 					{{ $t("exposure.vulnerabilities.exportCsv") }}
 				</n-button>
 			</div>
+
+			<n-alert v-if="countsKnown && unranked" type="warning" :bordered="false" data-testid="exposure-no-epss">
+				{{ $t("exposure.vulnerabilities.noEpss") }}
+			</n-alert>
+			<n-alert v-if="unassessed" type="info" :bordered="false" data-testid="exposure-unassessed">
+				<div class="flex flex-wrap items-center justify-between gap-3">
+					<span>
+						{{
+							$t(
+								"exposure.vulnerabilities.unassessed",
+								{ count: unassessed.toLocaleString() },
+								unassessed
+							)
+						}}
+					</span>
+					<n-button size="small" secondary @click="includeUnassessed()">
+						{{ $t("exposure.vulnerabilities.includeUnassessed", unassessed) }}
+					</n-button>
+				</div>
+			</n-alert>
 
 			<n-alert v-if="failure" type="error" :bordered="false" data-testid="exposure-error">
 				<div class="flex flex-wrap items-center justify-between gap-3">
@@ -81,7 +124,7 @@
 					:description="
 						data.agents_in_scope === 0
 							? $t('exposure.vulnerabilities.noAgent')
-							: state.severity || state.search
+							: state.severity || state.search || state.criticality.length
 								? $t('exposure.vulnerabilities.noMatch')
 								: $t('exposure.vulnerabilities.none')
 					"
@@ -171,22 +214,24 @@
 			</section>
 		</template>
 
-		<CveDrawer v-model:show="drawerOpen" :cve-id="drawerCve" />
+		<CveDrawer v-model:show="drawerOpen" :cve-id="drawerCve" :criticality="state.criticality" />
 	</div>
 </template>
 
 <script setup lang="ts">
 import type { VulnerabilityState } from "./exposure"
+import type { CriticalityChoice } from "@/components/agents/criticality"
 import type { ApiError } from "@/types/common"
-import type { ExposureSeverity } from "@/types/exposure"
+import type { CveSort, ExposureSeverity } from "@/types/exposure"
 import { refDebounced } from "@vueuse/core"
 import { saveAs } from "file-saver"
-import { NAlert, NButton, NEmpty, NInput, NPagination, NSkeleton, useMessage } from "naive-ui"
+import { NAlert, NButton, NEmpty, NInput, NPagination, NSelect, NSkeleton, useMessage } from "naive-ui"
 import { computed, ref, watch } from "vue"
 import { useI18n } from "vue-i18n"
 import { useRoute, useRouter } from "vue-router"
 import Api from "@/api"
 import FilterStrip from "@/components/agents/AgentDetails/FilterStrip.vue"
+import { criticalityOptions, NOT_SET, renderCriticalityLabel } from "@/components/agents/criticality"
 import Icon from "@/components/common/Icon.vue"
 import { useCustomerFilterStore } from "@/stores/customerFilter"
 import { useSettingsStore } from "@/stores/settings"
@@ -201,6 +246,7 @@ import {
 	severityClasses,
 	severityOptions,
 	severityText,
+	sortOptions,
 	totalsLine,
 	vulnerabilityStateFromQuery,
 	withExposureQuery
@@ -210,8 +256,9 @@ import { useExposureVulnerabilities } from "./useExposure"
 
 /**
  * The Exposure page's vulnerabilities (#1289): distinct CVEs across all the customer's agents,
- * the highest CVSS first, then the most agents. Severity, search and page live in the URL; a
- * row opens the CVE with the agents it affects.
+ * or those of a criticality, the highest CVSS, the highest EPSS score or the most agents first
+ * (#1424). The filters, the order and the page live in the URL; a row opens the CVE with the
+ * agents it affects.
  */
 
 const HEAD = "text-xxs font-medium tracking-[0.12em] uppercase"
@@ -232,7 +279,7 @@ const dFormats = useSettingsStore().dateFormat
 const customerFilterStore = useCustomerFilterStore()
 
 const state = computed<VulnerabilityState>(() => vulnerabilityStateFromQuery(route.query))
-const { data, error, loading, reload } = useExposureVulnerabilities(state)
+const { data, error, loading, unranked, reload } = useExposureVulnerabilities(state)
 
 const failure = computed(() => error.value || data.value?.error || null)
 const countsKnown = computed(() => !!data.value && !data.value.error)
@@ -257,6 +304,26 @@ const severityModel = computed<ExposureSeverity | "All">({
 	// A narrower list starts again from its first page.
 	set: value => write({ severity: value === "All" ? null : value, page: 1 })
 })
+
+const criticalityChoices = computed(() => criticalityOptions())
+const criticalityModel = computed<CriticalityChoice[]>({
+	get: () => state.value.criticality,
+	set: value => write({ criticality: value, page: 1 })
+})
+
+const sortChoices = computed(() => sortOptions())
+const sortModel = computed<CveSort>({
+	get: () => state.value.sort,
+	set: value => write({ sort: value, page: 1 })
+})
+
+// Agents the filter left out only because nobody has set their criticality. Not saying so would
+// make an empty list read as good news.
+const unassessed = computed(() => (countsKnown.value && data.value?.agents_without_criticality) || 0)
+
+function includeUnassessed() {
+	write({ criticality: [NOT_SET, ...state.value.criticality], page: 1 })
+}
 
 function setPage(page: number) {
 	write({ page })
@@ -294,12 +361,10 @@ const exporting = ref(false)
 async function exportCsv() {
 	exporting.value = true
 	try {
-		const { severity, search } = state.value
-		const response = await Api.exposure.exportVulnerabilities(
-			{ severity, search },
-			customerFilterStore.queryCustomerCodes
-		)
-		saveAs(response.data, exportFilename({ severity, search }))
+		const { severity, search, criticality } = state.value
+		const filters = { severity, search, criticality }
+		const response = await Api.exposure.exportVulnerabilities(filters, customerFilterStore.queryCustomerCodes)
+		saveAs(response.data, exportFilename(filters))
 		if (response.headers?.["x-export-truncated"] === "true") {
 			message.warning(t("exposure.vulnerabilities.exportTruncated"))
 		}

@@ -11,6 +11,7 @@ from fastapi.responses import Response
 from loguru import logger
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.agents.asset_context.services.asset_context import requested_criticality
 from app.audit.models.audit import AuditAction
 from app.audit.services.audit import record_audit_event
 from app.auth.models.users import User
@@ -18,6 +19,7 @@ from app.auth.utils import AuthHandler
 from app.customer_portal.routes.errors import internal_errors
 from app.customer_portal.schema.exposure import ComplianceResponse
 from app.customer_portal.schema.exposure import CveDetailResponse
+from app.customer_portal.schema.exposure import CveSort
 from app.customer_portal.schema.exposure import PolicyAgentsResponse
 from app.customer_portal.schema.exposure import PortalExposureAvailabilityResponse
 from app.customer_portal.schema.exposure import PortalExposureSettings
@@ -47,6 +49,7 @@ customer_portal_exposure_router = APIRouter()
 READERS = Security(AuthHandler().require_any_scope("admin", "analyst", "customer_user"))
 CUSTOMER_CODES = Query(None, description="Optional subset of the caller's customers")
 CVE_PATH = Path(..., pattern=r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$", description="The CVE (or advisory) id")
+CRITICALITY = Query(None, description="Only agents of these criticalities: Low, Medium, High, Critical, or not_set for none (repeatable)")
 POLICY_PATH = Path(..., pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$", description="The SCA policy id")
 
 
@@ -156,7 +159,7 @@ async def get_exposure_availability(
     response_model=VulnerabilitiesResponse,
     description=(
         "Vulnerabilities across the caller's agents, read live from the Wazuh indexer: counts per severity, totals "
-        "and one page of CVEs ranked by CVSS then by affected agents. Opt-in per customer."
+        "and one page of CVEs, the highest CVSS, the highest EPSS score or the most agents first. Opt-in per customer."
     ),
     dependencies=[READERS],
 )
@@ -165,13 +168,16 @@ async def get_exposure_vulnerabilities(
     search: Optional[str] = Query(None, max_length=100, description="A CVE id prefix, or part of a package name"),
     page: int = Query(1, ge=1, le=10000),
     page_size: int = Query(25, ge=1, le=exposure_vulnerabilities.MAX_PAGE_SIZE),
+    sort_by: CveSort = Query("cvss", description="cvss (then agents), epss (then CVSS, agents) or hosts (then CVSS)"),
+    criticality: Optional[List[str]] = CRITICALITY,
     customer_codes: Optional[List[str]] = CUSTOMER_CODES,
     current_user: User = Depends(AuthHandler().get_current_user),
     session: AsyncSession = Depends(get_db),
 ) -> VulnerabilitiesResponse:
+    levels = requested_criticality(criticality)
     async with internal_errors("load the vulnerabilities", session):
         scope = await exposure_service.resolve_scope(current_user, session, customer_codes)
-    return await exposure_vulnerabilities.vulnerabilities(scope, severity, search, page, page_size)
+    return await exposure_vulnerabilities.vulnerabilities(scope, severity, search, page, page_size, sort_by, levels)
 
 
 @customer_portal_exposure_router.get(
@@ -183,16 +189,18 @@ async def get_exposure_vulnerabilities(
 async def export_exposure_vulnerabilities(
     severity: Optional[Severity] = Query(None),
     search: Optional[str] = Query(None, max_length=100),
+    criticality: Optional[List[str]] = CRITICALITY,
     customer_codes: Optional[List[str]] = CUSTOMER_CODES,
     current_user: User = Depends(AuthHandler().get_current_user),
     session: AsyncSession = Depends(get_db),
 ) -> Response:
+    levels = requested_criticality(criticality)
     async with internal_errors("export the vulnerabilities", session):
         scope = await exposure_service.resolve_scope(current_user, session, customer_codes)
     if not scope.enabled:
         raise HTTPException(status_code=404, detail="The Exposure page is not enabled for this customer")
     async with internal_errors("export the vulnerabilities"):
-        content, truncated = await exposure_vulnerabilities.export_csv(scope, severity, search)
+        content, truncated = await exposure_vulnerabilities.export_csv(scope, severity, search, levels)
     filename = f"vulnerabilities-{now_utc().strftime('%Y%m%d-%H%M')}.csv"
     return Response(
         content=content,
@@ -212,15 +220,17 @@ async def export_exposure_vulnerabilities(
 )
 async def get_exposure_cve(
     cve_id: str = CVE_PATH,
+    criticality: Optional[List[str]] = CRITICALITY,
     customer_codes: Optional[List[str]] = CUSTOMER_CODES,
     current_user: User = Depends(AuthHandler().get_current_user),
     session: AsyncSession = Depends(get_db),
 ) -> CveDetailResponse:
+    levels = requested_criticality(criticality)
     async with internal_errors("load the vulnerability", session):
         scope = await exposure_service.resolve_scope(current_user, session, customer_codes)
     if not scope.enabled:
         raise HTTPException(status_code=404, detail="The Exposure page is not enabled for this customer")
-    return await exposure_vulnerabilities.cve_detail(scope, cve_id)
+    return await exposure_vulnerabilities.cve_detail(scope, cve_id, levels)
 
 
 @customer_portal_exposure_router.get(

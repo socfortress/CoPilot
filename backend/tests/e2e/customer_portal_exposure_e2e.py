@@ -14,7 +14,8 @@ of A's agents failing. Every expectation is computed in Python from those docume
   A) the switch: off for a customer without a row, admin-only to flip, audited, and the row
      goes with its customer;
   B) the portal user's vulnerabilities: counts per severity, totals, ranking, filters, paging,
-     a CVE's agents and the CSV, all from A's agents only;
+     a CVE's agents and the CSV, all from A's agents only; and by criticality, EPSS score and
+     agents (#1424);
   C) Wazuh is never told about another customer's agent, and never at all while the page is off;
   D) compliance by policy, the agent Wazuh could not answer for, the cache;
   E) another customer: an admin sees only the customers whose page is on, an analyst only theirs;
@@ -54,6 +55,8 @@ from app.customer_portal.services import exposure_vulnerabilities as vulns  # no
 from app.db.db_session import async_engine  # noqa: E402
 from app.db.universal_models import CustomerPortalExposureSettings  # noqa: E402
 from app.db.universal_models import Customers  # noqa: E402
+from app.threat_intel.services.epss_scores import EpssScores  # noqa: E402
+from app.threat_intel.services.epss_scores import cve_key  # noqa: E402
 from tests.e2e.customer_portal_overview_e2e import StatementCounter  # noqa: E402
 from tests.e2e.customer_portal_overview_e2e import build_app  # noqa: E402
 from tests.e2e.portal_overview_seed import ADMIN  # noqa: E402
@@ -103,6 +106,8 @@ SCA = {
     B[0][0]: [sca("cis_debian", 10, name="CIS Debian")],
 }
 FAILING = {A[2][0]}
+# EPSS doesn't know 1001.
+SCORES = EpssScores("2026-12-06", {cve_key(f"CVE-2026-100{n}"): (epss, 0.5) for n, epss in ((2, 0.1), (3, 0.9), (4, 0.0))})
 
 
 def check(name, passed, detail=""):
@@ -168,6 +173,7 @@ async def main():
         patch.object(vulns, "indexer_search", indexer.search),
         patch.object(vulns, "indexer_scroll", indexer.scroll),
         patch.object(vulns, "epss_scores", AsyncMock(side_effect=lambda cves: {cve: "0.5" for cve in cves})),
+        patch.object(vulns, "kept_epss_scores", AsyncMock(return_value=SCORES)),
         patch.object(exposure_compliance, "collect_agent_sca", manager.collect_agent_sca),
     ]
     for p in patches:
@@ -285,6 +291,35 @@ async def main():
                 str({row[6] for row in rows[1:]}),
             )
             check("and says it is whole", response.headers.get("x-export-truncated") == "false")
+            levels = {row[6]: row[-1] for row in rows[1:]}
+            check(
+                "and each host's criticality, last",
+                rows[0][-1] == "Criticality" and levels == {A[0][1]: "Critical", A[1][1]: "Not set", A[2][1]: "Not set"},
+                str(levels),
+            )
+
+            for sort_by, order in (("epss", [3, 2, 4, 1]), ("hosts", [1, 2, 4, 3])):
+                status, body = await get("/vulnerabilities", sort_by=sort_by)
+                ranked = [int(row["cve_id"][-1]) for row in body["cves"]]
+                check(f"by {sort_by}: {order}", ranked == order and body["sorted_by"] == sort_by, str(ranked))
+            status, body = await get("/vulnerabilities", criticality="Critical")
+            want_critical = expected(A[:1])
+            check(
+                "only on Critical agents, and how many have no criticality",
+                body["totals"] == want_critical["totals"] and body["agents_without_criticality"] == 2 and body["agents_in_scope"] == 3,
+                f"{body['totals']} vs {want_critical['totals']}",
+            )
+            status, body = await get("/vulnerabilities", criticality=["Critical", "not_set"])
+            check(
+                "with those too: everything",
+                body["totals"] == want["totals"] and not body["agents_without_criticality"],
+                str(body["totals"]),
+            )
+            status, detail = await get("/vulnerabilities/cve/CVE-2026-1001", criticality="Critical")
+            check("a CVE under the filter", [a["agent_id"] for a in detail["agents"]] == [A[0][0]], str(detail["agents"]))
+            status, response = await get("/vulnerabilities/export", criticality="Critical")
+            hosts = {row[6] for row in csv.reader(io.StringIO(response.text))} - {"Host"}
+            check("and the CSV", hosts == {A[0][1]}, str(hosts))
 
             print("\n=== C) what Wazuh was told ===")
             asked = indexer.asked_agents()
@@ -349,6 +384,8 @@ async def main():
             print("\n=== F) bounded ===")
             check("a page of 500: 422", (await get("/vulnerabilities", page_size=500))[0] == 422)
             check("an unknown severity: 422", (await get("/vulnerabilities", severity="Urgent"))[0] == 422)
+            check("an unknown order: 422", (await get("/vulnerabilities", sort_by="name"))[0] == 422)
+            check("an unknown criticality: 400", (await get("/vulnerabilities", criticality="Urgent"))[0] == 400)
             check("a CVE id with a slash: 404/422", (await get("/vulnerabilities/cve/a%2Fb"))[0] in (404, 422))
             check("without a token: 401", (await client.get(f"{BASE}/vulnerabilities")).status_code == 401)
             counter.reset()
