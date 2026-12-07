@@ -259,11 +259,11 @@ TALON_AUTOMATION_PROPOSE=true
 | `TALON_AUTOMATION_SEND_MODEL` | `false` | On, cards, automated starts and would-have-runs name the investigation model (shown on the card and in its notifications), so the agreement gate can tell when Talon's model changes |
 | `TALON_INVESTIGATION_ACTION_TTL_HOURS` | `24` | A card's lifetime, 1 to 720 hours |
 
-Use talon-analyst 0.1.18 or later; files need a later release than 0.1.18. Talon's own limits for the customer must allow the level (its automation ceiling and modes, and the deployment-wide maximum), and the customer must be in live write-back. Turning `TALON_AUTOMATION_PROPOSE` off applies from the next investigation: cards already proposed stay until they are decided or expire.
+Use talon-analyst 0.1.18 or later; files need 0.1.19 or later. Talon's own limits for the customer must allow the level (its automation ceiling and modes, and the deployment-wide maximum), and the customer must be in live write-back. Turning `TALON_AUTOMATION_PROPOSE` off applies from the next investigation: cards already proposed stay until they are decided or expire.
 
 **In CoPilot** (admins):
 
-1. A CoPilot release newer than v0.2.04.
+1. CoPilot v0.2.05 or later.
 2. The [Talon v2 setting](/power-features/ai-analyst#the-talon-v2-setting) on.
 3. **AI Analyst → Settings → AI Analyst automation** on. With it off, Talon proposes nothing, CoPilot reads no cards and sends no reminders, and approving a waiting card is refused (it keeps waiting). Denying still works.
 4. On **Customers → *customer* → AI Automation**, the level on **Propose**, or on **Auto** at levels 2–4 while it runs as propose. To approve a level-1 card, its artifact must be on the Talon collection allowlist; a level-2 card's must be on the customer's level-2 list and approved for the deployment. Files need single-file collection approved for the deployment, and the customer's file mode and globs under **Single files**.
