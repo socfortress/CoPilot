@@ -39,6 +39,6 @@ class EpssThreatIntelResponse(BaseModel):
     success: bool = Field(..., description="Indicates if it was successful")
     message: str = Field(None, description="Message about the IoC")
     the_epss_model: str = Field(
-        "https://www.first.org/epss/model",
+        "https://www.first.org/epss/how-it-works",
         description="The EPSS model description",
     )
