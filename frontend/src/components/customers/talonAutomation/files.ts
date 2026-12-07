@@ -20,15 +20,21 @@ export const GLOB_EXAMPLE: Record<TalonAutomationFileOs, string> = {
 	linux: "/home/*/Downloads/**"
 }
 
-export const FILES_TEXT =
-	"One file from the alert's own host, at a path the alert or its level-1 collections named: a program, a script, a download. CoPilot keeps it in the host's data store as a zip with the password “infected” and deletes it after 30 days. Talon gets its size, times and SHA-256, never its contents. Files need a Talon release that asks for them: earlier ones never do. People's decisions on files count toward this level's agreement gate."
+/** What happens to a collected file (D107 c); a file's approval card says it too. */
+export const FILE_KEPT_TEXT =
+	"CoPilot keeps it in the host's data store as a zip with the password “infected” and deletes it after 30 days."
 
-/** Each mode for files. A file on propose makes no card: those would be talon-analyst's AP-6b. */
+export const FILES_TEXT = `One file from the alert's own host, at a path the alert or its level-1 collections named: a program, a script, a download. ${FILE_KEPT_TEXT} Talon never gets its contents, only the size, times and SHA-256 of a file it collects itself. Files need a Talon release that asks for them: earlier ones never do. People's decisions on files count toward this level's agreement gate.`
+
+/**
+ * Each mode for files. On propose a file is an investigation's card (talon-analyst AP-6b), as a level's
+ * action is: only while Talon's `TALON_AUTOMATION_PROPOSE` is on.
+ */
 export const FILE_MODE_TEXT: Record<TalonAutomationMode, string> = {
 	off: "No file is collected or recorded.",
 	shadow: "Would-have-run: every check runs and the file's path is recorded, but nothing is collected.",
 	propose:
-		"Nothing is collected, and there are no cards to approve a file yet: it records what would have run, as shadow does.",
+		"The file becomes a card on the alert and on the AI Analyst page's Approvals tab, with its path, and nothing is collected until a person approves it. While Talon's propose switch is off, it records what would have run, as shadow does.",
 	auto: "Collected as the Talon service user, within the file caps, while level 2 itself runs on auto."
 }
 

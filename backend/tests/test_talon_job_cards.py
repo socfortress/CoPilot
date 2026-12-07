@@ -828,7 +828,7 @@ BEFORE_THE_CLAIM = {
     "no allowlist": (lambda ctx: settings(ctx, collect_allowed_artifacts=None), cards.NOT_ALLOWED),
     "a changed definition": (lambda ctx: settings(ctx, collect_definition_hashes={PSLIST: {PSLIST: "0" * 64}}), cards.DEFINITION_CHANGED),
     "no pin": (lambda ctx: settings(ctx, collect_definition_hashes=None), cards.DEFINITION_CHANGED),
-    "unreadable definitions": (_definitions_unreadable, cards.DEFINITIONS_UNREADABLE),
+    "unreadable definitions": (_definitions_unreadable, cards.DEFINITIONS_UNREADABLE + cards.TRY_AGAIN),
 }
 
 

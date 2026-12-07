@@ -15,7 +15,8 @@
  * An automatic investigation's cards (talon-analyst AP-5; SPEC D106, D104): what makes a record one
  * (`isInvestigationCard`, by CoPilot's own `job_id`), its provenance banners in an investigation's
  * words, the banner for a collection proposed instead of run on Auto (`downgradeWarning`), and what
- * a decision on it counts for (`cardEvidenceNote`, `denyReasonLine`).
+ * a decision on it counts for (`cardEvidenceNote`, `denyReasonLine`). A single file's card (AP-6b, SPEC
+ * D107) is watched until its file is collected or isn't (`fileUnderWay`).
  */
 import type { TalonAction, TalonActionProvenance } from "@/types/talonActions"
 import type { TalonV2ChatMessage, TalonV2ToolState } from "@/types/talonV2"
@@ -54,13 +55,20 @@ export function blocksThread(action: TalonAction, now: number = Date.now()): boo
 	return true
 }
 
+/** An approved card's file is still being collected: CoPilot's finisher settles it after the run. */
+export function fileUnderWay(action: Pick<TalonAction, "file">): boolean {
+	const state = action.file?.file_state
+	return state === "pending" || state === "finishing"
+}
+
 /**
  * How the page's poll treats a proposal: `final`, nothing more can change; `slow`, CoPilot moves it
  * no further but talon-analyst's record isn't final (read now and then, so the thread heals);
- * `active`, it may change any moment.
+ * `active`, it may change any moment; `file`, its run is over but its file is still being collected
+ * (`fileUnderWay`), which only its own record says.
  */
-export function pollClass(action: TalonAction, now: number = Date.now()): "final" | "slow" | "active" {
-	if (!blocksThread(action, now)) return "final"
+export function pollClass(action: TalonAction, now: number = Date.now()): "final" | "slow" | "active" | "file" {
+	if (!blocksThread(action, now)) return fileUnderWay(action) ? "file" : "final"
 	return COPILOT_SETTLED.has(action.state) ? "slow" : "active"
 }
 
@@ -84,7 +92,13 @@ export function isInvestigationCard(action: Pick<TalonAction, "job_id">): boolea
 }
 
 /** The actions whose target is a host (`{customer_code, agent_id, velociraptor_id, hostname}`). */
-const HOST_ACTIONS = new Set(["quarantine_host", "release_host", "collect_artifact", "endpoint_command"])
+const HOST_ACTIONS = new Set([
+	"quarantine_host",
+	"release_host",
+	"collect_artifact",
+	"endpoint_command",
+	"collect_endpoint_file"
+])
 
 export function isHostAction(action: Pick<TalonAction, "action">): boolean {
 	return HOST_ACTIONS.has(action.action)
@@ -97,7 +111,8 @@ const ACTION_LABELS: Record<string, string> = {
 	quarantine_host: "Quarantine the host",
 	release_host: "Release the host from quarantine",
 	collect_artifact: "Collect a Velociraptor artifact",
-	endpoint_command: "Run a command on the endpoint"
+	endpoint_command: "Run a command on the endpoint",
+	collect_endpoint_file: "Collect a file from the endpoint"
 }
 
 export function actionLabel(action: string): string {
@@ -106,17 +121,19 @@ export function actionLabel(action: string): string {
 
 /**
  * An endpoint action's kind for a list row: a collection with its artifact (untrusted text), a
- * command with its shell (CoPilot's own name for the artifact); null for any other action.
+ * command with its shell (CoPilot's own name for the artifact), a single file without its path (a
+ * row can't show a long one whole; its card does); null for any other action.
  */
 export function endpointKind(
 	action: Pick<TalonAction, "action" | "args">
-): { kind: "collection" | "command"; label: string; detail: string } | null {
+): { kind: "collection" | "command" | "file"; label: string; detail: string } | null {
 	const artifact = action.args?.artifact_name
 	const artifactText = typeof artifact === "string" ? artifact : ""
 	if (action.action === "collect_artifact") return { kind: "collection", label: "Collection", detail: artifactText }
 	if (action.action === "endpoint_command") {
 		return { kind: "command", label: "Command", detail: shellOf(artifact) ?? artifactText }
 	}
+	if (action.action === "collect_endpoint_file") return { kind: "file", label: "File", detail: "" }
 	return null
 }
 
@@ -552,13 +569,27 @@ function markEdge(row: CommandSegment[], side: "start" | "end") {
 	}
 }
 
-/** How many tabs, and how many lines end in whitespace (tabs and every Zs): named beside the command. */
+/** How many tabs, and how many lines end in whitespace (tabs and every Zs). */
 export function whitespaceCounts(command: string): { tabs: number; trailingLines: number; spaceRuns: number } {
 	return {
 		tabs: (command.match(/\t/g) ?? []).length,
 		trailingLines: command.split("\n").filter(line => /[\t\p{Zs}]$/u.test(line)).length,
 		spaceRuns: (command.match(new RegExp(` {${SPACES_RUN},}`, "g")) ?? []).length
 	}
+}
+
+/** The whitespace worth a look, named beside a command or a file's path; null when there is none. */
+export function whitespaceText(text: string): string | null {
+	const { tabs, trailingLines, spaceRuns } = whitespaceCounts(text)
+	const parts: string[] = []
+	if (tabs) parts.push(`${tabs} ${tabs === 1 ? "tab" : "tabs"}, marked →`)
+	if (spaceRuns) {
+		parts.push(`${spaceRuns} ${spaceRuns === 1 ? "run" : "runs"} of 4 or more spaces, shown as ␠×N`)
+	}
+	if (trailingLines) {
+		parts.push(`${trailingLines} ${trailingLines === 1 ? "line ends" : "lines end"} in whitespace, highlighted`)
+	}
+	return parts.length ? `Whitespace: ${parts.join("; ")}.` : null
 }
 
 // ── look-alike characters ─────────────────────────────────────────────────────

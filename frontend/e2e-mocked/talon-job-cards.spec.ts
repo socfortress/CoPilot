@@ -10,6 +10,8 @@ import { ALERT_ID, installMockBackend, mintToken, signIn } from "./mock-backend"
  *   the injection defender's banner; Deny asks for a reason from the agreement gate's list and
  *   sends it (the body asserted), and the denied card shows it; Approve confirms, saying the
  *   results don't go back into the finished investigation, and the card shows the started flow;
+ * - a single file's card (talon-analyst AP-6b, SPEC D107) shows its path with every character
+ *   visible, in the confirm too; approved, it says where the file is until it is collected;
  * - an admin's Approvals tab lists a card tagged with its level and linked to its alert; the row
  *   opens the card, which names the alert's investigation; the link opens the alert.
  * What is asserted is each write's body and what the page shows back. `E2E_SHOTS=<dir>` saves a
@@ -26,6 +28,10 @@ const SCOPES: Record<Role, string[]> = {
 const JOB_ID = "copilot-inv-99-1764496800000"
 const DOWNGRADED = "5d2e8f1a-3b4c-4d5e-8f6a-7b8c9d0e1f2a"
 const LEVEL_1 = "6e3f9a2b-4c5d-4e6f-9a7b-8c9d0e1f2a3b"
+const FILE = "7f4a0b3c-5d6e-4f7a-8b8c-9d0e1f2a3b4c"
+/** Spaces push `.exe` away, as a real lure does. */
+const FILE_PATH = `C:\\Users\\bob\\Downloads\\invoice.pdf${" ".repeat(40)}.exe`
+const FILE_SHA256 = "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
 
 function naiveUtc(hours: number) {
 	return new Date(Date.now() + hours * 3600_000).toISOString().slice(0, 19)
@@ -156,9 +162,20 @@ interface Seen {
 	alertQueries: string[]
 }
 
-async function installCardsMock(context: BrowserContext, role: Role): Promise<Seen> {
+async function installCardsMock(context: BrowserContext, role: Role, file = false): Promise<Seen> {
 	const seen: Seen = { denials: [], approvals: [], alertQueries: [] }
+	const fileCard = card(
+		FILE,
+		{
+			action: "collect_endpoint_file",
+			args: { hostname: "WIN-DC01", velociraptor_id: "C.1234567890abcdef", file_path: FILE_PATH },
+			reason: "The program the alert says ran.",
+			file: null
+		},
+		{ catalogue_note: undefined, file_source: "data_win_eventdata_image" }
+	)
 	const records = new Map<string, CardRecord>([
+		...(file ? ([[FILE, fileCard]] as [string, CardRecord][]) : []),
 		[
 			DOWNGRADED,
 			card(DOWNGRADED, {}, { downgraded_from: "auto", downgrade: "flagged", injection_detected: true, untrusted_seen: true })
@@ -226,7 +243,21 @@ async function installCardsMock(context: BrowserContext, role: Role): Promise<Se
 				const [, id, decision] = one
 				const current = records.get(id) as CardRecord
 				if (!decision && method === "GET") {
-					return json(route, { success: true, message: "Action retrieved", action: current })
+					const collecting = (current.file as { file_state?: string } | null)?.file_state === "pending"
+					if (collecting) {
+						// The finisher has stored it by the next read.
+						records.set(id, {
+							...current,
+							file: {
+								start_id: 41,
+								file_state: "collected",
+								file_bytes: 52_224,
+								file_sha256: FILE_SHA256,
+								code: null
+							}
+						})
+					}
+					return json(route, { success: true, message: "Action retrieved", action: records.get(id) })
 				}
 				if (decision === "deny" && method === "POST") {
 					const body = route.request().postDataJSON() as { reason?: string } | null
@@ -263,6 +294,7 @@ async function installCardsMock(context: BrowserContext, role: Role): Promise<Se
 							artifact: "Windows.Network.Netstat"
 						},
 						executed_at: naiveUtc(0),
+						file: id === FILE ? { start_id: 41, file_state: "pending", code: null } : null,
 						outcome_reported: true,
 						can_decide: false
 					}
@@ -276,9 +308,9 @@ async function installCardsMock(context: BrowserContext, role: Role): Promise<Se
 	return seen
 }
 
-async function signInAs(context: BrowserContext, page: Page, role: Role) {
+async function signInAs(context: BrowserContext, page: Page, role: Role, file = false) {
 	await installMockBackend(context)
-	const seen = await installCardsMock(context, role)
+	const seen = await installCardsMock(context, role, file)
 	await signIn(page)
 	return seen
 }
@@ -380,6 +412,39 @@ test.describe("talon investigation cards", () => {
 		await expect(level1.getByTestId("talon-approval-status")).toHaveText("Executed")
 		await expect(level1.getByTestId("talon-approval-flow")).toHaveText("Velociraptor flow F.CARD1")
 		await shot(page, "investigation-cards-decided")
+	})
+
+	test("a single file's card: its whole path, the confirm, and where the file is", async ({ context, page }) => {
+		const seen = await signInAs(context, page, "responder", true)
+		await page.goto(`/incident-management/alerts/${ALERT_ID}`)
+		await tab(page, "AI Analyst").click()
+		await tab(page, "Automated actions").click()
+
+		const file = cardOf(page, FILE)
+		await expect(file.getByTestId("talon-approval-title")).toHaveText("Collect a file from the endpoint", {
+			timeout: 60_000
+		})
+		const shown = "C:\\Users\\bob\\Downloads\\invoice.pdf⟨␠×40⟩.exe"
+		await expect(file.getByTestId("talon-approval-file-path")).toHaveText(shown)
+		await expect(file.getByTestId("talon-approval-file-whitespace")).toContainText("1 run of 4 or more spaces")
+		await expect(file.getByTestId("talon-approval-file-source")).toContainText("Named by data_win_eventdata_image")
+		await shot(page, "investigation-card-file")
+
+		await file.getByTestId("talon-approval-approve").click()
+		const confirm = page.getByTestId("talon-approval-confirm-text")
+		await expect(confirm).toContainText("Approve: collect one file from WIN-DC01 (agent 001) for customer ACME")
+		await expect(confirm.getByTestId("talon-approval-confirm-file-path")).toHaveText(shown)
+		await shot(page, "investigation-card-file-confirm")
+		expect(seen.approvals).toEqual([])
+		await page.getByTestId("talon-approval-confirm-run").click()
+		await expect.poll(() => seen.approvals).toEqual([FILE])
+		await expect(file.getByTestId("talon-approval-file-state")).toHaveText("The file: Being collected")
+		// The page's poll reads the card again until the file is stored.
+		await expect(file.getByTestId("talon-approval-file-state")).toContainText("Collected into the host's data store", {
+			timeout: 45_000
+		})
+		await expect(file.getByTestId("talon-approval-file-state")).toContainText(FILE_SHA256)
+		await shot(page, "investigation-card-file-collected")
 	})
 
 	test("an admin's Approvals tab lists a card with its level and its alert", async ({ context, page }) => {

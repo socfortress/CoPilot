@@ -44,6 +44,15 @@ and ``file_bytes_per_customer_day`` over a rolling 24 hours), besides the per-ho
 hourly ones. The bytes are counted once a file is collected, so a customer's day can go over
 ``file_bytes_per_customer_day`` by the files started before the sum reached it (each at most 50 MiB).
 
+**A file an investigation's card asks for** (talon-analyst plan AP-6b; ``talon_job_cards``) is started by
+the person who approves the card. ``reserve_card_file`` holds it to the same policy under the same lock
+(``check_card_file``: files on ``propose`` or ``auto``), with no cap (a person decided), and writes its
+``talon_automation_start`` row (``mode = propose``, the approver's) with its audit row before the flow
+starts. That row isn't an automated action: it is in no list of them (``list_starts``), can't be judged
+(the card's decision is the gate's evidence) and counts in nothing but the customer's
+``files_per_customer_day`` and ``file_bytes_per_customer_day``, which the next automated file meets. The
+finisher and retention treat it as any file start's (``talon_file_collections``).
+
 The caps of every start:
 
 - **per alert**: level 1, AP-2a's ``talon_automation_alert_cap`` slot (2 per 2-hour window, every
@@ -82,6 +91,7 @@ from typing import Tuple
 from fastapi import HTTPException
 from fastapi import Request
 from loguru import logger
+from sqlalchemy import and_
 from sqlalchemy import func
 from sqlalchemy import or_
 from sqlalchemy import select
@@ -161,6 +171,16 @@ DAY = timedelta(hours=24)
 #: What ``auto`` and the dry run count.
 COUNTED_AUTO = ("reserved", "started", "failed", "unknown")
 WOULD_START = "would_start"
+#: The modes a level (or its files) must have for an investigation's card to be shown and run:
+#: ``propose``, or ``auto`` (a call talon-analyst downgraded, injection included, becomes a card).
+CARD_MODES = frozenset({"propose", "auto"})
+#: The ``mode`` of the row a card's approved file start leaves (talon-analyst plan AP-6b), and its
+#: verdicts the customer's day caps count: every one that started, or may have.
+CARD_START_MODE = "propose"
+CARD_STARTED = "card_started"
+COUNTED_CARDS = ("reserved", CARD_STARTED, "unknown")
+#: The rows people read and judge as automated actions (``list_starts``): never a card's.
+LISTED_MODES = ("auto", "shadow")
 #: The bound on recorded dry runs per customer per hour (every verdict): over it, a 429, unrecorded.
 #: Well above what ``auto``'s caps let through (10 an hour), so it only stops a flood.
 DRY_RUNS_PER_CUSTOMER_HOUR = 60
@@ -321,18 +341,51 @@ def check_file_policy(
 ) -> str:
     """Level 2's file checks against the deployment and the policy as they are now (talon-analyst
     plan AP-6f, D107 d), each a fixed 403, in order: the deployment's approval (its definition pin is
-    ``talon_collections``'), the host's OS (``os_name``: ``talon_file_collections.file_os`` of
-    CoPilot's ``agents`` row), the path rules, the deny list and the customer's globs for that OS
-    (``talon_file_paths.check``). Returns the canonical path. Where the path came from is
-    ``talon_file_collections.check_provenance``'s."""
+    ``talon_collections``'), then ``_check_file_path``. Returns the canonical path. Where the path came
+    from is ``talon_file_collections.check_provenance``'s."""
     if settings is None or not settings.file_collection_approved:
         raise HTTPException(status_code=403, detail=FILE_NOT_APPROVED)
+    return _check_file_path(policy, os_name, file_path)
+
+
+def _check_file_path(policy: Optional[TalonAutomationPolicy], os_name: Optional[str], file_path: str) -> str:
+    """The host's OS (``os_name``: ``talon_file_collections.file_os`` of CoPilot's ``agents`` row), the
+    path rules, the deny list and the customer's globs for that OS (``talon_file_paths.check``), each a
+    fixed 403. Returns the canonical path."""
     if os_name not in paths.OS_NAMES:
         raise HTTPException(status_code=403, detail=FILE_HOST_OS)
     code, canonical = paths.check(os_name, file_path, file_globs(policy, os_name))
     if code is not None or canonical is None:
         raise HTTPException(status_code=403, detail=FILE_PATH_TEXTS.get(code, FILE_PATH_TEXTS[paths.FILE_PATH_REFUSED]))
     return canonical
+
+
+def check_card_file(
+    settings: Optional[TalonConnectorSettings],
+    policy: Optional[TalonAutomationPolicy],
+    os_name: Optional[str],
+    file_path: str,
+    *,
+    binding: bool = False,
+) -> str:
+    """What an investigation's file card is held to each time CoPilot looks at it (talon-analyst plan
+    AP-6b, D107 d; ``talon_job_cards``: when it is bound, before the claim and after the host's lock;
+    then ``reserve_card_file``), with the settings and the policy as they are then: the switch, the
+    row, files on ``propose`` or ``auto`` (``file_effective_mode``: a ``file_mode`` turned ``off`` stops
+    the next card too), then ``check_file_policy``. A fixed 403 otherwise; returns the canonical path.
+
+    ``binding``: all of it but the deployment's approval, which an admin can still give while the card
+    waits (``talon_job_cards.file_refusal``)."""
+    if settings is None or not settings.automation_enabled:
+        raise HTTPException(status_code=403, detail=AUTOMATION_OFF)
+    if policy is None:
+        raise HTTPException(status_code=403, detail=NO_POLICY)
+    mode = policy.file_effective_mode()
+    if mode not in CARD_MODES:
+        raise HTTPException(status_code=403, detail=FILE_MODE_REFUSAL.get(mode, FILE_OFF))
+    if binding:
+        return _check_file_path(policy, os_name, file_path)
+    return check_file_policy(settings, policy, os_name, file_path)
 
 
 def stored_file_path(os_name: Optional[str], file_path: Optional[str]) -> Optional[str]:
@@ -405,23 +458,28 @@ async def _file_cap_refusal(
 ) -> Optional[str]:
     """Level 2's file caps (talon-analyst plan AP-6f, D107 d), counted from ``talon_automation_start``
     file rows of ``mode``: ``files_per_alert`` in the per-alert window, then the customer's files and
-    collected bytes over a rolling day (``DAY``). A file's bytes count once it is collected."""
-    files = (
-        TalonAutomationStart.mode == mode,
-        TalonAutomationStart.verdict.in_(verdicts),
-        TalonAutomationStart.artifact == FILE_ARTIFACT,
-    )
+    collected bytes over a rolling day (``DAY``). A file's bytes count once it is collected. An
+    ``auto`` start's day also counts the files people approved on cards (``COUNTED_CARDS``, AP-6b)."""
+    own = and_(TalonAutomationStart.mode == mode, TalonAutomationStart.verdict.in_(verdicts))
+    file = TalonAutomationStart.artifact == FILE_ARTIFACT
     if (
         await _count(
             session,
-            *files,
+            own,
+            file,
             TalonAutomationStart.alert_id == alert_id,
             TalonAutomationStart.created_at >= now - talon_triggers.WINDOW,
         )
         >= caps["files_per_alert"]
     ):
         return FILE_ALERT_CAP
-    day = (*files, TalonAutomationStart.customer_code == customer_code, TalonAutomationStart.created_at >= now - DAY)
+    cards = and_(TalonAutomationStart.mode == CARD_START_MODE, TalonAutomationStart.verdict.in_(COUNTED_CARDS))
+    day = (
+        or_(own, cards) if mode == "auto" else own,
+        file,
+        TalonAutomationStart.customer_code == customer_code,
+        TalonAutomationStart.created_at >= now - DAY,
+    )
     if await _count(session, *day) >= caps["files_per_customer_day"]:
         return FILE_DAY_CAP
     collected = (await session.execute(select(func.coalesce(func.sum(TalonAutomationStart.file_bytes), 0)).where(*day))).scalar_one()
@@ -595,6 +653,84 @@ async def reserve_start(
         raise
     except Exception as e:  # noqa: BLE001 - no committed record, no start
         logger.error(f"Could not record an automated start for alert {binding.alert_id}: {type(e).__name__}")
+        raise HTTPException(status_code=500, detail=talon_triggers.CAP_UNRECORDED) from None
+
+
+async def reserve_card_file(
+    *,
+    user: Any,
+    action_id: str,
+    alert_id: int,
+    customer_code: str,
+    hostname: str,
+    client: str,
+    job_id: str,
+    model: Optional[str],
+    file_path: str,
+    os_name: Optional[str],
+    request: Optional[Request],
+) -> int:
+    """An approved file card's start (talon-analyst plan AP-6b; module docstring): ``check_card_file``
+    again under the customer's policy row lock, then its row (``mode = propose``, ``reserved``, the
+    approver's) and audit row, committed before the flow starts. No cap: a person approved it.
+    Returns the row's id; a fixed 403 otherwise (nothing kept), or 500 ``CAP_UNRECORDED`` (no start)."""
+    try:
+        async with talon_triggers.new_session() as session:
+            policy = await policy_row(session, customer_code, lock=True)
+            settings = await settings_row(session)
+            canonical = check_card_file(settings, policy, os_name, file_path)
+            level = classify(FILE_ARTIFACT, file=True)
+            row = _start_row(
+                user=user,
+                binding=None,
+                alert_id=alert_id,
+                customer_code=customer_code,
+                hostname=hostname,
+                client=client,
+                level=level,
+                mode=CARD_START_MODE,
+                artifact=FILE_ARTIFACT,
+                parameters=(),
+                job_id=job_id,
+                verdict="reserved",
+                code=None,
+                policy=policy,
+                now=utcnow(),
+                model=model,
+                file_path=canonical,
+            )
+            session.add(row)
+            await session.flush()
+            session.add(
+                _audit_row(
+                    user=user,
+                    action=AuditAction.TALON_AUTOMATION_START,
+                    customer_code=customer_code,
+                    entity_type="talon_automation_start",
+                    entity_id=str(row.id),
+                    new_value={
+                        "automation_start_id": row.id,
+                        "level": level,
+                        "mode": CARD_START_MODE,
+                        "artifact": FILE_ARTIFACT,
+                        "file_path": canonical,
+                        "hostname": hostname,
+                        "velociraptor_id": client,
+                        "policy_version": row.policy_version,
+                        "alert_id": alert_id,
+                        "job_id": job_id,
+                        "talon_action_id": action_id,
+                    },
+                    request=request,
+                    details=f"Level {level} file start reserved for an approved card of alert {alert_id}",
+                ),
+            )
+            await session.commit()
+            return row.id
+    except HTTPException:
+        raise
+    except Exception as e:  # noqa: BLE001 - no committed record, no start
+        logger.error(f"Could not record the file start of Talon card {action_id}: {type(e).__name__}")
         raise HTTPException(status_code=500, detail=talon_triggers.CAP_UNRECORDED) from None
 
 
@@ -1267,14 +1403,18 @@ async def list_starts(
 ) -> TalonAutomationStartsResponse:
     """``GET /automation/{customer_code}/starts``: the customer's automated starts and dry runs,
     newest first, with their judgments (the AI report's automated actions and the would-have-run
-    list read it). An admin, an analyst or a responder with the customer; never the service account."""
+    list read it). Never the row of a file a person approved on a card (``LISTED_MODES``): the card
+    shows it. An admin, an analyst or a responder with the customer; never the service account."""
     if is_service_account(user, await settings_row(session)):
         raise HTTPException(status_code=403, detail=SERVICE_JUDGE_REFUSED)
     if getattr(user, "role_id", None) not in READ_ROLE_IDS:
         raise HTTPException(status_code=403, detail=STARTS_ROLES)
     await _require_customer(session, customer_code)
     await customer_access_handler.enforce_customer_access(user, customer_code, session)
-    query = select(TalonAutomationStart).where(TalonAutomationStart.customer_code == customer_code)
+    query = select(TalonAutomationStart).where(
+        TalonAutomationStart.customer_code == customer_code,
+        TalonAutomationStart.mode.in_(LISTED_MODES),
+    )
     if alert_id is not None:
         query = query.where(TalonAutomationStart.alert_id == alert_id)
     if level is not None:

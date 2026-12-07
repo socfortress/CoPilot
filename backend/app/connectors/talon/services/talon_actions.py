@@ -37,7 +37,8 @@ the claim (a 409, the card stays pending) and again after the host's lock (``fai
 and runs with the automated starts' resource limits; denying it needs a reason (``deny_reason``, the
 agreement gate's list). Its outcome is posted with ``job_id`` in place of ``thread_id``; it can't be
 withdrawn (no person requested it); the alert's cards are listed with ``scope=alert``. After a card of
-a gated level is decided, the customer's gate is reviewed at once.
+a gated level is decided, the customer's gate is reviewed at once. A single file's card (talon-analyst
+plan AP-6b) also shows where its file is (``ActionOut.file``): the run only starts the collection.
 
 Every state change is a guarded update in a short session of its own (``new_session``). The
 request's session is used for the D47 checks, the re-checks and the route handler, and its
@@ -68,6 +69,7 @@ from app.audit.models.audit import AuditResult
 from app.audit.services.audit import record_audit_event
 from app.auth.models.users import User
 from app.connectors.talon.models.talon_v2 import TalonActionRequest
+from app.connectors.talon.schema.talon_actions import ActionFile
 from app.connectors.talon.schema.talon_actions import ActionListResponse
 from app.connectors.talon.schema.talon_actions import ActionOut
 from app.connectors.talon.schema.talon_actions import ActionResponse
@@ -187,6 +189,7 @@ async def view(
     session: AsyncSession,
     decider: Optional[bool] = None,
     usernames: Optional[Dict[str, str]] = None,
+    files: Optional[Dict[str, ActionFile]] = None,
 ) -> ActionOut:
     now = sync.utcnow()
     expired = sync.expired_locally(row, now)
@@ -194,6 +197,8 @@ async def view(
         decider = await execution.may_decide(user, row, session)
     if usernames is None:
         usernames = await usernames_of(session, [row.requester_user_id])
+    if files is None:
+        files = await talon_job_cards.file_outcomes(session, [row])
     return ActionOut(
         id=row.id,
         thread_id=row.thread_id,
@@ -227,6 +232,7 @@ async def view(
         deny_reason=row.deny_reason,
         execution_result=row.execution_result,
         executed_at=row.executed_at,
+        file=files.get(row.id),
         outcome_reported=row.outcome_posted_at is not None,
         can_decide=bool(decider) and row.state == "pending" and row.talon_status == "pending" and not expired,
         is_requester=row.requester_user_id == str(getattr(user, "id", "")),
@@ -324,6 +330,7 @@ async def list_actions(user: Any, session: AsyncSession, scope: str, alert_id: O
     alerts = [i for row in rows for i in (_alert_id(row), _card_alert(row)) if i is not None]
     visible = await visible_alerts(user, session, alerts)
     names = await usernames_of(session, [row.requester_user_id for row in rows])
+    files = await talon_job_cards.file_outcomes(session, rows)
     shown: List[ActionOut] = []
     for row in rows:
         if row.action in sync.ALERT_ACTIONS:
@@ -338,7 +345,7 @@ async def list_actions(user: Any, session: AsyncSession, scope: str, alert_id: O
             seen = True
             decider = await execution.may_decide(user, row, session)
         if seen and (decider or row.requester_user_id == own):
-            shown.append(await view(row, user, session, decider, names))
+            shown.append(await view(row, user, session, decider, names, files))
     return ActionListResponse(success=True, message=f"{len(shown)} action(s)", actions=shown)
 
 

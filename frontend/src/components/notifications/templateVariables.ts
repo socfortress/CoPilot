@@ -219,7 +219,7 @@ const CARD_VARIABLES: TemplateVariable[] = [
 	{ name: "context.talon_card.level", description: "The collection's automation level, 1 to 4.", example: "2" },
 	{
 		name: "context.talon_card.artifact",
-		description: "The Velociraptor artifact it would collect.",
+		description: "The Velociraptor artifact it would collect; Generic.Collectors.File for a single file.",
 		example: "Windows.System.DNSCache"
 	},
 	{ name: "context.talon_card.hostname", description: "The host it would collect from.", example: "WKSTN-014" },

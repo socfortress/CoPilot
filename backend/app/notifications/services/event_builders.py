@@ -612,6 +612,7 @@ def talon_card_event(
     proposed_at: Optional[datetime],
     expires_at: datetime,
     now: datetime,
+    file: bool = False,
 ) -> NotificationEvent:
     """An automatic investigation's card waits for a person's decision, or nobody has decided it and
     it expires soon (talon-analyst plan AP-5-6; ``connectors/talon/services/talon_card_notices.py``),
@@ -620,15 +621,19 @@ def talon_card_event(
     Every value is CoPilot's mirror of the card, which the binding checked against CoPilot's own job,
     alert, agent and catalogue before mirroring it: the customer, alert, job, level, host, artifact and
     model, the times, and fixed words for a downgrade (``CARD_DOWNGRADES``). Never the model's reason
-    or anything else it wrote. The host and artifact are shown with their invisible characters
-    written out (``_visible``). ``EntityType.TALON_CARD``, so no AI report rides it; ``entity_id`` is
-    the alert, and the dedupe key names the card, so each card notifies once of each kind."""
+    or anything else it wrote, nor the path of a single file (``file``: the card asks for one,
+    talon-analyst plan AP-6b, and the summary says so). The host and artifact are shown with their
+    invisible characters written out (``_visible``). ``EntityType.TALON_CARD``, so no AI report rides
+    it; ``entity_id`` is the alert, and the dedupe key names the card, so each card notifies once of
+    each kind."""
     state = "expiring" if expiring else "waiting"
     if downgrade is not None and downgrade not in CARD_DOWNGRADES:
         downgrade = "other"
     expires = to_naive_utc(expires_at)
     host, what = _visible(hostname), _visible(artifact)
-    collection = f"level {level} collection" if level is not None else "collection"
+    collection = "single-file collection" if file else "collection"
+    if level is not None:
+        collection = f"level {level} {collection}"
     alert_link = _copilot_link(f"/incident-management/alerts/{alert_id}")
     approvals_link = _copilot_link(APPROVALS_PAGE_PATH)
     deadline = expires.strftime("%Y-%m-%d %H:%M UTC")

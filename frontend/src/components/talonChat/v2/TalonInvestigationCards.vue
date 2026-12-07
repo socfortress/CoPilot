@@ -7,8 +7,8 @@
 		<div class="flex flex-wrap items-center gap-x-3 gap-y-1">
 			<span class="text-sm font-semibold">Proposals from this alert's investigation</span>
 			<span class="text-secondary grow text-xs">
-				Collections the AI Analyst's automatic investigation proposed instead of running them. Approving
-				one runs it now, as you.
+				Collections and files the AI Analyst's automatic investigation proposed instead of collecting them.
+				Approving one runs it now, as you.
 			</span>
 			<n-button
 				size="tiny"
@@ -48,8 +48,8 @@
 </template>
 
 <script setup lang="ts">
-// An alert's investigation cards (talon-analyst AP-5; SPEC D106, D85 e): the collections its
-// automatic investigation proposed instead of running them, from CoPilot's
+// An alert's investigation cards (talon-analyst AP-5, AP-6b; SPEC D106, D107, D85 e): the collections
+// and single files its automatic investigation proposed instead of collecting them, from CoPilot's
 // `GET /api/talon/actions?scope=alert&alert_id=N` (the cards the caller may decide, whatever their
 // state, newest first). Each is an approval card (`TalonApprovalCard`, which reads its record from
 // talon-analyst again and decides it; the page's poll keeps it fresh). Only cards of this alert

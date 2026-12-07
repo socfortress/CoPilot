@@ -24,8 +24,10 @@ once: an answer that changes it is not believed, and a pending row whose record 
 by its job's read (``services/talon_job_cards.py``), which checks it against CoPilot's own records
 of the job, its alert and the alert's trigger first (``store_body(..., bound=True)``). A read of a
 card that read never mirrored is the unknown id's 404 here; once mirrored, a card is read back like
-any proposal. The insert that first mirrors a card still pending queues its ``talon_card_waiting``
-notification in the same transaction (talon-analyst AP-5-6, ``services/talon_card_notices.py``).
+any proposal. A ``CARD_ONLY_ACTIONS`` action (a single file, talon-analyst AP-6b) is only ever a card's:
+a record of a chat thread that names one is not mirrored (``check_body``). The insert that first mirrors
+a card still pending queues its ``talon_card_waiting`` notification in the same transaction
+(talon-analyst AP-5-6, ``services/talon_card_notices.py``).
 
 Every database write here uses a short session of its own (``new_session``), opened after
 talon-analyst has answered, so no pooled connection waits on it.
@@ -76,11 +78,18 @@ ACTION_CLASSES: Dict[str, str] = {
     # and doesn't wait (D84 a).
     "collect_artifact": "endpoint-action",
     "endpoint_command": "endpoint-action",
+    # talon-analyst's AP-6b proposal (SPEC D107): one file the alert named, as a Velociraptor
+    # collection. An automatic investigation's card only (``CARD_ONLY_ACTIONS``).
+    "collect_endpoint_file": "endpoint-action",
 }
+#: The actions only an automatic investigation's card may carry (talon-analyst
+#: ``talon.actions.INVESTIGATION_ACTIONS``, outside chat's ``ACTIONS``): CoPilot's checks of a file need
+#: the job's alert and the level's policy, which a chat proposal doesn't have.
+CARD_ONLY_ACTIONS = frozenset({"collect_endpoint_file"})
 ALERT_ACTIONS = frozenset({"set_alert_status", "assign_alert", "comment_on_alert"})
 QUARANTINE_ACTIONS = frozenset({"quarantine_host", "release_host"})
-#: The proposals CoPilot runs by starting a Velociraptor flow and reporting its id (EA-4).
-FLOW_ACTIONS = frozenset({"collect_artifact", "endpoint_command"})
+#: The proposals CoPilot runs by starting a Velociraptor flow and reporting its id (EA-4; AP-6b).
+FLOW_ACTIONS = frozenset({"collect_artifact", "endpoint_command", "collect_endpoint_file"})
 #: Every action whose target is a host: D47's ``enforce_hostname_access`` and the re-check under
 #: the ``agents`` lock (``lock_and_recheck_host``) apply to each of them.
 HOST_ACTIONS = QUARANTINE_ACTIONS | FLOW_ACTIONS
@@ -150,13 +159,15 @@ def parse_item(item: Any) -> TalonActionBody:
 
 
 def check_body(body: TalonActionBody) -> TalonActionBody:
-    """A known action of the class CoPilot knows it by, a customer code talon-analyst's grammar
-    accepts, and for a card a job id and model in their forms."""
+    """A known action of the class CoPilot knows it by (a ``CARD_ONLY_ACTIONS`` one on a card only), a
+    customer code talon-analyst's grammar accepts, and for a card a job id and model in their forms."""
     side_effect = ACTION_CLASSES.get(body.action)
     if side_effect is None:
         raise ProposalProblem("an action CoPilot doesn't know")
     if body.side_effect is not None and body.side_effect != side_effect:
         raise ProposalProblem("the action's class disagrees with CoPilot's")
+    if body.action in CARD_ONLY_ACTIONS and body.job_id is None:
+        raise ProposalProblem("an action only an investigation's card may carry")
     if not is_talon_customer_code(body.customer_code):
         raise ProposalProblem("not a customer code")
     if body.job_id is not None and not JOB_ID.fullmatch(body.job_id):
@@ -408,6 +419,7 @@ __all__ = [
     "ACTION_CLASSES",
     "ALERT_ACTIONS",
     "APPROVER_ROLES",
+    "CARD_ONLY_ACTIONS",
     "FLOW_ACTIONS",
     "HOST_ACTIONS",
     "QUARANTINE_ACTIONS",

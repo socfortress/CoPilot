@@ -109,7 +109,9 @@ describe("level 2's single files", () => {
 		await wrapper.setProps({ level2Mode: "off" })
 		expect(textOf(wrapper, "-runs-as")).toBe("Level 2 is off, so no file is collected or recorded.")
 		await wrapper.get('[data-testid="automation-files-propose"] input').setValue(true)
-		expect(textOf(wrapper, "-mode-text")).toContain("there are no cards to approve a file yet")
+		expect(textOf(wrapper, "-mode-text")).toContain(
+			"The file becomes a card on the alert and on the AI Analyst page's Approvals tab"
+		)
 	})
 
 	it("says which line is wrong and why, its invisible characters shown", async () => {
