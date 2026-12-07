@@ -94,7 +94,7 @@ The agent's **Data Store** tab lists the files CoPilot collected from it. When t
 
 - **The endpoint registers in Wazuh again** and gets a new agent ID: its files stay on the agent.
 - **Another customer's endpoint registers under the agent's name:** the files stay with the first customer. If that customer's endpoint comes back as another agent with the same Velociraptor client, they are listed there.
-- **You move the agent to another customer's Wazuh group:** the files collected since it last registered move with it.
+- **You move the agent to another customer's Wazuh group:** the files collected since it last registered move with it, if they came from the Velociraptor client it has now.
 - **The agent has no customer:** only admins see its files.
 
 > **Upgrading:** only admins see the files collected before an agent last got a new ID. Nothing shows whether it was the same customer's endpoint then.

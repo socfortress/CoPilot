@@ -222,13 +222,7 @@ async def update_wazuh_agent_in_db(
                 same_machine=not another_machine,
             )
         elif customer_code and customer_code != previous_customer_code:
-            await move_files_to_customer(
-                session,
-                row_id=existing_agent.id,
-                agent_id=existing_agent.agent_id,
-                registered_at=agent.registered_at,
-                customer_code=customer_code,
-            )
+            await move_files_to_customer(session, existing_agent, registered_at=agent.registered_at, customer_code=customer_code)
         if drop_client:
             await session.execute(update(Agents).where(Agents.id == existing_agent.id).values(**NO_VELOCIRAPTOR_CLIENT))
         if another_machine and previous_customer_code and customer_code:

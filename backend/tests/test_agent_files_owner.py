@@ -36,6 +36,8 @@ from app.db.universal_models import Agents  # noqa: E402
 from app.db.universal_models import Customers  # noqa: E402
 from tests.test_agent_deletion_shared_id import ACME_CLIENT  # noqa: E402
 from tests.test_agent_deletion_shared_id import GLOBEX_CLIENT  # noqa: E402
+from tests.test_agent_deletion_shared_id import LAPTOP_CLIENT  # noqa: E402
+from tests.test_agent_deletion_shared_id import NOW  # noqa: E402
 from tests.test_agent_deletion_shared_id import REGISTERED_SINCE  # noqa: E402
 from tests.test_agent_deletion_shared_id import agent_row  # noqa: E402
 from tests.test_agent_deletion_shared_id import file_row  # noqa: E402
@@ -46,6 +48,8 @@ from tests.test_agent_files_shared_id import call  # noqa: E402
 from tests.test_agent_files_shared_id import file_ids  # noqa: E402
 
 LAPTOP_FILES = ["F.LAPTOP", "F.LAPTOP-BEFORE"]
+#: Of the machine that takes another one's name.
+NEW_CLIENT = "C.9999999999999999"
 
 
 async def add(db, *rows):
@@ -54,8 +58,16 @@ async def add(db, *rows):
         await session.commit()
 
 
+async def match_client(db, hostname, client):
+    """The agent's Velociraptor client, as the sync or an admin sets it."""
+    async with db.session() as session:
+        await session.execute(update(Agents).where(Agents.hostname == hostname).values(velociraptor_id=client))
+        await session.commit()
+
+
 async def collect(db, hostname, flow, client):
-    """A file collected from the agent as it is now."""
+    """A file collected from the agent as it is now, with ``client``."""
+    await match_client(db, hostname, client)
     agent = await row_of(db, hostname)
     await add(db, file_row(agent.agent_id, client, flow, agent))
 
@@ -123,18 +135,22 @@ def test_another_machine_with_the_same_wazuh_id_does_not_get_the_files(customers
             await session.commit()
         for customer in customers:
             await resync(db, "laptop-7", "002", customer, registered_at=REGISTERED_SINCE)
-            await collect(db, "laptop-7", f"F.{customer}", GLOBEX_CLIENT)
+            await collect(db, "laptop-7", f"F.{customer}", NEW_CLIENT)
         return await seen(client, "002")
 
     collected = sorted(f"F.{customer}" for customer in customers)
     assert call(scenario) == {"ana": 403, "gus": collected, "admin": collected}
 
 
-def test_nor_what_was_collected_before_the_sync_noticed_it():
+@pytest.mark.parametrize("customers", [["GLOBEX"], [None, "GLOBEX"]])
+@pytest.mark.parametrize("new_client", [NEW_CLIENT, None])
+def test_nor_what_was_collected_before_the_sync_noticed_it(customers, new_client):
     """From ACME's laptop-7, after GLOBEX's had registered with its Wazuh id."""
 
     async def scenario(client, db, upstream):
-        await resync(db, "laptop-7", "002", "GLOBEX", registered_at=REGISTERED_SINCE)
+        for customer in customers:
+            await resync(db, "laptop-7", "002", customer, registered_at=REGISTERED_SINCE)
+            await match_client(db, "laptop-7", new_client)
         return await seen(client, "002")
 
     assert call(scenario) == {"ana": 403, "gus": [], "admin": []}
@@ -187,6 +203,8 @@ def test_an_agent_registered_again_keeps_its_files(syncs, single_customer):
 
 
 def test_the_files_move_with_an_agent_that_changes_groups():
+    """Those from its present client: F.LAPTOP-BEFORE stays ACME's."""
+
     async def scenario(client, db, upstream):
         steps = []
         for customer in (None, "GLOBEX", "ACME"):
@@ -196,9 +214,32 @@ def test_the_files_move_with_an_agent_that_changes_groups():
 
     assert call(scenario) == [
         {"ana": 403, "gus": 403, "admin": LAPTOP_FILES},
-        {"ana": 403, "gus": LAPTOP_FILES, "admin": LAPTOP_FILES},
+        {"ana": 403, "gus": ["F.LAPTOP"], "admin": ["F.LAPTOP"]},
         {"ana": LAPTOP_FILES, "gus": 403, "admin": LAPTOP_FILES},
     ]
+
+
+@pytest.mark.parametrize(
+    "other",
+    [
+        {"agent_row_id": 1},  # collected from web-01, which has the same client
+        {"agent_id": "001"},  # before the agent got its present Wazuh id
+        {"collection_time": NOW - timedelta(days=60)},  # before it was registered
+        {"velociraptor_id": NEW_CLIENT},
+    ],
+)
+def test_the_move_takes_only_what_came_from_the_agent_as_it_is(other):
+    async def scenario(client, db, upstream):
+        file = file_row("002", LAPTOP_CLIENT, "F.OTHER", await row_of(db, "laptop-7"))
+        for column, value in other.items():
+            setattr(file, column, value)
+        await add(db, file)
+        await resync(db, "laptop-7", "002", "GLOBEX", registered_at=NOW - timedelta(days=50))
+        async with db.session() as session:
+            return dict((await session.execute(select(AgentDataStore.flow_id, AgentDataStore.customer_code))).tuples().all())
+
+    customers = call(scenario)
+    assert (customers["F.LAPTOP"], customers["F.OTHER"]) == ("GLOBEX", "ACME")
 
 
 def test_another_agent_with_the_same_wazuh_id_keeps_its_files():
@@ -214,7 +255,7 @@ def test_another_agent_with_the_same_wazuh_id_keeps_its_files():
 def test_an_earlier_machines_files_stay_with_their_customer_when_the_agent_changes_groups():
     async def scenario(client, db, upstream):
         await resync(db, "web-01", "007", "GLOBEX")
-        await collect(db, "web-01", "F.NEW", GLOBEX_CLIENT)
+        await collect(db, "web-01", "F.NEW", NEW_CLIENT)
         steps = []
         for customer in ("ACME", "GLOBEX", None, "GLOBEX"):
             await resync(db, "web-01", "007", customer)
@@ -272,9 +313,9 @@ def test_the_wazuh_id_finds_only_the_files_nothing_else_places():
 def test_deleting_an_agent_deletes_its_customers_files_only():
     async def scenario(client, db, upstream):
         await resync(db, "web-01", "007", None)
-        await collect(db, "web-01", "F.NOBODY", GLOBEX_CLIENT)
+        await collect(db, "web-01", "F.NOBODY", NEW_CLIENT)
         await resync(db, "web-01", "010", "GLOBEX")
-        await collect(db, "web-01", "F.NEW", GLOBEX_CLIENT)
+        await collect(db, "web-01", "F.NEW", NEW_CLIENT)
         agent = await row_of(db, "web-01")
         async with db.session() as session:
             await delete_agent_rows(session, row_id=agent.id, agent_id=agent.agent_id, customer_code=agent.customer_code)

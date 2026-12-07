@@ -89,18 +89,23 @@ def file_rows(agent: Agents, *, admin: bool) -> ColumnElement:
 
 async def move_files_to_customer(
     session: AsyncSession,
+    agent: Agents,
     *,
-    row_id: int,
-    agent_id: str,
     registered_at: Optional[datetime],
     customer_code: str,
 ) -> None:
     """Move the agent's files with it when its Wazuh groups give it another customer.
 
-    Only what was collected since it was registered, under the Wazuh id it has: anything earlier can be
-    another machine's, and stays with the customer it was collected for. Runs in the caller's
-    transaction; the caller commits."""
-    files = [AgentDataStore.agent_row_id == row_id, AgentDataStore.agent_id == agent_id]
+    Only what was collected since it was registered, under the Wazuh id and from the Velociraptor client
+    it has: anything else can be another machine's, and stays with the customer it was collected for. The
+    time alone doesn't tell: it is when the file was stored, and until the sync notices a new
+    registration, collections still go to the machine before. Runs in the caller's transaction; the
+    caller commits."""
+    files = [
+        AgentDataStore.agent_row_id == agent.id,
+        AgentDataStore.agent_id == agent.agent_id,
+        AgentDataStore.velociraptor_id == agent.velociraptor_id,
+    ]
     if registered_at is not None:
         files.append(AgentDataStore.collection_time >= registered_at)
     await session.execute(
