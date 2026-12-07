@@ -103,6 +103,26 @@ Important distinction:
 - Detection logic stays in **Graylog Event Definitions**.
 - Context fields define what metadata CoPilot stores/displays when the alert fires.
 
+When you create a `wazuh` source, **SOCFortress Recommends** fills in the fields SOCFortress recommends.
+
+#### Fields that name a file
+
+Talon can ask for [a single file an alert named](/power-features/ai-analyst#automation-levels) (automation level 2). An alert names a file only through these context fields:
+
+| Field | The file it names |
+|---|---|
+| `data_win_eventdata_image`, `data_win_eventdata_parentImage` | The program in a Windows event, and the one that started it |
+| `data_win_eventdata_targetFilename` | A file a program created (Sysmon) |
+| `data_win_eventdata_imageLoaded` | A DLL or driver that was loaded (Sysmon) |
+| `data_win_eventdata_sourceImage`, `data_win_eventdata_targetImage` | A program that opened another program's process, and that other program (Sysmon) |
+| `data_win_eventdata_path` | A file Microsoft Defender detected |
+| `syscheck_path` | A file whose change Wazuh's file integrity monitoring reported |
+| `data_audit_exe` | The program in a Linux audit event |
+
+Keep `data_win_system_computer` too: the computer a Windows event came from. With it, an event another computer forwarded to the agent's host (Windows Event Forwarding) names no file, because the file is on the other computer. CoPilot compares that name with the agent's, up to the first dot and ignoring case. So if a Wazuh agent isn't named after its computer, its Windows alerts name no file; a level-1 collection can still find one.
+
+**SOCFortress Recommends** fills in all of them. A source created before it did keeps its old list, where an alert names only the event's program and its parent. To add the other fields, open the source, click **Edit**, choose one of its indices under **Index name**, and add them under **Field names**. Only fields that index already has are listed. New alerts keep the added fields; existing alerts don't change.
+
 ---
 
 ## Step 4 — Validate end-to-end
