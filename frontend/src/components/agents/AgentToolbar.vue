@@ -45,7 +45,7 @@
 						<n-select
 							v-model:value="criticality"
 							:options="CRITICALITY_FILTER_OPTIONS"
-							:render-label="renderCriticalityLabel"
+							:render-label="renderCriticality"
 							placeholder="Any"
 							multiple
 							clearable
@@ -162,7 +162,6 @@
 </template>
 
 <script setup lang="ts">
-import type { SelectOption } from "naive-ui"
 import type { DropdownMixedOption } from "naive-ui/es/dropdown/src/interface"
 import type { AgentsSort, CriticalityFilterValue } from "./assetContext/criticality"
 import type { Agent, AssetContextOptions } from "@/types/agents"
@@ -177,8 +176,8 @@ import Icon from "@/components/common/Icon.vue"
 import { useGlobalCustomerFilter } from "@/composables/useGlobalCustomerFilter"
 import { getApiErrorMessage } from "@/utils"
 import { tagFilterOptions } from "./assetContext/assetContext"
-import { CRITICALITY_FILTER_OPTIONS, NOT_SET } from "./assetContext/criticality"
-import CriticalityTag from "./assetContext/CriticalityTag.vue"
+import { CRITICALITY_FILTER_OPTIONS } from "./assetContext/criticality"
+import { renderCriticality } from "./assetContext/renderCriticality"
 
 const props = defineProps<{
 	modelValue: string
@@ -234,10 +233,6 @@ const SORT_OPTIONS: { label: string; value: AgentsSort }[] = [
 
 const roleOptions = computed(() => (assetOptions.value?.roles ?? []).map(value => ({ label: value, value })))
 const tagOptions = computed(() => tagFilterOptions(assetOptions.value?.tags ?? []))
-
-function renderCriticalityLabel(option: SelectOption) {
-	return h(CriticalityTag, { criticality: option.value === NOT_SET ? null : (option.value as Agent["criticality"]) })
-}
 
 const textFilter = computed<string>({
 	get() {

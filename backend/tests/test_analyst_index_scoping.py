@@ -55,9 +55,6 @@ from app.connectors.wazuh_indexer.schema.monitoring import ShardsResponse  # noq
 from app.connectors.wazuh_indexer.utils.customer_index import (  # noqa: E402
     index_matches_customer,
 )
-from app.customer_portal.services.exposure_vulnerabilities import (  # noqa: E402
-    PAIR_SCRIPT,
-)
 from app.db.db_session import get_db  # noqa: E402
 from app.db.universal_models import Agents  # noqa: E402
 from app.db.universal_models import Customers  # noqa: E402
@@ -192,7 +189,7 @@ def matches(source, clause):
         return str(_value(source, field)) == str(wanted)
     if kind == "script":
         script = body["script"]
-        assert script["source"] == PAIR_SCRIPT, "only the agent pair script is known here"
+        assert script["source"] == document_access.PAIR_SCRIPT, "only the agent pair script is known here"
         agent = source.get("agent") or {}
         return f"{agent.get('id', '')}|{agent.get('name', '')}" in script["params"]["pairs"]
     return True
@@ -987,6 +984,9 @@ INDEXER_ROUTES = {
     ("POST", "/threat_intel/ai/velociraptor-artifact-recommendation"): "_alert_for_ai",
     ("POST", "/graylog/event/alerts"): "keep_customer_events",
     ("GET", "/syscollector/search/packages"): "agent_filters",
+    # tests/test_vulnerability_findings.py
+    ("GET", "/vulnerabilities/search"): "search_findings",
+    ("GET", "/vulnerabilities/search/summary"): "summarize_findings",
 }
 
 

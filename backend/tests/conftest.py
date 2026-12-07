@@ -48,3 +48,18 @@ def notifications_stay_off_the_configured_database(monkeypatch):
 
     monkeypatch.setattr(outbox, "new_session", _NoDatabase)
     monkeypatch.setattr(emit_module, "_run", no_dispatch)
+
+
+@pytest.fixture(autouse=True)
+def epss_scores_stay_off_the_configured_minio(monkeypatch):
+    """CoPilot's EPSS scores are read from the MinIO `.env` names: a unit test must never reach it.
+    Here none are stored. A test that wants some sets `epss_scores.current`, or stores its own."""
+    from app.threat_intel.services import epss_scores
+
+    async def none_stored(etag):
+        return None
+
+    monkeypatch.setattr(epss_scores, "_read_if_changed", none_stored)
+    epss_scores.forget()
+    yield
+    epss_scores.forget()

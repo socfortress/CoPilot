@@ -28,12 +28,45 @@
 			/>
 		</n-form-item>
 
+		<n-form-item label="Asset Criticality" path="criticality">
+			<n-select
+				v-model:value="formData.criticality"
+				:options="CRITICALITY_FILTER_OPTIONS"
+				:render-label="renderCriticality"
+				placeholder="Filter by the agents' criticality"
+				multiple
+				clearable
+				data-testid="vulnerability-report-criticality"
+			/>
+			<template v-if="leavesOutUnassessed" #feedback>
+				Agents with no criticality set are left out. Add Not set to include them.
+			</template>
+		</n-form-item>
+
+		<n-form-item label="EPSS Score at Least" path="epss_min">
+			<n-select
+				v-model:value="formData.epss_min"
+				:options="EPSS_MIN_OPTIONS"
+				placeholder="Filter by EPSS score"
+				clearable
+				data-testid="vulnerability-report-epss"
+			/>
+		</n-form-item>
+
 		<n-form-item label="CVE ID" path="cve_id">
 			<n-input v-model:value="formData.cve_id" placeholder="Filter by CVE ID" clearable />
 		</n-form-item>
 
 		<n-form-item label="Package Name" path="package_name">
 			<n-input v-model:value="formData.package_name" placeholder="Filter by package name" clearable />
+		</n-form-item>
+
+		<n-form-item label="Sort By" path="sort_by">
+			<n-select
+				v-model:value="formData.sort_by"
+				:options="SORT_OPTIONS"
+				data-testid="vulnerability-report-sort"
+			/>
 		</n-form-item>
 
 		<n-form-item label="Include EPSS Scores" path="include_epss">
@@ -57,9 +90,12 @@ import type { VulnerabilityReportGenerateRequest } from "@/types/vulnerabilities
 import { NButton, NDivider, NForm, NFormItem, NInput, NSelect, NSwitch, useMessage } from "naive-ui"
 import { computed, onBeforeMount, ref } from "vue"
 import Api from "@/api"
+import { CRITICALITY_FILTER_OPTIONS, NOT_SET } from "@/components/agents/assetContext/criticality"
+import { renderCriticality } from "@/components/agents/assetContext/renderCriticality"
 import { useGlobalCustomerFilter } from "@/composables/useGlobalCustomerFilter"
 import { VulnerabilitySeverity } from "@/types/vulnerabilities"
 import { getApiErrorMessage } from "@/utils"
+import { EPSS_MIN_OPTIONS, SORT_OPTIONS } from "./findings"
 
 interface Props {
 	customersOptions: Array<{ label: string; value: string }>
@@ -85,10 +121,16 @@ const formData = ref<VulnerabilityReportGenerateRequest>({
 	severity: undefined,
 	cve_id: null,
 	package_name: null,
-	include_epss: false
+	criticality: [],
+	epss_min: null,
+	sort_by: "epss",
+	include_epss: true
 })
 
 const loading = computed(() => generating.value || props.loadingCustomers || false)
+const leavesOutUnassessed = computed(
+	() => !!formData.value.criticality?.length && !formData.value.criticality.includes(NOT_SET)
+)
 
 const severityOptions = [
 	{ label: "Critical", value: VulnerabilitySeverity.Critical },
@@ -116,6 +158,7 @@ async function handleSubmit() {
 		// Clean up empty strings
 		const request: VulnerabilityReportGenerateRequest = {
 			customer_code: formData.value.customer_code,
+			sort_by: formData.value.sort_by,
 			include_epss: formData.value.include_epss
 		}
 
@@ -127,6 +170,12 @@ async function handleSubmit() {
 		}
 		if (formData.value.severity) {
 			request.severity = formData.value.severity
+		}
+		if (formData.value.criticality?.length) {
+			request.criticality = formData.value.criticality
+		}
+		if (formData.value.epss_min) {
+			request.epss_min = formData.value.epss_min
 		}
 		if (formData.value.cve_id?.trim()) {
 			request.cve_id = formData.value.cve_id.trim()

@@ -6,7 +6,7 @@ tenant has hundreds of thousands of CVE × package × agent rows, which must nev
 into CoPilot to be counted.
 
 * **Scope first.** Every query is filtered by the scope's agents, by the exact pair of Wazuh
-  id and name (``ExposureScope``, ``PAIR_SCRIPT``): never by customer, which Wazuh does not
+  id and name (``document_access.agent_pair_filters``): never by customer, which Wazuh does not
   know, never by name alone, which two customers can share, and never by an id alone, which
   is unique per manager only.
 * **One request for the page**: the counts per severity (not narrowed by the severity
@@ -43,6 +43,7 @@ from loguru import logger
 from app.connectors.wazuh_indexer.utils.universal import (
     create_wazuh_indexer_client_async,
 )
+from app.csv_utils import csv_cell
 from app.customer_portal.schema.exposure import SEVERITIES
 from app.customer_portal.schema.exposure import CveAgent
 from app.customer_portal.schema.exposure import CveDetailResponse
@@ -51,6 +52,7 @@ from app.customer_portal.schema.exposure import ExposureTotals
 from app.customer_portal.schema.exposure import SeverityCount
 from app.customer_portal.schema.exposure import VulnerabilitiesResponse
 from app.customer_portal.services.exposure import ExposureScope
+from app.middleware.document_access import agent_pair_filters
 from app.threat_intel.services.epss import collect_epss_scores
 
 INDEX_PATTERN = "wazuh-states-vulnerabilities*"
@@ -104,37 +106,10 @@ def search_clause(search: Optional[str]) -> Optional[dict]:
     return {"wildcard": {"package.name": {"value": f"*{_escape_wildcard(text)}*", "case_insensitive": True}}}
 
 
-#: Keeps a document only when its (agent id, agent name) is one of the scope's agents.
-#: The two ``terms`` filters before it narrow the candidates cheaply, but alone they let a
-#: document pairing one of the scope's ids with another of its names through: an agent of
-#: another customer, on another manager, that happens to share an id with one agent and a
-#: name with another. One script clause, whatever the number of agents (a bool clause per
-#: agent would hit the indexer's clause limit on a large tenant).
-PAIR_SCRIPT = (
-    "String id = doc['agent.id'].size() == 0 ? '' : doc['agent.id'].value;"
-    " String name = doc['agent.name'].size() == 0 ? '' : doc['agent.name'].value;"
-    " return params.pairs.containsKey(id + '|' + name);"
-)
-
-
-def pair_key(agent_id: str, hostname: str) -> str:
-    return f"{agent_id}|{hostname}"
-
-
 def scope_filter(scope: ExposureScope, search: Optional[str] = None) -> List[dict]:
     """The scope's agents (by id, name and the exact pair), the four severities, and the search."""
     filters: List[dict] = [
-        {"terms": {"agent.id": scope.agent_ids}},
-        {"terms": {"agent.name": scope.hostnames}},
-        {
-            "script": {
-                "script": {
-                    "source": PAIR_SCRIPT,
-                    "lang": "painless",
-                    "params": {"pairs": {pair_key(agent.agent_id, agent.hostname): 1 for agent in scope.agents}},
-                },
-            },
-        },
+        *agent_pair_filters((agent.agent_id, agent.hostname) for agent in scope.agents),
         {"terms": {"vulnerability.severity": SEVERITIES}},
     ]
     clause = search_clause(search)
@@ -354,12 +329,6 @@ def parse_cve(cve_id: str, hits: List[dict], scope: ExposureScope) -> CveDetailR
 
 
 CSV_HEADER = ["CVE", "Severity", "CVSS", "EPSS", "Package", "Version", "Host", "Customer", "Detected (UTC)", "Published (UTC)"]
-
-
-def csv_cell(value: Any) -> str:
-    """A cell that a spreadsheet will never run as a formula: hosts name their own packages."""
-    text = "" if value is None else str(value)
-    return f"'{text}" if text[:1] in ("=", "+", "-", "@", "\t", "\r") else text
 
 
 def csv_row(source: dict, owner, epss: Dict[str, str]) -> List[str]:
