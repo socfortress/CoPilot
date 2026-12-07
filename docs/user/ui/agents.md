@@ -74,10 +74,11 @@ When CoPilot can't match an agent, set the ID on the agent's **Overview** tab. T
 - There is more than one customer, and the endpoint is a VM on **Hyper-V** or **Google Cloud**. Their MAC addresses repeat from one customer to the next, so they prove nothing.
 - There is more than one customer, and the endpoint's network cards changed after its Velociraptor client enrolled. **Interrogate** the client in Velociraptor, and a later sync matches it.
 - There is more than one customer, and Wazuh has no network inventory for the endpoint.
+- There is more than one customer, and the endpoint's Velociraptor client is too old to report MAC addresses (0.6.9, for example). Update the client.
 
 The backend log names every agent that waits, with the clients that have its host name.
 
-An agent keeps the client it has. The exception is an endpoint that registers in Wazuh under an existing agent's name and isn't known to be the same customer's: CoPilot removes the old endpoint's ID, pinned or not, and records it in the audit log.
+An agent keeps the client it has. The exception is an endpoint that registers in Wazuh under an existing agent's name and isn't known to be the same customer's: CoPilot removes the old endpoint's ID, pinned or not, and records it in the audit log. If the new endpoint is another customer's, the agent's criticality goes back to **Not set** too.
 
 Everything CoPilot does on the endpoint goes to that client (collections, commands, quarantine), so who may set it depends on what CoPilot can confirm:
 
@@ -86,6 +87,17 @@ Everything CoPilot does on the endpoint goes to that client (collections, comman
 - **With a single customer in CoPilot**, analysts and responders set any client, except one that is on an agent without a customer.
 
 **Unpin** lets the sync match the agent again. With more than one customer, only an admin can.
+
+### Find the files collected from an agent
+
+The agent's **Data Store** tab lists the files CoPilot collected from it. When the endpoint or its customer changes:
+
+- **The endpoint registers in Wazuh again** and gets a new agent ID: its files stay on the agent.
+- **Another customer's endpoint registers under the agent's name:** the files stay with the first customer. If that customer's endpoint comes back as another agent with the same Velociraptor client, they are listed there.
+- **You move the agent to another customer's Wazuh group:** the files collected since it last registered move with it, if they came from the Velociraptor client it has now.
+- **The agent has no customer:** only admins see its files.
+
+> **Upgrading:** only admins see the files collected before an agent last got a new ID. Nothing shows whether it was the same customer's endpoint then.
 
 ### Record what an asset is (asset context)
 

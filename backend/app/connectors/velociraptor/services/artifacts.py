@@ -521,12 +521,16 @@ async def start_artifact_collection(
         )
 
 
-async def _agent_for_client(session: AsyncSession, velociraptor_id: str):
+async def _agent_for_client(session: AsyncSession, velociraptor_id: str, hostname: str):
+    """The agent with the client a collection ran on; where several carry it, the one with the host name
+    the collection was asked for."""
     from sqlalchemy import select
 
     from app.db.universal_models import Agents
 
-    result = await session.execute(select(Agents).where(Agents.velociraptor_id == velociraptor_id))
+    result = await session.execute(
+        select(Agents).where(Agents.velociraptor_id == velociraptor_id).order_by(Agents.hostname != hostname, Agents.id),
+    )
     agent = result.scalars().first()
     if not agent:
         raise HTTPException(
@@ -545,12 +549,14 @@ async def finish_artifact_collection(
 ) -> CollectArtifactResponse:
     """Wait for a started collection, read its results and upload the flow's files to MinIO:
     what ``/collect`` answers after ``start_artifact_collection``."""
+    from app.agents.services.agent_rows import file_owner
     from app.db.universal_models import AgentDataStore
 
     try:
         velociraptor_service = velociraptor_service or await UniversalService.create("Velociraptor")
         if agent is None:
-            agent = await _agent_for_client(session, collect_artifact_body.velociraptor_id)
+            agent = await _agent_for_client(session, collect_artifact_body.velociraptor_id, collect_artifact_body.hostname)
+        owner = file_owner(agent)
 
         completed = await velociraptor_service.watch_flow_completion_async(flow_id, org_id=collect_artifact_body.velociraptor_org)
         logger.info(f"Successfully watched flow completion on {completed}")
@@ -574,13 +580,13 @@ async def finish_artifact_collection(
                 client_id=collect_artifact_body.velociraptor_id,
                 flow_id=flow_id,
                 org_id=collect_artifact_body.velociraptor_org,
-                agent_id=agent.agent_id,
+                agent_id=owner["agent_id"],
             )
 
             # Save metadata to database if file upload was successful
             if file_data.get("success"):
                 agent_data_store = AgentDataStore(
-                    agent_id=agent.agent_id,
+                    **owner,
                     velociraptor_id=collect_artifact_body.velociraptor_id,
                     artifact_name=collect_artifact_body.artifact_name,
                     flow_id=flow_id,
@@ -656,7 +662,7 @@ async def run_artifact_collection(
 
     velociraptor_service = await UniversalService.create("Velociraptor")
     try:
-        agent = await _agent_for_client(session, collect_artifact_body.velociraptor_id)
+        agent = await _agent_for_client(session, collect_artifact_body.velociraptor_id, collect_artifact_body.hostname)
     except HTTPException as he:
         logger.error(f"HTTPException while running artifact collection on {collect_artifact_body}: {he.detail}")
         raise he
@@ -746,8 +752,10 @@ async def finish_file_collection(
 ) -> CollectArtifactResponse:
     """The manual file route after ``start_file_collection``: wait for the flow, read its results,
     store its zip in MinIO and record it (``agent_datastore``)."""
+    from app.agents.services.agent_rows import file_owner
     from app.db.universal_models import AgentDataStore
 
+    owner = file_owner(agent)
     velociraptor_service = velociraptor_service or await UniversalService.create("Velociraptor")
     completed = await velociraptor_service.watch_flow_completion_async(flow_id, org_id=collect_file_body.velociraptor_org)
     logger.info(f"Successfully watched flow completion on {completed}")
@@ -767,13 +775,13 @@ async def finish_file_collection(
         client_id=collect_file_body.velociraptor_id,
         flow_id=flow_id,
         org_id=collect_file_body.velociraptor_org,
-        agent_id=agent.agent_id,
+        agent_id=owner["agent_id"],
     )
 
     # Save metadata to database
     if file_data.get("success"):
         agent_data_store = AgentDataStore(
-            agent_id=agent.agent_id,
+            **owner,
             velociraptor_id=collect_file_body.velociraptor_id,
             artifact_name=collect_file_body.artifact_name,
             flow_id=flow_id,
@@ -809,7 +817,7 @@ async def run_file_collection(
     Run an artifact collection on a client and store the result in MinIO:
     ``start_file_collection``, then ``finish_file_collection`` (the manual file route).
 
-    The file is filed under ``agent``, else under the agent with the client's id.
+    The file is filed under ``agent``, else under the host's agent with the client's id.
     """
     # Validate the identifier fields (GHSA-5542-j2fc-gqjm). They and the free-form `file` and
     # `root_disk` values are passed as query variables, never as query text.
@@ -821,7 +829,7 @@ async def run_file_collection(
 
     try:
         if agent is None:
-            agent = await _agent_for_client(session, collect_artifact_body.velociraptor_id)
+            agent = await _agent_for_client(session, collect_artifact_body.velociraptor_id, collect_artifact_body.hostname)
 
         flow_id = await start_file_collection(collect_artifact_body, velociraptor_service)
         return await finish_file_collection(collect_artifact_body, flow_id, session, agent, velociraptor_service)

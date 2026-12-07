@@ -10,9 +10,10 @@ Pinned here:
 - an artifact is collected by host name, refused where several agents answer to it, unless the request
   names the agent;
 - what was collected is filed under the agent it was collected from;
-- the stored files listed, read, downloaded and deleted are the caller's own agents': while another
-  agent carries the id, those from the agent's Velociraptor client;
-- each file carries the customer of the agent it was collected from;
+- the stored files listed, read, downloaded and deleted are the caller's own agents', whoever else carries
+  the id; a file nobody can tell the owner of is for admins (tests/test_agent_files_owner.py has the rest
+  of a file's life);
+- each file carries the customer it was collected for;
 - another customer's agent and one that doesn't exist are the same 403 to an analyst; an admin gets a
   404.
 
@@ -94,11 +95,11 @@ def call(scenario):
             resolve_user,
         ), patch.object(velociraptor, "run_file_collection", upstream.collected), patch.object(
             data_store,
-            "download_agent_artifact_file",
+            "download_data_store",
             upstream.download,
         ), patch.object(
             data_store,
-            "delete_agent_artifact_file",
+            "delete_file",
             upstream.delete,
         ):
             async with httpx.AsyncClient(transport=httpx.ASGITransport(app=api), base_url="http://test") as client:
@@ -177,7 +178,7 @@ def test_a_file_is_filed_under_the_agent_it_was_collected_from():
                 await RUN_FILE_COLLECTION(body, session)
         return [call.args[3].hostname for call in finish.await_args_list]
 
-    assert call(scenario) == ["new-03", "old-03"]  # without the agent: the first row with the client
+    assert call(scenario) == ["new-03", "new-03"]  # without the agent: the one with the client and the host name
 
 
 # ── collecting an artifact ──────────────────────────────────────────────────────────────────────
@@ -243,12 +244,14 @@ def test_an_artifact_is_collected_from_the_agent_named_where_two_share_a_host_na
         ("ana", "001", WEB_01, {"F.ACME": "ACME"}),
         ("ana", "001", DB_01, 403),
         ("ana", "999", {}, 403),
-        ("admin", "001", DB_01, {"F.GLOBEX": "GLOBEX"}),
-        # Every agent with the id; not the file from a client neither of them has.
-        ("admin", "001", {}, {"F.ACME": "ACME", "F.GLOBEX": "GLOBEX"}),
+        ("gus", "001", {}, {"F.GLOBEX": "GLOBEX"}),
+        # An admin also gets the file nobody can tell the owner of, with each agent that has its id.
+        ("admin", "001", DB_01, {"F.GLOBEX": "GLOBEX", "F.NOBODY": None}),
+        ("admin", "001", {}, {"F.ACME": "ACME", "F.GLOBEX": "GLOBEX", "F.NOBODY": None}),
         ("admin", "999", {}, 404),
-        # Nobody else's id: the files from the agent's earlier client are its own too.
+        # The files from the agent's earlier client are its own too.
         ("ana", "002", {}, {"F.LAPTOP": "ACME", "F.LAPTOP-BEFORE": "ACME"}),
+        ("admin", "002", {}, {"F.LAPTOP": "ACME", "F.LAPTOP-BEFORE": "ACME"}),
         ("ana", "003", {"hostname": "new-03"}, {"F.NEW-03": "ACME"}),
         ("ana", "003", {"hostname": "old-03"}, {}),
     ],
@@ -279,9 +282,11 @@ def test_a_flow_narrows_the_list():
     [
         ("ana", "001", "F.ACME", 200, "ACME"),
         ("ana", "001", "F.GLOBEX", 404, None),  # another customer's file, under an id she has too
+        ("ana", "001", "F.NOBODY", 404, None),
         ("ana", "002", "F.ACME", 404, None),  # not this agent's
         ("ana", "999", "F.ACME", 403, None),
         ("admin", "001", "F.GLOBEX", 200, "GLOBEX"),
+        ("admin", "001", "F.NOBODY", 200, None),
         ("admin", "999", "F.ACME", 404, None),
     ],
 )
@@ -295,7 +300,7 @@ def test_one_file_is_read_and_downloaded_only_from_the_caller_s_agents(who, agen
     assert (details.status_code, download.status_code) == (status, status), details.text
     if status == 200:
         assert details.json()["data"]["customer_code"] == customer and download.content == b"x"
-        minio.assert_awaited_once_with(agent_id=agent_id, flow_id=flow, file_name="f.zip")
+        minio.assert_awaited_once_with("velociraptor-artifacts", f"{agent_id}/{flow}/f.zip")
     else:
         minio.assert_not_awaited()
 
@@ -310,4 +315,4 @@ def test_an_admin_deletes_one_file_and_no_other():
     refused, deleted, left, minio = call(scenario)
     assert (refused.status_code, deleted.status_code) == (403, 200)
     assert left == without(ALL_FLOWS, "F.GLOBEX")
-    minio.assert_awaited_once_with(agent_id="001", flow_id="F.GLOBEX", file_name="f.zip")
+    minio.assert_awaited_once_with("velociraptor-artifacts", "001/F.GLOBEX/f.zip")

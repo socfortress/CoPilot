@@ -174,6 +174,7 @@ def wazuh(monkeypatch):
     class Wazuh:
         asked = []
         down = False
+        refused = ()
         answer = None
 
         async def get(self, endpoint, params=None):
@@ -181,6 +182,10 @@ def wazuh(monkeypatch):
             self.asked.append(agent_id)
             if self.down:
                 return {"success": False, "message": "timed out"}
+            if agent_id in self.refused:
+                url = f"https://wazuh.example:55000{endpoint}?limit=500"
+                error = f"400 Client Error: Bad Request for url: {url}"
+                return {"success": False, "message": f"Failed to send GET request to {endpoint} with error: {error}"}
             interfaces = [{"name": "eth0", "mac": card(int(agent_id) % 256)}]
             return {"success": True, "data": self.answer or {"data": {"affected_items": interfaces}}}
 
@@ -218,6 +223,14 @@ def test_wazuh_not_answering_ends_the_reads(wazuh):
     wazuh.down, wazuh.asked = False, []
     assert asyncio.run(reads.network_cards(agents(*range(1, 10)))) == {number: {card(number)} for number in range(1, 10)}
     assert set(wazuh.asked[-3:]).isdisjoint(wazuh.asked[:6]) and len(wazuh.asked) == 9
+
+
+def test_wazuh_refusing_some_agents_does_not_end_the_reads(wazuh):
+    """Wazuh answers 400 for an agent whose cluster node is gone. With more such agents than
+    ``FAILURES_IN_A_ROW``, the reads used to stop there at every sync."""
+    wazuh.refused = [f"{number:03}" for number in range(1, 6)]
+    cards = asyncio.run(reads.network_cards(agents(*range(1, 10))))
+    assert cards == {number: frozenset() if number < 6 else {card(number)} for number in range(1, 10)}
 
 
 def test_the_reads_stop_when_they_take_too_long(wazuh, monkeypatch):

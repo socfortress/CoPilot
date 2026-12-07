@@ -13,13 +13,15 @@ sessions may make a key to ``agents.agent_id``):
 - before a1414a0b1c2d, with two customers' agents sharing the Wazuh id 001, InnoDB applies the keys to
   both: deleting one agent's row is refused while the other's data store row has the id (1451), and
   once the data store rows are gone it takes the other customer's vulnerabilities (the bug);
-- a1414a0b1c2d drops both keys in place (neither table is copied: their InnoDB table ids stay), keeps
-  the indexes on agent_id, and leaves the models and the database agreeing (Alembic's own comparison
-  finds no key or index to change); no foreign key points at a non-unique index any more, so on 8.4
-  at its defaults an ALTER on ``agents`` works again (before, ERROR 1553);
+- a1414a0b1c2d drops both keys in place (neither table is copied: their InnoDB table ids stay) and keeps
+  the indexes on agent_id; no foreign key points at a non-unique index any more, so on 8.4 at its
+  defaults an ALTER on ``agents`` works again (before, ERROR 1553);
+- at the head, the models and the database agree on the two tables (Alembic's own comparison finds no
+  key or index to change);
 - CoPilot's own code on MySQL: deleting one agent of a shared id takes its row and its own child rows
-  only, and of an id nobody else carries every child row; the sync giving an agent a new id moves its
-  own rows only while another agent carries the old id, and every row otherwise;
+  only, and of an id nobody else carries every child row; the sync giving an agent a new id gives it to
+  the agent's own vulnerabilities only while another agent carries the old id, and to every one with it
+  otherwise; its files keep the id they were collected under (``agent_files_owner_mysql_e2e.py``);
 - the downgrade puts both keys back as 344a0d58f444 made them, in place, keeping a row whose agent is
   gone; the upgrade runs again.
 """
@@ -280,7 +282,10 @@ def seed():
     )
     bulk(
         "agent_datastore",
-        [{"flow_id": flow, "agent_id": agent_id, "velociraptor_id": client} for flow, (agent_id, client) in FILES.items()],
+        [
+            {"flow_id": flow, "agent_id": agent_id, "velociraptor_id": client, "object_key": f"{agent_id}/{flow}/f.zip"}
+            for flow, (agent_id, client) in FILES.items()
+        ],
     )
 
 
@@ -391,13 +396,15 @@ def run(image, platform):
             agent_id_indexes() == indexes and all(f"ix_{table}_agent_id" in indexes[table] for table in TABLES),
             str(agent_id_indexes()),
         )
-        differences = model_differences()
-        check("the models and the database agree on the two tables' keys and indexes", differences == [], str(differences))
         check("no foreign key points at a non-unique index any more", non_standard_keys() == {}, str(non_standard_keys()))
         if image.startswith("mysql:8.4"):
             error = refused("ALTER TABLE agents ADD COLUMN e2e_alter INT NULL")
             check("8.4 at its defaults: an ALTER on agents works", error is None, f"ERROR {error}")
             query("ALTER TABLE agents DROP COLUMN e2e_alter")
+
+        alembic("upgrade", "head")
+        differences = model_differences()
+        check("at the head the models and the database agree on the two tables' keys and indexes", differences == [], str(differences))
 
         # CoPilot's own code on MySQL. 001 and 002 are each two customers' ids.
         delete("web-01")
@@ -412,17 +419,17 @@ def run(image, platform):
         resync("laptop-7", "005")
         rows, agents = owners()
         check(
-            "the sync renumbering ACME's 002 moves its own rows only",
-            agents.get("laptop-7") == "005" and rows.get("CVE-LAPTOP-7") == "005" and rows.get("F.LAPTOP-7") == "005",
+            "the sync renumbering ACME's 002 renumbers its own vulnerabilities only",
+            agents.get("laptop-7") == "005" and rows.get("CVE-LAPTOP-7") == "005" and rows.get("CVE-DB-02") == "002",
             str((rows, agents)),
         )
-        check("...and leaves GLOBEX's 002 rows", rows.get("CVE-DB-02") == "002" and rows.get("F.DB-02") == "002", str(rows))
+        check("...and no file", rows.get("F.LAPTOP-7") == "002" and rows.get("F.DB-02") == "002", str(rows))
 
         resync("db-01", "009")
         rows, agents = owners()
         check(
-            "an id no other agent carries: the sync moves every row with it",
-            agents.get("db-01") == "009" and rows.get("CVE-DB-01") == "009" and rows.get("F.DB-01") == "009",
+            "an id no other agent carries: the sync renumbers every vulnerability with it",
+            agents.get("db-01") == "009" and rows.get("CVE-DB-01") == "009" and rows.get("F.DB-01") == "001",
             str((rows, agents)),
         )
         delete("db-01")
@@ -452,8 +459,8 @@ def run(image, platform):
             "...keeping the row whose agent is gone",
             query("SELECT COUNT(*) FROM agent_vulnerabilities WHERE cve_id = 'ORPHAN'")[0][0] == 1,
         )
-        version = alembic("upgrade", REVISION)
-        check("the upgrade runs again", version == REVISION and keys() == {}, version)
+        alembic("upgrade", "head")
+        check("the upgrade runs again", keys() == {}, str(keys()))
     finally:
         stop()
 

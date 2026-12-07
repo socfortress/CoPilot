@@ -48,7 +48,7 @@ class Stack:
 
     def __init__(self, factory):
         self.session = factory
-        self.wazuh = []  # (agent id, host name, groups)
+        self.wazuh = []  # (agent id, host name, groups, when it was registered)
         self.cards = {}  # by agent id
         self.cards_asked = []
         self.clients = []
@@ -275,6 +275,81 @@ def test_an_agent_drops_the_client_of_a_machine_that_is_no_longer_its_own(
             agent_id,
         )
         assert row.old_value == {"velociraptor_id": ACME_CLIENT, "velociraptor_id_pinned": True}
+
+    run(monkeypatch, scenario)
+
+
+@pytest.mark.parametrize(
+    "customers, before, agent_id, groups, cleared",
+    [
+        (["acme", "globex"], "acme", "002", ["Windows_globex"], True),
+        # It may be Acme's own machine, not back in its group yet.
+        (["acme", "globex"], "acme", "002", ["default"], False),
+        (["acme", "globex"], None, "002", ["Windows_globex"], False),
+        (["acme", "globex"], "acme", "002", ["Windows_acme"], False),
+        (["acme", "globex"], "acme", "001", ["Windows_globex"], False),
+        (["acme"], "acme", "002", ["default"], False),
+    ],
+)
+def test_another_customers_machine_does_not_take_over_the_criticality(
+    monkeypatch,
+    audit_rows,
+    customers,
+    before,
+    agent_id,
+    groups,
+    cleared,
+):
+    async def scenario(stack):
+        await stack.add_customers(*customers)
+        await stack.add_agent("001", "DC01", before, criticality="Critical", critical_asset=True)
+        stack.wazuh = [(agent_id, "DC01", groups)]
+        await stack.sync()
+
+        agent = await stack.agent()
+        assert agent.agent_id == agent_id
+        assert (agent.criticality, agent.critical_asset) == ((None, False) if cleared else ("Critical", True))
+        if not cleared:
+            assert audit_rows == []
+            return
+        (row,) = audit_rows
+        assert (row.action, row.actor_username, row.customer_code, row.entity_id) == (
+            "agent.criticality_change",
+            "agent sync",
+            "acme",
+            "002",
+        )
+        assert row.old_value == {"criticality": "Critical", "critical_asset": True}
+        assert row.new_value == {"criticality": None, "critical_asset": False, "via": "sync"}
+
+    run(monkeypatch, scenario)
+
+
+@pytest.mark.parametrize(
+    "registered_at, kept",
+    [
+        # Before CoPilot last saw it (2026-11-01): moved to Globex's group by an admin.
+        (datetime(2026, 10, 1), True),
+        (datetime(2026, 11, 2), False),
+        # Wazuh doesn't say: the id has to do.
+        (None, True),
+    ],
+)
+def test_another_machine_can_get_the_same_wazuh_id(monkeypatch, audit_rows, registered_at, kept):
+    """The highest id is free again once its agent is removed, and a rebuilt manager starts at 001."""
+
+    async def scenario(stack):
+        await stack.add_customers("acme", "globex")
+        await stack.add_agent("001", "DC01", "acme", velociraptor_id=ACME_CLIENT, criticality="Critical", critical_asset=True)
+        stack.wazuh = [("001", "DC01", ["Windows_globex"], registered_at)]
+        stack.clients = [ACME_DC01]
+        await stack.sync()
+
+        agent = await stack.agent()
+        assert (agent.customer_code, agent.velociraptor_id, agent.criticality, agent.critical_asset) == (
+            ("globex", ACME_CLIENT, "Critical", True) if kept else ("globex", None, None, False)
+        )
+        assert [row.action for row in audit_rows] == ([] if kept else ["agent.velociraptor_id_change", "agent.criticality_change"])
 
     run(monkeypatch, scenario)
 
