@@ -23,6 +23,8 @@ NAME_MAX = 128
 NOTES_MAX = 4000
 TAG_KEY_MAX = 64
 TAG_VALUE_MAX = 128
+#: The most tags an agent holds.
+TAGS_MAX = 50
 
 #: Control and invisible characters: format (zero-width, bidi), surrogates, private use, separators.
 _UNSAFE_CATEGORIES = frozenset({"Cc", "Cf", "Cs", "Co", "Zl", "Zp"})

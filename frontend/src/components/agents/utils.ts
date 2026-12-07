@@ -15,6 +15,12 @@ export function isAgentOnline(lastSeen: string) {
 	return lastSeenDate.isAfter(dayjs().subtract(1, "h"))
 }
 
+/** Whether the agent answers to what was typed in the Agents page's search box. */
+export function matchesSearch(agent: Agent, search: string): boolean {
+	const { hostname, ip_address, agent_id, label, os } = agent
+	return [hostname, ip_address, agent_id, label, os].join("\n").toLowerCase().includes(search.toLowerCase())
+}
+
 export interface DeleteAgentParams {
 	agent: Agent
 	cbBefore?: () => void

@@ -18,10 +18,13 @@
 					hide-selection-switch
 					:selection-mode
 					:selected-count="selectedAgents.length"
+					:can-select-all
 					@run="runCommand($event)"
 					@click="routeAgent($event.agent_id).navigate()"
+					@bulk-edit="showBulkEditModal = true"
 					@bulk-delete="showBulkDeleteModal = true"
 					@update:selection-mode="selectionMode = $event"
+					@select-all="selectAll"
 					@clear-selection="clearSelection"
 				/>
 			</div>
@@ -35,7 +38,7 @@
 									:key="summaryKey(agent)"
 									:agent
 									:selectable="selectionMode"
-									:selected="isAgentSelected(agent)"
+									:selected="selection.has(summaryKey(agent))"
 									:asset-summary="summaries.get(summaryKey(agent))"
 									show-actions
 									hoverable
@@ -63,13 +66,20 @@
 			</div>
 		</div>
 
+		<BulkEditModal
+			v-model:show="showBulkEditModal"
+			:agents="selectedAgents"
+			@remove="removeFromSelection"
+			@updated="onBulkComplete"
+		/>
+
 		<!-- Bulk Delete Modal -->
 		<BulkDeleteModal
 			v-model:show="showBulkDeleteModal"
 			:selected-agents
 			:customers="uniqueCustomers"
 			@remove-selection="removeFromSelection"
-			@deleted="onBulkDeleteComplete"
+			@deleted="onBulkComplete"
 		/>
 	</div>
 </template>
@@ -89,6 +99,8 @@ import AgentToolbar from "@/components/agents/AgentToolbar.vue"
 import { summariesByAgent, summaryKey } from "@/components/agents/assetContext/assetContext"
 import { sortAgents } from "@/components/agents/assetContext/criticality"
 import BulkDeleteModal from "@/components/agents/BulkDeleteModal.vue"
+import BulkEditModal from "@/components/agents/bulkEdit/BulkEditModal.vue"
+import { matchesSearch } from "@/components/agents/utils"
 import { useNavigation } from "@/composables/useNavigation"
 import { AgentStatus } from "@/types/agents"
 import { getApiErrorMessage } from "@/utils"
@@ -110,9 +122,12 @@ const textFilter = ref("")
 const page = ref(1)
 const pageSize = ref(20)
 
-// Selection mode state
+// Selection mode state. An agent id is unique per Wazuh manager only (#1414): two customers' agents, or
+// a stale row beside a new one, can carry the same one, so an agent is its customer, id and host name.
 const selectionMode = ref(true)
-const selectedAgents = ref<Agent[]>([])
+const selection = ref(new Map<string, Agent>())
+const selectedAgents = computed(() => [...selection.value.values()])
+const showBulkEditModal = ref(false)
 const showBulkDeleteModal = ref(false)
 
 const textFilterDebounced = ref("")
@@ -133,12 +148,7 @@ watch([textFilterDebounced, customerCodesFilter, criticalityFilter, roleFilter, 
 })
 
 const agentsFiltered = computed(() => {
-	const matching = agents.value.filter(({ hostname, ip_address, agent_id, label }) =>
-		(hostname + ip_address + agent_id + label)
-			.toString()
-			.toLowerCase()
-			.includes(textFilterDebounced.value.toString().toLowerCase())
-	)
+	const matching = agents.value.filter(agent => matchesSearch(agent, textFilterDebounced.value))
 	return sortAgents(matching, sortBy.value)
 })
 
@@ -163,41 +173,35 @@ const uniqueCustomers = computed(() => {
 	return [...codes] as string[]
 })
 
-// Selection helpers. An agent id is unique per Wazuh manager only (#1414): two customers' agents, or a
-// stale row beside a new one, can carry the same one, so an agent is its customer, id and host name.
-function sameAgent(a: Agent, b: Agent): boolean {
-	return summaryKey(a) === summaryKey(b)
-}
-
-function isAgentSelected(agent: Agent): boolean {
-	return selectedAgents.value.some(a => sameAgent(a, agent))
-}
+// While the list is read again, what it shows isn't what the filters match.
+const canSelectAll = computed(
+	() => !loadingAgents.value && agentsFiltered.value.some(agent => !selection.value.has(summaryKey(agent)))
+)
 
 function toggleAgentSelection(agent: Agent) {
-	const index = selectedAgents.value.findIndex(a => sameAgent(a, agent))
-	if (index === -1) {
-		selectedAgents.value.push(agent)
-	} else {
-		selectedAgents.value.splice(index, 1)
-	}
+	if (!selection.value.delete(summaryKey(agent))) selection.value.set(summaryKey(agent), agent)
+}
+
+/** Every agent the filters and the search match, on all pages, added to what is selected. */
+function selectAll() {
+	selection.value = new Map(
+		[...selectedAgents.value, ...agentsFiltered.value].map(agent => [summaryKey(agent), agent])
+	)
 }
 
 function removeFromSelection(agent: Agent) {
-	const index = selectedAgents.value.findIndex(a => sameAgent(a, agent))
-	if (index !== -1) {
-		selectedAgents.value.splice(index, 1)
-	}
+	selection.value.delete(summaryKey(agent))
 }
 
 function clearSelection() {
-	selectedAgents.value = []
+	selection.value.clear()
 }
 
 function handleAgentClick(agent: Agent) {
 	routeAgent(agent.agent_id).navigate()
 }
 
-function onBulkDeleteComplete() {
+function onBulkComplete() {
 	clearSelection()
 	getAgents()
 }

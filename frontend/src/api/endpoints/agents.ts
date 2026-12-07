@@ -13,6 +13,9 @@ import type {
 	BulkDeleteAgentRequest,
 	BulkDeleteAgentsResponse,
 	BulkDeleteFilterRequest,
+	BulkEditRequest,
+	BulkEditResult,
+	BulkEditReview,
 	CriticalityResult,
 	OutdatedVelociraptorAgents,
 	OutdatedWazuhAgents,
@@ -124,6 +127,18 @@ export default {
 			paramsSerializer: { indexes: null },
 			signal
 		})
+	},
+	/** What an edit of many agents (#1430) would change. Writes nothing. */
+	previewBulkEdit(payload: BulkEditRequest, signal?: AbortSignal) {
+		return HttpClient.post<FlaskBaseResponse & { review: BulkEditReview }>(
+			`/agents/asset-context/bulk/preview`,
+			payload,
+			{ signal }
+		)
+	},
+	/** All of it or nothing: a 409 means an agent changed since the review, or is in use. */
+	bulkEdit(payload: BulkEditRequest & { review: string }) {
+		return HttpClient.post<FlaskBaseResponse & BulkEditResult>(`/agents/asset-context/bulk`, payload)
 	},
 	/**
 	 * Delete one agent. An agent id is unique per Wazuh manager only (#1414): the customer and host

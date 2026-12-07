@@ -229,6 +229,71 @@ export interface AssetContextSummary {
 	tags: AssetTag[]
 }
 
+/** What one edit changes on every agent it names (#1430). A key left out isn't touched; null clears it. */
+export interface AssetChanges {
+	criticality?: AssetCriticality | null
+	role?: string | null
+	owner?: string | null
+	business_unit?: string | null
+	services?: { add: string[]; remove: string[] }
+	tags?: { add: AssetTag[]; remove: AssetTag[] }
+}
+
+export interface BulkEditRequest {
+	agents: AgentRef[]
+	changes: AssetChanges
+	/** Keep the criticality, role, owner and business unit an agent already has. */
+	only_missing: boolean
+}
+
+/** What setting (or with a null value, clearing) one field does; the counts add up to the review's agents. */
+export interface BulkFieldReview {
+	field: "criticality" | "role" | "owner" | "business_unit"
+	value: string | null
+	filled: number
+	replaced: number
+	unchanged: number
+	kept: number
+	replaced_values: { value: string; agents: number }[]
+}
+
+/** What adding or removing one service or tag (`key` or `key=value`) does. */
+export interface BulkItemReview {
+	field: "services" | "tags"
+	action: "add" | "remove"
+	value: string
+	changed: number
+	unchanged: number
+}
+
+export interface BulkLeftOutAgent {
+	agent_id: string
+	hostname: string | null
+	customer_code: string | null
+	reason: "not_found" | "ambiguous" | "no_customer" | "too_many_services" | "too_many_tags"
+	message: string
+}
+
+export interface BulkEditReview {
+	agents: number
+	changing: number
+	customers: { customer_code: string | null; agents: number }[]
+	fields: BulkFieldReview[]
+	items: BulkItemReview[]
+	/** Agents that leave Critical or High for a lower level: the first 50. */
+	lowered: { agent_id: string; hostname: string; customer_code: string | null; criticality: AssetCriticality }[]
+	lowered_total: number
+	left_out: BulkLeftOutAgent[]
+	/** Sent back to apply exactly this. */
+	review: string
+}
+
+export interface BulkEditResult {
+	updated: number
+	left_out: BulkLeftOutAgent[]
+	edit_id: string | null
+}
+
 export interface AssetTagOption {
 	key: string
 	/** The values in use with this key; a plain label has none. */

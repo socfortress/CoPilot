@@ -89,7 +89,7 @@
 				</div>
 			</div>
 
-			<!-- Selection Mode & Bulk Delete Section -->
+			<!-- Selection Mode, Bulk Edit & Bulk Delete Section -->
 			<n-card embedded content-class="flex flex-col gap-3" size="small" class="hidden! lg:flex!">
 				<div v-if="!hideSelectionSwitch" class="flex items-center gap-2">
 					<n-switch v-model:value="selectionMode" @update:value="emit('update:selection-mode', $event)">
@@ -99,22 +99,50 @@
 				</div>
 
 				<p v-if="selectionMode" class="text-secondary-color text-xs">
-					Click agents to select them for bulk operations. Or select "Bulk Delete" and apply a filter to
-					delete multiple agents at once.
+					Tick agents, or select all that match the search and filters, to edit or delete them together. Bulk
+					Delete also works by filter.
 				</p>
 
 				<div class="flex items-center justify-between gap-2">
+					<n-button
+						secondary
+						size="small"
+						:disabled="!canSelectAll"
+						data-testid="agents-select-all"
+						@click="emit('select-all')"
+					>
+						Select all {{ agentsFilteredLength?.toLocaleString() }}
+					</n-button>
+					<n-button v-if="selectedCount" size="small" quaternary @click="emit('clear-selection')">
+						Clear
+					</n-button>
+				</div>
+
+				<div class="flex items-center gap-2">
+					<n-button
+						type="primary"
+						secondary
+						size="small"
+						:disabled="!selectedCount || tooManyToEdit"
+						data-testid="agents-bulk-edit"
+						@click="emit('bulk-edit')"
+					>
+						<template #icon>
+							<Icon :name="EditIcon" />
+						</template>
+						Edit {{ selectedCount ? selectedCount.toLocaleString() : "" }}
+					</n-button>
 					<n-button type="error" secondary size="small" :disabled="syncing" @click="emit('bulk-delete')">
 						<template #icon>
 							<Icon :name="DeleteIcon" />
 						</template>
-						{{ selectedCount ? `Delete ${selectedCount}` : "Bulk Delete" }}
+						{{ selectedCount ? `Delete ${selectedCount.toLocaleString()}` : "Bulk Delete" }}
 					</n-button>
-
-					<div v-if="selectedCount && selectedCount > 0">
-						<n-button size="small" quaternary @click="emit('clear-selection')">Clear</n-button>
-					</div>
 				</div>
+
+				<p v-if="tooManyToEdit" class="text-secondary-color text-xs" data-testid="agents-too-many">
+					Up to {{ MAX_AGENTS.toLocaleString() }} agents can be edited at a time.
+				</p>
 			</n-card>
 
 			<div class="hidden grow flex-col overflow-hidden lg:flex">
@@ -178,6 +206,7 @@ import { getApiErrorMessage } from "@/utils"
 import { tagFilterOptions } from "./assetContext/assetContext"
 import { CRITICALITY_FILTER_OPTIONS } from "./assetContext/criticality"
 import { renderCriticality } from "./assetContext/renderCriticality"
+import { MAX_AGENTS } from "./bulkEdit/bulkEdit"
 
 const props = defineProps<{
 	modelValue: string
@@ -188,6 +217,8 @@ const props = defineProps<{
 	agentsCritical?: Agent[]
 	agentsOnline?: Agent[]
 	selectedCount?: number
+	/** Whether the search and filters match an agent that isn't selected yet. */
+	canSelectAll?: boolean
 	hideSelectionSwitch?: boolean
 	/** Roles and tags in use, for the asset context filters (#1410). */
 	assetOptions?: AssetContextOptions | null
@@ -197,8 +228,10 @@ const emit = defineEmits<{
 	(e: "run", value: "sync-agents" | `sync-vulnerabilities:${string}`): void
 	(e: "update:modelValue", value: string): void
 	(e: "click", value: Agent): void
+	(e: "bulk-edit"): void
 	(e: "bulk-delete"): void
 	(e: "update:selection-mode", value: boolean): void
+	(e: "select-all"): void
 	(e: "clear-selection"): void
 }>()
 
@@ -211,11 +244,13 @@ const {
 	agentsOnline,
 	enableSyncVulnerabilitiesDropdown,
 	selectedCount,
+	canSelectAll,
 	hideSelectionSwitch,
 	assetOptions
 } = toRefs(props)
 
 const SearchIcon = "carbon:search"
+const EditIcon = "carbon:edit"
 const DeleteIcon = "carbon:trash-can"
 const message = useMessage()
 const { applyGlobalCustomerPrefill, onGlobalCustomerFilterChange } = useGlobalCustomerFilter()
@@ -230,6 +265,8 @@ const SORT_OPTIONS: { label: string; value: AgentsSort }[] = [
 	{ label: "Agent ID", value: "agent_id" },
 	{ label: "Criticality", value: "criticality" }
 ]
+
+const tooManyToEdit = computed(() => (selectedCount.value ?? 0) > MAX_AGENTS)
 
 const roleOptions = computed(() => (assetOptions.value?.roles ?? []).map(value => ({ label: value, value })))
 const tagOptions = computed(() => tagFilterOptions(assetOptions.value?.tags ?? []))

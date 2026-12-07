@@ -76,7 +76,8 @@ function exportToCSV() {
 	}
 
 	const csv = Papa.unparse(sortedList.value, {
-		header: true
+		header: true,
+		escapeFormulae: true
 	})
 
 	const filename = `agents_${customer.value.customer_code}_${new Date().toISOString().split("T")[0]}.csv`
