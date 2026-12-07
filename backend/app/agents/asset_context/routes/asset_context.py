@@ -1,8 +1,8 @@
 """An agent's asset context (#1410), under ``/api/agents``: its criticality, role, hosted services,
 owner, business unit, tags and notes.
 
-- Context, tags, summaries and options: admin and analyst (responders through the analyst scope), for
-  the agents of their customers.
+- Context, tags, summaries, options and the edit of many agents at once (#1430): admin and analyst
+  (responders through the analyst scope), for the agents of their customers.
 - Criticality: also a portal user, unless read-only on the agent's customer (#1312), as the older
   ``/critical`` and ``/noncritical`` routes allow.
 - Every write refuses the Talon service account.
@@ -27,7 +27,12 @@ from app.agents.asset_context.schema.asset_context import AssetContextSummariesR
 from app.agents.asset_context.schema.asset_context import AssetTagBody
 from app.agents.asset_context.schema.asset_context import CriticalityBody
 from app.agents.asset_context.schema.asset_context import CriticalityResponse
+from app.agents.asset_context.schema.bulk import BulkEditBody
+from app.agents.asset_context.schema.bulk import BulkEditResponse
+from app.agents.asset_context.schema.bulk import BulkPreviewBody
+from app.agents.asset_context.schema.bulk import BulkPreviewResponse
 from app.agents.asset_context.services import asset_context as svc
+from app.agents.asset_context.services import bulk
 from app.agents.asset_context.services.criticality import set_criticality
 from app.auth.models.users import User
 from app.auth.services.read_only import ensure_may_write
@@ -69,6 +74,39 @@ async def get_asset_context_options(
 ) -> AssetContextOptionsResponse:
     found = await svc.options(current_user, session, customer_codes)
     return AssetContextOptionsResponse(success=True, message="Asset context options", **found)
+
+
+@asset_context_router.post(
+    "/asset-context/bulk/preview",
+    response_model=BulkPreviewResponse,
+    description="What an edit of many agents would change, for a person to review. Writes nothing.",
+    dependencies=SOC_WRITE,
+)
+async def preview_bulk_edit(
+    body: BulkPreviewBody,
+    current_user: User = Depends(AuthHandler().get_current_user),
+    session: AsyncSession = Depends(get_db),
+) -> BulkPreviewResponse:
+    review = await bulk.preview(body, current_user, session)
+    return BulkPreviewResponse(success=True, message=f"{review.changing} of {review.agents} agent(s) would change", review=review)
+
+
+@asset_context_router.post(
+    "/asset-context/bulk",
+    response_model=BulkEditResponse,
+    description=(
+        "Edit the criticality, role, owner, business unit, services and tags of many agents, as the preview showed it: all of it or nothing. "
+        "A field left out stays as it is, and null clears it. A 409 means nothing was saved: an agent changed since the preview, or is in use."
+    ),
+    dependencies=SOC_WRITE,
+)
+async def apply_bulk_edit(
+    body: BulkEditBody,
+    request: Request,
+    current_user: User = Depends(AuthHandler().get_current_user),
+    session: AsyncSession = Depends(get_db),
+) -> BulkEditResponse:
+    return await bulk.apply(body, current_user, session, request)
 
 
 @asset_context_router.get(

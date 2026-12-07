@@ -54,7 +54,7 @@ export function parseTag(text: string): AssetTag | null {
 
 /** Control and invisible characters and angle brackets: refused by the backend (`utils/text.py`). */
 const UNSAFE = /[\p{Cc}\p{Cf}\p{Cs}\p{Co}\p{Zl}\p{Zp}<>]/u
-const UNSAFE_TEXT = "Can't hold angle brackets, control or invisible characters"
+export const UNSAFE_TEXT = "Can't hold angle brackets, control or invisible characters"
 
 /** Tabs and line breaks are ordinary whitespace there: a one-line field collapses them, notes keep them. */
 export function hasUnsafeCharacters(text: string): boolean {

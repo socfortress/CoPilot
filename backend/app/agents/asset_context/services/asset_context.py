@@ -65,7 +65,7 @@ from app.middleware.customer_access import customer_access_handler
 from app.middleware.customer_access import scoped_customer_codes
 from app.time_utils import now_utc
 
-MAX_TAGS = 50
+MAX_TAGS = text.TAGS_MAX
 #: The most tag filters one list request takes.
 MAX_TAG_FILTERS = 10
 #: The most values the options list per field, so a picker stays a picker.

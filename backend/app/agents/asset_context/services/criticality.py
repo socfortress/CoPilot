@@ -14,6 +14,7 @@ is what was really replaced. A write that changes nothing writes and audits noth
 from typing import Any
 from typing import Callable
 from typing import Dict
+from typing import List
 from typing import Optional
 from typing import Tuple
 
@@ -38,6 +39,7 @@ VIA_CRITICALITY = "criticality"
 VIA_CRITICAL = "critical"
 VIA_NONCRITICAL = "noncritical"
 VIA_SYNC = "sync"
+VIA_BULK = "bulk"
 
 AGENT_NOT_FOUND = "Agent not found"
 
@@ -121,3 +123,15 @@ async def clear_for_another_machine(agent: Agents, session: AsyncSession) -> Opt
     await session.execute(update(Agents).where(Agents.id == agent.id).values(criticality=None, critical_asset=False))
     _sync(agent, None, False)
     return {"criticality": level, "critical_asset": flag}
+
+
+async def set_criticality_of(row_ids: List[int], level: Optional[str], session: AsyncSession) -> None:
+    """One level for many agents, by ``agents.id``, for the bulk edit (#1430). In the caller's
+    transaction: the caller holds the rows' locks, writes the audit rows and commits."""
+    wanted = normalize_criticality(level)
+    await session.execute(
+        update(Agents)
+        .where(Agents.id.in_(row_ids))
+        .values(criticality=wanted, critical_asset=is_critical(wanted))
+        .execution_options(synchronize_session=False),
+    )

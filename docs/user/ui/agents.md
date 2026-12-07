@@ -109,10 +109,10 @@ Every agent carries an **asset context**: what the SOC knows about the machine t
 | **Role** | What the asset is, in one line: `Domain controller`, `Jump host`, `Payroll database`. Customer Knowledge's asset roles are offered as suggestions; any other role can be typed. |
 | **Hosted services** | The services and applications it runs (up to 32): `AD DS`, `IIS`, `SQL Server`. |
 | **Owner**, **Business unit** | Who answers for it, and which part of the business it serves. |
-| **Tags** | Labels (`PCI`) or key=value pairs (`env=prod`, `tier=1`), up to 50, added and removed one at a time. |
+| **Tags** | Labels (`PCI`) or key=value pairs (`env=prod`, `tier=1`), up to 50. |
 | **Notes** | Anything an analyst should know (up to 4,000 characters), for the SOC only. |
 
-**Where you set it:** the agent's page. The criticality is the picker in the page's header (and on each card of the agent lists); the rest is the **Asset context** card at the top of the Overview tab (**Add context** / **Edit**, **Clear**). Admins, analysts and responders edit it. Clearing removes everything but the criticality.
+**Where you set it:** the agent's page. The criticality is the picker in the page's header (and on each card of the agent lists); the rest is the **Asset context** card at the top of the Overview tab (**Add context** / **Edit**, **Clear**). Admins, analysts and responders edit it. Clearing removes everything but the criticality. For many agents at once, see [below](#edit-many-agents-at-once).
 
 **Where you see it:**
 - **Agents list**: each card shows its criticality, role and tags. Filter by criticality (Not set included), role and tags, and sort with the most critical first. The Critical Assets list beside it holds the agents set to Critical.
@@ -123,6 +123,34 @@ Every agent carries an **asset context**: what the SOC knows about the machine t
 If the customer's **Knowledge** section records a role for the host (an *asset role* fact), the card shows it beside the agent's own role, read-only, with a link to it. The two are recorded separately: the agent's role describes this machine, Customer Knowledge's is one of the customer's facts, edited in its Knowledge section.
 
 > **Upgrading:** agents marked critical before this release start as **Critical**; every other agent starts as **Not set**, and new agents arrive Not set. The older on/off `critical_asset` flag is still returned, true exactly when the criticality is Critical.
+
+### Edit many agents at once
+
+New agents all arrive as **Not set**. To describe a whole group of them in one go:
+
+1. On the Agents page, find them with the filters and the search box. The search also matches the OS: `Windows 11` lists those machines.
+2. Click **Select all** to select every agent that matches, on all pages, or tick them one by one. The selection stays when you change the filters, so you can add to it.
+3. Click **Edit** and choose what to change. What you leave alone stays as it is on each agent.
+4. Click **Review changes**. Nothing is saved yet: the review says how many agents get each value and which values it replaces, and names the agents that would drop from Critical or High.
+5. Click **Update**.
+
+| Field | What you can do |
+|---|---|
+| **Criticality** | Set a level, or **Not set** |
+| **Role**, **Owner**, **Business unit** | Set or clear |
+| **Hosted services**, **Tags** | Add or remove, up to 10 at a time |
+
+Notes are about one machine, so they are only edited on the agent's page.
+
+- **Only fill in what's missing** (in the review) keeps the criticality, role, owner and business unit an agent already has.
+- **Agents of several customers:** only their criticality and tags can be edited together. The Customer Portal shows the other fields to the customer, so edit those one customer at a time.
+- **Up to 2,000 agents** go in one edit, and it saves all of them or none. If one of them changes after the review, nothing is saved and you get a new review. If a response action is running on one of them, nothing is saved either: try again in a few minutes.
+- **Agents left out** are listed in the review with the reason. An agent without a customer can only have its criticality set, and an agent holds at most 32 services and 50 tags.
+- **The audit log** has the old and new values of each agent that changed. The details of every entry start with the edit's ID (`Bulk edit 4f1c09ab72de`), so searching for the ID finds the whole edit.
+
+### Delete many agents
+
+**Delete** removes the selected agents from Wazuh, Velociraptor and CoPilot, which can't be undone: type the number of agents to confirm. They are deleted 10 at a time. Keep the page open until it's done, or click **Stop** to keep the rest.
 
 ### Other pages in this section
 

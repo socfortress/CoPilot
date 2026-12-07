@@ -141,8 +141,10 @@ test.describe("two customers' agents with one Wazuh id (#1414)", () => {
 		await page.getByRole("button", { name: "Delete 1" }).click()
 
 		const modal = page.locator(".n-modal").filter({ hasText: "Bulk Delete Agents" })
-		await expect(modal.locator(".n-tag")).toHaveText(["db-01 (001)"])
+		await expect(modal.getByTestId("selected-agent")).toHaveCount(1)
+		await expect(modal.getByTestId("selected-agent")).toContainText("db-01 (001)")
 		await modal.getByRole("button", { name: "Delete Agents" }).click()
+		await page.getByLabel("type the number of agents to delete").fill("1")
 		await page.getByRole("button", { name: "Confirm Delete" }).click()
 
 		const results = page.locator(".n-modal").filter({ hasText: "Deletion Results" })
