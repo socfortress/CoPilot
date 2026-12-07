@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.future import select
 
 from app.active_response.services.sysmon_stats.sharing import on_customer_deleted
+from app.agents.services.agent_rows import release_customer_files
 from app.auth.models.users import User
 from app.auth.utils import AuthHandler
 from app.connectors.talon.services.talon_service_account import (
@@ -448,6 +449,9 @@ async def delete_customer(
         )
 
     try:
+        # Its agents are left without a customer, and so are the files collected from them
+        await release_customer_files(session, existing_customer.customer_code)
+
         # Delete the customer
         await session.delete(existing_customer)
         await session.flush()  # Flush to trigger any constraint violations

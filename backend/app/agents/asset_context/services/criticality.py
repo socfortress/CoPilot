@@ -11,7 +11,9 @@ flagged critical. The current values are read under the row's lock first, so the
 is what was really replaced. A write that changes nothing writes and audits nothing.
 """
 
+from typing import Any
 from typing import Callable
+from typing import Dict
 from typing import Optional
 from typing import Tuple
 
@@ -35,6 +37,7 @@ from app.db.universal_models import Agents
 VIA_CRITICALITY = "criticality"
 VIA_CRITICAL = "critical"
 VIA_NONCRITICAL = "noncritical"
+VIA_SYNC = "sync"
 
 AGENT_NOT_FOUND = "Agent not found"
 
@@ -106,3 +109,15 @@ async def clear_critical(agent: Agents, user: User, session: AsyncSession, reque
     """``/noncritical``: a Critical agent becomes Not set; any other level stays as it is (High stays
     High), its flag cleared if a hand edit had left it set. True when it changed."""
     return await _write(agent, lambda current: None if current == CRITICAL else current, user, session, request, VIA_NONCRITICAL)
+
+
+async def clear_for_another_machine(agent: Agents, session: AsyncSession) -> Optional[Dict[str, Any]]:
+    """For the agent sync, when another customer's machine took over the agent's row: the level was the
+    earlier machine's, so it goes back to Not set. In the caller's transaction: the caller commits, and
+    then audits with the replaced values this returns (None when nothing was set)."""
+    level, flag = await _locked_current(agent, session)
+    if level is None and not flag:
+        return None
+    await session.execute(update(Agents).where(Agents.id == agent.id).values(criticality=None, critical_asset=False))
+    _sync(agent, None, False)
+    return {"criticality": level, "critical_asset": flag}

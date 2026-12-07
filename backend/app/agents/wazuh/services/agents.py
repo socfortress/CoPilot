@@ -1,5 +1,7 @@
 import asyncio
+from datetime import datetime
 from enum import Enum
+from typing import Any
 from typing import Optional
 
 from fastapi import HTTPException
@@ -12,6 +14,15 @@ from app.agents.wazuh.schema.agents import WazuhAgentsList
 from app.connectors.wazuh_manager.utils.universal import send_delete_request
 from app.connectors.wazuh_manager.utils.universal import send_get_request
 from app.connectors.wazuh_manager.utils.universal import send_put_request
+
+
+def registration_time(date_add: Any) -> Optional[datetime]:
+    """When an agent was registered, from Wazuh's ``dateAdd``; None when it can't be read. Like
+    ``agent_last_seen_as_datetime``, it is in UTC, without a time zone."""
+    try:
+        return datetime.strptime(date_add, "%Y-%m-%dT%H:%M:%S%z").replace(tzinfo=None)
+    except (TypeError, ValueError):
+        return None
 
 
 async def collect_wazuh_agents() -> WazuhAgentsList:
@@ -63,6 +74,7 @@ async def collect_wazuh_agents() -> WazuhAgentsList:
                     agent_label=agent_groups[0] if agent_groups else "Unknown",
                     agent_groups=agent_groups,
                     agent_last_seen=last_keep_alive,
+                    registered_at=registration_time(agent.get("dateAdd")),
                     wazuh_agent_version=agent.get("version", "n/a"),
                     wazuh_agent_status=agent.get("status", "n/a"),
                 )

@@ -423,24 +423,6 @@ async def upload_agent_artifact_file(
     }
 
 
-async def download_agent_artifact_file(agent_id: str, flow_id: str, file_name: str) -> bytes:
-    """
-    Download a Velociraptor artifact file from MinIO.
-
-    Args:
-        agent_id: The agent ID
-        flow_id: The flow ID
-        file_name: Name of the file
-
-    Returns:
-        bytes: File content
-    """
-    bucket_name = "velociraptor-artifacts"
-    object_key = f"{agent_id}/{flow_id}/{file_name}"
-
-    return await download_data_store(bucket_name, object_key)
-
-
 async def list_agent_artifact_files(agent_id: str, flow_id: Optional[str] = None) -> list:
     """
     List all artifact files for an agent, optionally filtered by flow_id.
@@ -461,21 +443,6 @@ async def list_agent_artifact_files(agent_id: str, flow_id: Optional[str] = None
 
     objects = await client.list_objects(bucket_name, prefix=prefix, recursive=True)
     return [obj.object_name for obj in objects]
-
-
-async def delete_agent_artifact_file(agent_id: str, flow_id: str, file_name: str) -> None:
-    """
-    Delete a Velociraptor artifact file from MinIO.
-
-    Args:
-        agent_id: The agent ID
-        flow_id: The flow ID
-        file_name: Name of the file
-    """
-    bucket_name = "velociraptor-artifacts"
-    object_key = f"{agent_id}/{flow_id}/{file_name}"
-
-    await delete_file(bucket_name, object_key)
 
 
 async def store_file_in_minio(

@@ -6,9 +6,9 @@ request parsing; token decoding and user lookup are replaced, and so are the Waz
 agent check and deletion), Velociraptor and the audit writer: nothing leaves the process.
 
 Pinned here:
-- deleting an agent deletes its row by primary key and only its own child rows: while no other row
-  carries the id, every vulnerability and data store row with it; otherwise the vulnerabilities of its
-  customer and the files from its Velociraptor client;
+- deleting an agent deletes its row by primary key and only its own child rows: the files collected from
+  it for its customer, and, while no other row carries the id, every vulnerability with it; otherwise the
+  vulnerabilities of its customer;
 - every path: the single route (now through the shared deletion), the bulk routes and the healthcheck;
 - a request names one agent: the customer, and within one customer the host name, narrow it; an id
   that more than one of the caller's agents still answers is refused, and another customer's agent is
@@ -16,7 +16,8 @@ Pinned here:
 - the Wazuh manager's agent is deleted only while the manager names it as the row's host: another
   host's is left there and reported, an id it doesn't know has nothing to delete, and a manager that
   can't be asked deletes nothing;
-- the sync giving an agent a new id moves its own child rows only;
+- the sync giving an agent a new id gives it to the agent's own vulnerabilities only, and deletes those
+  when the id may be another customer's machine's;
 - no foreign key ties the child tables to ``agents.agent_id`` any more, and nothing else deletes agents.
 
 Run with: cd backend && python -m pytest tests/test_agent_deletion_shared_id.py
@@ -70,9 +71,10 @@ NOW = datetime(2026, 12, 5, 12, 0, 0)
 
 USERS = {
     "admin": SimpleNamespace(id=1, username="admin", role_id=1),
-    "ana": SimpleNamespace(id=2, username="ana", role_id=2),
+    "ana": SimpleNamespace(id=2, username="ana", role_id=2),  # ACME's
+    "gus": SimpleNamespace(id=3, username="gus", role_id=2),  # GLOBEX's
 }
-SCOPES = {"admin": ["admin"], "ana": ["analyst"]}
+SCOPES = {"admin": ["admin"], "ana": ["analyst"], "gus": ["analyst"]}
 
 TABLES = (
     "user",
@@ -109,15 +111,16 @@ VULNERABILITIES = [
     ("003", "ACME", "CVE-03"),
 ]
 
-#: (agent_id, velociraptor_id, flow). 001's C.eeee file: from a client neither agent has now. 002's
-#: C.ffff file: from the laptop's client before it was re-enrolled.
+#: (agent_id, velociraptor_id, flow, the host it was collected from). F.NOBODY is from a client neither
+#: 001 has, and from before files named their agent: nobody can tell whose it is. F.LAPTOP-BEFORE is from
+#: the laptop's client before Velociraptor was installed again.
 DATA_STORE = [
-    ("001", ACME_CLIENT, "F.ACME"),
-    ("001", GLOBEX_CLIENT, "F.GLOBEX"),
-    ("001", "C.eeeeeeeeeeeeeeee", "F.NOBODY"),
-    ("002", LAPTOP_CLIENT, "F.LAPTOP"),
-    ("002", "C.ffffffffffffffff", "F.LAPTOP-BEFORE"),
-    ("003", NEW_03_CLIENT, "F.NEW-03"),
+    ("001", ACME_CLIENT, "F.ACME", "web-01"),
+    ("001", GLOBEX_CLIENT, "F.GLOBEX", "db-01"),
+    ("001", "C.eeeeeeeeeeeeeeee", "F.NOBODY", None),
+    ("002", LAPTOP_CLIENT, "F.LAPTOP", "laptop-7"),
+    ("002", "C.ffffffffffffffff", "F.LAPTOP-BEFORE", "laptop-7"),
+    ("003", NEW_03_CLIENT, "F.NEW-03", "new-03"),
 ]
 
 
@@ -142,7 +145,7 @@ def agent_row(agent_id, customer, hostname, client) -> Agents:
         ip_address="10.0.0.1",
         os="Windows",
         hostname=hostname,
-        label=customer,
+        label=customer or "default",
         wazuh_last_seen=NOW - timedelta(days=40),
         velociraptor_id=client,
         velociraptor_last_seen=NOW - timedelta(days=40) if client else None,
@@ -152,21 +155,41 @@ def agent_row(agent_id, customer, hostname, client) -> Agents:
     )
 
 
+def file_row(agent_id, client, flow, agent=None) -> AgentDataStore:
+    """A file as CoPilot stores it, collected from ``agent``."""
+    return AgentDataStore(
+        agent_row_id=agent.id if agent else None,
+        customer_code=agent.customer_code if agent else None,
+        agent_id=agent_id,
+        velociraptor_id=client,
+        artifact_name="Generic.Client.Info",
+        flow_id=flow,
+        object_key=f"{agent_id}/{flow}/f.zip",
+        file_name="f.zip",
+        file_size=1,
+        file_hash="h",
+    )
+
+
 async def seed(db: Db) -> None:
     async with db.session() as session:
         session.add_all(
             [
                 User(id=1, username="admin", password="x" * 8, email="admin@example.com", role_id=1),
                 User(id=2, username="ana", password="x" * 8, email="ana@example.com", role_id=2),
+                User(id=3, username="gus", password="x" * 8, email="gus@example.com", role_id=2),
                 Customers(customer_code="ACME", customer_name="Acme Corp"),
                 Customers(customer_code="GLOBEX", customer_name="Globex"),
             ],
         )
         await session.commit()
         session.add(UserCustomerAccess(user_id=2, customer_code="ACME"))
+        session.add(UserCustomerAccess(user_id=3, customer_code="GLOBEX"))
+        agents = {None: None}
         for row in AGENTS:
             # One at a time: the row ids follow AGENTS' order.
-            session.add(agent_row(*row))
+            agent = agents[row[2]] = agent_row(*row)
+            session.add(agent)
             await session.flush()
         session.add_all(
             [
@@ -174,21 +197,7 @@ async def seed(db: Db) -> None:
                 for agent_id, customer, cve in VULNERABILITIES
             ],
         )
-        session.add_all(
-            [
-                AgentDataStore(
-                    agent_id=agent_id,
-                    velociraptor_id=client,
-                    artifact_name="Generic.Client.Info",
-                    flow_id=flow,
-                    object_key=flow,
-                    file_name="f.zip",
-                    file_size=1,
-                    file_hash="h",
-                )
-                for agent_id, client, flow in DATA_STORE
-            ],
-        )
+        session.add_all([file_row(agent_id, client, flow, agents[hostname]) for agent_id, client, flow, hostname in DATA_STORE])
         await session.commit()
 
 
@@ -223,7 +232,7 @@ def run(scenario):
 
 
 ALL_CVES = {cve: agent_id for agent_id, _, cve in VULNERABILITIES}
-ALL_FLOWS = {flow: agent_id for agent_id, _, flow in DATA_STORE}
+ALL_FLOWS = {flow: agent_id for agent_id, _, flow, _ in DATA_STORE}
 
 
 def without(mapping: dict, *keys) -> dict:
@@ -236,13 +245,7 @@ def without(mapping: dict, *keys) -> dict:
 async def _delete_rows(db: Db, hostname: str) -> None:
     agent = await row_of(db, hostname)
     async with db.session() as session:
-        await agent_rows.delete_agent_rows(
-            session,
-            row_id=agent.id,
-            agent_id=agent.agent_id,
-            customer_code=agent.customer_code,
-            velociraptor_id=agent.velociraptor_id,
-        )
+        await agent_rows.delete_agent_rows(session, row_id=agent.id, agent_id=agent.agent_id, customer_code=agent.customer_code)
         await session.commit()
 
 
@@ -265,13 +268,12 @@ def test_a_shared_id_takes_only_the_rows_that_name_the_agent():
 
     left = run(scenario)
     assert left["agents"] == [("001", "GLOBEX", "db-01"), ("002", "ACME", "laptop-7"), ("003", "ACME", "old-03"), ("003", "ACME", "new-03")]
-    # ACME's vulnerability and the file from ACME's client; GLOBEX's stay, and so does the file from
-    # a client neither agent has (it may be GLOBEX's).
+    # ACME's vulnerability and file; GLOBEX's stay, and so does the file nobody can tell the owner of.
     assert left["cves"] == without(ALL_CVES, "CVE-ACME")
     assert left["flows"] == without(ALL_FLOWS, "F.ACME")
 
 
-def test_a_shared_id_without_a_velociraptor_client_takes_no_file():
+def test_a_stale_row_takes_none_of_the_other_rows_files():
     async def scenario(db):
         await _delete_rows(db, "old-03")
         return await state(db)
@@ -634,10 +636,33 @@ def test_the_check_refuses_to_guess(answer):
             asyncio.run(wazuh_agents.check_wazuh_agent("001", "db-01"))
 
 
-# ── the sync: a re-registered agent's own rows follow it ────────────────────────────────────────
+@pytest.mark.parametrize(
+    ("date_add", "registered_at"),
+    [
+        ({"dateAdd": "2026-10-01T08:00:00+00:00"}, datetime(2026, 10, 1, 8)),
+        ({"dateAdd": "2026-10-01T08:00:00Z"}, datetime(2026, 10, 1, 8)),
+        ({"dateAdd": "n/a"}, None),
+        ({"dateAdd": None}, None),
+        ({}, None),
+    ],
+)
+def test_the_manager_says_when_an_agent_was_registered(date_add, registered_at):
+    answer = wazuh_answer([{"id": "001", "name": "db-01", **date_add}])
+    with patch.object(wazuh_agents, "send_get_request", AsyncMock(return_value=answer)):
+        (agent,) = asyncio.run(wazuh_agents.collect_wazuh_agents()).agents
+    assert (agent.agent_id, agent.registered_at) == ("001", registered_at)
 
 
-def wazuh_agent(agent_id: str, hostname: str) -> WazuhAgent:
+# ── the sync: a re-registered agent's own vulnerabilities follow it ─────────────────────────────
+#
+# Its files keep the id they were collected under: tests/test_agent_files_owner.py.
+
+
+#: After the agents above were last seen: another registration, if the manager names it.
+REGISTERED_SINCE = NOW - timedelta(days=1)
+
+
+def wazuh_agent(agent_id: str, hostname: str, registered_at=None) -> WazuhAgent:
     return WazuhAgent(
         agent_id=agent_id,
         agent_name=hostname,
@@ -645,44 +670,55 @@ def wazuh_agent(agent_id: str, hostname: str) -> WazuhAgent:
         agent_os="Windows",
         agent_label="default",
         agent_last_seen="2026-12-05T11:00:00+00:00",
+        registered_at=registered_at,
         wazuh_agent_version="4.9.0",
         wazuh_agent_status="active",
     )
 
 
-async def _resync(db: Db, hostname: str, new_id: str, customer_code: str) -> None:
+async def resync(db: Db, hostname: str, new_id: str, customer_code, single_customer: bool = False, registered_at=None) -> None:
     async with db.session() as session:
         agent = (await session.execute(select(Agents).where(Agents.hostname == hostname))).scalars().one()
-        await sync.update_wazuh_agent_in_db(session, agent, wazuh_agent(new_id, hostname), customer_code)
+        await sync.update_wazuh_agent_in_db(session, agent, wazuh_agent(new_id, hostname, registered_at), customer_code, single_customer)
 
 
-def test_the_sync_moves_every_child_row_of_an_id_no_other_agent_carries():
+def test_the_sync_gives_the_new_id_to_every_vulnerability_of_an_id_no_other_agent_carries():
     async def scenario(db):
-        await _resync(db, "laptop-7", "005", "ACME")
+        await resync(db, "laptop-7", "005", "ACME")
         return await state(db)
 
     left = run(scenario)
     assert ("005", "ACME", "laptop-7") in left["agents"]
-    assert left["cves"]["CVE-LAPTOP"] == "005" and left["cves"]["CVE-LAPTOP-BEFORE-THE-MOVE"] == "005"
-    assert left["flows"]["F.LAPTOP"] == "005" and left["flows"]["F.LAPTOP-BEFORE"] == "005"
+    assert left["cves"] == {**ALL_CVES, "CVE-LAPTOP": "005", "CVE-LAPTOP-BEFORE-THE-MOVE": "005"}
 
 
-def test_the_sync_moves_only_the_agents_own_rows_of_a_shared_id():
+def test_the_sync_gives_the_new_id_to_the_agents_own_vulnerabilities_of_a_shared_id_only():
     async def scenario(db):
-        # ACME's web-01 re-registers as 007 and, in the same sync, moves to GLOBEX's groups: its rows
-        # were written under ACME, its customer before the update.
-        await _resync(db, "web-01", "007", "GLOBEX")
+        await resync(db, "web-01", "007", "ACME")
         return await state(db)
 
     left = run(scenario)
-    assert ("007", "GLOBEX", "web-01") in left["agents"] and ("001", "GLOBEX", "db-01") in left["agents"]
-    assert left["cves"]["CVE-ACME"] == "007" and left["cves"]["CVE-GLOBEX"] == "001"
-    assert left["flows"]["F.ACME"] == "007" and left["flows"]["F.GLOBEX"] == "001" and left["flows"]["F.NOBODY"] == "001"
+    assert ("007", "ACME", "web-01") in left["agents"] and ("001", "GLOBEX", "db-01") in left["agents"]
+    assert left["cves"] == {**ALL_CVES, "CVE-ACME": "007"}
 
 
-def test_the_sync_leaves_the_rows_alone_when_the_id_does_not_change():
+@pytest.mark.parametrize(("agent_id", "registered_at"), [("007", None), ("001", REGISTERED_SINCE)])
+@pytest.mark.parametrize("customer_code", ["GLOBEX", None])
+def test_the_sync_deletes_the_vulnerabilities_of_a_machine_that_is_no_longer_the_agents(customer_code, agent_id, registered_at):
     async def scenario(db):
-        await _resync(db, "web-01", "001", "ACME")
+        # Written under ACME, the customer before the update; GLOBEX's own 001 keeps its own.
+        await resync(db, "web-01", agent_id, customer_code, registered_at=registered_at)
+        return await state(db)
+
+    left = run(scenario)
+    assert (agent_id, customer_code, "web-01") in left["agents"]
+    assert left["cves"] == without(ALL_CVES, "CVE-ACME")
+
+
+@pytest.mark.parametrize("registered_at", [None, REGISTERED_SINCE])
+def test_the_sync_leaves_the_rows_alone_when_the_id_does_not_change(registered_at):
+    async def scenario(db):
+        await resync(db, "web-01", "001", "ACME", registered_at=registered_at)
         return await state(db)
 
     left = run(scenario)
@@ -693,14 +729,17 @@ def test_the_sync_leaves_the_rows_alone_when_the_id_does_not_change():
 
 
 def test_no_foreign_key_points_at_agents_agent_id():
-    for table in (AgentDataStore.__table__, AgentVulnerabilities.__table__):
-        assert [key.target_fullname for key in table.foreign_keys if key.column.table.name == "agents"] == []
+    keys = {
+        table.name: [key.target_fullname for key in table.foreign_keys if key.column.table.name == "agents"]
+        for table in (AgentDataStore.__table__, AgentVulnerabilities.__table__)
+    }
+    assert keys == {"agent_datastore": ["agents.id"], "agent_vulnerabilities": []}
     assert AgentVulnerabilities.__table__.c.customer_code.foreign_keys  # its own key to customers stays
     for table in (AgentDataStore.__table__, AgentVulnerabilities.__table__):
         assert any(index.columns.keys() == ["agent_id"] for index in table.indexes), table.name
 
 
-def test_the_relationships_on_agent_id_only_read():
+def test_the_relationships_only_read():
     for model, name in ((Agents, "vulnerabilities"), (Agents, "data_store"), (AgentDataStore, "agent"), (AgentVulnerabilities, "agent")):
         assert sa_inspect(model).relationships[name].viewonly, f"{model.__name__}.{name}"
 

@@ -26,6 +26,8 @@ class WazuhAgent(BaseModel):
     # not only the first (#1381, app/agents/wazuh/utils/customer_groups.py).
     agent_groups: List[str] = Field(default_factory=list)
     agent_last_seen: str = Field(..., alias="wazuh_last_seen")
+    # When it was registered on the manager (UTC, without a time zone); None where Wazuh doesn't say.
+    registered_at: Optional[datetime] = None
     wazuh_agent_version: str = Field(..., alias="wazuh_agent_version")
     wazuh_agent_status: Optional[str] = Field(None, alias="wazuh_agent_status")
 

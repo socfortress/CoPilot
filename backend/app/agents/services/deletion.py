@@ -144,13 +144,7 @@ async def delete_agent_from_database(db: AsyncSession, agent: AgentRef) -> None:
     if agent.row_id is None:
         raise ValueError(f"agent {agent.agent_id} has no row id")
     try:
-        await delete_agent_rows(
-            db,
-            row_id=agent.row_id,
-            agent_id=agent.agent_id,
-            customer_code=agent.customer_code,
-            velociraptor_id=agent.velociraptor_id,
-        )
+        await delete_agent_rows(db, row_id=agent.row_id, agent_id=agent.agent_id, customer_code=agent.customer_code)
         await db.commit()
     except Exception:
         logger.opt(exception=True).error(f"Failed to delete agent {agent.agent_id} (row {agent.row_id}) from the database")

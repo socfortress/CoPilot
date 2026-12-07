@@ -66,6 +66,7 @@ from sqlalchemy import select
 from sqlalchemy import update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.agents.services.agent_rows import file_owner
 from app.audit.models.audit import AuditAction
 from app.audit.services.audit import record_audit_event
 from app.connectors.talon.models.talon_v2 import TalonAutomationStart
@@ -593,7 +594,10 @@ async def _store(row: TalonAutomationStart, agent: Agents, flow_id: str) -> Agen
         existing = (
             (
                 await session.execute(
-                    select(AgentDataStore).where(AgentDataStore.flow_id == flow_id, AgentDataStore.agent_id == agent.agent_id),
+                    select(AgentDataStore).where(
+                        AgentDataStore.flow_id == flow_id,
+                        AgentDataStore.velociraptor_id == agent.velociraptor_id,
+                    ),
                 )
             )
             .scalars()
@@ -613,7 +617,7 @@ async def _store(row: TalonAutomationStart, agent: Agents, flow_id: str) -> Agen
     if not data.get("success"):
         raise LookupError("the flow's download")
     stored = AgentDataStore(
-        agent_id=agent.agent_id,
+        **file_owner(agent),
         velociraptor_id=agent.velociraptor_id,
         artifact_name=FILE_ARTIFACT,
         flow_id=flow_id,

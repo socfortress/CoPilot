@@ -135,14 +135,13 @@ class Agents(SQLModel, table=True):
     velociraptor_id_pinned: bool = Field(default=False)
 
     customer: Optional[Customers] = Relationship(back_populates="agents")
-    # Read-only joins on agent_id, which is unique per Wazuh manager only: another row may carry the
-    # same id. No foreign key backs them (#1414); `app.agents.services.agent_rows` keeps the rows.
+    # Read-only: `app.agents.services.agent_rows` keeps both tables' rows. The vulnerabilities are joined
+    # on agent_id, which is unique per Wazuh manager only: another row may carry the same id, and no
+    # foreign key backs it (#1414).
     vulnerabilities: Optional[list["AgentVulnerabilities"]] = Relationship(
         sa_relationship_kwargs={"primaryjoin": "Agents.agent_id == foreign(AgentVulnerabilities.agent_id)", "viewonly": True},
     )
-    data_store: list["AgentDataStore"] = Relationship(
-        sa_relationship_kwargs={"primaryjoin": "Agents.agent_id == foreign(AgentDataStore.agent_id)", "viewonly": True},
-    )
+    data_store: list["AgentDataStore"] = Relationship(sa_relationship_kwargs={"viewonly": True})
 
     @classmethod
     def create_from_model(cls, wazuh_agent, velociraptor_agent, customer_code):
@@ -261,15 +260,29 @@ class Agents(SQLModel, table=True):
 
 
 class AgentDataStore(SQLModel, table=True):
+    """A file collected from an agent: the bytes are in MinIO, this row says where and whose they are.
+
+    It keeps the agent and the customer it was collected for. An agent's row can become another machine's
+    (the next one to register with its host name in Wazuh), so being linked to the row isn't enough to
+    show a file: `app.agents.services.agent_rows` has the rules.
+    """
+
     __tablename__ = "agent_datastore"
 
     id: Optional[int] = Field(primary_key=True)
 
     # Agent information
-    # Not a foreign key (#1414): agents.agent_id is unique per Wazuh manager only, and InnoDB applied
-    # the key's actions to every customer's rows with the id. `app.agents.services.agent_rows` deletes
-    # an agent's own rows with it and moves them when the sync gives it a new id; a row is the agent's
-    # by its velociraptor_id when another agent carries the same id.
+    # The agent's row; NULL once it is deleted, and where the migration couldn't tell whose the file is.
+    agent_row_id: Optional[int] = Field(
+        default=None,
+        sa_column=Column(Integer, ForeignKey("agents.id", ondelete="SET NULL"), nullable=True, index=True),
+    )
+    # The customer; NULL for an agent without one, and where the migration couldn't tell. Only an admin
+    # sees a file of no customer.
+    customer_code: Optional[str] = Field(default=None, max_length=50, nullable=True)
+    # The Wazuh agent id it was collected under, which object_key starts with. The agent may have another
+    # by now, and another agent the same: an id is unique per Wazuh manager only, so it is no foreign key
+    # (#1414).
     agent_id: str = Field(
         sa_column=Column(
             String(256),
@@ -278,7 +291,6 @@ class AgentDataStore(SQLModel, table=True):
         ),
     )
     velociraptor_id: str = Field(max_length=256, nullable=False)
-    # Removed customer_code - access via agent.customer_code relationship
 
     # Artifact collection details
     artifact_name: str = Field(max_length=255, nullable=False, index=True)
@@ -301,10 +313,7 @@ class AgentDataStore(SQLModel, table=True):
     status: str = Field(max_length=50, default="completed", index=True)  # completed, failed, processing
     error_message: Optional[str] = Field(sa_column=Column(Text, nullable=True))
 
-    # Read-only: the agent with this id (the first one, when several share it).
-    agent: Optional["Agents"] = Relationship(
-        sa_relationship_kwargs={"primaryjoin": "foreign(AgentDataStore.agent_id) == Agents.agent_id", "viewonly": True},
-    )
+    agent: Optional["Agents"] = Relationship(sa_relationship_kwargs={"viewonly": True})
 
 
 class AgentAssetContext(SQLModel, table=True):
@@ -429,8 +438,9 @@ class AgentVulnerabilities(SQLModel, table=True):
     epss_percentile: Optional[str] = Field(default=None, max_length=50)
     package_name: Optional[str] = Field(default=None, max_length=255)
 
-    # Not a foreign key, for the reason agent_datastore.agent_id isn't (#1414); a row is the agent's by
-    # its customer_code when another agent carries the same id.
+    # Not a foreign key (#1414): agents.agent_id is unique per Wazuh manager only, and InnoDB applied the
+    # key's actions to every customer's rows with the id. A row is the agent's by its customer_code when
+    # another agent carries the same id.
     agent_id: str = Field(
         sa_column=Column(
             String(256),

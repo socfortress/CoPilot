@@ -13,10 +13,13 @@ from sqlalchemy.future import select
 import app.agents.velociraptor.services.agents as velociraptor_services
 import app.agents.wazuh.services.agents as wazuh_services
 from app.agents.asset_context.services.asset_context import same_customer
+from app.agents.asset_context.services.criticality import VIA_SYNC
+from app.agents.asset_context.services.criticality import clear_for_another_machine
 from app.agents.schema.agents import SyncedAgentsResponse
 from app.agents.schema.agents import SyncedWazuhAgent
 from app.agents.services.agent_rows import has_velociraptor_client
-from app.agents.services.agent_rows import move_child_rows
+from app.agents.services.agent_rows import move_files_to_customer
+from app.agents.services.agent_rows import replace_vulnerability_id
 from app.agents.services.network_cards import network_cards
 from app.agents.velociraptor.schema.agents import VelociraptorAgent
 from app.agents.velociraptor.schema.agents import VelociraptorClients
@@ -176,8 +179,11 @@ async def update_wazuh_agent_in_db(
     """Update existing agent in database.
 
     The row is found by host name, and Wazuh gives a removed or disconnected agent's name to the next
-    machine that registers with it. When that isn't known to be the same customer's machine, the
-    Velociraptor client the row holds is the old machine's: it goes, pinned or not.
+    machine that registers with it. When that isn't known to be the same customer's machine, what the row
+    holds is the old machine's: its Velociraptor client goes, pinned or not, and so do its vulnerabilities.
+    Its criticality goes only from one customer to another: without a customer, it may be the same machine,
+    not back in its group yet. Its collected files stay with the customer they were collected for
+    (``agent_rows``).
 
     Args:
         session (AsyncSession): The async session object for database operations.
@@ -193,30 +199,40 @@ async def update_wazuh_agent_in_db(
     # As they were: the agent's child rows were written with them (#1414).
     previous_agent_id = existing_agent.agent_id
     previous_customer_code = existing_agent.customer_code
+    last_seen = existing_agent.wazuh_last_seen.replace(tzinfo=None)
     velociraptor_id = existing_agent.velociraptor_id
     pinned = existing_agent.velociraptor_id_pinned
     existing_agent.update_wazuh_agent_from_model(agent, customer_code)
-    registered_again = existing_agent.agent_id != previous_agent_id
-    drop_client = (
-        registered_again
-        and not single_customer
-        and not same_customer(previous_customer_code, customer_code)
-        and has_velociraptor_client(velociraptor_id)
-    )
+    # Wazuh can give a new registration the old one's id: the highest id is free again once its agent is
+    # removed, and a rebuilt manager starts again at 001.
+    registered_since = agent.registered_at is not None and agent.registered_at > last_seen
+    registered_again = existing_agent.agent_id != previous_agent_id or registered_since
+    another_machine = registered_again and not single_customer and not same_customer(previous_customer_code, customer_code)
+    drop_client = another_machine and has_velociraptor_client(velociraptor_id)
+    old_criticality = None
     try:
         if registered_again:
-            # Re-registered on the manager: its own vulnerability and data store rows follow it, in
-            # this transaction. Another agent's rows with the old id stay with that agent.
-            await move_child_rows(
+            # Another agent's rows with the old id stay with that agent.
+            await replace_vulnerability_id(
                 session,
                 row_id=existing_agent.id,
                 old_agent_id=previous_agent_id,
                 new_agent_id=existing_agent.agent_id,
                 customer_code=previous_customer_code,
-                velociraptor_id=velociraptor_id,
+                same_machine=not another_machine,
+            )
+        elif customer_code and customer_code != previous_customer_code:
+            await move_files_to_customer(
+                session,
+                row_id=existing_agent.id,
+                agent_id=existing_agent.agent_id,
+                registered_at=agent.registered_at,
+                customer_code=customer_code,
             )
         if drop_client:
             await session.execute(update(Agents).where(Agents.id == existing_agent.id).values(**NO_VELOCIRAPTOR_CLIENT))
+        if another_machine and previous_customer_code and customer_code:
+            old_criticality = await clear_for_another_machine(existing_agent, session)
         await session.commit()  # Use the await keyword to commit asynchronously
     except Exception:
         # Roll back so the session stays usable for the remaining agents — without this
@@ -224,11 +240,11 @@ async def update_wazuh_agent_in_db(
         await session.rollback()
         raise
     logger.info(f"Agent {agent.agent_name} updated in the database")
+    reason = (
+        f"Wazuh agent {agent.agent_name} was registered again (id {previous_agent_id}, now {agent.agent_id}) "
+        f"and isn't known to be the same customer's machine ({previous_customer_code}, now {customer_code})"
+    )
     if drop_client:
-        reason = (
-            f"Wazuh agent {agent.agent_name} was registered again (id {previous_agent_id}, now {agent.agent_id}) "
-            f"and isn't known to be the same customer's machine ({previous_customer_code}, now {customer_code})"
-        )
         logger.warning(f"{reason}: removed its Velociraptor client {velociraptor_id}")
         await record_audit_event(
             action=AuditAction.AGENT_VELOCIRAPTOR_ID_CHANGE,
@@ -238,6 +254,18 @@ async def update_wazuh_agent_in_db(
             entity_id=agent.agent_id,
             old_value={"velociraptor_id": velociraptor_id, "velociraptor_id_pinned": pinned},
             new_value={"velociraptor_id": None, "velociraptor_id_pinned": False},
+            details=reason,
+        )
+    if old_criticality:
+        logger.warning(f"{reason}: cleared its criticality ({old_criticality['criticality']})")
+        await record_audit_event(
+            action=AuditAction.AGENT_CRITICALITY_CHANGE,
+            actor_username="agent sync",
+            customer_code=previous_customer_code,
+            entity_type="agent",
+            entity_id=agent.agent_id,
+            old_value=old_criticality,
+            new_value={"criticality": None, "critical_asset": False, "via": VIA_SYNC},
             details=reason,
         )
 

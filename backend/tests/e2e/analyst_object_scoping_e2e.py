@@ -39,6 +39,7 @@ from sqlalchemy import delete  # noqa: E402
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession  # noqa: E402
 
+from app.agents.services.agent_rows import file_owner  # noqa: E402
 from app.auth.models.users import Role  # noqa: E402
 from app.auth.models.users import User
 from app.auth.models.users import UserCustomerAccess
@@ -144,9 +145,10 @@ async def seed():
         await s.commit()
 
         for agent_id, code in (("e2eo1", CUST_A), ("e2eo2", CUST_B)):
+            agent = (await s.execute(select(Agents).where(Agents.agent_id == agent_id))).scalar_one()
             s.add(
                 AgentDataStore(
-                    agent_id=agent_id,
+                    **file_owner(agent),
                     velociraptor_id=f"C.{agent_id}",
                     artifact_name="Generic.Client.Info",
                     flow_id=f"F.{agent_id}",

@@ -52,6 +52,7 @@ from sqlalchemy import text  # noqa: E402
 from sqlalchemy.ext.asyncio import AsyncSession  # noqa: E402
 
 from app.agents.services import deletion  # noqa: E402
+from app.agents.services.agent_rows import file_owner  # noqa: E402
 from app.agents.wazuh.services.agents import WazuhAgentCheck  # noqa: E402
 from app.audit.models.audit import AuditLog  # noqa: E402
 from app.auth.models.users import Role  # noqa: E402
@@ -190,9 +191,10 @@ async def seed() -> bool:
             ],
         )
         await s.commit()
+        gone = (await s.execute(select(Agents).where(Agents.agent_id == f"{PREFIX}gone"))).scalar_one()
         s.add(
             AgentDataStore(
-                agent_id=f"{PREFIX}gone",
+                **file_owner(gone),
                 velociraptor_id=f"C.{PREFIX}gone",
                 artifact_name="Generic.Client.Info",
                 flow_id="F.e2ehd",

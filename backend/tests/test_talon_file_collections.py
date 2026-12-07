@@ -956,6 +956,7 @@ def finished(*, start=None, before=None, wait=False, **flow):
             state = await files.finish(record_id, wait=wait)
             async with ctx.db.session() as session:
                 ctx.row = await session.get(TalonAutomationStart, record_id)
+                ctx.agent = (await session.execute(select(Agents).where(Agents.hostname == HOST))).scalar_one()
             ctx.stored = await stored_rows(ctx)
         return state, ctx
 
@@ -980,6 +981,7 @@ def test_the_one_upload_that_is_the_request_is_stored_password_protected(state, 
     assert (row.file_state, row.code, row.file_bytes, row.file_sha256) == ("collected", None, 1234, SHA)
     (stored,) = ctx.stored
     assert (stored.flow_id, stored.artifact_name, stored.uploaded_by, stored.object_key) == (FLOW, FILE, SERVICE_ID, STORED["object_key"])
+    assert (stored.agent_row_id, stored.customer_code, stored.agent_id) == (ctx.agent.id, ACME, "021")
     assert (stored.file_size, stored.file_hash) == (STORED["file_size"], STORED["file_hash"])
     assert "infected" in stored.notes and f"automation start {row.id}" in stored.notes
     assert ctx.flow.deleted == [] and ctx.flow.cancelled == []

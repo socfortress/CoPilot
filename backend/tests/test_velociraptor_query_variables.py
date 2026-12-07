@@ -257,7 +257,7 @@ ATOMIC_PARAMETERS = ["InstallART", "T1552.001 - 3", "Sidebar gadgets (Vista and 
 
 class _FakeSession:
     def __init__(self):
-        self.agent = SimpleNamespace(agent_id="001")
+        self.agent = SimpleNamespace(id=1, agent_id="001", customer_code="ACME")
 
     async def execute(self, statement):
         agent = self.agent

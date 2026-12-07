@@ -48,6 +48,7 @@ from sqlmodel import SQLModel  # noqa: E402
 import app.auth.models.users  # noqa: E402,F401 — registers user/role tables
 import app.connectors.talon.models.talon_v2  # noqa: E402,F401 — the service account's settings row
 from app.agents.services import deletion  # noqa: E402
+from app.agents.services.agent_rows import file_owner  # noqa: E402
 from app.agents.services.deletion import AgentRef  # noqa: E402
 from app.agents.wazuh.services.agents import WazuhAgentCheck  # noqa: E402
 from app.audit.models.audit import AuditAction  # noqa: E402
@@ -291,9 +292,10 @@ async def seed(db: Db) -> None:
         session.add_all([UserCustomerAccess(user_id=2, customer_code="ACME"), UserCustomerAccess(user_id=7, customer_code="ACME")])
         session.add_all([agent_row(agent_id, **fields) for agent_id, fields in SEED])
         await session.commit()
+        agent = (await session.execute(select(Agents).where(Agents.agent_id == "001"))).scalar_one()
         session.add(
             AgentDataStore(
-                agent_id="001",
+                **file_owner(agent),
                 velociraptor_id="C.0123456789abcdef",
                 artifact_name="Generic.Client.Info",
                 flow_id="F.1",

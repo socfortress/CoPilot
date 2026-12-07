@@ -24,6 +24,9 @@ READS_PER_SYNC = 150
 SECONDS_PER_SYNC = 20
 #: Wazuh isn't answering: the next sync asks again.
 FAILURES_IN_A_ROW = 3
+#: How `send_get_request` words an HTTP 400. Here that is Wazuh's answer for this one agent: the cluster
+#: node it was last connected to is gone, say.
+NO_INVENTORY = "400 Client Error"
 
 #: By Wazuh agent id and host name (another machine gets another id): when they were read, and the cards.
 _known: Dict[Tuple[str, str], Tuple[float, FrozenSet[str]]] = {}
@@ -33,7 +36,7 @@ async def _read_cards(agent_id: str) -> Optional[FrozenSet[str]]:
     """The agent's cards, none when Wazuh has no inventory for it. None when Wazuh didn't answer."""
     response = await send_get_request(endpoint=f"/syscollector/{agent_id}/netiface", params={"limit": 500})
     if not response.get("success"):
-        return None
+        return frozenset() if NO_INVENTORY in str(response.get("message")) else None
     body = response.get("data")
     data = body.get("data") if isinstance(body, dict) else None
     interfaces = data.get("affected_items") if isinstance(data, dict) else None

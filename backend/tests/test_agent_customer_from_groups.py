@@ -131,7 +131,7 @@ def test_collection_keeps_every_group_in_wazuh_order(monkeypatch):
 # ---- the sync, on a database that enforces the foreign key ----------------------------------------------------------
 
 
-def wazuh_agent(agent_id, name, groups):
+def wazuh_agent(agent_id, name, groups, registered_at=None):
     return WazuhAgent(
         agent_id=agent_id,
         agent_name=name,
@@ -140,6 +140,7 @@ def wazuh_agent(agent_id, name, groups):
         agent_label=groups[0] if groups else "Unknown",
         agent_groups=groups,
         agent_last_seen="2026-11-28T10:00:00+00:00",
+        registered_at=registered_at,
         wazuh_agent_version="Wazuh v4.14.1",
         wazuh_agent_status="active",
     )
@@ -164,7 +165,7 @@ async def run_sync(monkeypatch):
         cursor.execute("PRAGMA foreign_keys=ON")
         cursor.close()
 
-    tables = [SQLModel.metadata.tables[name] for name in ("customers", "agents")]
+    tables = [SQLModel.metadata.tables[name] for name in ("customers", "agents", "agent_datastore")]
     async with engine.begin() as conn:
         await conn.run_sync(lambda c: SQLModel.metadata.create_all(c, tables=tables))
     factory = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
