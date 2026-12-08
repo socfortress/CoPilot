@@ -20,7 +20,8 @@ be raised for a customer the Talon service user isn't assigned to. Every change 
 
 **The switch** (``talon_connector_settings.automation_enabled``, ``GET``/``PUT
 /api/talon/v2/settings/automation``, admin only, audited the same way): off, every automated start
-and dry run is refused, whatever the rows say. Off by default.
+and dry run is refused, whatever the rows say, and a single file not kept yet is cancelled
+(``talon_file_collections``, "Turned off"); another collection already started goes on. Off by default.
 
 **What CoPilot checks** on the service account's start (``talon_collections.start``) and dry run
 (``talon_collections.dry_run``), after AP-2a's ``ALERT_REQUIRED``: the switch, the customer's row,
@@ -51,7 +52,8 @@ the person who approves the card. ``reserve_card_file`` holds it to the same pol
 starts. That row isn't an automated action: it is in no list of them (``list_starts``), can't be judged
 (the card's decision is the gate's evidence) and counts in nothing but the customer's
 ``files_per_customer_day`` and ``file_bytes_per_customer_day``, which the next automated file meets. The
-finisher and retention treat it as any file start's (``talon_file_collections``).
+finisher, which asks ``check_card_file`` again until the file is kept, and retention treat it as any file
+start's (``talon_file_collections``).
 
 The caps of every start:
 

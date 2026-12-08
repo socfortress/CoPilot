@@ -31,6 +31,10 @@ Pinned here:
   row is "not found", or "too large" by the artifact's own log line for the request (an empty one
   on Velociraptor 0.76); the zip stored once, password-protected, refused over its cap; claims
   guarded;
+- turned off (AP-10, D108): whatever would refuse the file now (the switch, "Talon v2", the approval,
+  files or level 2 off or in shadow, its globs, no policy) cancels and deletes a flow still under way,
+  also while the background task polls and right before the fetch; a stop that fails is tried again;
+  settings that can't be read, ``auto`` lowered to ``propose`` and a zip already stored stop nothing;
 - retention after 30 days: MinIO, the data store row and the flow, then ``deleted``, audited; a
   failing step is tried again later;
 - the scheduled job: registered, admin-only, never raising;
@@ -52,6 +56,7 @@ os.environ.setdefault("JWT_SECRET", "test-only-secret-not-the-compromised-defaul
 
 import pytest  # noqa: E402
 from fastapi import HTTPException  # noqa: E402
+from sqlalchemy import delete  # noqa: E402
 from sqlalchemy import select  # noqa: E402
 from sqlalchemy import update  # noqa: E402
 from sqlmodel import SQLModel  # noqa: E402
@@ -876,21 +881,42 @@ def upload(source=PATH, size=1234, sha=SHA):
 class FakeFlow:
     """The finisher's Velociraptor calls: the flow's state (one value, or a list consumed in turn),
     its ``Uploads`` rows and log lines, the server's record of what it stored (``stored_uploads``; by
-    default each row's file at the size listed for it), cancel and delete (recorded; ``delete_error``
-    raises), and the download (recorded; ``fetched`` answers it, or is raised)."""
+    default each row's file at the size listed for it), cancel (recorded; a running flow is ``ERROR``
+    from then on) and delete (recorded; ``cancel_error`` and ``delete_error`` raise, ``cancel_works``
+    False leaves it running), and the download (recorded; ``fetched`` answers it, or is raised).
+    ``at``: what to await during the nth call of one, ``{("flow_state", 2): a function}``."""
 
-    def __init__(self, stack, state="FINISHED", uploads=None, logs=(), fetched=None, delete_error=None, stored_uploads=None):
+    def __init__(
+        self,
+        stack,
+        state="FINISHED",
+        uploads=None,
+        logs=(),
+        fetched=None,
+        delete_error=None,
+        stored_uploads=None,
+        cancel_error=None,
+        cancel_works=True,
+    ):
         self.state, self.uploads, self.logs = state, [upload()] if uploads is None else uploads, list(logs)
         if stored_uploads is None:
             stored_uploads = [{"file_size": row.get("FileSize"), "uploaded_size": row.get("FileSize")} for row in self.uploads]
         self.stored_uploads = stored_uploads
         self.fetched, self.delete_error = STORED if fetched is None else fetched, delete_error
-        self.cancelled, self.deleted, self.fetches = [], [], []
+        self.cancel_error, self.cancel_works = cancel_error, cancel_works
+        self.cancelled, self.deleted, self.fetches, self.at, self.calls = [], [], [], {}, []
         names = ("flow_state", "flow_rows", "flow_log_messages", "flow_uploads", "cancel_flow", "delete_flow", "fetch_file_from_filestore")
         for name in names:
             stack.enter_context(patch.object(artifacts_service, name, getattr(self, f"_{name}")))
 
+    async def _called(self, name):
+        self.calls.append(name)
+        during = self.at.get((name, self.calls.count(name)))
+        if during is not None:
+            await during()
+
     async def _flow_state(self, client, flow_id, org_id="root"):
+        await self._called("flow_state")
         return self.state.pop(0) if isinstance(self.state, list) else self.state
 
     async def _flow_rows(self, client, flow_id, artifact, limit, org_id="root"):
@@ -902,10 +928,15 @@ class FakeFlow:
 
     async def _flow_uploads(self, client, flow_id, limit, org_id="root"):
         assert org_id == "root"
+        await self._called("flow_uploads")
         return self.stored_uploads[:limit]
 
     async def _cancel_flow(self, client, flow_id, org_id="root"):
+        if self.cancel_error is not None:
+            raise self.cancel_error
         self.cancelled.append(flow_id)
+        if self.cancel_works:
+            self.state = "ERROR"
 
     async def _delete_flow(self, client, flow_id, org_id="root"):
         if self.delete_error is not None:
@@ -971,14 +1002,16 @@ async def stored_rows(ctx):
 
 
 def finished(*, start=None, before=None, wait=False, **flow):
-    """One ``finish`` of a started file collection (``start`` overrides its row) against ``FakeFlow(**flow)``.
-    Answers the state it returned and ctx (the flow, the row after, the data store, the audit calls)."""
+    """One ``finish`` of a started file collection (``start`` overrides its row) against ``FakeFlow(**flow)``,
+    ACME's files on ``auto`` unless ``before`` changes it. Answers the state it returned and ctx (the
+    flow, the row after, the data store, the audit calls)."""
 
     async def scenario(client, ctx):
         with ExitStack() as stack:
             ctx.flow = FakeFlow(stack, **flow)
             ctx.file_audit = stack.enter_context(patch.object(files, "record_audit_event", AsyncMock()))
             stack.enter_context(patch.object(files, "FLOW_POLL_SECONDS", 0))
+            await files_on()(ctx)
             if before is not None:
                 await before(ctx)
             record_id = await add_start(ctx, **(start or {}))
@@ -1169,6 +1202,149 @@ def test_a_start_with_nothing_to_finish_is_left_alone(state):
     assert result is None and ctx.row.file_state == state and ctx.flow.fetches == [] and ctx.flow.deleted == []
 
 
+# ── turned off before it is kept (talon-analyst plan AP-10, SPEC D108) ────────
+
+
+def setting(**values):
+    """Change the Talon connector's settings."""
+
+    async def change(ctx):
+        async with ctx.db.session() as session:
+            await session.execute(update(TalonConnectorSettings).where(TalonConnectorSettings.connector_name == "Talon").values(**values))
+            await session.commit()
+
+    return change
+
+
+def policy(**values):
+    """Change ACME's automation policy (nothing given: delete it)."""
+
+    async def change(ctx):
+        table = TalonAutomationPolicy
+        query = (update(table).values(**values) if values else delete(table)).where(table.customer_code == ACME)
+        async with ctx.db.session() as session:
+            await session.execute(query)
+            await session.commit()
+
+    return change
+
+
+SWITCH_OFF = setting(automation_enabled=False)
+TURNED_OFF = {
+    "the switch": SWITCH_OFF,
+    "Talon v2": setting(v2_enabled=False),
+    "the approval": setting(file_collection_approved=False),
+    "files": policy(file_mode="off"),
+    "files to shadow": policy(file_mode="shadow"),
+    "level 2": policy(level_2_mode="off"),
+    "its glob": policy(file_allow_globs={"windows": ["C:\\Tools\\*"], "linux": ["/tmp/**"]}),
+    "the policy": policy(),
+}
+CARD_START = {"mode": "propose", "verdict": "card_started", "user_id": 5, "username": "resp"}
+
+
+def nothing_kept(ctx):
+    row = ctx.row
+    return (row.file_bytes, row.file_sha256, ctx.stored, ctx.flow.fetches, ctx.file_audit.await_count) == (None, None, [], [], 0)
+
+
+@pytest.mark.parametrize("start", [{}, CARD_START], ids=["automated", "approved on a card"])
+@pytest.mark.parametrize("off", TURNED_OFF.values(), ids=TURNED_OFF)
+def test_a_waiting_file_is_cancelled_and_deleted_once_it_is_turned_off(off, start):
+    result, ctx = finished(state="RUNNING", before=off, start=start)
+    assert (result, ctx.row.file_state, ctx.row.code) == ("failed", "failed", files.FILE_STOPPED)
+    assert ctx.flow.cancelled == [FLOW] and ctx.flow.deleted == [FLOW] and nothing_kept(ctx)
+
+
+def test_a_file_velociraptor_already_has_is_deleted_there_and_not_fetched():
+    result, ctx = finished(before=SWITCH_OFF)
+    assert (result, ctx.row.code) == ("failed", files.FILE_STOPPED)
+    assert ctx.flow.cancelled == [] and ctx.flow.deleted == [FLOW] and nothing_kept(ctx)  # it had ended: nothing to cancel
+
+
+@pytest.mark.parametrize(
+    "state, call, cancelled",
+    [
+        ("RUNNING", ("flow_state", 2), [FLOW]),  # while the background task polls
+        ("FINISHED", ("flow_uploads", 1), []),  # between the flow's end and the fetch
+    ],
+)
+def test_turning_it_off_while_copilot_works_on_it_stops_it_too(state, call, cancelled):
+    async def later(ctx):
+        ctx.flow.at = {call: lambda: SWITCH_OFF(ctx)}
+
+    result, ctx = finished(state=state, before=later, wait=True)
+    assert (result, ctx.row.code) == ("failed", files.FILE_STOPPED) and call[0] in ctx.flow.calls
+    assert ctx.flow.cancelled == cancelled and ctx.flow.deleted == [FLOW] and nothing_kept(ctx)
+
+
+def test_auto_lowered_to_propose_stops_nothing():
+    # What the agreement gate does by itself (``demote``), and an admin may.
+    result, ctx = finished(before=policy(level_2_mode="propose", file_mode="propose"))
+    assert (result, ctx.row.code) == ("collected", None) and ctx.flow.deleted == []
+
+
+def test_a_zip_already_stored_stays_collected():
+    async def stored_then_off(ctx):  # a finisher that stopped between the zip's row and the start's
+        await add_stored(ctx)
+        await SWITCH_OFF(ctx)
+
+    result, ctx = finished(before=stored_then_off)
+    assert (result, ctx.row.file_state, ctx.row.file_sha256) == ("collected", "collected", SHA)
+    assert ctx.flow.deleted == [] and ctx.flow.fetches == [] and len(ctx.stored) == 1
+
+
+def test_settings_that_cant_be_read_stop_nothing():
+    with patch.object(files, "settings_row", AsyncMock(side_effect=RuntimeError("database gone"))):
+        result, ctx = finished(state="RUNNING")
+    assert (result, ctx.row.file_state, ctx.row.code) == ("pending", "pending", None)
+    assert ctx.flow.cancelled == [] and ctx.flow.deleted == []
+
+
+@pytest.mark.parametrize(
+    "broken",
+    [
+        {"cancel_error": HTTPException(status_code=502, detail="Velociraptor could not cancel the flow")},
+        {"cancel_works": False},  # cancel_flow() answers the same when it did nothing
+        {"delete_error": HTTPException(status_code=502, detail="Velociraptor could not delete the flow")},
+    ],
+)
+def test_a_stop_that_fails_is_tried_again_until_it_works(broken):
+    async def scenario(client, ctx):
+        with ExitStack() as stack:
+            flow = FakeFlow(stack, state="RUNNING", **broken)
+            await files_on()(ctx)
+            await SWITCH_OFF(ctx)
+            record_id = await add_start(ctx)
+            states = [await files.finish(record_id, wait=False)]
+            (row,) = await starts_of(ctx)
+            first = (row.file_state, row.code, list(flow.deleted))
+            flow.cancel_error, flow.cancel_works, flow.delete_error = None, True, None
+            states.append(await files.finish(record_id, wait=False))
+            (row,) = await starts_of(ctx)
+        return states, first, (row.file_state, row.code, flow.deleted, flow.fetches)
+
+    states, first, after = file_call(scenario)
+    assert states == ["pending", "failed"] and first == ("pending", None, [])
+    assert after == ("failed", files.FILE_STOPPED, [FLOW], [])
+
+
+def test_a_tick_stops_what_waits_for_an_offline_host():
+    async def scenario(client, ctx):
+        with ExitStack() as stack:
+            flow = FakeFlow(stack, state="RUNNING")
+            await files_on()(ctx)
+            await add_start(ctx, file_checked_at=tick() - files.DUE_AFTER - timedelta(seconds=1))
+            await SWITCH_OFF(ctx)
+            counts = await files.run_due()
+            (row,) = await starts_of(ctx)
+        return counts, row, flow
+
+    counts, row, flow = file_call(scenario)
+    assert counts == {"failed": 1, "deleted": 0} and (row.file_state, row.code) == ("failed", files.FILE_STOPPED)
+    assert flow.cancelled == [FLOW] and flow.deleted == [FLOW]
+
+
 def test_the_states_are_the_models():
     assert set(files.FINAL_STATES) | {"pending", "finishing", "deleted"} == set(FILE_STATES)
 
@@ -1181,6 +1357,7 @@ def test_a_tick_takes_up_due_and_stale_starts_and_leaves_fresh_ones_to_their_tas
         with ExitStack() as stack:
             FakeFlow(stack)
             stack.enter_context(patch.object(files, "record_audit_event", AsyncMock()))
+            await files_on()(ctx)
             due = await add_start(ctx, flow_id="F.DUE", file_checked_at=tick() - files.DUE_AFTER - timedelta(seconds=1))
             fresh = await add_start(ctx, flow_id="F.FRESH", file_checked_at=tick())
             stale = await add_start(

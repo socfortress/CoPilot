@@ -166,7 +166,7 @@ Click **Approve**. A dialog, **Collect this artifact on the host?** (for a file,
 
 No automation caps apply: a person approved this one. The results stay in Velociraptor. They don't go into the investigation's report, which is finished, but you can ask Talon to read them in a chat thread for the customer.
 
-**A file** goes on to the host's data store once Velociraptor has it: a zip with the password `infected`, which CoPilot deletes after 30 days, like a file collected automatically. The card shows when it is there. An approved file isn't held to the customer's 24-hour file limits, but counts in them, so files collected automatically may reach the limit sooner. Talon gets only the Velociraptor flow's id, never the file.
+**A file** goes on to the host's data store once Velociraptor has it: a zip with the password `infected`, which CoPilot deletes after 30 days, like a file collected automatically. The card shows when it is there. If automation or the customer's files are [turned off](/power-features/ai-analyst#automation-levels) before it is there, CoPilot cancels the collection and the card says so. An approved file isn't held to the customer's 24-hour file limits, but counts in them, so files collected automatically may reach the limit sooner. Talon gets only the Velociraptor flow's id, never the file.
 
 CoPilot's audit log (**Access → Audit Log**, admins) records the approval (`talon_action.approve`), the collection (`artifact.collect`, with you as the actor and naming the alert, the investigation's job, the card and its level) and the result (`talon_action.execute`). A file adds its start (`talon_automation.start`), the stored zip (`datastore.file_create`) and its deletion (`datastore.file_delete`).
 

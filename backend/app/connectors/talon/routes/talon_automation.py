@@ -212,7 +212,10 @@ async def judge_automation_start(
 @talon_automation_router.get(
     "/settings/automation",
     response_model=TalonAutomationSwitchResponse,
-    description="The global automation switch: off, every automated start by the Talon service account is refused",
+    description=(
+        "The global automation switch: off, every automated start by the Talon service account is refused, and a single "
+        "file not kept yet is cancelled"
+    ),
     dependencies=[Security(AuthHandler().require_any_scope("admin"))],
 )
 async def get_automation_switch(

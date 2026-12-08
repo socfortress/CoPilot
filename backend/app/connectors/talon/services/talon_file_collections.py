@@ -41,6 +41,20 @@ file's size and SHA-256. The export Velociraptor made for the download is delete
 once.
 A flow that hasn't finished after ``GIVE_UP`` is cancelled and deleted (``FILE_TIMED_OUT``).
 
+**Turned off** (talon-analyst plan AP-10, SPEC D108): a file is kept only if CoPilot would still let it be
+collected. Before each poll of the flow, and again right before the fetch, the finisher asks
+``_refusal``: "Talon v2" and what a file's card is held to when a person approves it
+(``talon_automation.check_card_file``: the switch, files on ``propose`` or ``auto``, the approval, the
+path rules and the customer's globs), with the settings and the policy as they are then. Refused, the
+flow is cancelled (unless it has ended) and deleted with everything it left on the Velociraptor server,
+and the start is ``failed`` (``FILE_STOPPED``). That matters most for an offline host, whose collection
+waits in Velociraptor until the host is back. It takes seconds while the background task polls, and
+about 4 minutes at most after that (the scheduled job; up to ``STALE_FINISH`` more when CoPilot was
+restarted during the background task, and nothing is kept meanwhile). A step that fails, the settings'
+read included, leaves the start ``pending`` for the next tick. Going from ``auto`` to ``propose``, as
+the agreement gate does by itself, stops nothing, and neither does a switch turned off once the zip is
+stored.
+
 **Retention** (D107 c, ``run_retention``): ``RETENTION`` after a file start, CoPilot deletes its zip
 from MinIO, its ``agent_datastore`` rows and its Velociraptor flow with everything the flow left on the
 server (a failed flow's partial upload, its exports), marks it ``deleted`` and audits
@@ -78,6 +92,7 @@ from app.connectors.talon.services import talon_action_sync as sync
 from app.connectors.talon.services import talon_automation as automation
 from app.connectors.talon.services import talon_file_paths as paths
 from app.connectors.talon.services import talon_triggers
+from app.connectors.talon.services.talon_service_account import settings_row
 from app.connectors.velociraptor.services import artifacts as velociraptor
 from app.connectors.velociraptor.services.artifacts import FlowLimits
 from app.db.universal_models import AgentDataStore
@@ -184,6 +199,7 @@ FILE_TIMED_OUT = "FILE_TIMED_OUT"
 FILE_FLOW_FAILED = "FILE_FLOW_FAILED"
 FILE_RESULT_INVALID = "FILE_RESULT_INVALID"
 FILE_FETCH_FAILED = "FILE_FETCH_FAILED"
+FILE_STOPPED = "FILE_STOPPED"
 FINAL_STATES = ("collected", "not_found", "too_large", "mismatch", "failed")
 RETENTION_ACTOR = "Talon file retention"
 
@@ -441,13 +457,56 @@ async def _agent(row: TalonAutomationStart) -> Optional[Agents]:
     return matching[0] if len(matching) == 1 else None
 
 
-async def _wait(client: str, flow_id: str, wait: bool) -> Any:
+def _ended(state: Any) -> bool:
+    return state in velociraptor.FLOW_FINISHED or state in velociraptor.FLOW_ERROR
+
+
+async def _refusal(row: TalonAutomationStart, os_name: str) -> Optional[str]:
+    """The code CoPilot would refuse this file with now, or None (module docstring, "Turned off"). A file
+    whose zip is already stored isn't refused: a finisher that stopped right after storing it is
+    followed by one that says so. A read that fails raises: it is no refusal."""
+    async with talon_triggers.new_session() as session:
+        settings = await settings_row(session)
+        policy = await automation.policy_row(session, row.customer_code)
+        try:
+            automation.check_card_file(settings, policy, os_name, row.file_path)
+            if settings.v2_enabled:
+                return None
+            code = "V2_OFF"
+        except HTTPException as e:
+            code, _ = automation.code_and_text(e)
+        stored = select(AgentDataStore.id).where(AgentDataStore.flow_id == row.flow_id, AgentDataStore.artifact_name == FILE_ARTIFACT)
+        return None if (await session.execute(stored)).first() is not None else code
+
+
+async def _wait(row: TalonAutomationStart, os_name: str, wait: bool) -> Tuple[Any, Optional[str]]:
+    """The flow's state once it has ended, or when the wait is over; or, as soon as CoPilot would refuse
+    the file (asked before each poll), the refusal's code."""
     deadline = time.monotonic() + (FLOW_WAIT_SECONDS if wait else 0)
     while True:
-        state = await velociraptor.flow_state(client, flow_id, ROOT_ORG)
-        if state in velociraptor.FLOW_FINISHED or state in velociraptor.FLOW_ERROR or time.monotonic() >= deadline:
-            return state
+        refused = await _refusal(row, os_name)
+        if refused is not None:
+            return None, refused
+        state = await velociraptor.flow_state(row.velociraptor_id, row.flow_id, ROOT_ORG)
+        if _ended(state) or time.monotonic() >= deadline:
+            return state, None
         await asyncio.sleep(FLOW_POLL_SECONDS)
+
+
+async def _stop(record_id: int, token: datetime, row: TalonAutomationStart, refused: str) -> Optional[str]:
+    """Stop a file CoPilot would now refuse: its flow cancelled unless it has ended, then deleted with
+    everything it left on the Velociraptor server. Not best effort, as ``_discard`` is: whatever fails
+    raises, so the start goes back to ``pending`` and the next tick tries again. Velociraptor answers a
+    cancel that didn't work like one that did, so the state is read back."""
+    client, flow_id = row.velociraptor_id, row.flow_id
+    logger.warning(f"Talon file collection {record_id}: stopping flow {flow_id} on {client}, CoPilot would refuse the file now ({refused})")
+    if not _ended(await velociraptor.flow_state(client, flow_id, ROOT_ORG)):
+        await velociraptor.cancel_flow(client, flow_id, ROOT_ORG)
+        state = await velociraptor.flow_state(client, flow_id, ROOT_ORG)
+        if state is not None and not _ended(state):
+            raise RuntimeError("the cancelled flow is still running")
+    await velociraptor.delete_flow(client, flow_id, ROOT_ORG)
+    return await _settle(record_id, token, "failed", FILE_STOPPED)
 
 
 async def _discard(client: str, flow_id: str, *, cancel: bool = False) -> None:
@@ -546,8 +605,10 @@ async def _finish_claimed(record_id: int, token: datetime, *, wait: bool) -> Opt
     os_name = path_os(row.file_path) if row is not None else None
     if row is None or not flow_id or not client or os_name is None:
         return await _settle(record_id, token, "failed", FILE_RESULT_INVALID)
-    state = await _wait(client, flow_id, wait)
-    if state not in velociraptor.FLOW_FINISHED and state not in velociraptor.FLOW_ERROR:
+    state, refused = await _wait(row, os_name, wait)
+    if refused is not None:
+        return await _stop(record_id, token, row, refused)
+    if not _ended(state):
         if utcnow() - row.created_at >= GIVE_UP:
             await _discard(client, flow_id, cancel=True)
             return await _settle(record_id, token, "failed", FILE_TIMED_OUT)
@@ -575,6 +636,9 @@ async def _finish_claimed(record_id: int, token: datetime, *, wait: bool) -> Opt
         # Its agents row is gone or no longer one: there is no data store row to hang the zip on.
         await _discard(client, flow_id)
         return await _settle(record_id, token, "failed", FILE_FETCH_FAILED)
+    refused = await _refusal(row, os_name)  # the reads above took a moment
+    if refused is not None:
+        return await _stop(record_id, token, row, refused)
     token = await _move(record_id, token)  # a heartbeat before the fetch, which can take a while
     if token is None:
         return None
