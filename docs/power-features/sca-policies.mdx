@@ -16,7 +16,7 @@ A searchable catalog of SCA policy `.yml` files that you can:
 - **Browse** by platform (Linux, Windows), application (Apache, NGINX, MySQL, etc.), and CIS version
 - **Search** by keyword across policy names, descriptions, and application names
 - **Preview** the full YAML content before deploying
-- **Detect agents** — discover which of your endpoints have the relevant software installed
+- **Detect agents** — discover which of your endpoints run the relevant software
 - **Deploy** with copy-paste-ready shell commands
 
 Each policy card shows:
@@ -64,9 +64,9 @@ Clicking a policy card opens the detail view.
 
 1. Click a policy card to open the detail view
 2. In the **Agents with [application]** section, click **Detect Agents**
-3. CoPilot queries the Wazuh Indexer for installed packages matching the application
-4. Results show each agent with the package name, version, and architecture
-5. Use this to identify which endpoints should receive the policy
+3. CoPilot lists the agents running the application, going by their [automatic tags](/user/ui/agents#see-what-an-agent-runs-automatic-tags)
+4. Each one shows its customer and what the application was found by: the running service, its version and its port
+5. If some agents couldn't be fully checked, CoPilot says how many. They may run it too
 
 ### Preview the policy YAML
 
@@ -102,7 +102,7 @@ tail -f /var/ossec/logs/ossec.log
 
 1. Open **SCA Policies** and search for "mysql"
 2. Click the **CIS Oracle MySQL Community Server 5.6 - Debian** card
-3. Click **Detect Agents** — CoPilot finds agent `piHole` (ID 088) with `mariadb-server` installed
+3. Click **Detect Agents** — CoPilot finds agent `db-01` (ID 012): `MariaDB 10.11.6: mariadb is running and listens on port 3306`
 4. Review the **Deployment Instructions** — the commands are pre-filled with the correct filename
 5. SSH into the agent and run:
 
@@ -129,7 +129,7 @@ When you open a policy, you'll see:
 | **Policy Information** | ID, application, app version, platform, CIS version |
 | **Description** | What the CIS benchmark covers |
 | **Deployment Instructions** | Copy-paste shell commands to deploy the `.yml` file to an agent |
-| **Agents with [application]** | Detect which agents have the relevant software installed |
+| **Agents with [application]** | Detect which agents run the relevant software |
 | **Applicable SCA Policies** | Other policies in the catalog for the same application |
 | **Policy YAML** | Full YAML content preview (loaded on demand) |
 
@@ -139,16 +139,14 @@ When you open a policy, you'll see:
 
 The following application categories are tracked for automatic agent detection:
 
-| Application | Package patterns searched | Example policy |
-|-------------|--------------------------|----------------|
-| **Apache** | `apache2`, `httpd`, `apache2-bin`, `apache2-utils` | CIS Apache HTTP Server 2.4 |
-| **NGINX** | `nginx`, `nginx-common`, `nginx-core`, `nginx-full` | CIS NGINX |
-| **IIS** | `iis`, `w3svc` | CIS Microsoft IIS |
-| **MySQL / MariaDB** | `mysql-server`, `mysql-community-server`, `mariadb-server`, `mariadb-common` | CIS Oracle MySQL Community Server 5.6 |
-| **PostgreSQL** | `postgresql`, `postgresql-common`, `postgresql-client` | CIS PostgreSQL |
-| **SQL Server** | `mssql-server`, `mssql-tools` | CIS Microsoft SQL Server |
-
-New applications can be added to the package registry as additional SCA policies are created.
+| Application | Automatic tag | Example policy |
+|-------------|---------------|----------------|
+| **Apache** | `web-server=Apache` | CIS Apache HTTP Server 2.4 |
+| **NGINX** | `web-server=NGINX` | CIS NGINX |
+| **IIS** | `web-server=IIS` | CIS Microsoft IIS |
+| **MySQL / MariaDB** | `database=MySQL`, `database=MariaDB` | CIS Oracle MySQL Community Server 5.6 |
+| **PostgreSQL** | `database=PostgreSQL` | CIS PostgreSQL |
+| **SQL Server** | `database=SQL Server` | CIS Microsoft SQL Server |
 
 ---
 
@@ -157,7 +155,7 @@ New applications can be added to the package registry as additional SCA policies
 SCA Policies works out of the box with no additional configuration:
 
 - [x] CoPilot is running (policies are fetched from GitHub automatically)
-- [x] Wazuh Indexer is connected (required for agent detection)
+- [x] Wazuh Indexer is connected (required for agent detection, which works best with Wazuh 4.14 on the manager and the agents)
 - [ ] SSH access to agents (required for deploying `.yml` files)
 
 ---

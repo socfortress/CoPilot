@@ -84,10 +84,34 @@ def kind(column_type) -> tuple:
     """A column type as the database sees it: its SQL family and, for strings, its length."""
     if isinstance(column_type, sa.types.TypeDecorator):  # SQLModel's AutoString
         column_type = column_type.impl
-    for family in (sa.Integer, sa.Boolean, sa.DateTime, sa.JSON, sa.Text, sa.String):
+    for family in (sa.Integer, sa.Boolean, sa.DateTime, sa.Date, sa.JSON, sa.Text, sa.String):
         if isinstance(column_type, family):
             return (family.__name__, getattr(column_type, "length", None) if family is sa.String else None)
     raise AssertionError(f"unexpected type {column_type!r}")
+
+
+def keys_and_indexes(upgraded, table) -> tuple:
+    """A table's keys and indexes: the migration's, then the model's."""
+    elements = upgraded.tables[table.name]
+    foreign_keys = {
+        (tuple(element.column_keys), next(iter(element.elements)).target_fullname, element.ondelete)
+        for element in elements
+        if isinstance(element, sa.ForeignKeyConstraint)
+    }
+    unique = {(element.name, tuple(element._pending_colargs)) for element in elements if isinstance(element, sa.UniqueConstraint)}
+    primary = [list(element._pending_colargs) for element in elements if isinstance(element, sa.PrimaryKeyConstraint)]
+    indexes = {name: (columns, unique) for name, (owner, columns, unique) in upgraded.indexes.items() if owner == table.name}
+    model = (
+        {((fk.parent.name,), fk.target_fullname, fk.ondelete) for fk in table.foreign_keys},
+        {
+            (constraint.name, tuple(column.name for column in constraint.columns))
+            for constraint in table.constraints
+            if isinstance(constraint, sa.UniqueConstraint)
+        },
+        [[column.name for column in table.primary_key]],
+        {index.name: (tuple(column.name for column in index.columns), bool(index.unique)) for index in table.indexes},
+    )
+    return (foreign_keys, unique, primary, indexes), model
 
 
 def sql(statement) -> str:
@@ -124,32 +148,12 @@ def test_columns_match_the_model(upgraded, table):
         assert kind(migrated[name].type) == kind(column.type), name
         assert migrated[name].nullable == column.nullable, name
         assert migrated[name].server_default is None and column.server_default is None, name
-    primary_key = [element for element in upgraded.tables[table] if isinstance(element, sa.PrimaryKeyConstraint)]
-    assert [list(constraint._pending_colargs) for constraint in primary_key] == [[column.name for column in MODELS[table].primary_key]]
 
 
 @pytest.mark.parametrize("table", list(MODELS))
 def test_keys_and_indexes_match_the_model(upgraded, table):
-    elements = upgraded.tables[table]
-    migrated_fks = {
-        (tuple(element.column_keys), next(iter(element.elements)).target_fullname, element.ondelete)
-        for element in elements
-        if isinstance(element, sa.ForeignKeyConstraint)
-    }
-    model_fks = {((fk.parent.name,), fk.target_fullname, fk.ondelete) for fk in MODELS[table].foreign_keys}
-    assert migrated_fks == model_fks
-
-    migrated_uniques = {(element.name, tuple(element._pending_colargs)) for element in elements if isinstance(element, sa.UniqueConstraint)}
-    model_uniques = {
-        (constraint.name, tuple(column.name for column in constraint.columns))
-        for constraint in MODELS[table].constraints
-        if isinstance(constraint, sa.UniqueConstraint)
-    }
-    assert migrated_uniques == model_uniques
-
-    migrated_indexes = {name: (columns, unique) for name, (owner, columns, unique) in upgraded.indexes.items() if owner == table}
-    model_indexes = {index.name: (tuple(column.name for column in index.columns), bool(index.unique)) for index in MODELS[table].indexes}
-    assert migrated_indexes == model_indexes
+    migrated, model = keys_and_indexes(upgraded, MODELS[table])
+    assert migrated == model
 
 
 def test_every_row_goes_with_its_agent_and_its_customer():

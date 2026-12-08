@@ -12,12 +12,16 @@ Tenancy:
   to, and it would show to whichever customer the agent joins.
 - **Lists and options are narrowed** with ``scoped_customer_codes``, where ``[]`` sees nothing.
 
+Automatic tags (#1434) are read here beside the tags people add, by the same rules. Only the job writes them
+(``automatic_tags.py``).
+
 Every write is audited with the old and new values, straight after its commit, and a save that changes
 nothing writes nothing. ``version`` rises with every change of the context (not of its tags, which are
 added and removed one at a time), so an edit made from a stale copy is a 409.
 """
 
 from datetime import datetime
+from datetime import timedelta
 from datetime import timezone
 from typing import Any
 from typing import Dict
@@ -31,12 +35,15 @@ from fastapi import HTTPException
 from fastapi import Request
 from loguru import logger
 from sqlalchemy import and_
+from sqlalchemy import case
 from sqlalchemy import delete
 from sqlalchemy import func
 from sqlalchemy import or_
 from sqlalchemy import select
+from sqlalchemy import union_all
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
 
 from app.agents.asset_context.schema.asset_context import AssetContextBody
 from app.agents.asset_context.schema.asset_context import AssetContextOut
@@ -44,6 +51,7 @@ from app.agents.asset_context.schema.asset_context import AssetContextSummary
 from app.agents.asset_context.schema.asset_context import AssetTag
 from app.agents.asset_context.schema.asset_context import AssetTagBody
 from app.agents.asset_context.schema.asset_context import AssetTagOut
+from app.agents.asset_context.schema.asset_context import AutomaticTag
 from app.agents.asset_context.schema.asset_context import KnowledgeRole
 from app.agents.asset_context.schema.asset_context import TagOption
 from app.agents.asset_context.utils import text
@@ -51,6 +59,9 @@ from app.agents.asset_context.utils.criticality import BAD_CRITICALITY_FILTER
 from app.agents.asset_context.utils.criticality import NOT_SET
 from app.agents.asset_context.utils.criticality import normalize_criticality
 from app.agents.asset_context.utils.criticality import requested_levels
+from app.agents.asset_context.utils.software import FULL
+from app.agents.asset_context.utils.software import UNCHECKED
+from app.agents.asset_context.utils.software import describe
 from app.audit.models.audit import AuditAction
 from app.audit.services.audit import record_audit_event
 from app.auth.models.users import User
@@ -59,11 +70,14 @@ from app.connectors.talon.services.talon_service_account import is_talon_service
 from app.db.db_session import get_db
 from app.db.universal_models import AgentAssetContext
 from app.db.universal_models import AgentAssetTag
+from app.db.universal_models import AgentAutomaticTag
+from app.db.universal_models import AgentInventoryCheck
 from app.db.universal_models import Agents
 from app.db.universal_models import CustomerKnowledgeItem
 from app.middleware.customer_access import customer_access_handler
 from app.middleware.customer_access import scoped_customer_codes
 from app.time_utils import now_utc
+from app.time_utils import to_naive_utc
 
 MAX_TAGS = text.TAGS_MAX
 #: The most tag filters one list request takes.
@@ -72,6 +86,8 @@ MAX_TAG_FILTERS = 10
 MAX_OPTIONS = 500
 #: Customer Knowledge's state for a fact talon-analyst reads (``customer_knowledge`` service).
 KNOWLEDGE_APPROVED = "approved"
+#: A check for automatic tags counts this long (the job runs every 30 minutes).
+CHECK_COUNTS_FOR = timedelta(hours=3)
 
 AGENT_NOT_FOUND = "Agent not found"
 NO_CUSTOMER = "This agent has no customer yet: asset context is recorded per customer"
@@ -189,6 +205,44 @@ async def knowledge_roles(
     return found
 
 
+#: What a list shows of an agent, read without the whole row.
+_AGENT = (Agents.id, Agents.agent_id, Agents.hostname, Agents.customer_code, Agents.criticality)
+
+
+async def automatic_tags(session: AsyncSession, *where: Any) -> List[Tuple[Any, AutomaticTag]]:
+    """The automatic tags these clauses match, each with its agent (``_AGENT``'s columns): only those found
+    for the customer the agent has now."""
+    tag = AgentAutomaticTag
+    query = select(*_AGENT, tag.tag_key, tag.tag_value, tag.evidence, tag.found_at, tag.missing_days)
+    query = query.join(tag, _tag_join(tag)).where(*where).order_by(Agents.id, tag.tag_key, tag.tag_value)
+    return [
+        (
+            row,
+            AutomaticTag(
+                key=row.tag_key,
+                value=row.tag_value,
+                evidence=describe(row.tag_key, row.tag_value, row.evidence, row.missing_days),
+                found_at=_iso(row.found_at),
+                missing_days=row.missing_days,
+            ),
+        )
+        for row in (await session.execute(query)).all()
+    ]
+
+
+def _check_counts_from() -> datetime:
+    return to_naive_utc(now_utc() - CHECK_COUNTS_FOR)
+
+
+def not_fully_checked() -> Any:
+    """Selects the agents that couldn't be fully checked for automatic tags, or not lately, with their
+    ``inventory`` state."""
+    check = AgentInventoryCheck
+    state = case((check.checked_at >= _check_counts_from(), check.status), else_=UNCHECKED)
+    query = select(*_AGENT, state.label("inventory")).outerjoin(check, check.agent_row_id == Agents.id)
+    return query.where(Agents.customer_code != "", state != FULL)
+
+
 def _tag_out(row: AgentAssetTag) -> AssetTagOut:
     return AssetTagOut(
         id=row.id,
@@ -203,6 +257,9 @@ async def context_out(agent: Agents, session: AsyncSession) -> AssetContextOut:
     row = await current_context(agent, session)
     tags = await current_tags(agent, session)
     roles = await knowledge_roles(agent.customer_code, [agent.hostname], session)
+    automatic = await automatic_tags(session, Agents.id == agent.id)
+    check = await session.get(AgentInventoryCheck, agent.id)
+    current = check is not None and to_naive_utc(check.checked_at) >= _check_counts_from()
     return AssetContextOut(
         agent_id=agent.agent_id,
         hostname=agent.hostname,
@@ -219,6 +276,9 @@ async def context_out(agent: Agents, session: AsyncSession) -> AssetContextOut:
         updated_at=_iso(row.updated_at) if row else None,
         updated_by=row.updated_by_username if row else None,
         knowledge_roles=roles.get(agent.hostname.casefold(), []) if agent.hostname else [],
+        automatic_tags=[tag for _agent, tag in automatic],
+        inventory=(check.status if current else UNCHECKED) if agent.customer_code else None,
+        inventory_checked_at=_iso(check.checked_at) if check else None,
     )
 
 
@@ -329,7 +389,8 @@ async def save_context(
 
 
 async def delete_context(agent_id: str, user: User, session: AsyncSession, request: Optional[Request] = None) -> AssetContextOut:
-    """Clear the agent's role, services, owner, business unit, notes and tags (the criticality stays)."""
+    """Clear the agent's role, services, owner, business unit, notes and tags. The criticality and the
+    automatic tags stay."""
     agent = await visible_agent(agent_id, user, session)
     row = await current_context(agent, session)
     tags = await current_tags(agent, session)
@@ -410,32 +471,36 @@ def _context_join():
     return and_(AgentAssetContext.agent_row_id == Agents.id, AgentAssetContext.customer_code == Agents.customer_code)
 
 
-def _tag_join():
-    return and_(AgentAssetTag.agent_row_id == Agents.id, AgentAssetTag.customer_code == Agents.customer_code)
+def _tag_join(tag: Any = AgentAssetTag, agent: Any = Agents):
+    """``tag``: ``AgentAssetTag`` or ``AgentAutomaticTag``."""
+    return and_(tag.agent_row_id == agent.id, tag.customer_code == agent.customer_code)
 
 
-async def _scoped_rows(user: User, session: AsyncSession, customer_codes: Optional[List[str]]) -> Optional[Tuple[list, list]]:
-    """The visible agents' contexts and tags, each with its agent; None when the caller sees nothing."""
+async def visible_agents(user: User, session: AsyncSession, customer_codes: Optional[List[str]] = None) -> Optional[list]:
+    """WHERE clauses for the agents the caller may see; None when there are none."""
     scope = await scoped_customer_codes(user, customer_codes, session)
-    if scope == []:
-        return None
-    contexts = select(Agents, AgentAssetContext).join(AgentAssetContext, _context_join()).order_by(Agents.id)
-    tags = select(Agents, AgentAssetTag).join(AgentAssetTag, _tag_join()).order_by(AgentAssetTag.id)
-    if scope is not None:
-        contexts = contexts.where(Agents.customer_code.in_(scope))
-        tags = tags.where(Agents.customer_code.in_(scope))
+    if scope is None:
+        return []
+    return [Agents.customer_code.in_(scope)] if scope else None
+
+
+async def _context_rows(visible: list, session: AsyncSession) -> Tuple[list, list]:
+    """The agents' contexts and the tags people added, each with its agent."""
+    contexts = select(Agents, AgentAssetContext).join(AgentAssetContext, _context_join()).where(*visible).order_by(Agents.id)
+    tags = select(Agents, AgentAssetTag).join(AgentAssetTag, _tag_join()).where(*visible).order_by(AgentAssetTag.id)
     return list((await session.execute(contexts)).all()), list((await session.execute(tags)).all())
 
 
 async def summaries(user: User, session: AsyncSession, customer_codes: Optional[List[str]] = None) -> List[AssetContextSummary]:
-    """Every visible agent with a context or a tag, for the agent list (no notes)."""
-    rows = await _scoped_rows(user, session, customer_codes)
-    if rows is None:
+    """Every visible agent with a context or a tag, and every one that couldn't be fully checked for
+    automatic tags, for the agent list (no notes)."""
+    visible = await visible_agents(user, session, customer_codes)
+    if visible is None:
         return []
-    contexts, tags = rows
+    contexts, tags = await _context_rows(visible, session)
     by_agent: Dict[int, AssetContextSummary] = {}
 
-    def entry(agent: Agents) -> AssetContextSummary:
+    def entry(agent: Any) -> AssetContextSummary:
         if agent.id not in by_agent:
             by_agent[agent.id] = AssetContextSummary(
                 agent_id=agent.agent_id,
@@ -455,6 +520,10 @@ async def summaries(user: User, session: AsyncSession, customer_codes: Optional[
         )
     for agent, tag in tags:
         entry(agent).tags.append(AssetTag(key=tag.tag_key, value=tag.tag_value or ""))
+    for agent, automatic in await automatic_tags(session, *visible):
+        entry(agent).automatic_tags.append(automatic)
+    for agent in (await session.execute(not_fully_checked().where(*visible))).all():
+        entry(agent).inventory = agent.inventory
     return [by_agent[row_id] for row_id in sorted(by_agent)]
 
 
@@ -478,28 +547,33 @@ def _distinct(values: Iterable[Optional[str]]) -> List[str]:
 
 async def options(user: User, session: AsyncSession, customer_codes: Optional[List[str]] = None) -> Dict[str, Any]:
     """The roles, services, owners, business units and tags in use on the visible agents."""
-    rows = await _scoped_rows(user, session, customer_codes)
-    if rows is None:
-        return {"roles": [], "services": [], "owners": [], "business_units": [], "tags": []}
-    contexts, tags = rows
-    keys: Dict[str, str] = {}  # folded key -> its first spelling
-    key_values: Dict[str, Dict[str, str]] = {}  # folded key -> folded value -> its first spelling
-    for _agent, tag in tags:
-        folded = tag.tag_key.casefold()
-        keys.setdefault(folded, tag.tag_key)
-        spellings = key_values.setdefault(folded, {})
-        if tag.tag_value:
-            spellings.setdefault(tag.tag_value.casefold(), tag.tag_value)
-    tag_options = [
-        TagOption(key=keys[folded], values=sorted(key_values[folded].values(), key=str.casefold)[:MAX_OPTIONS]) for folded in keys
-    ]
+    visible = await visible_agents(user, session, customer_codes)
+    if visible is None:
+        return {}
+    contexts, tags = await _context_rows(visible, session)
+    automatic = select(AgentAutomaticTag.tag_key, AgentAutomaticTag.tag_value).join(Agents, _tag_join(AgentAutomaticTag))
     return {
         "roles": _distinct(row.role for _agent, row in contexts),
         "services": _distinct(service for _agent, row in contexts for service in (row.services or [])),
         "owners": _distinct(row.owner for _agent, row in contexts),
         "business_units": _distinct(row.business_unit for _agent, row in contexts),
-        "tags": sorted(tag_options, key=lambda option: option.key.casefold())[:MAX_OPTIONS],
+        "tags": _tag_options((tag.tag_key, tag.tag_value) for _agent, tag in tags),
+        "automatic_tags": _tag_options((await session.execute(automatic.where(*visible).distinct())).all()),
     }
+
+
+def _tag_options(tags: Iterable[Tuple[str, Optional[str]]]) -> List[TagOption]:
+    """Each key with its values, sorted, whatever the case they were written in (the first spelling kept)."""
+    keys: Dict[str, str] = {}  # folded key -> its first spelling
+    key_values: Dict[str, Dict[str, str]] = {}  # folded key -> folded value -> its first spelling
+    for key, value in tags:
+        folded = key.casefold()
+        keys.setdefault(folded, key)
+        spellings = key_values.setdefault(folded, {})
+        if value:
+            spellings.setdefault(value.casefold(), value)
+    found = [TagOption(key=keys[folded], values=sorted(key_values[folded].values(), key=str.casefold)[:MAX_OPTIONS]) for folded in keys]
+    return sorted(found, key=lambda option: option.key.casefold())[:MAX_OPTIONS]
 
 
 # ── filters for GET /agents ──────────────────────────────────────────────────────────────────────
@@ -529,16 +603,23 @@ def _tag_clause(raw: str):
     key, value = key.strip(), value.strip()
     if not key or len(key) > text.TAG_KEY_MAX or len(value) > text.TAG_VALUE_MAX:
         raise HTTPException(status_code=400, detail=BAD_TAG_FILTER)
-    conditions = [_tag_join(), func.lower(AgentAssetTag.tag_key) == key.lower()]
-    if value:
-        conditions.append(func.lower(AgentAssetTag.tag_value) == value.lower())
-    return select(AgentAssetTag.id).where(*conditions).correlate(Agents).exists()
+
+    def agents_with(tag: Any):
+        agent = aliased(Agents)
+        found = select(tag.agent_row_id).join(agent, _tag_join(tag, agent)).where(func.lower(tag.tag_key) == key.lower())
+        return found.where(func.lower(tag.tag_value) == value.lower()) if value else found
+
+    # Not two EXISTS: just after many tags were added, MySQL went through all of them for each agent
+    # (a minute and a half for 25,000 agents).
+    either = union_all(agents_with(AgentAssetTag), agents_with(AgentAutomaticTag)).subquery()
+    return Agents.id.in_(select(either.c.agent_row_id))
 
 
 def attribute_filters(criticality: Optional[List[str]] = None, role: Optional[str] = None, tags: Optional[List[str]] = None) -> list:
     """WHERE clauses for ``GET /agents``: ``criticality`` (any of the levels given, ``not_set`` for
-    none), ``role`` (exactly, ignoring case), and every ``tag`` (``key``, or ``key=value``). A context or
-    tag counts only while it is the agent's customer's. Raises a 400 with a fixed text."""
+    none), ``role`` (exactly, ignoring case), and every ``tag`` (``key``, or ``key=value``), added by a
+    person or automatic. A context or tag counts only while it is the agent's customer's. Raises a 400 with
+    a fixed text."""
     clauses = []
     if criticality:
         clause = _criticality_clause(criticality)

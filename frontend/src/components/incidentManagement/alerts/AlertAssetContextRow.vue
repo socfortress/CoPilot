@@ -26,6 +26,7 @@
 				>
 					{{ tagText(tag) }}
 				</n-tag>
+				<AutomaticTag v-for="tag of asset.automatic_tags" :key="`automatic ${tagText(tag)}`" :tag size="tiny" />
 				<n-popover v-if="asset.notes" trigger="click" to="body" :style="{ maxWidth: '420px' }">
 					<template #trigger>
 						<n-button text size="tiny" type="primary">Notes</n-button>
@@ -64,6 +65,7 @@ import type { AlertAssetContext } from "@/types/agents"
 import { NButton, NPopover, NTag } from "naive-ui"
 import { computed } from "vue"
 import { knowledgeRoleText, matchNote, tagText } from "@/components/agents/assetContext/assetContext"
+import AutomaticTag from "@/components/agents/assetContext/AutomaticTag.vue"
 import CriticalityTag from "@/components/agents/assetContext/CriticalityTag.vue"
 import Icon from "@/components/common/Icon.vue"
 import { useNavigation } from "@/composables/useNavigation"

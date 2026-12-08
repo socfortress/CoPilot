@@ -114,6 +114,20 @@ class AssetTagOut(AssetTag):
     created_by: Optional[str] = None
 
 
+class AutomaticTag(AssetTag):
+    """A tag CoPilot added for software it found on the agent (#1434). Nobody edits these."""
+
+    evidence: str = Field(..., description="What it's based on, as a sentence. Names in it come from the endpoint: text, never markup")
+    found_at: Optional[str] = None
+    missing_days: int = Field(0, description="Days the agent has reported without the software; the tag goes after 7")
+
+
+#: How far Wazuh's inventory let CoPilot check an agent for automatic tags. ``no_services``: judged by its
+#: ports only (a Wazuh agent or manager older than 4.14). ``none``: no inventory. ``ambiguous``: two agents
+#: share its id and host name. ``unchecked``: not checked yet, or not for some hours.
+InventoryState = Literal["full", "no_services", "none", "ambiguous", "unchecked"]
+
+
 class KnowledgeRole(BaseModel):
     """A Customer Knowledge ``asset_role`` fact recorded for the host (read-only here)."""
 
@@ -140,6 +154,9 @@ class AssetContextOut(BaseModel):
     updated_at: Optional[str] = None
     updated_by: Optional[str] = None
     knowledge_roles: List[KnowledgeRole] = Field(default_factory=list, description="Customer Knowledge's roles for this host")
+    automatic_tags: List[AutomaticTag] = Field(default_factory=list)
+    inventory: Optional[InventoryState] = Field(None, description="Null for an agent without a customer, which gets no automatic tags")
+    inventory_checked_at: Optional[str] = None
 
 
 class AssetContextResponse(BaseModel):
@@ -157,7 +174,8 @@ class CriticalityResponse(BaseModel):
 
 
 class AssetContextSummary(BaseModel):
-    """An agent's context as the agent list shows it: no notes."""
+    """An agent's context as the agent list shows it: no notes. ``inventory`` says why an agent couldn't be
+    fully checked for automatic tags; null when it was."""
 
     agent_id: str
     hostname: str
@@ -168,6 +186,8 @@ class AssetContextSummary(BaseModel):
     owner: Optional[str] = None
     business_unit: Optional[str] = None
     tags: List[AssetTag] = Field(default_factory=list)
+    automatic_tags: List[AutomaticTag] = Field(default_factory=list)
+    inventory: Optional[InventoryState] = None
 
 
 class AssetContextSummariesResponse(BaseModel):
@@ -190,7 +210,8 @@ class AssetContextOptionsResponse(BaseModel):
     services: List[str] = Field(default_factory=list)
     owners: List[str] = Field(default_factory=list)
     business_units: List[str] = Field(default_factory=list)
-    tags: List[TagOption] = Field(default_factory=list)
+    tags: List[TagOption] = Field(default_factory=list, description="The tags people added")
+    automatic_tags: List[TagOption] = Field(default_factory=list)
 
 
 AssetMatch = Literal["agent_id", "hostname", "velociraptor_id", "none", "ambiguous"]
@@ -222,6 +243,7 @@ class AlertAssetContext(BaseModel):
     business_unit: Optional[str] = None
     notes: Optional[str] = None
     tags: List[AssetTag] = Field(default_factory=list)
+    automatic_tags: List[AutomaticTag] = Field(default_factory=list)
     knowledge_roles: List[KnowledgeRole] = Field(default_factory=list)
 
 

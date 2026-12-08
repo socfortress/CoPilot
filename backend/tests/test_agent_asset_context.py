@@ -66,11 +66,13 @@ from app.auth.utils import AuthHandler  # noqa: E402
 from app.db.db_session import get_db  # noqa: E402
 from app.db.universal_models import AgentAssetContext  # noqa: E402
 from app.db.universal_models import AgentAssetTag  # noqa: E402
+from app.db.universal_models import AgentInventoryCheck  # noqa: E402
 from app.db.universal_models import Agents  # noqa: E402
 from app.db.universal_models import CustomerKnowledgeItem  # noqa: E402
 from app.db.universal_models import Customers  # noqa: E402
 from app.incidents.models import AlertContext  # noqa: E402
 from app.incidents.models import Asset  # noqa: E402
+from app.time_utils import now_utc  # noqa: E402
 from tests.soc_management_support import _tables  # noqa: E402
 from tests.soc_management_support import add_alert  # noqa: E402
 
@@ -326,6 +328,13 @@ async def move(db, row_id, customer):
         await s.commit()
 
 
+async def all_checked(db):
+    """Every agent fully checked for automatic tags (#1434): the summaries also list the ones that weren't."""
+    async with db.factory() as s:
+        s.add_all(AgentInventoryCheck(agent_row_id=agent[0], status="full", checked_at=now_utc()) for agent in AGENTS)
+        await s.commit()
+
+
 async def describe_fleet(client):
     """ACME's dc01 (Critical) and web-01 (High), and GLOBEX's globex-db, described."""
     await save(client, agent_id="002")
@@ -514,6 +523,7 @@ def test_another_customer_s_agent_is_the_same_404_as_none(audit_rows):
 
 def test_context_written_for_a_previous_customer_is_never_shown_and_goes_at_the_next_write(audit_rows):
     async def scenario(client, db):
+        await all_checked(db)
         await save(client, agent_id="006", who="gina", role="Database")
         await tag(client, "PCI", agent_id="006", who="gina")
         await move(db, 6, "ACME")
@@ -774,6 +784,7 @@ def test_a_filter_that_can_t_be_read_is_a_400(query, detail):
 
 def test_the_summaries_cover_the_caller_s_customers_and_carry_no_notes():
     async def scenario(client, db):
+        await all_checked(db)
         await describe_fleet(client)
         seen = {}
         for who, query in (

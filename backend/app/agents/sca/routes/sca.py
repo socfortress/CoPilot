@@ -14,7 +14,6 @@ from fastapi import Response
 from fastapi import Security
 from fastapi.responses import StreamingResponse
 from loguru import logger
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agents.sca.schema.sca import ScaOverviewResponse
@@ -42,8 +41,6 @@ from app.agents.sca.services.sca import stream_sca_for_all_agents
 from app.auth.models.users import User
 from app.auth.routes.auth import AuthHandler
 from app.db.db_session import get_db
-from app.db.universal_models import Agents
-from app.middleware.customer_access import customer_access_handler
 from app.middleware.customer_access import scoped_customer_codes
 from app.middleware.customer_query import customer_codes_query
 
@@ -695,17 +692,16 @@ async def get_sca_policy_content(policy_id: str) -> ScaPolicyContentResponse:
 @sca_router.get(
     "/packages/registry",
     response_model=ScaPackageRegistryResponse,
-    description="List all tracked SCA-relevant package categories",
+    description="List the applications CoPilot can find on agents for SCA policies",
     dependencies=[Security(AuthHandler().require_any_scope("admin", "analyst"))],
 )
 async def get_sca_package_registry() -> ScaPackageRegistryResponse:
     """
     Return every entry in the SCA package registry.
 
-    Each entry maps an application category (e.g. ``apache``, ``mysql``) to
-    the package name patterns that indicate the software is installed on an
-    agent.  Use the ``key`` value with the ``/packages/registry/{key}/agents``
-    endpoint to discover which agents have that software.
+    Each entry maps an application category (e.g. ``apache``, ``mysql``) to the
+    automatic tags CoPilot puts on the agents running it.  Use the ``key`` value
+    with the ``/packages/registry/{key}/agents`` endpoint to list those agents.
     """
     return await list_sca_package_registry()
 
@@ -713,7 +709,7 @@ async def get_sca_package_registry() -> ScaPackageRegistryResponse:
 @sca_router.get(
     "/packages/registry/{registry_key}/agents",
     response_model=ScaPackageAgentsResponse,
-    description="Detect agents running a tracked SCA-relevant package",
+    description="List the agents running an application that has SCA policies",
     dependencies=[Security(AuthHandler().require_any_scope("admin", "analyst"))],
 )
 async def get_agents_for_sca_package(
@@ -722,8 +718,8 @@ async def get_agents_for_sca_package(
     db: AsyncSession = Depends(get_db),
 ) -> ScaPackageAgentsResponse:
     """
-    Given a registry key (e.g. ``apache``, ``nginx``, ``mysql``), search the
-    Wazuh Indexer for agents that have any matching packages installed.
+    Given a registry key (e.g. ``apache``, ``nginx``, ``mysql``), list the agents
+    of the caller's customers that run the application, by their automatic tags.
 
     The response also includes the list of SCA policies from the CoPilot-SCA
     repository that are applicable to that application, making it easy to see
@@ -734,15 +730,4 @@ async def get_agents_for_sca_package(
     - Find agents with MySQL/MariaDB for targeted SCA policy deployment
     - Audit which agents would benefit from a specific SCA policy
     """
-    response = await detect_agents_for_sca_package(registry_key)
-
-    # The lookup runs against the indexer, which knows nothing about CoPilot tenancy:
-    # drop matches on agents the caller may not see before the list leaves the route.
-    accessible = await customer_access_handler.get_user_accessible_customers(current_user, db)
-    if "*" not in accessible:
-        owned = await db.execute(select(Agents.agent_id).where(Agents.customer_code.in_(accessible)))
-        owned_ids = {str(agent_id) for agent_id in owned.scalars().all()}
-        response.matched_agents = [a for a in response.matched_agents if a.agent_id and str(a.agent_id) in owned_ids]
-        response.total = len(response.matched_agents)
-
-    return response
+    return await detect_agents_for_sca_package(registry_key, current_user, db)

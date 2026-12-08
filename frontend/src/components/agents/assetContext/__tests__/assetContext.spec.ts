@@ -5,6 +5,7 @@
 import type { AssetContext, AssetContextSummary } from "@/types/agents"
 import { describe, expect, it } from "vitest"
 import {
+	allTagFilterOptions,
 	draftFrom,
 	draftProblems,
 	hasContext,
@@ -39,7 +40,10 @@ const CONTEXT: AssetContext = {
 	version: 3,
 	updated_at: "2026-12-01T10:00:00+00:00",
 	updated_by: "ana",
-	knowledge_roles: []
+	knowledge_roles: [],
+	automatic_tags: [],
+	inventory: "full",
+	inventory_checked_at: "2026-12-08T10:00:00+00:00"
 }
 
 describe("tags", () => {
@@ -74,6 +78,32 @@ describe("tags", () => {
 				{ key: "PCI", values: [] }
 			]).map(o => o.value)
 		).toEqual(["env", "env=dev", "env=prod", "PCI"])
+	})
+
+	it("offers people's tags and automatic ones together, each once whatever its case (#1434)", () => {
+		const options = {
+			roles: [],
+			services: [],
+			owners: [],
+			business_units: [],
+			tags: [
+				{ key: "Database", values: ["postgresql", "Redis"] },
+				{ key: "PCI", values: [] }
+			],
+			automatic_tags: [
+				{ key: "database", values: ["MySQL", "PostgreSQL"] },
+				{ key: "domain-controller", values: [] }
+			]
+		}
+		expect(allTagFilterOptions(options).map(o => o.value)).toEqual([
+			"Database",
+			"database=MySQL",
+			"Database=postgresql",
+			"Database=Redis",
+			"domain-controller",
+			"PCI"
+		])
+		expect(allTagFilterOptions(null)).toEqual([])
 	})
 })
 

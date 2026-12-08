@@ -64,6 +64,12 @@ def one_line(value: Any, limit: int) -> Optional[str]:
     return text or None
 
 
+def reported(value: Any, limit: int) -> str:
+    """What an endpoint reported, as one clean line: unsafe characters dropped rather than refused, cut at
+    ``limit``."""
+    return " ".join("".join(ch for ch in str(value) if not _unsafe(ch)).split())[:limit]
+
+
 def notes_text(value: Any) -> Optional[str]:
     """Notes with their line breaks (as ``\\n``) and tabs, trimmed, or None when there's nothing in them."""
     if value is None:

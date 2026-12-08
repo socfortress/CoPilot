@@ -56,7 +56,10 @@ const EMPTY: AssetContext = {
 	version: 0,
 	updated_at: null,
 	updated_by: null,
-	knowledge_roles: []
+	knowledge_roles: [],
+	automatic_tags: [],
+	inventory: "full",
+	inventory_checked_at: "2026-12-08T10:00:00+00:00"
 }
 
 const RECORDED: AssetContext = {
@@ -89,7 +92,16 @@ beforeEach(() => {
 	auth.isRoleGranted.mockReset().mockImplementation(() => auth.granted)
 	auth.granted = true
 	getAssetContextOptions.mockResolvedValue({
-		data: { success: true, message: "", roles: ["Jump host"], services: [], owners: [], business_units: [], tags: [] }
+		data: {
+			success: true,
+			message: "",
+			roles: ["Jump host"],
+			services: [],
+			owners: [],
+			business_units: [],
+			tags: [],
+			automatic_tags: []
+		}
 	})
 })
 
@@ -160,7 +172,7 @@ describe("assetContextCard", () => {
 		await wrapper.get('[data-testid="asset-context-clear"]').trigger("click")
 
 		const [[confirm]] = dialog.warning.mock.calls
-		expect(confirm.content).toContain("Its criticality stays")
+		expect(confirm.content).toContain("Its criticality and automatic tags stay")
 		expect(clearAssetContext).not.toHaveBeenCalled()
 
 		clearAssetContext.mockResolvedValue({
@@ -181,6 +193,44 @@ describe("assetContextCard", () => {
 		expect(wrapper.find('[data-testid="asset-context-clear"]').exists()).toBe(false)
 		expect(wrapper.getComponent(AssetTagsEditor).props("editable")).toBe(false)
 		expect(getAssetContextOptions).not.toHaveBeenCalled()
+	})
+
+	it("shows the automatic tags with what each is based on, also while nothing is recorded (#1434)", async () => {
+		const evidence = "PostgreSQL 17.12: postgresql-x64-17<b> is running and listens on port 5432"
+		const wrapper = await render({
+			...EMPTY,
+			automatic_tags: [
+				{ key: "database", value: "PostgreSQL", evidence, found_at: null, missing_days: 0 },
+				{ key: "web-server", value: "IIS", evidence: "IIS: W3SVC was running", found_at: null, missing_days: 2 }
+			]
+		})
+
+		expect(wrapper.find('[data-testid="asset-context-empty"]').exists()).toBe(true)
+		expect(wrapper.findAll('[data-testid="automatic-tag"]').map(tag => tag.text())).toEqual([
+			"database=PostgreSQL",
+			"web-server=IIS · not found now"
+		])
+		expect(wrapper.get('[data-testid="automatic-tag"] i').attributes("aria-label")).toBe("Automatic tag")
+		expect(wrapper.get('[data-testid="automatic-tag-evidence"]').text()).toBe(evidence)
+		expect(wrapper.get('[data-testid="asset-context-inventory"]').text()).toMatch(/^Last checked 2026-12-08/)
+		// Nobody edits them: the tags editor only has the tags people added.
+		expect(wrapper.getComponent(AssetTagsEditor).props("tags")).toEqual([])
+	})
+
+	it("says none was found only once the agent was fully checked", async () => {
+		const note = async (context: Partial<AssetContext>) => {
+			const wrapper = await render({ ...EMPTY, ...context })
+			const found = wrapper.find('[data-testid="asset-context-inventory"]')
+			return found.exists() ? found.text() : null
+		}
+
+		expect(await note({ inventory: "full" })).toContain("None of the software CoPilot looks for is running here.")
+		expect(await note({ inventory: "no_services" })).toMatch(/^No services reported\..*Wazuh 4\.14/)
+		expect(await note({ inventory: "none" })).toMatch(/^No inventory\./)
+		expect(await note({ inventory: "ambiguous" })).toMatch(/^Ambiguous inventory\./)
+		expect(await note({ inventory: "unchecked", inventory_checked_at: null })).toMatch(/^Not checked\..*minutes\.$/)
+		// An agent without a customer gets no automatic tags.
+		expect(await note({ inventory: null })).toBeNull()
 	})
 
 	it("says why it couldn't read the context, and tries again", async () => {

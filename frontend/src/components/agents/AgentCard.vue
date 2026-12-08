@@ -89,6 +89,20 @@
 				>
 					{{ tagText(tag) }}
 				</n-tag>
+				<AutomaticTag
+					v-for="tag of assetSummary?.automatic_tags ?? []"
+					:key="`automatic ${tagText(tag)}`"
+					:tag
+				/>
+				<Badge
+					v-if="showInventory && assetSummary?.inventory"
+					type="splitted"
+					color="warning"
+					data-testid="agent-card-inventory"
+				>
+					<template #label>automatic tags</template>
+					<template #value>{{ INVENTORY_PROBLEMS[assetSummary.inventory].label }}</template>
+				</Badge>
 			</div>
 		</template>
 
@@ -124,7 +138,8 @@ import { useSettingsStore } from "@/stores/settings"
 import { AgentStatus } from "@/types/agents"
 import { iconFromOs } from "@/utils"
 import dayjs from "@/utils/dayjs"
-import { tagText } from "./assetContext/assetContext"
+import { INVENTORY_PROBLEMS, tagText } from "./assetContext/assetContext"
+import AutomaticTag from "./assetContext/AutomaticTag.vue"
 import CriticalitySelect from "./assetContext/CriticalitySelect.vue"
 import { handleDeleteAgent } from "./utils"
 
@@ -138,6 +153,8 @@ const props = defineProps<{
 	selected?: boolean
 	/** The agent's role and tags (#1410), from the list's summaries. */
 	assetSummary?: AssetContextSummary | null
+	/** Say why the agent couldn't be fully checked for automatic tags (#1434). */
+	showInventory?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -146,7 +163,8 @@ const emit = defineEmits<{
 	(e: "toggle-selection"): void
 }>()
 
-const { agent, showActions, embedded, hoverable, clickable, selectable, selected, assetSummary } = toRefs(props)
+const { agent, showActions, embedded, hoverable, clickable, selectable, selected, assetSummary, showInventory } =
+	toRefs(props)
 
 const DeleteIcon = "ph:trash"
 const dFormats = useSettingsStore().dateFormat

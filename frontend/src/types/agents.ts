@@ -176,6 +176,18 @@ export interface AssetTagOut extends AssetTag {
 	created_by: string | null
 }
 
+/** A tag CoPilot added for software it found on the agent (#1434). Nobody edits these. */
+export interface AutomaticTag extends AssetTag {
+	/** What it's based on, as a sentence. Names in it come from the endpoint: text, never markup. */
+	evidence: string
+	found_at: string | null
+	/** Days the agent has reported without the software; the tag goes after 7. */
+	missing_days: number
+}
+
+/** How far Wazuh's inventory let CoPilot check an agent for automatic tags. */
+export type InventoryState = "full" | "no_services" | "none" | "ambiguous" | "unchecked"
+
 /** A Customer Knowledge `asset_role` fact recorded for the agent's host (read-only beside the context). */
 export interface AssetKnowledgeRole {
 	id: number
@@ -204,6 +216,10 @@ export interface AssetContext {
 	updated_at: string | null
 	updated_by: string | null
 	knowledge_roles: AssetKnowledgeRole[]
+	automatic_tags: AutomaticTag[]
+	/** Null for an agent without a customer, which gets no automatic tags. */
+	inventory: InventoryState | null
+	inventory_checked_at: string | null
 }
 
 /** Replaces the role, services, owner, business unit and notes (a field left empty is cleared). */
@@ -227,6 +243,9 @@ export interface AssetContextSummary {
 	owner: string | null
 	business_unit: string | null
 	tags: AssetTag[]
+	automatic_tags: AutomaticTag[]
+	/** Why the agent couldn't be fully checked for automatic tags; null when it was. */
+	inventory: Exclude<InventoryState, "full"> | null
 }
 
 /** What one edit changes on every agent it names (#1430). A key left out isn't touched; null clears it. */
@@ -306,7 +325,9 @@ export interface AssetContextOptions {
 	services: string[]
 	owners: string[]
 	business_units: string[]
+	/** The tags people added. */
 	tags: AssetTagOption[]
+	automatic_tags: AssetTagOption[]
 }
 
 export interface CriticalityResult {
@@ -338,5 +359,6 @@ export interface AlertAssetContext {
 	business_unit: string | null
 	notes: string | null
 	tags: AssetTag[]
+	automatic_tags: AutomaticTag[]
 	knowledge_roles: AssetKnowledgeRole[]
 }

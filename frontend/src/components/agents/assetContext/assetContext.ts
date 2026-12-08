@@ -6,12 +6,15 @@
  */
 import type {
 	AssetContext,
+	AssetContextOptions,
 	AssetContextPayload,
 	AssetContextSummary,
 	AssetKnowledgeRole,
 	AssetMatch,
-	AssetTag
+	AssetTag,
+	InventoryState
 } from "@/types/agents"
+import _uniqBy from "lodash/uniqBy"
 import { ROLE_OPTIONS } from "@/components/customers/knowledge/knowledge"
 
 /** The API's limits, so a field says so before a save is refused. */
@@ -172,7 +175,7 @@ export function suggestionsFor(typed: string, candidates: string[], limit = 10):
 	return found
 }
 
-/** Whether anything but the criticality is recorded. */
+/** Whether anyone recorded anything but the criticality. */
 export function hasContext(
 	context: Pick<AssetContext, "role" | "services" | "owner" | "business_unit" | "notes" | "tags"> | null
 ): boolean {
@@ -209,4 +212,30 @@ export function tagFilterOptions(tags: { key: string; values: string[] }[]): { l
 		{ label: option.key, value: option.key },
 		...option.values.map(value => ({ label: `${option.key}=${value}`, value: `${option.key}=${value}` }))
 	])
+}
+
+/** What the agent list's tag filter offers: it finds the tags people added and the automatic ones (#1434). */
+export function allTagFilterOptions(options: AssetContextOptions | null | undefined) {
+	const both = tagFilterOptions([...(options?.tags ?? []), ...(options?.automatic_tags ?? [])])
+	return _uniqBy(both, option => option.value.toLowerCase()).sort((a, b) => a.label.localeCompare(b.label))
+}
+
+/** Why an agent couldn't be fully checked for automatic tags (#1434). */
+export const INVENTORY_PROBLEMS: Record<Exclude<InventoryState, "full">, { label: string; hint: string }> = {
+	no_services: {
+		label: "No services reported",
+		hint: "CoPilot only went by the listening ports. Services need Wazuh 4.14 on the agent and the manager."
+	},
+	none: {
+		label: "No inventory",
+		hint: "Wazuh's indexer has none for this agent. It needs Wazuh 4.13 or newer."
+	},
+	ambiguous: {
+		label: "Ambiguous inventory",
+		hint: "Two agents or two Wazuh managers report this ID and host name, so CoPilot can't tell whose it is."
+	},
+	unchecked: {
+		label: "Not checked",
+		hint: "CoPilot hasn't read the inventory in the last 3 hours. It tries every 30 minutes."
+	}
 }

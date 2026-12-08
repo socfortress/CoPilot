@@ -12,6 +12,7 @@ from sqlalchemy.future import select
 
 import app.agents.velociraptor.services.agents as velociraptor_services
 import app.agents.wazuh.services.agents as wazuh_services
+from app.agents.asset_context.services import automatic_tags
 from app.agents.asset_context.services.asset_context import same_customer
 from app.agents.asset_context.services.criticality import VIA_SYNC
 from app.agents.asset_context.services.criticality import clear_for_another_machine
@@ -180,10 +181,10 @@ async def update_wazuh_agent_in_db(
 
     The row is found by host name, and Wazuh gives a removed or disconnected agent's name to the next
     machine that registers with it. When that isn't known to be the same customer's machine, what the row
-    holds is the old machine's: its Velociraptor client goes, pinned or not, and so do its vulnerabilities.
-    Its criticality goes only from one customer to another: without a customer, it may be the same machine,
-    not back in its group yet. Its collected files stay with the customer they were collected for
-    (``agent_rows``).
+    holds is the old machine's: its Velociraptor client goes, pinned or not, and so do its vulnerabilities
+    and its automatic tags. Its criticality goes only from one customer to another: without a customer, it
+    may be the same machine, not back in its group yet. Its collected files stay with the customer they were
+    collected for (``agent_rows``).
 
     Args:
         session (AsyncSession): The async session object for database operations.
@@ -225,6 +226,8 @@ async def update_wazuh_agent_in_db(
             await move_files_to_customer(session, existing_agent, registered_at=agent.registered_at, customer_code=customer_code)
         if drop_client:
             await session.execute(update(Agents).where(Agents.id == existing_agent.id).values(**NO_VELOCIRAPTOR_CLIENT))
+        if another_machine:
+            await automatic_tags.forget(existing_agent.id, session)
         if another_machine and previous_customer_code and customer_code:
             old_criticality = await clear_for_another_machine(existing_agent, session)
         await session.commit()  # Use the await keyword to commit asynchronously

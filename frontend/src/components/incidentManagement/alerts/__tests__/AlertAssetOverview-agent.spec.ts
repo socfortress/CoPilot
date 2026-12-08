@@ -71,6 +71,7 @@ const MATCHED: AlertAssetContext = {
 	business_unit: null,
 	notes: null,
 	tags: [{ key: "env", value: "prod" }],
+	automatic_tags: [],
 	knowledge_roles: [],
 	decides_priority: true
 }

@@ -1,18 +1,22 @@
-"""A stand-in for the Wazuh indexer and manager, for the tests of the Exposure page (#1289) and of the
-vulnerability search and reports (#1424). Not collected by pytest.
+"""A stand-in for the Wazuh indexer and manager, for the tests of the Exposure page (#1289), of the
+vulnerability search and reports (#1424), and of the automatic tags (#1434: ``inventory_support``). Not
+collected by pytest.
 
-``FakeIndexer`` evaluates exactly the query DSL ``exposure_vulnerabilities`` and ``findings`` build —
-bool filters of term / terms / prefix / wildcard and the agent pair script; sorts by field and by the
-scripts of ``findings``; collapse; and terms, cardinality, max, min, filter, composite, top_hits and
-bucket_sort aggregations — over documents shaped like Wazuh's vulnerability states, and records every
-body it is asked, so a test can check both what the page shows and what Wazuh was told (never another
-customer's agents). ``FakeIndexerClient`` is the same behind the Elasticsearch client's methods.
-``FakeManager`` answers ``GET /sca/{agent}``. Two e2e scripts compare it with a real OpenSearch.
+``FakeIndexer`` evaluates exactly the query DSL ``exposure_vulnerabilities``, ``findings`` and
+``inventory`` build — bool filters of term / terms / prefix / wildcard / regexp / exists and the agent
+pair script; sorts by field and by the scripts of ``findings``; collapse; and terms, cardinality, max,
+min, filter, composite, top_hits and bucket_sort aggregations — over documents shaped like Wazuh's, and
+records every body it is asked, so a test can check both what the page shows and what Wazuh was told
+(never another customer's agents). ``FakeIndexerClient`` is the same behind the Elasticsearch client's
+methods. ``FakeManager`` answers ``GET /sca/{agent}``. Three e2e scripts compare it with a real
+OpenSearch.
 """
 
 from __future__ import annotations
 
 import fnmatch
+import ipaddress
+import re
 import zlib
 from datetime import datetime
 from datetime import timezone
@@ -57,6 +61,10 @@ def vuln(
     }
 
 
+#: Mapped as ``ip``, so a network matches its addresses.
+IP_FIELDS = ("network.ip", "source.ip")
+
+
 def _get(doc: dict, dotted: str) -> Any:
     value: Any = doc
     for part in dotted.split("."):
@@ -82,10 +90,17 @@ def _matches(doc: dict, clause: dict) -> bool:
         assert "params.pairs.containsKey" in script["source"], "FakeIndexer knows only the agent pair script"
         key = f"{_get(doc, 'agent.id') or ''}|{_get(doc, 'agent.name') or ''}"
         return key in script["params"]["pairs"]
+    if kind == "exists":
+        return _get(doc, spec["field"]) is not None
     ((field, value),) = spec.items()
     actual = _get(doc, field)
+    if kind == "terms" and field in IP_FIELDS:
+        return actual is not None and any(ipaddress.ip_address(actual) in ipaddress.ip_network(wanted) for wanted in value)
     if kind == "terms":
         return actual in value
+    if kind == "regexp":
+        assert value["case_insensitive"] and value["flags"] == "NONE", "FakeIndexer knows only these options"
+        return isinstance(actual, str) and re.fullmatch(value["value"], actual, re.IGNORECASE | re.ASCII | re.DOTALL) is not None
     if kind == "term":
         return actual == value
     if kind == "prefix":

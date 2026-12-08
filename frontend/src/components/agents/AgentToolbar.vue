@@ -82,10 +82,41 @@
 							filterable
 							clearable
 							max-tag-count="responsive"
+							:consistent-menu-width="false"
 							size="small"
 							data-testid="agents-filter-tags"
 						/>
 					</n-form-item>
+				</div>
+				<div v-if="incompleteCount" class="text-secondary text-xs" data-testid="agents-incomplete">
+					{{ agentsText(incompleteCount) }} not fully checked for automatic tags
+					<span class="inline-flex gap-3">
+						<n-popover trigger="click" to="body" :style="{ maxWidth: '400px' }">
+							<template #trigger>
+								<n-button text size="tiny" type="primary">Why?</n-button>
+							</template>
+							<ul
+								class="m-0 flex list-none flex-col gap-2 p-0 text-sm"
+								data-testid="agents-incomplete-why"
+							>
+								<li v-for="(count, state) of incomplete" :key="state">
+									<strong>
+										{{ count?.toLocaleString() }} · {{ INVENTORY_PROBLEMS[state].label }}
+									</strong>
+									<div>{{ INVENTORY_PROBLEMS[state].hint }}</div>
+								</li>
+							</ul>
+						</n-popover>
+						<n-button
+							text
+							size="tiny"
+							type="primary"
+							data-testid="agents-incomplete-show"
+							@click="incompleteOnly = !incompleteOnly"
+						>
+							{{ incompleteOnly ? "Show all agents" : "Show them" }}
+						</n-button>
+					</span>
 				</div>
 			</div>
 
@@ -192,21 +223,34 @@
 <script setup lang="ts">
 import type { DropdownMixedOption } from "naive-ui/es/dropdown/src/interface"
 import type { AgentsSort, CriticalityFilterValue } from "./assetContext/criticality"
-import type { Agent, AssetContextOptions } from "@/types/agents"
+import type { Agent, AssetContextOptions, AssetContextSummary } from "@/types/agents"
 import type { ApiError } from "@/types/common"
 import type { Customer } from "@/types/customers"
 import { useWindowSize } from "@vueuse/core"
 import _isEqual from "lodash/isEqual"
-import { NButton, NCard, NDropdown, NFormItem, NInput, NScrollbar, NSelect, NSwitch, NTag, useMessage } from "naive-ui"
+import _sum from "lodash/sum"
+import {
+	NButton,
+	NCard,
+	NDropdown,
+	NFormItem,
+	NInput,
+	NPopover,
+	NScrollbar,
+	NSelect,
+	NSwitch,
+	NTag,
+	useMessage
+} from "naive-ui"
 import { computed, h, onBeforeMount, ref, toRefs } from "vue"
 import Api from "@/api"
 import Icon from "@/components/common/Icon.vue"
 import { useGlobalCustomerFilter } from "@/composables/useGlobalCustomerFilter"
 import { getApiErrorMessage } from "@/utils"
-import { tagFilterOptions } from "./assetContext/assetContext"
+import { allTagFilterOptions, INVENTORY_PROBLEMS } from "./assetContext/assetContext"
 import { CRITICALITY_FILTER_OPTIONS } from "./assetContext/criticality"
 import { renderCriticality } from "./assetContext/renderCriticality"
-import { MAX_AGENTS } from "./bulkEdit/bulkEdit"
+import { agentsText, MAX_AGENTS } from "./bulkEdit/bulkEdit"
 
 const props = defineProps<{
 	modelValue: string
@@ -222,6 +266,8 @@ const props = defineProps<{
 	hideSelectionSwitch?: boolean
 	/** Roles and tags in use, for the asset context filters (#1410). */
 	assetOptions?: AssetContextOptions | null
+	/** How many agents couldn't be fully checked for automatic tags (#1434), by the reason. */
+	incomplete?: Partial<Record<NonNullable<AssetContextSummary["inventory"]>, number>>
 }>()
 
 const emit = defineEmits<{
@@ -246,7 +292,8 @@ const {
 	selectedCount,
 	canSelectAll,
 	hideSelectionSwitch,
-	assetOptions
+	assetOptions,
+	incomplete
 } = toRefs(props)
 
 const SearchIcon = "carbon:search"
@@ -260,6 +307,8 @@ const criticality = defineModel<CriticalityFilterValue[]>("criticality", { defau
 const role = defineModel<string | null>("role", { default: null })
 const tags = defineModel<string[]>("tags", { default: () => [] })
 const sortBy = defineModel<AgentsSort>("sortBy", { default: "agent_id" })
+/** List only the agents that weren't fully checked. */
+const incompleteOnly = defineModel<boolean>("incompleteOnly", { default: false })
 
 const SORT_OPTIONS: { label: string; value: AgentsSort }[] = [
 	{ label: "Agent ID", value: "agent_id" },
@@ -269,7 +318,8 @@ const SORT_OPTIONS: { label: string; value: AgentsSort }[] = [
 const tooManyToEdit = computed(() => (selectedCount.value ?? 0) > MAX_AGENTS)
 
 const roleOptions = computed(() => (assetOptions.value?.roles ?? []).map(value => ({ label: value, value })))
-const tagOptions = computed(() => tagFilterOptions(assetOptions.value?.tags ?? []))
+const tagOptions = computed(() => allTagFilterOptions(assetOptions.value))
+const incompleteCount = computed(() => _sum(Object.values(incomplete.value ?? {})))
 
 const textFilter = computed<string>({
 	get() {

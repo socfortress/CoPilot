@@ -30,6 +30,8 @@ from app.agents.velociraptor.schema.agents import (  # noqa: E402
     VelociraptorOrganizations,
 )
 from app.agents.wazuh.schema.agents import WazuhAgentsList  # noqa: E402
+from app.db.universal_models import AgentAutomaticTag  # noqa: E402
+from app.db.universal_models import AgentInventoryCheck  # noqa: E402
 from app.db.universal_models import Agents  # noqa: E402
 from app.db.universal_models import Customers  # noqa: E402
 from tests.test_agent_customer_from_groups import wazuh_agent  # noqa: E402
@@ -41,6 +43,7 @@ ACME_CARD = "00:00:5e:00:53:0a"
 GLOBEX_CARD = "00:00:5e:00:53:0b"
 ACME_DC01 = make_client(ACME_CLIENT, "DC01", cards=[ACME_CARD])
 GLOBEX_DC01 = make_client(GLOBEX_CLIENT, "DC01", cards=[GLOBEX_CARD])
+TABLES = ("customers", "agents", "agent_vulnerabilities", "agent_datastore", "agent_automatic_tag", "agent_inventory_check")
 
 
 class Stack:
@@ -79,6 +82,19 @@ class Stack:
         async with self.session() as session:
             return (await session.execute(select(Agents).where(Agents.hostname == hostname))).scalars().one()
 
+    async def find_software(self):
+        """DC01 checked for automatic tags while it was Acme's (#1434)."""
+        row = (await self.agent()).id
+        async with self.session() as session:
+            session.add(AgentAutomaticTag(agent_row_id=row, customer_code="acme", tag_key="domain-controller"))
+            session.add(AgentInventoryCheck(agent_row_id=row, status="full"))
+            await session.commit()
+
+    async def software(self):
+        """How many automatic tags and checks are left."""
+        async with self.session() as session:
+            return [len((await session.execute(select(model))).scalars().all()) for model in (AgentAutomaticTag, AgentInventoryCheck)]
+
     async def sync(self):
         await sync.sync_agents_wazuh()
         return await sync.sync_agents_velociraptor()
@@ -96,7 +112,7 @@ class Stack:
 def run(monkeypatch, scenario):
     async def _run():
         engine = create_async_engine("sqlite+aiosqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
-        tables = [SQLModel.metadata.tables[name] for name in ("customers", "agents", "agent_vulnerabilities", "agent_datastore")]
+        tables = [SQLModel.metadata.tables[name] for name in TABLES]
         async with engine.begin() as connection:
             await connection.run_sync(lambda sync_connection: SQLModel.metadata.create_all(sync_connection, tables=tables))
         stack = Stack(async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False))
@@ -254,12 +270,14 @@ def test_an_agent_drops_the_client_of_a_machine_that_is_no_longer_its_own(
             velociraptor_agent_version="0.76.3",
             quarantined=True,
         )
+        await stack.find_software()
         stack.wazuh = [(agent_id, "DC01", groups)]
         stack.clients = [ACME_DC01]
         await stack.sync()
 
         agent = await stack.agent()
         assert agent.agent_id == agent_id
+        assert await stack.software() == ([1, 1] if kept else [0, 0])  # the same goes for the software found on it
         assert (agent.velociraptor_id, agent.velociraptor_id_pinned, agent.quarantined) == (
             (ACME_CLIENT, True, True) if kept else (None, False, False)
         )

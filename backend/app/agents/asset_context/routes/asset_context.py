@@ -49,7 +49,10 @@ SOC_WRITE = SOC + [Depends(svc.refuse_talon_service_account_writes)]
 @asset_context_router.get(
     "/asset-context/summaries",
     response_model=AssetContextSummariesResponse,
-    description="Every visible agent with asset context or tags: criticality, role, services, owner, business unit and tags (no notes).",
+    description=(
+        "Every visible agent with asset context or tags: criticality, role, services, owner, business unit, tags and automatic tags (no "
+        "notes). Also every agent that couldn't be fully checked for automatic tags, with the reason in `inventory`."
+    ),
     dependencies=SOC,
 )
 async def get_asset_context_summaries(
@@ -58,13 +61,13 @@ async def get_asset_context_summaries(
     session: AsyncSession = Depends(get_db),
 ) -> AssetContextSummariesResponse:
     found = await svc.summaries(current_user, session, customer_codes)
-    return AssetContextSummariesResponse(success=True, message=f"{len(found)} agent(s) with asset context", summaries=found)
+    return AssetContextSummariesResponse(success=True, message=f"{len(found)} agent(s)", summaries=found)
 
 
 @asset_context_router.get(
     "/asset-context/options",
     response_model=AssetContextOptionsResponse,
-    description="The roles, services, owners, business units and tags in use on the agents you can see.",
+    description="The roles, services, owners, business units, tags and automatic tags in use on the agents you can see.",
     dependencies=SOC,
 )
 async def get_asset_context_options(
@@ -112,7 +115,10 @@ async def apply_bulk_edit(
 @asset_context_router.get(
     "/{agent_id}/asset-context",
     response_model=AssetContextResponse,
-    description="The agent's criticality, role, services, owner, business unit, notes and tags, and the host's Customer Knowledge roles.",
+    description=(
+        "The agent's criticality, role, services, owner, business unit, notes and tags, the automatic tags for the software it runs, and "
+        "the host's Customer Knowledge roles."
+    ),
     dependencies=SOC,
 )
 async def get_asset_context(
@@ -144,7 +150,7 @@ async def put_asset_context(
 @asset_context_router.delete(
     "/{agent_id}/asset-context",
     response_model=AssetContextResponse,
-    description="Clear the agent's role, services, owner, business unit, notes and tags. Its criticality stays.",
+    description="Clear the agent's role, services, owner, business unit, notes and tags. Its criticality and automatic tags stay.",
     dependencies=SOC_WRITE,
 )
 async def delete_asset_context(
