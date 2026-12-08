@@ -381,7 +381,8 @@ START_VERDICTS = ("reserved", "started", "failed", "unknown", "would_start", "re
 #: ``talon_automation_start.file_state`` of a file start that started (AP-6f): ``pending`` (the flow
 #: runs), ``finishing`` (CoPilot fetches it), then ``collected``, ``not_found``, ``too_large``,
 #: ``mismatch`` (what Velociraptor matched wasn't the request: nothing kept, the flow deleted) or
-#: ``failed``; ``deleted`` once retention removed it (30 days, D107 c).
+#: ``failed`` (``code`` ``FILE_STOPPED``: files, or a switch above them, were turned off first);
+#: ``deleted`` once retention removed it (30 days, D107 c).
 FILE_STATES = ("pending", "finishing", "collected", "not_found", "too_large", "mismatch", "failed", "deleted")
 
 

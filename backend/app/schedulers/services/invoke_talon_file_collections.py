@@ -7,8 +7,9 @@ task stopped waiting (a client that was offline); each claim is a guarded update
 without a lock of their own. Each tick then deletes what file starts older than 30 days left: the
 MinIO zip, its ``agent_datastore`` row and the Velociraptor flow (D107 c).
 
-It runs whatever the "Talon v2" and automation switches say: it only finishes and deletes what was
-already started, and with nothing to do it costs two small queries.
+It runs whatever the "Talon v2" and automation switches say, and starts nothing. With either off, or
+the customer's files off, it cancels and deletes a file collection still under way instead of finishing
+it (talon-analyst plan AP-10). With nothing to do it costs two small queries.
 The work is ``app.connectors.talon.services.talon_file_collections.run_due``.
 
 ``scheduled_job_metadata.last_success`` is stamped by the scheduler's listener, not here.

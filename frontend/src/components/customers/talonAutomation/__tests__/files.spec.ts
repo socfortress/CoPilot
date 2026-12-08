@@ -267,6 +267,7 @@ describe("where a file collection is", () => {
 			"Discarded: what Velociraptor collected wasn't exactly this file (FILE_SIZE_MISMATCH)"
 		)
 		expect(state("failed", "FILE_TIMED_OUT")).toBe("Not collected: the collection failed (FILE_TIMED_OUT)")
+		expect(state("failed", "FILE_STOPPED")).toBe("Not collected: stopped, the settings no longer allowed it")
 		expect(state("a_later_state")).toBe("a_later_state")
 	})
 

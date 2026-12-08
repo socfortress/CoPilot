@@ -37,7 +37,8 @@
 		<p class="text-secondary text-xs">
 			This is the global kill switch. Each customer's levels and modes are set on the customer's AI Automation
 			tab, where every level is off until an admin sets it. Turning this off stops a running investigation's next
-			automated start.
+			automated start, and within about 4 minutes cancels a single file that isn't in the data store yet. Other
+			collections already started still finish.
 		</p>
 	</div>
 </template>

@@ -31,7 +31,7 @@ export const FILES_TEXT = `One file from the alert's own host, at a path the ale
  * action is: only while Talon's `TALON_AUTOMATION_PROPOSE` is on.
  */
 export const FILE_MODE_TEXT: Record<TalonAutomationMode, string> = {
-	off: "No file is collected or recorded.",
+	off: "No file is collected or recorded, and one still being collected is cancelled.",
 	shadow: "Would-have-run: every check runs and the file's path is recorded, but nothing is collected.",
 	propose:
 		"The file becomes a card on the alert and on the AI Analyst page's Approvals tab, with its path, and nothing is collected until a person approves it. While Talon's propose switch is off, it records what would have run, as shadow does.",
@@ -393,6 +393,8 @@ export function fileStateText(start: Pick<TalonAutomationStart, "file_state" | "
 		case "mismatch":
 			return `Discarded: what Velociraptor collected wasn't exactly this file${code}`
 		case "failed":
+			// Automation, files or the path was turned off before CoPilot had the file (talon-analyst plan AP-10).
+			if (start.code === "FILE_STOPPED") return "Not collected: stopped, the settings no longer allowed it"
 			return `Not collected: the collection failed${code}`
 		case "deleted":
 			// Retention also clears the collections that kept no file.
