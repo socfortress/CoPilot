@@ -40,9 +40,10 @@ runs in the stricter of level 2's mode and the customer's ``file_mode``
 (``TalonAutomationPolicy.file_effective_mode``), and is checked against the deployment's approval, the
 host's OS, the path rules, the deny list and the customer's globs for that OS (``check_file_policy``;
 ``talon_file_paths``) and against where the path came from (``talon_file_collections``), each time
-with the policy as it is then. Its caps are its own (``files_per_alert``; ``files_per_customer_day``
-and ``file_bytes_per_customer_day`` over a rolling 24 hours), besides the per-host and per-customer
-hourly ones. The bytes are counted once a file is collected, so a customer's day can go over
+with the policy as it is then. Its caps are its own (``files_per_alert``, which a start that collected
+nothing doesn't use up, ``FILE_STATES_NOTHING``; ``files_per_customer_day`` and
+``file_bytes_per_customer_day`` over a rolling 24 hours), besides the per-host and per-customer hourly
+ones. The bytes are counted once a file is collected, so a customer's day can go over
 ``file_bytes_per_customer_day`` by the files started before the sum reached it (each at most 50 MiB).
 
 **A file an investigation's card asks for** (talon-analyst plan AP-6b; ``talon_job_cards``) is started by
@@ -167,6 +168,12 @@ ENFORCED_CAPS = (
 STARTABLE_LEVELS = (1, 2)
 #: Level 2's single files (talon-analyst plan AP-6f, D107): the one artifact a file is collected with.
 FILE_ARTIFACT = "Generic.Collectors.File"
+#: A file start that collected nothing, since no file was at the path or it was over the size limit,
+#: doesn't use up ``files_per_alert`` (talon-analyst SPEC D109): malware often deletes the file it
+#: dropped, and the alert's one file should be one that is there. Every start counts as one of the
+#: alert's ``FILE_TRIES_PER_ALERT``, and in the hourly caps and ``files_per_customer_day``.
+FILE_STATES_NOTHING = ("not_found", "too_large")
+FILE_TRIES_PER_ALERT = 3
 HOUR = timedelta(hours=1)
 #: The customer's file caps count a rolling day (D107 d).
 DAY = timedelta(hours=24)
@@ -459,21 +466,22 @@ async def _file_cap_refusal(
     now: datetime,
 ) -> Optional[str]:
     """Level 2's file caps (talon-analyst plan AP-6f, D107 d), counted from ``talon_automation_start``
-    file rows of ``mode``: ``files_per_alert`` in the per-alert window, then the customer's files and
-    collected bytes over a rolling day (``DAY``). A file's bytes count once it is collected. An
-    ``auto`` start's day also counts the files people approved on cards (``COUNTED_CARDS``, AP-6b)."""
+    file rows of ``mode``: ``files_per_alert`` in the per-alert window, without the starts that
+    collected nothing (``FILE_STATES_NOTHING``; at most ``FILE_TRIES_PER_ALERT`` starts with them, D109),
+    then the customer's files and collected bytes over a rolling day (``DAY``). A file's bytes count
+    once it is collected. An ``auto`` start's day also counts the files people approved on cards
+    (``COUNTED_CARDS``, AP-6b)."""
     own = and_(TalonAutomationStart.mode == mode, TalonAutomationStart.verdict.in_(verdicts))
     file = TalonAutomationStart.artifact == FILE_ARTIFACT
-    if (
-        await _count(
-            session,
-            own,
-            file,
-            TalonAutomationStart.alert_id == alert_id,
-            TalonAutomationStart.created_at >= now - talon_triggers.WINDOW,
-        )
-        >= caps["files_per_alert"]
-    ):
+    tries = (
+        own,
+        file,
+        TalonAutomationStart.alert_id == alert_id,
+        TalonAutomationStart.created_at >= now - talon_triggers.WINDOW,
+    )
+    state = TalonAutomationStart.file_state
+    used = await _count(session, *tries, or_(state.is_(None), state.notin_(FILE_STATES_NOTHING)))
+    if used >= caps["files_per_alert"] or await _count(session, *tries) >= FILE_TRIES_PER_ALERT:
         return FILE_ALERT_CAP
     cards = and_(TalonAutomationStart.mode == CARD_START_MODE, TalonAutomationStart.verdict.in_(COUNTED_CARDS))
     day = (
