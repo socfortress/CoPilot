@@ -610,8 +610,8 @@ def test_one_file_per_alert():
     assert len(vr.files.calls) == 1 and len(ctx.starts_after) == 1
 
 
-async def add_file_start(ctx, *, hours_ago, file_bytes=None, alert_id=99):
-    """A file start of another ACME alert, ``hours_ago``: outside the per-alert window, maybe in the day."""
+async def add_file_start(ctx, *, hours_ago, file_bytes=None, alert_id=99, verdict="started", file_state="collected"):
+    """An earlier file start, ``hours_ago``; another ACME alert's unless ``alert_id`` says otherwise."""
     async with ctx.db.session() as session:
         session.add(
             TalonAutomationStart(
@@ -622,10 +622,10 @@ async def add_file_start(ctx, *, hours_ago, file_bytes=None, alert_id=99):
                 level=2,
                 mode="auto",
                 artifact=FILE,
-                verdict="started",
+                verdict=verdict,
                 flow_id="F.EARLIER",
                 file_path=PATH,
-                file_state="collected",
+                file_state=file_state,
                 file_bytes=file_bytes,
                 created_at=utcnow() - timedelta(hours=hours_ago),
             ),
@@ -634,18 +634,46 @@ async def add_file_start(ctx, *, hours_ago, file_bytes=None, alert_id=99):
 
 
 @pytest.mark.parametrize(
-    "hours_ago, file_bytes, caps, refused",
+    "verdict, states, accepted",
     [
-        (3, None, {"files_per_customer_day": 1}, True),
-        (25, None, {"files_per_customer_day": 1}, False),  # a rolling day
-        (3, 1000, {"file_bytes_per_customer_day": 1000}, True),
-        (3, 999, {"file_bytes_per_customer_day": 1000}, False),
+        ("started", ["not_found"], True),
+        ("started", ["too_large"], True),
+        ("started", ["not_found", "too_large"], True),
+        ("started", ["not_found"] * automation.FILE_TRIES_PER_ALERT, False),
+        ("started", ["not_found", "collected"], False),
+        *[("started", [state], False) for state in FILE_STATES if state not in automation.FILE_STATES_NOTHING],
+        ("unknown", [None], False),  # its answer was lost: it may have run
     ],
 )
-def test_the_customers_files_and_bytes_are_capped_over_a_rolling_day(hours_ago, file_bytes, caps, refused):
+def test_a_file_that_wasnt_there_doesnt_use_up_the_alerts_one_file(verdict, states, accepted):
+    """talon-analyst SPEC D109: only a start that collected nothing leaves room for another."""
+
+    async def setup(ctx):
+        await files_on()(ctx)
+        for state in states:
+            await add_file_start(ctx, hours_ago=1, alert_id=ctx.alert_id, verdict=verdict, file_state=state)
+
+    (response,), vr, ctx = run_files([(SERVICE, "POST", ROUTE, file_body())], setup=setup)
+    if accepted:
+        assert response.status_code == 200 and len(vr.files.calls) == 1, response.json()
+    else:
+        assert (response.status_code, message(response)) == (429, automation.FILE_ALERT_CAP) and vr.files.calls == []
+
+
+@pytest.mark.parametrize(
+    "hours_ago, file_bytes, state, caps, refused",
+    [
+        (3, None, "collected", {"files_per_customer_day": 1}, True),
+        (3, None, "not_found", {"files_per_customer_day": 1}, True),  # every start counts in the day
+        (25, None, "collected", {"files_per_customer_day": 1}, False),  # a rolling day
+        (3, 1000, "collected", {"file_bytes_per_customer_day": 1000}, True),
+        (3, 999, "collected", {"file_bytes_per_customer_day": 1000}, False),
+    ],
+)
+def test_the_customers_files_and_bytes_are_capped_over_a_rolling_day(hours_ago, file_bytes, state, caps, refused):
     async def setup(ctx):
         await files_on(caps=caps)(ctx)
-        await add_file_start(ctx, hours_ago=hours_ago, file_bytes=file_bytes)
+        await add_file_start(ctx, hours_ago=hours_ago, file_bytes=file_bytes, file_state=state)
 
     (response,), vr, ctx = run_files([(SERVICE, "POST", ROUTE, file_body())], setup=setup)
     if refused:
