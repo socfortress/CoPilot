@@ -36,6 +36,7 @@ function row(overrides: Partial<AssetRow>): AssetRow {
 		business_unit: null,
 		notes: null,
 		tags: [],
+		automatic_tags: [],
 		knowledge_roles: [],
 		...overrides
 	}
@@ -51,6 +52,15 @@ const DC = row({
 	tags: [
 		{ key: "env", value: "prod" },
 		{ key: "PCI", value: "" }
+	],
+	automatic_tags: [
+		{
+			key: "domain-controller",
+			value: "",
+			evidence: "Domain controller: NTDS is running",
+			found_at: null,
+			missing_days: 0
+		}
 	],
 	knowledge_roles: [{ id: 3, role: "domain_controller", crown_jewel: true, owner: null, note: null }]
 })
@@ -75,6 +85,7 @@ describe("alertAssetContext", () => {
 		expect(wrapper.getComponent(CriticalityTag).props("criticality")).toBe("Critical")
 		expect(wrapper.get('[data-testid="alert-asset-role"]').text()).toBe("Domain controller")
 		expect(wrapper.findAll('[data-testid="alert-asset-tag"]').map(tag => tag.text())).toEqual(["env=prod", "PCI"])
+		expect(wrapper.findAll('[data-testid="automatic-tag"]').map(tag => tag.text())).toEqual(["domain-controller"])
 		expect(wrapper.text()).toContain("Owner: IT Infrastructure · Business unit: Corporate · Services: AD DS")
 		expect(wrapper.text()).toContain("Customer Knowledge: Domain controller (crown jewel)")
 		expect(wrapper.get("a").attributes("href")).toBe("/agents/002")

@@ -9,7 +9,9 @@
 					v-model:role="roleFilter"
 					v-model:tags="tagsFilter"
 					v-model:sort-by="sortBy"
+					v-model:incomplete-only="incompleteOnly"
 					:asset-options
+					:incomplete
 					:syncing="loadingSync"
 					:agents-length="agents.length"
 					:agents-filtered-length="agentsFiltered.length"
@@ -40,6 +42,7 @@
 									:selectable="selectionMode"
 									:selected="selection.has(summaryKey(agent))"
 									:asset-summary="summaries.get(summaryKey(agent))"
+									:show-inventory="incompleteOnly"
 									show-actions
 									hoverable
 									clickable
@@ -89,6 +92,7 @@ import type { AgentsSort, CriticalityFilterValue } from "@/components/agents/ass
 import type { Agent, AssetContextOptions, AssetContextSummary } from "@/types/agents"
 import type { ApiError } from "@/types/common"
 import axios from "axios"
+import _countBy from "lodash/countBy"
 import _debounce from "lodash/debounce"
 import _split from "lodash/split"
 import { NEmpty, NPagination, NScrollbar, NSpin, useMessage } from "naive-ui"
@@ -118,6 +122,9 @@ const tagsFilter = ref<string[]>([])
 const sortBy = ref<AgentsSort>("agent_id")
 const assetOptions = ref<AssetContextOptions | null>(null)
 const summaries = ref(new Map<string, AssetContextSummary>())
+// The agents of these customers that couldn't be fully checked for automatic tags (#1434), by the reason.
+const incomplete = computed(() => _countBy([...summaries.value.values()].flatMap(summary => summary.inventory ?? [])))
+const incompleteOnly = ref(false)
 const textFilter = ref("")
 const page = ref(1)
 const pageSize = ref(20)
@@ -143,12 +150,29 @@ watch(textFilter, val => {
 
 // Every filter change (text search, Customer select, asset context) and a new order restart the list
 // from the first page, otherwise a narrower result set leaves the user on a page that no longer exists.
-watch([textFilterDebounced, customerCodesFilter, criticalityFilter, roleFilter, tagsFilter, sortBy], () => {
-	page.value = 1
+watch(
+	[textFilterDebounced, customerCodesFilter, criticalityFilter, roleFilter, tagsFilter, sortBy, incompleteOnly],
+	() => {
+		page.value = 1
+	}
+)
+
+// A tag filter leaves out the agents nobody could check, which are the ones to show here.
+watch(incompleteOnly, only => {
+	if (only && tagsFilter.value.length) tagsFilter.value = []
+})
+
+// None left: the toolbar no longer offers the switch back.
+watch(incomplete, counts => {
+	if (!Object.keys(counts).length) incompleteOnly.value = false
 })
 
 const agentsFiltered = computed(() => {
-	const matching = agents.value.filter(agent => matchesSearch(agent, textFilterDebounced.value))
+	const matching = agents.value.filter(
+		agent =>
+			matchesSearch(agent, textFilterDebounced.value) &&
+			(!incompleteOnly.value || summaries.value.get(summaryKey(agent))?.inventory)
+	)
 	return sortAgents(matching, sortBy.value)
 })
 

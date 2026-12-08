@@ -84,6 +84,8 @@ TABLES = (
     "agents",
     "agent_datastore",
     "agent_vulnerabilities",
+    "agent_automatic_tag",
+    "agent_inventory_check",
     "talon_connector_settings",
 )
 

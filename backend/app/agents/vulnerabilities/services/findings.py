@@ -119,7 +119,7 @@ EPSS_SCRIPT = (
 
 
 class IncompleteExport(Exception):
-    """The indexer didn't give every finding; the text says what is missing."""
+    """The indexer didn't give everything; the text says what is missing."""
 
 
 @dataclass(frozen=True)
@@ -656,9 +656,9 @@ async def export_findings(
         raise IncompleteExport(_failure("export", e)) from None
 
 
-async def read_all(client: Any, page: dict) -> AsyncIterator[List[dict]]:
+async def read_all(client: Any, page: dict, what: str = "vulnerabilities") -> AsyncIterator[List[dict]]:
     """The documents of a scroll, from its first page. Raises ``IncompleteExport`` rather than end short:
-    a lost scroll or a shard that didn't answer would otherwise look like the end of the findings."""
+    a lost scroll or a shard that didn't answer would otherwise look like the end of them."""
     expected, read, scroll_id = page["hits"]["total"]["value"], 0, page.get("_scroll_id")
     try:
         while True:
@@ -669,16 +669,16 @@ async def read_all(client: Any, page: dict) -> AsyncIterator[List[dict]]:
             if read >= expected:
                 return
             if not hits:
-                raise IncompleteExport(f"The Wazuh indexer gave only {read:,} of {expected:,} vulnerabilities")
+                raise IncompleteExport(f"The Wazuh indexer gave only {read:,} of {expected:,} {what}")
             try:
                 page = await client.scroll(scroll_id=scroll_id, scroll=EXPORT_SCROLL, request_timeout=EXPORT_TIMEOUT_SECONDS)
             except Exception as e:
-                logger.error(f"Vulnerability export: the indexer lost the scroll: {type(e).__name__}: {e}")
-                raise IncompleteExport(f"The Wazuh indexer stopped after {read:,} of {expected:,} vulnerabilities") from None
+                logger.error(f"Reading {what}: the indexer lost the scroll: {type(e).__name__}: {e}")
+                raise IncompleteExport(f"The Wazuh indexer stopped after {read:,} of {expected:,} {what}") from None
             scroll_id = page.get("_scroll_id") or scroll_id
     finally:
         if scroll_id:
             try:
                 await client.clear_scroll(scroll_id=scroll_id)
             except Exception as e:  # the context expires on its own
-                logger.warning(f"Could not clear a vulnerability export scroll: {type(e).__name__}")
+                logger.warning(f"Reading {what}: could not clear the scroll: {type(e).__name__}")

@@ -107,6 +107,25 @@
 						</template>
 					</CardKV>
 
+					<CardKV v-if="context.inventory" data-testid="asset-context-automatic">
+						<template #key>automatic tags</template>
+						<template #value>
+							<div class="flex flex-col gap-2 font-sans text-sm">
+								<div
+									v-for="tag of context.automatic_tags"
+									:key="tagText(tag)"
+									class="flex flex-wrap items-center gap-x-3 gap-y-1"
+								>
+									<AutomaticTag :tag explained />
+									<span class="min-w-0" data-testid="automatic-tag-evidence">{{ tag.evidence }}</span>
+								</div>
+								<span v-if="inventoryNote" class="text-secondary" data-testid="asset-context-inventory">
+									{{ inventoryNote }}
+								</span>
+							</div>
+						</template>
+					</CardKV>
+
 					<div
 						v-if="context.knowledge_roles.length"
 						class="text-secondary flex flex-wrap items-center gap-x-2 gap-y-1 text-xs"
@@ -144,8 +163,9 @@
 
 <script setup lang="ts">
 // What the SOC records about an agent (#1410): its role, hosted services, owner, business unit, notes and
-// tags, plus the roles Customer Knowledge records for its host, read-only. The criticality is the page
-// header's. Admins and analysts edit; it is never shown to the customer but for the fields the portal reads.
+// tags, plus the automatic tags for the software CoPilot found on it (#1434) and the roles Customer Knowledge
+// records for its host, both read-only. The criticality is the page header's. Admins and analysts edit; it is
+// never shown to the customer but for the fields the portal reads.
 import type { EntityRoute } from "@/composables/useNavigation"
 import type { Agent, AssetContext, AssetContextOptions } from "@/types/agents"
 import type { ApiError } from "@/types/common"
@@ -161,9 +181,10 @@ import { useSettingsStore } from "@/stores/settings"
 import { AuthUserRole } from "@/types/auth"
 import { getApiErrorMessage } from "@/utils"
 import { formatDate } from "@/utils/format"
-import { hasContext, knowledgeRoleText, tagFilterOptions } from "./assetContext"
+import { hasContext, INVENTORY_PROBLEMS, knowledgeRoleText, tagFilterOptions, tagText } from "./assetContext"
 import AssetContextForm from "./AssetContextForm.vue"
 import AssetTagsEditor from "./AssetTagsEditor.vue"
+import AutomaticTag from "./AutomaticTag.vue"
 
 const { agent } = defineProps<{ agent: Pick<Agent, "agent_id" | "customer_code" | "hostname"> }>()
 
@@ -187,6 +208,17 @@ let controller: AbortController | null = null
 
 const recorded = computed(() => hasContext(context.value))
 const tagSuggestions = computed(() => tagFilterOptions(options.value?.tags ?? []).map(option => option.value))
+/** No tags only means none of the software runs there when the agent was fully checked. */
+const inventoryNote = computed(() => {
+	const { inventory, inventory_checked_at: checkedAt, automatic_tags: found } = context.value ?? {}
+	if (!inventory) return ""
+	const checked = checkedAt ? `Last checked ${when(checkedAt)}.` : ""
+	if (inventory !== "full") {
+		const { label, hint } = INVENTORY_PROBLEMS[inventory]
+		return `${label}. ${hint} ${checked}`
+	}
+	return found?.length ? checked : `None of the software CoPilot looks for is running here. ${checked}`
+})
 const knowledgePage = computed(() =>
 	agent.customer_code ? routeCustomer({ code: agent.customer_code, tab: "Knowledge" }) : null
 )
@@ -243,7 +275,7 @@ function onStale() {
 function confirmClear() {
 	dialog.warning({
 		title: "Clear the asset context?",
-		content: `The role, hosted services, owner, business unit, notes and tags of ${agent.hostname} are removed. Its criticality stays.`,
+		content: `The role, hosted services, owner, business unit, notes and tags of ${agent.hostname} are removed. Its criticality and automatic tags stay.`,
 		positiveText: "Clear",
 		negativeText: "Cancel",
 		onPositiveClick: () => {

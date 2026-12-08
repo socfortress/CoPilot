@@ -20,6 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.agents.asset_context.schema.asset_context import AlertAssetContext
 from app.agents.asset_context.schema.asset_context import AssetTag
 from app.agents.asset_context.services.agent_match import stored_matches
+from app.agents.asset_context.services.asset_context import automatic_tags
 from app.agents.asset_context.services.asset_context import knowledge_roles
 from app.agents.asset_context.services.asset_context import same_customer
 from app.agents.asset_context.utils.criticality import normalize_criticality
@@ -44,7 +45,10 @@ async def alert_asset_context(alert_id: int, user: User, session: AsyncSession) 
     agent_ids = [match.agent.id for match in matches.values() if match.agent is not None]
     contexts = {}
     tags = {}
+    automatic = {}
     if agent_ids:
+        for agent, tag in await automatic_tags(session, Agents.id.in_(agent_ids)):
+            automatic.setdefault(agent.id, []).append(tag)
         for row in (await session.execute(select(AgentAssetContext).where(AgentAssetContext.agent_row_id.in_(agent_ids)))).scalars():
             contexts[row.agent_row_id] = row
         query = select(AgentAssetTag).where(AgentAssetTag.agent_row_id.in_(agent_ids)).order_by(AgentAssetTag.id)
@@ -84,6 +88,7 @@ async def alert_asset_context(alert_id: int, user: User, session: AsyncSession) 
                 match_pending=match.pending,
                 decides_priority=asset.id in deciding,
                 knowledge_roles=_roles_for(names, roles),
+                automatic_tags=automatic.get(match.agent.id, []) if match.agent is not None else [],
                 **fields,
             ),
         )

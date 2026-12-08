@@ -90,6 +90,7 @@ from app.schedulers.services.invoke_talon_job_card_reads import (
 from app.schedulers.services.invoke_talon_ops_notifications import (
     invoke_talon_ops_notifications,
 )
+from app.schedulers.services.refresh_automatic_tags import refresh_automatic_tags
 from app.schedulers.services.refresh_catalog_caches import refresh_catalog_caches
 from app.schedulers.services.refresh_epss_scores import refresh_epss_scores
 from app.schedulers.services.refresh_sidebar_health import refresh_sidebar_health
@@ -387,6 +388,15 @@ async def initialize_job_metadata():
                 "description": "Matches alert assets to their customer's agents, so an alert's priority follows the criticality of the agents it concerns.",
             },
             {
+                "job_id": "refresh_automatic_tags",
+                # Every 30 minutes (#1434): Wazuh agents send their inventory hourly by default. Reads only
+                # the listed names, for every agent at once. Same answer however often it runs, so replicas
+                # are safe.
+                "time_interval": 30,
+                "function": refresh_automatic_tags,
+                "description": "Tags agents with the software Wazuh's inventory says they run: databases, web servers, domain controllers and more.",
+            },
+            {
                 "job_id": "invoke_portal_notification_digest",
                 # The portal users' daily email digest (#1282). Every 15 minutes, but it sends
                 # only from PORTAL_NOTIFICATION_DIGEST_HOUR (UTC) on, once per user per day.
@@ -565,6 +575,7 @@ def get_function_by_name(function_name: str):
         "drain_notification_outbox": drain_notification_outbox,
         "invoke_portal_notification_digest": invoke_portal_notification_digest,
         "invoke_alert_asset_matching": invoke_alert_asset_matching,
+        "refresh_automatic_tags": refresh_automatic_tags,
         "sync_sysmon_default": sync_sysmon_default,
         "send_sysmon_stats": send_sysmon_stats,
         # Add other function mappings here

@@ -69,6 +69,7 @@ from app.agents.wazuh.services.vulnerabilities import collect_agent_vulnerabilit
 from app.agents.wazuh.services.vulnerabilities import collect_agent_vulnerabilities_new
 from app.agents.wazuh.services.vulnerabilities import collect_agent_vulnerability_by_cve
 from app.agents.wazuh.services.vulnerabilities import sync_agent_vulnerabilities
+from app.auth.models.users import RoleEnum
 from app.auth.models.users import User
 
 # App specific imports
@@ -150,7 +151,10 @@ async def get_agents(
         description="Only these criticalities: Low, Medium, High, Critical, or not_set for none (repeatable)",
     ),
     role: Optional[str] = Query(None, description="Only agents whose asset context names this role (ignoring case)"),
-    tag: Optional[List[str]] = Query(None, description="Only agents with every tag given: key, or key=value (repeatable)"),
+    tag: Optional[List[str]] = Query(
+        None,
+        description="Only agents with every tag given, automatic or added by a person: key, or key=value (repeatable)",
+    ),
     current_user: User = Depends(AuthHandler().get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> AgentsResponse:
@@ -172,6 +176,8 @@ async def get_agents(
         HTTPException: If there is an error while fetching the agents.
     """
     logger.info(f"Fetching agents (customer_codes={customer_codes or 'all'}, search={search_params.search or 'none'})")
+    if tag and current_user.role_id == RoleEnum.customer_user.value:  # tags are the SOC's
+        raise HTTPException(status_code=403, detail="Agents can't be filtered by tag here")
     # Before the try: a bad filter is its 400, not a 500.
     attribute_clauses = attribute_filters(criticality, role, tag)
     try:

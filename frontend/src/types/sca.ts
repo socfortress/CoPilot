@@ -220,7 +220,8 @@ export interface ScaPackageRegistryItem {
 	key: string
 	display_name: string
 	sca_application: string
-	package_patterns: string[]
+	/** The automatic tags of the agents running it, e.g. `web-server=NGINX`. */
+	tags: string[]
 }
 
 export interface ScaPackageRegistryResponse {
@@ -228,19 +229,23 @@ export interface ScaPackageRegistryResponse {
 	total: number
 }
 
-export interface AgentPackageMatch {
-	agent_id: string | null
-	agent_name: string | null
-	package_name: string | null
-	package_version: string | null
-	package_architecture: string | null
+export interface AgentSoftwareMatch {
+	agent_id: string
+	agent_name: string
+	customer_code: string | null
+	/** Which software, where an entry covers several (MySQL / MariaDB). */
+	software: string
+	/** What it was found by. Names in it come from the endpoint: text, never markup. */
+	evidence: string
 }
 
 export interface ScaPackageAgentsResponse {
 	registry_key: string
 	display_name: string
 	sca_application: string
-	matched_agents: AgentPackageMatch[]
+	matched_agents: AgentSoftwareMatch[]
 	total: number
+	/** Agents that couldn't be fully checked, so they may run it too. */
+	not_fully_checked: number
 	applicable_policies: ScaPolicyItem[]
 }

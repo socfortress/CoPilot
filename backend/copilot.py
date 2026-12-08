@@ -126,6 +126,7 @@ from app.routers import wazuh_indexer
 from app.routers import wazuh_manager
 from app.schedulers.scheduler import get_scheduler_instance
 from app.schedulers.scheduler import init_scheduler
+from app.schedulers.services.refresh_automatic_tags import refresh_automatic_tags
 from app.schedulers.services.refresh_catalog_caches import warm_catalog_caches
 from app.schedulers.services.refresh_epss_scores import refresh_epss_scores
 
@@ -190,6 +191,9 @@ async def lifespan(_app: FastAPI):
     # The EPSS scores (#1424): read from MinIO, and from FIRST on the first start (about 2 minutes)
     # or when a new day is out. The job runs hourly, but first an hour after startup. Never fatal.
     asyncio.create_task(refresh_epss_scores())
+
+    # Automatic tags (#1434): the job runs every 30 minutes, but first 30 minutes after startup. Never fatal.
+    asyncio.create_task(refresh_automatic_tags())
 
     # Office 365 pipeline rules created by earlier CoPilot versions are created only when missing,
     # so their fixes never reached existing Graylogs: check them once per start, in the background.

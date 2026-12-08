@@ -9,6 +9,9 @@ import { ALERT_ID, ASSET, installMockBackend, signIn } from "./mock-backend"
  * The backend here keeps the agents and their context in memory and filters as CoPilot does, so the
  * page reads back what it wrote. What CoPilot refuses (another customer's agent, a read-only portal
  * user, the Talon service account) is `backend/tests/test_agent_asset_context.py`'s.
+ *
+ * #1434 — the automatic tags for the software an agent runs, beside the tags people add, and the agents
+ * that couldn't be fully checked for them.
  */
 
 interface Tag {
@@ -55,6 +58,23 @@ function emptyContext(): Context {
 	return { role: null, services: [], owner: null, business_unit: null, notes: null, tags: [], version: 0 }
 }
 
+function automatic(inventory: string, key = "", value = "", evidence = "") {
+	const tags = key ? [{ key, value, evidence, found_at: "2026-12-08T10:00:00+00:00", missing_days: 0 }] : []
+	return { automatic_tags: tags, inventory, inventory_checked_at: "2026-12-08T10:00:00+00:00" }
+}
+
+/** What CoPilot found in Wazuh's inventory, by agent id (#1434). */
+const FOUND: Record<string, ReturnType<typeof automatic>> = {
+	[ASSET.agent_id]: automatic(
+		"full",
+		"domain-controller",
+		"",
+		"Domain controller: NTDS is running and listens on ports 88 and 389"
+	),
+	"002": automatic("full", "web-server", "NGINX", "NGINX 1.18.0: nginx is running and listens on ports 80 and 443"),
+	"003": automatic("no_services")
+}
+
 async function installAssetBackend(context: BrowserContext) {
 	const agents = [
 		agent(ASSET.agent_id, ASSET.asset_name, null),
@@ -90,6 +110,7 @@ async function installAssetBackend(context: BrowserContext) {
 			...ctx,
 			updated_at: ctx.version ? "2026-12-04T10:00:00+00:00" : null,
 			updated_by: ctx.version ? "admin" : null,
+			...FOUND[agentId],
 			knowledge_roles:
 				agentId === ASSET.agent_id
 					? [{ id: 9, role: "domain_controller", crown_jewel: true, owner: null, note: null }]
@@ -120,19 +141,20 @@ async function installAssetBackend(context: BrowserContext) {
 					)
 					if (levels.length && !levelMatches) return false
 					if (role && ctx.role?.toLowerCase() !== role.toLowerCase()) return false
-					return tags.every(tag =>
-						ctx.tags.some(t => (tag.includes("=") ? tagText(t) === tag : t.key === tag))
-					)
+					const held = [...ctx.tags, ...(FOUND[a.agent_id]?.automatic_tags ?? [])]
+					return tags.every(tag => held.some(t => (tag.includes("=") ? tagText(t) === tag : t.key === tag)))
 				})
 				return json(route, { success: true, message: "", agents: found })
 			}
 			if (path === "/agents/asset-context/summaries") {
-				const summaries = agents
-					.filter(a => contextOf(a.agent_id).version)
-					.map(a => {
-						const { notes: _notes, version: _version, ...rest } = out(a.agent_id)
-						return { ...rest, tags: contextOf(a.agent_id).tags.map(t => ({ key: t.key, value: t.value })) }
-					})
+				const summaries = agents.map(a => {
+					const { notes: _notes, version: _version, inventory, ...rest } = out(a.agent_id)
+					return {
+						...rest,
+						tags: contextOf(a.agent_id).tags.map(t => ({ key: t.key, value: t.value })),
+						inventory: inventory === "full" ? null : inventory
+					}
+				})
 				return json(route, { success: true, message: "", summaries })
 			}
 			if (path === "/agents/asset-context/options") {
@@ -150,7 +172,10 @@ async function installAssetBackend(context: BrowserContext) {
 					services: [],
 					owners: [],
 					business_units: [],
-					tags: [...keys].map(([key, values]) => ({ key, values: [...values] }))
+					tags: [...keys].map(([key, values]) => ({ key, values: [...values] })),
+					automatic_tags: Object.values(FOUND).flatMap(found =>
+						found.automatic_tags.map(tag => ({ key: tag.key, values: tag.value ? [tag.value] : [] }))
+					)
 				})
 			}
 			if (path === `/incidents/db_operations/alert/${ALERT_ID}/asset-context`) {
@@ -367,5 +392,59 @@ test.describe("an agent's asset context (#1410)", () => {
 
 		await section.getByRole("link", { name: ASSET.asset_name }).click()
 		await expect(page).toHaveURL(new RegExp(`/agents/${ASSET.agent_id}$`))
+	})
+
+	test("the agent list shows automatic tags, filters by them, and lists who wasn't fully checked", async ({
+		context,
+		page
+	}) => {
+		await installAssetBackend(context)
+		await page.goto("/agents")
+
+		const hostnames = page.locator(".agents-list .text-lg.font-bold")
+		await expect(hostnames).toHaveText([ASSET.asset_name, "web-01", "laptop-7"], { timeout: 60_000 })
+		const tags = page.getByTestId("automatic-tag")
+		await expect(tags).toHaveText(["domain-controller", "web-server=NGINX"])
+		await tags.nth(1).hover()
+		await expect(page.getByText("NGINX 1.18.0: nginx is running and listens on ports 80 and 443")).toBeVisible()
+
+		const tagged = page.waitForRequest(r => new URL(r.url()).searchParams.getAll("tag").join() === "web-server")
+		await page.getByTestId("agents-filter-tags").click()
+		await pick(page, "web-server")
+		await tagged
+		await expect(hostnames).toHaveText(["web-01"])
+		await page.keyboard.press("Escape")
+
+		const note = page.getByTestId("agents-incomplete")
+		await expect(note).toContainText("1 agent not fully checked for automatic tags")
+		await note.getByRole("button", { name: "Why?" }).click()
+		await expect(page.getByTestId("agents-incomplete-why")).toContainText("1 · No services reported")
+
+		// The tag filter can't find that agent, so showing it lifts the filter.
+		await page.getByTestId("agents-incomplete-show").click()
+		await expect(hostnames).toHaveText(["laptop-7"])
+		await expect(page.getByTestId("agent-card-inventory")).toContainText("No services reported")
+		await page.getByTestId("agents-incomplete-show").click()
+		await expect(hostnames).toHaveText([ASSET.asset_name, "web-01", "laptop-7"])
+	})
+
+	test("the agent page and the alert say what an automatic tag is based on", async ({ context, page }) => {
+		await installAssetBackend(context)
+		const evidence = "Domain controller: NTDS is running and listens on ports 88 and 389"
+
+		await page.goto(`/incident-management/alerts/${ALERT_ID}`)
+		const section = page.getByTestId("alert-asset-context")
+		await expect(section.getByTestId("automatic-tag")).toHaveText(["domain-controller"], { timeout: 60_000 })
+		await section.getByTestId("automatic-tag").hover()
+		await expect(page.getByText(evidence)).toBeVisible()
+
+		await page.goto(`/agents/${ASSET.agent_id}`)
+		const card = page.getByTestId("asset-context-automatic")
+		await expect(card.getByTestId("automatic-tag")).toHaveText(["domain-controller"], { timeout: 60_000 })
+		await expect(card).toContainText(evidence)
+
+		await page.goto("/agents/003")
+		await expect(card).toContainText("No services reported", { timeout: 60_000 })
+		await expect(card.getByTestId("automatic-tag")).toHaveCount(0)
 	})
 })

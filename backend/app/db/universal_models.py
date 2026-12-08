@@ -1,3 +1,4 @@
+from datetime import date
 from datetime import datetime
 from typing import Any
 from typing import Dict
@@ -379,6 +380,51 @@ class AgentAssetTag(SQLModel, table=True):
     tag_value: str = Field(default="", max_length=128, nullable=False)
     created_at: datetime = Field(default_factory=now_utc, nullable=False)
     created_by_username: Optional[str] = Field(default=None, max_length=256, nullable=True)
+
+
+class AgentAutomaticTag(SQLModel, table=True):
+    """A tag CoPilot put on an agent because of the software it found there (#1434), beside the ones
+    people add (``AgentAssetTag``). Only the job writes these (``asset_context/services/automatic_tags.py``).
+
+    Like people's tags, it carries the customer it was found for, is shown only while that is still the
+    agent's customer, and never reaches the Customer Portal.
+    """
+
+    __tablename__ = "agent_automatic_tag"
+    __table_args__ = (
+        UniqueConstraint("agent_row_id", "tag_key", "tag_value", name="uq_agent_automatic_tag"),
+        Index("ix_agent_automatic_tag_customer_key_value", "customer_code", "tag_key", "tag_value"),
+    )
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    agent_row_id: int = Field(sa_column=Column(Integer, ForeignKey("agents.id", ondelete="CASCADE"), nullable=False))
+    customer_code: str = Field(
+        sa_column=Column(String(50), ForeignKey("customers.customer_code", ondelete="CASCADE"), nullable=False),
+    )
+    tag_key: str = Field(max_length=64, nullable=False)
+    tag_value: str = Field(default="", max_length=128, nullable=False)
+    #: What it's based on (``utils/software.py:describe`` puts it into words).
+    evidence: Dict[str, Any] = Field(default_factory=dict, sa_column=Column(JSON, nullable=False))
+    #: Whether the software answers other machines. Stays true while none of its ports are seen.
+    listens_on_network: bool = Field(default=False, nullable=False)
+    found_at: datetime = Field(default_factory=now_utc, nullable=False)
+    #: The days the agent has reported without the software since it was last seen, and the last of them.
+    missing_days: int = Field(default=0, nullable=False)
+    missing_on: Optional[date] = Field(default=None, nullable=True)
+
+
+class AgentInventoryCheck(SQLModel, table=True):
+    """When an agent was last checked for automatic tags, and how far Wazuh's inventory allowed it
+    (``utils/software.py``'s states). Without it, an agent Wazuh says nothing about would look like one
+    that runs nothing. Not columns of ``agents``: the portal receives whole ``agents`` rows."""
+
+    __tablename__ = "agent_inventory_check"
+
+    agent_row_id: int = Field(
+        sa_column=Column(Integer, ForeignKey("agents.id", ondelete="CASCADE"), primary_key=True, autoincrement=False),
+    )
+    status: str = Field(max_length=16, nullable=False)
+    checked_at: datetime = Field(default_factory=now_utc, nullable=False)
 
 
 class LogEntry(SQLModel, table=True):

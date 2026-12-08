@@ -65,37 +65,33 @@
 									<template #value>{{ agentsResponse.total }}</template>
 								</Badge>
 								<Badge type="splitted" size="small">
-									<template #label>Package</template>
+									<template #label>Software</template>
 									<template #value>{{ agentsResponse.display_name }}</template>
 								</Badge>
 							</div>
 							<div class="grid grid-cols-1 gap-2">
 								<CardKV
 									v-for="agent in agentsResponse.matched_agents"
-									:key="`${agent.agent_id}-${agent.package_name}`"
+									:key="`${agent.customer_code}|${agent.agent_id}|${agent.agent_name}|${agent.software}`"
 									embedded
+									data-testid="sca-detected-agent"
 								>
 									<template #key>
-										<span class="font-semibold">{{ agent.agent_name || "Unknown" }}</span>
+										<span class="font-semibold">{{ agent.agent_name }}</span>
 									</template>
 									<template #value>
-										<div class="flex flex-wrap gap-2">
-											<Badge type="splitted" size="small">
-												<template #label>ID</template>
-												<template #value>{{ agent.agent_id }}</template>
-											</Badge>
-											<Badge type="splitted" size="small">
-												<template #label>Package</template>
-												<template #value>{{ agent.package_name }}</template>
-											</Badge>
-											<Badge v-if="agent.package_version" type="splitted" size="small">
-												<template #label>Version</template>
-												<template #value>{{ agent.package_version }}</template>
-											</Badge>
-											<Badge v-if="agent.package_architecture" type="splitted" size="small">
-												<template #label>Arch</template>
-												<template #value>{{ agent.package_architecture }}</template>
-											</Badge>
+										<div class="flex flex-col gap-2">
+											<div class="flex flex-wrap gap-2">
+												<Badge type="splitted" size="small">
+													<template #label>ID</template>
+													<template #value>{{ agent.agent_id }}</template>
+												</Badge>
+												<Badge type="splitted" size="small">
+													<template #label>Customer</template>
+													<template #value>{{ agent.customer_code }}</template>
+												</Badge>
+											</div>
+											<span class="font-sans text-sm">{{ agent.evidence }}</span>
 										</div>
 									</template>
 								</CardKV>
@@ -103,17 +99,25 @@
 						</div>
 						<n-empty
 							v-else
-							description="No agents found with this package installed"
+							:description="`No agent found running ${policy.application}`"
 							size="small"
 							class="min-h-16 justify-center"
 						/>
+						<p
+							v-if="agentsResponse?.not_fully_checked"
+							class="text-secondary mt-2 mb-0 font-sans text-sm"
+							data-testid="sca-not-fully-checked"
+						>
+							{{ agentsText(agentsResponse.not_fully_checked) }} couldn't be fully checked and may run it
+							too. The Agents page says why.
+						</p>
 					</div>
 					<div v-else class="text-secondary flex items-center gap-2 text-sm">
 						<Icon :name="SearchIcon" :size="14" class="shrink-0 opacity-60" />
 						<span>
 							Click
 							<strong>Detect Agents</strong>
-							to search for agents running {{ policy.application }}
+							to list the agents running {{ policy.application }}
 						</span>
 					</div>
 				</n-spin>
@@ -174,6 +178,7 @@ import type { ScaPackageAgentsResponse, ScaPolicyItem } from "@/types/sca"
 import { NButton, NEmpty, NSpin, useMessage } from "naive-ui"
 import { computed, ref } from "vue"
 import Api from "@/api"
+import { agentsText } from "@/components/agents/bulkEdit/bulkEdit"
 import Badge from "@/components/common/Badge.vue"
 import CardKV from "@/components/common/cards/CardKV.vue"
 import CodeSource from "@/components/common/CodeSource.vue"
@@ -239,7 +244,7 @@ function getRegistryKey(application: string): string | null {
 async function detectAgents() {
 	const registryKey = getRegistryKey(props.policy.application)
 	if (!registryKey) {
-		message.warning(`No package registry mapping for "${props.policy.application}"`)
+		message.warning(`CoPilot doesn't look for "${props.policy.application}" on agents`)
 		agentsLoaded.value = true
 		return
 	}

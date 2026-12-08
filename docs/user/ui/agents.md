@@ -112,7 +112,7 @@ Every agent carries an **asset context**: what the SOC knows about the machine t
 | **Tags** | Labels (`PCI`) or key=value pairs (`env=prod`, `tier=1`), up to 50. |
 | **Notes** | Anything an analyst should know (up to 4,000 characters), for the SOC only. |
 
-**Where you set it:** the agent's page. The criticality is the picker in the page's header (and on each card of the agent lists); the rest is the **Asset context** card at the top of the Overview tab (**Add context** / **Edit**, **Clear**). Admins, analysts and responders edit it. Clearing removes everything but the criticality. For many agents at once, see [below](#edit-many-agents-at-once).
+**Where you set it:** the agent's page. The criticality is the picker in the page's header (and on each card of the agent lists); the rest is the **Asset context** card at the top of the Overview tab (**Add context** / **Edit**, **Clear**). Admins, analysts and responders edit it. Clearing removes everything but the criticality and the [automatic tags](#see-what-an-agent-runs-automatic-tags). For many agents at once, see [below](#edit-many-agents-at-once).
 
 **Where you see it:**
 - **Agents list**: each card shows its criticality, role and tags. Filter by criticality (Not set included), role and tags, and sort with the most critical first. The Critical Assets list beside it holds the agents set to Critical.
@@ -123,6 +123,37 @@ Every agent carries an **asset context**: what the SOC knows about the machine t
 If the customer's **Knowledge** section records a role for the host (an *asset role* fact), the card shows it beside the agent's own role, read-only, with a link to it. The two are recorded separately: the agent's role describes this machine, Customer Knowledge's is one of the customer's facts, edited in its Knowledge section.
 
 > **Upgrading:** agents marked critical before this release start as **Critical**; every other agent starts as **Not set**, and new agents arrive Not set. The older on/off `critical_asset` flag is still returned, true exactly when the criticality is Critical.
+
+### See what an agent runs (automatic tags)
+
+Every 30 minutes, CoPilot goes through Wazuh's inventory of every agent and tags the ones that run software from this list. Agents send their inventory hourly by default, so a new tag can take an hour and a half to show.
+
+| Tag | What is running |
+|---|---|
+| `domain-controller` | Active Directory, or Samba as a domain controller |
+| `database` | `database=SQL Server`, `MySQL`, `MariaDB`, `PostgreSQL`, `Oracle` or `MongoDB` |
+| `web-server` | `web-server=IIS`, `Apache` or `NGINX` |
+| `app-server` | `app-server=Tomcat` |
+| `mail-server` | `mail-server=Exchange` |
+| `dns-server`, `dhcp-server`, `certificate-authority` | Those Windows Server roles, or BIND, ISC DHCP and Kea on Linux |
+| `virtualization-host`, `container-host` | `virtualization-host=Hyper-V`, `container-host=Docker` |
+| `public-ip` | Any TCP port listening on a public IPv4 address of one of its network cards |
+
+They show beside the tags people add, with a radar icon: on the Agents list, the agent's page and the alert. Each says what it's based on, on the agent's page or when you point at it: `PostgreSQL 17.12: postgresql-x64-17 is running and listens on port 5432`. The **Tags** filter finds both kinds: `database` lists every database server, `database=PostgreSQL` only those.
+
+- **Installed isn't enough.** Software counts when its service is running or its process listens on a port.
+- **A tag outlasts its software by a week.** When a database stops, its tag reads **not found now**, and goes once the agent has reported on 7 different days without it. An agent that is offline keeps its tags.
+- **`public-ip` doesn't mean reachable from the internet.** Wazuh sees the address, not the firewall in front of it. It also can't see an address that isn't on the machine, such as a load balancer's or most cloud VMs'. Tag those by hand, with `internet-exposed` for example.
+- Nobody can edit automatic tags, they don't change the criticality, and the Customer Portal doesn't show them. An agent without a customer gets none.
+
+**Agents that couldn't be fully checked** are counted under the filters. They may run more than their tags say. **Why?** gives the reasons, and **Show them** lists them:
+
+| Reason | What to do |
+|---|---|
+| **No services reported** | Update Wazuh to 4.14 on the agent and the manager. Until then CoPilot goes by the listening ports, which can show SQL Server or a domain controller, but not IIS. |
+| **No inventory** | Wazuh keeps it in the indexer from version 4.13 on, for agents that have `syscollector` switched on. |
+| **Ambiguous inventory** | Two agents in CoPilot have the same ID and host name, or two Wazuh managers report it. After a manager was renamed or replaced, delete the old one's `wazuh-states-inventory-*` indices. |
+| **Not checked** | The agent is new, or CoPilot couldn't read the indexer in the last 3 hours. The backend log has the error: search it for `Automatic tags`. |
 
 ### Edit many agents at once
 
