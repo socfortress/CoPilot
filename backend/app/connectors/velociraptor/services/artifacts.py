@@ -2,6 +2,7 @@ import os
 import re
 import shutil
 import tempfile
+from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Dict
@@ -546,7 +547,11 @@ async def finish_artifact_collection(
         if agent is None:
             agent = await _agent_for_client(session, collect_artifact_body.velociraptor_id)
 
-        completed = await velociraptor_service.watch_flow_completion_async(flow_id, org_id=collect_artifact_body.velociraptor_org)
+        completed = await velociraptor_service.watch_flow_completion_async(
+            flow_id,
+            org_id=collect_artifact_body.velociraptor_org,
+            client_id=collect_artifact_body.velociraptor_id,
+        )
         logger.info(f"Successfully watched flow completion on {completed}")
 
         # Only read collection results if data_store_only is False
@@ -731,7 +736,11 @@ async def run_file_collection(
 
         logger.info(f"Extracted flow_id: {flow_id}")
 
-        completed = await velociraptor_service.watch_flow_completion_async(flow_id, org_id=collect_artifact_body.velociraptor_org)
+        completed = await velociraptor_service.watch_flow_completion_async(
+            flow_id,
+            org_id=collect_artifact_body.velociraptor_org,
+            client_id=collect_artifact_body.velociraptor_id,
+        )
         logger.info(f"Successfully watched flow completion on {completed}")
 
         results = await velociraptor_service.read_collection_results_async(
@@ -1051,7 +1060,11 @@ async def finish_remote_command(
     """Wait for a started command and read its results: what ``/command`` answers."""
     try:
         velociraptor_service = velociraptor_service or await UniversalService.create("Velociraptor")
-        await velociraptor_service.watch_flow_completion_async(flow_id, org_id=run_command_body.velociraptor_org)
+        await velociraptor_service.watch_flow_completion_async(
+            flow_id,
+            org_id=run_command_body.velociraptor_org,
+            client_id=run_command_body.velociraptor_id,
+        )
         logger.info(f"Remote command flow {flow_id} completed: {_command_target(run_command_body)}")
 
         results = await velociraptor_service.read_collection_results_async(
@@ -1121,6 +1134,18 @@ def resolve_quarantine_artifact(requested_artifact) -> str:
     return name
 
 
+# Opt-in, off by default: a caller that sets it (the Playbooks quarantine block) gets a failure when
+# Velociraptor ended the quarantine flow in ERROR, so the route never marks the host quarantined for a flow
+# that failed on the endpoint. Every other caller keeps the answer it always had.
+FAIL_ON_FLOW_ERROR: ContextVar[bool] = ContextVar("velociraptor_fail_on_flow_error", default=False)
+
+
+def flow_ended_in_error(completed) -> bool:
+    """Whether a ``watch_flow_completion`` answer (the ``client_id`` form) says the flow ended in ERROR."""
+    rows = completed.get("results") if isinstance(completed, dict) else None
+    return any(isinstance(row, dict) and str(row.get("State", "")).upper() == "ERROR" for row in rows or [])
+
+
 async def quarantine_host(quarantine_body: QuarantineBody) -> QuarantineResponse:
     """
     Quarantine a host.
@@ -1151,8 +1176,14 @@ async def quarantine_host(quarantine_body: QuarantineBody) -> QuarantineResponse
             raise HTTPException(status_code=500, detail="Failed to extract flow ID from results")
         logger.info(f"Extracted flow_id: {flow_id}")
 
-        completed = await velociraptor_service.watch_flow_completion_async(flow_id, org_id=quarantine_body.velociraptor_org)
+        completed = await velociraptor_service.watch_flow_completion_async(
+            flow_id,
+            org_id=quarantine_body.velociraptor_org,
+            client_id=quarantine_body.velociraptor_id,
+        )
         logger.info(f"Successfully watched flow completion on {completed}")
+        if FAIL_ON_FLOW_ERROR.get() and flow_ended_in_error(completed):
+            raise HTTPException(status_code=502, detail=f"The {quarantine_body.action} flow {flow_id} ended in ERROR on the endpoint")
 
         results = await velociraptor_service.read_collection_results_async(
             client_id=quarantine_body.velociraptor_id,

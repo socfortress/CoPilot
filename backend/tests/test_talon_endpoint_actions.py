@@ -829,10 +829,10 @@ def test_the_manual_routes_still_wait_and_return_results(route):
     queries = [vql for vql, _, _ in stub.calls() if "artifact_definitions(" not in vql]
     assert [q.split(" FROM ")[0] if "collect_client(" not in q else "collect" for q in queries] == [
         "collect",
-        "SELECT *",  # watch_monitoring: the route waits for the flow, as before
+        "SELECT session_id AS FlowId, state AS State",  # the route waits for the flow, reading its state (2026-12-07)
         "SELECT *",  # source(): and reads its results
     ]
-    assert "watch_monitoring(" in queries[1] and "source(" in queries[2]
+    assert queries[1] == universal.VQL_FLOW_FINISHED and "source(" in queries[2]
     _, env, _ = stub.call_with("collect_client(")
     if route == "command":
         assert env["Command"] == "Get-ChildItem C:\\Users"  # still VQL-unescaped for the manual route
@@ -989,9 +989,10 @@ class _EchoingStub(_RecordingStub):
             self.requests.append(request)
             echo = {"flow_id": FLOW, "request": {"specs": [{"parameters": {"env": [{"key": "Command", "value": env.get("Command")}]}}]}}
             return [SimpleNamespace(Response=json.dumps([{"Flow": echo}]), log="")]
-        if "watch_monitoring(" in vql:
+        if "watch_monitoring(" in vql or vql == universal.VQL_FLOW_FINISHED:
             self.requests.append(request)
-            return [SimpleNamespace(Response=json.dumps([{"FlowId": FLOW, "Flow": {"request": {"env": SECRET}}}]), log="")]
+            echo = {"FlowId": FLOW, "State": "FINISHED", "Flow": {"request": {"env": SECRET}}}
+            return [SimpleNamespace(Response=json.dumps([echo]), log="")]
         return super().Query(request, timeout)
 
 

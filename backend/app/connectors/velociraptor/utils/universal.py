@@ -54,6 +54,28 @@ QUERY_TIMEOUT_SECONDS = _positive_int_from_env("VELOCIRAPTOR_QUERY_TIMEOUT", 30)
 # (the flow completed server-side; only CoPilot gave up), which is what this splits.
 FLOW_TIMEOUT_SECONDS = _positive_int_from_env("VELOCIRAPTOR_FLOW_TIMEOUT", 300)
 
+def reads_flow_state(client_id: Optional[str], org_id: Optional[str]) -> bool:
+    """Whether ``watch_flow_completion`` reads the flow's state for this client (else it awaits the completion event,
+    as it always did). Only where ``flows(client_id=…)`` is known to match the id CoPilot holds: the root org, or an id
+    carrying its org suffix (``C.<hex>-<ORGID>``; outside the root org Velociraptor matches only that form, see
+    ``validation._CLIENT_ID_PATTERN``). An unsuffixed id in another org keeps the event wait, which matches on the flow id
+    alone, so it can never wait out the deadline for a flow that finished."""
+    if not client_id:
+        return False
+    return (org_id or "root") == "root" or "-" in client_id
+
+
+# How often a flow's state is read while waiting for it to finish (``watch_flow_completion`` with a client id).
+FLOW_STATE_POLL_SECONDS = 2
+# The flow's own state: read once at once (``a``), then every FLOW_STATE_POLL_SECONDS (``b``), until it is FINISHED or
+# ERROR. Reading the state, not awaiting a System.Flow.Completion event, sees a flow that finished before the wait began.
+VQL_FLOW_FINISHED = (
+    "SELECT session_id AS FlowId, state AS State FROM chain("
+    "a={SELECT * FROM flows(client_id=ClientId, flow_id=FlowId) WHERE state =~ 'FINISHED|ERROR'}, "
+    f"b={{SELECT * FROM foreach(row={{SELECT * FROM clock(period={FLOW_STATE_POLL_SECONDS})}}, "
+    "query={SELECT * FROM flows(client_id=ClientId, flow_id=FlowId) WHERE state =~ 'FINISHED|ERROR'})}) LIMIT 1"
+)
+
 # pyvelociraptor is synchronous gRPC: every call blocks the thread it runs on until
 # Velociraptor answers. Run on the event loop, that thread is the whole backend, so
 # one command waiting minutes for an endpoint froze every other request and the
@@ -334,9 +356,16 @@ class UniversalService:
             logger.error(f"Failed to execute query: {e}")
             raise HTTPException(status_code=500, detail=f"Failed to execute query: {e}")
 
-    def watch_flow_completion(self, flow_id: str, org_id: str = "root", timeout: int = None):
+    def watch_flow_completion(self, flow_id: str, org_id: str = "root", timeout: int = None, client_id: Optional[str] = None):
         """
         Watch for the completion of a flow.
+
+        With ``client_id`` (in the root org, or an org-suffixed id: ``reads_flow_state``) the flow's own state is read: once at once, then every
+        ``FLOW_STATE_POLL_SECONDS``, until it is FINISHED or ERROR. Without it, the next
+        ``System.Flow.Completion`` event for the flow is awaited (the older way), which misses a
+        flow that completed before the watch began: a fast artifact (``Linux.Proc.Modules``
+        finishes in ~0.1 s) then waited the whole timeout and was reported as not answering
+        although its results were there.
 
         Args:
             flow_id (str): The ID of the flow.
@@ -344,11 +373,21 @@ class UniversalService:
             timeout (int, optional): gRPC deadline in seconds. Defaults to
                 `FLOW_TIMEOUT_SECONDS` -- this call blocks for as long as the endpoint
                 takes to run the artifact, not for as long as the server takes to answer.
+            client_id (str, optional): The flow's client. Pass it whenever it is known.
 
         Returns:
             dict: A dictionary with the success status and a message.
         """
         validate_flow_id(flow_id)
+        if client_id and reads_flow_state(client_id, org_id):
+            validate_client_id(client_id)
+            logger.info(f"Waiting for flow {flow_id} on {client_id} to finish (timeout {timeout or FLOW_TIMEOUT_SECONDS}s)")
+            return self.execute_query(
+                VQL_FLOW_FINISHED,
+                org_id,
+                timeout=timeout or FLOW_TIMEOUT_SECONDS,
+                env={"ClientId": client_id, "FlowId": flow_id},
+            )
         vql = "SELECT * FROM watch_monitoring(artifact='System.Flow.Completion') WHERE FlowId = TargetFlowId LIMIT 1"
         logger.info(f"Watching flow {flow_id} for completion (timeout {timeout or FLOW_TIMEOUT_SECONDS}s)")
         return self.execute_query(vql, org_id, timeout=timeout or FLOW_TIMEOUT_SECONDS, env={"TargetFlowId": flow_id})
@@ -381,14 +420,14 @@ class UniversalService:
         """`execute_query` on a worker thread, so the event loop keeps serving other requests."""
         return await run_blocking(self.execute_query, vql, org_id, timeout, env)
 
-    async def watch_flow_completion_async(self, flow_id: str, org_id: str = "root", timeout: int = None):
+    async def watch_flow_completion_async(self, flow_id: str, org_id: str = "root", timeout: int = None, client_id: Optional[str] = None):
         """`watch_flow_completion` on a worker thread from the flow-wait allowance.
 
         The gRPC deadline starts when a thread picks the wait up, so a wait queued
         behind FLOW_WAIT_CONCURRENCY others is not cut short by its time in the queue.
         """
         return await anyio.to_thread.run_sync(
-            lambda: self.watch_flow_completion(flow_id, org_id, timeout),
+            lambda: self.watch_flow_completion(flow_id, org_id, timeout, client_id=client_id),
             limiter=_flow_wait_limiter,
         )
 
