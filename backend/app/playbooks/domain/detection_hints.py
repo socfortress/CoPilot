@@ -1,0 +1,231 @@
+"""PB-7: which starter templates an alert's own detection (its name) points to. Pure, no I/O.
+
+The library ranks the suggested templates by how well they fit an alert (``domain.scenarios.template_fit_score``). The
+entity types an alert carries say little about what it is *about*: a ``rundll32`` alert and a lateral-movement alert both
+carry a host and a user. Its name does. ``DETECTION_HINTS`` maps a starter template's slug to title patterns; a match adds
+``scenarios.DETECTION_MATCH_SCORE`` to that template's score, so the detection's own template ranks first.
+
+A hint only ranks: it never makes an unfitting template fit. The vendor, host OS, ``needs`` and host rules and PB-4's
+off-endpoint rule still apply; a hint only waives the "shares an entity type with the alert" condition.
+
+Hints are keyed by slug, so no template file changes (a test checks every key is a real slug). An alert name is untrusted:
+it is cut to ``MAX_ALERT_NAME_CHARS`` before matching, never echoed, and every pattern is compiled once, case-insensitive,
+word-bounded, with bounded gaps only (``.{0,64}?``): never ``.*``, ``.+`` or a nested quantifier.
+
+Two refinements keep the order honest when a title names more than one thing. ``DETECTION_EXCLUSIONS`` drops a slug when
+the title also names something that is not its concern (an SSH or VPN brute force is never the Windows logon template's).
+``GENERIC_DETECTION_SLUGS`` are the templates a title names in passing (PowerShell launches most Windows detections; a
+Sigma rule or an outbound connection says little): they get ``scenarios.DETECTION_GENERIC_MATCH_SCORE``, so a specific
+template the same title names (ransomware, LSASS, LOLBin) ranks first, never deciding on a display name.
+
+PB-8: a login failure or brute force on a switch, router, firewall or "network device" is the network device template's,
+never the Windows logon template's (a Windows, 4625/4740 or RDP title stays the Windows logon template's).
+
+PB-9: Bitdefender GravityZone detections, Wazuh file integrity (syscheck) changes (one hint for the Windows and the Linux
+template: the host OS rule picks the right one, and a title naming the other OS or a registry key cancels the wrong one),
+Wazuh rootcheck findings, and Office 365 OAuth consents, admin role assignments and MFA method changes.
+"""
+from __future__ import annotations
+
+import re
+from typing import Dict
+from typing import FrozenSet
+from typing import Pattern
+from typing import Tuple
+
+#: An alert name is cut to this many characters before it is matched.
+MAX_ALERT_NAME_CHARS = 512
+
+
+def _p(*patterns: str) -> Tuple[Pattern[str], ...]:
+    return tuple(re.compile(x, re.IGNORECASE) for x in patterns)
+
+
+#: PB-8: the network devices a login-failure title may name, and what a login failure reads like in one.
+_DEVICE = r"(switch(es)?|routers?|firewalls?|network devices?)"
+_AUTH_FAILURE = r"(auth(entication)?|log[- ]?(in|on)) failures?"
+_FAILED_AUTH = r"failed (log[- ]?(in|on)s?|auth\w*)"
+#: PB-9: what a Wazuh file integrity (syscheck) title reads like, for both FIM templates.
+_FIM = (
+    r"\bsyscheck",
+    r"\bfile integrity\b",
+    r"\bfim\b",
+    r"\bintegrity checksum changed\b",
+    r"\bfile added to the system\b",
+    r"\bfile deleted\b",  # Wazuh rule 553, "File deleted."
+)
+
+#: Starter template slug -> the alert-name patterns that say the alert is about what that template investigates.
+DETECTION_HINTS: Dict[str, Tuple[Pattern[str], ...]] = {
+    "lolbin-execution-triage": _p(
+        r"\b(rundll32|regsvr32|mshta|certutil|bitsadmin|msbuild|installutil|wmic|cscript|wscript|lolbins?|lolbas)\b",
+        r"\bliving[- ]off[- ]the[- ]land\b",
+    ),
+    "windows-credential-access-lsass": _p(r"\blsass\b", r"\bmimikatz\b", r"\bsekurlsa\b", r"\bcredential[- ]dump", r"\bprocdump\b"),
+    "windows-ransomware-precursor": _p(r"\bshadow ?cop", r"\bvssadmin\b", r"\bwbadmin\b", r"\bransom", r"\bbcdedit\b"),
+    "windows-suspicious-powershell": _p(
+        r"\bpowershell\b",
+        r"\bpwsh\b",
+        r"\bencodedcommand\b",
+        r"(?<![\w-])-enc\b",
+        r"\bscript ?block\b",
+    ),
+    "windows-persistence-review": _p(
+        r"\brun ?keys?\b",
+        r"\bscheduled tasks?\b",
+        r"\bschtasks\b",
+        r"\bnew service\b",
+        r"\bservice (was )?(installed|created)\b",
+        r"\bautoruns?\b",
+        r"\bstartup folder\b",
+    ),
+    "linux-ssh-brute-force": _p(
+        r"\bsshd\b",
+        r"\bssh\b.{0,64}?\b(brute|failed|failure|invalid)",
+        r"\b(brute|failed|invalid)\b.{0,64}?\bssh\b",
+    ),
+    "windows-logon-brute-force": _p(
+        r"\b4625\b",
+        r"\b4740\b",
+        r"\blogon failures?\b",
+        r"\bfailed logons?\b",
+        r"\bbrute[- ]?force\b",  # cancelled when the title says SSH or VPN (``DETECTION_EXCLUSIONS``)
+        r"\baccount lock",
+        r"\brdp\b",
+    ),
+    "rmm-remote-access-tool": _p(
+        r"\b(anydesk|teamviewer|screenconnect|connectwise control|splashtop|atera|rustdesk|meshagent|remote access tools?|rmm)\b",
+    ),
+    # Bare "audit log" is deliberately not a hint here: an Office 365 "Exchange admin audit log" alert is not about a
+    # Windows log being cleared. 5001 is a common port, so it counts only after "event", "event id" or "eid".
+    "windows-log-cleared-av-tampering": _p(
+        r"\b1102\b",
+        r"\b(event |security |audit )?logs? (was |were )?cleared\b",
+        r"\bdefender\b.{0,48}?\b(disabled|tamper\w*|turned off)",
+        r"\b(antivirus|av) (disabled|tamper\w*)",
+        r"\b(event ?(id)?|eid)\W{0,3}5001\b",
+    ),
+    "o365-suspicious-sign-in": _p(
+        r"\bimpossible travel\b",
+        r"\b(suspicious|risky|unusual|anomalous) sign[- ]?ins?\b",
+        r"\bsign[- ]?ins? from\b",
+    ),
+    "o365-malicious-inbox-rule": _p(
+        r"\binbox rules?\b",
+        r"\b(new|set)-inboxrule\b",
+        r"\bmail(box)? forwarding\b",
+        r"\bforwarding rules?\b",
+        r"\bexchange admin\b",
+        r"\bmailbox audit\b",  # lab alert 104: "Events from an Exchange mailbox audit log for actions that ..."
+    ),
+    "o365-mass-download": _p(r"\bmass (file )?download", r"\bbulk download"),
+    "windows-lateral-movement": _p(
+        r"\blateral movement\b",
+        r"\bpsexec\b",
+        r"\bwmiexec\b",
+        r"\bsmbexec\b",
+        r"\bpass[- ]the[- ](hash|ticket)\b",
+    ),
+    "windows-account-manipulation": _p(
+        r"\b4720\b",
+        r"\b4728\b",
+        r"\b4732\b",
+        r"\bnew (local )?(admin|user|account)\b",
+        r"\badded to (the )?(local )?administrators\b",
+    ),
+    "windows-malicious-document": _p(r"\bmacros?\b", r"\b(office|word|excel) (document|process)\b", r"\bwinword\b"),
+    "firewall-vpn-auth-failures": _p(r"\b(ssl[- ]?)?vpn\b.{0,48}?\b(fail\w*|brute|spray\w*|login|logon)", r"\bpassword spray"),
+    "internal-port-scan": _p(r"\bport ?scan", r"\bnmap\b", r"\bnetwork scan"),
+    "waf-attack-block": _p(r"\bwaf\b", r"\bsql injection\b", r"\bxss\b", r"\bweb attack\b"),
+    "suricata-ids-triage": _p(r"\bsuricata\b", r"\bET (MALWARE|TROJAN|EXPLOIT|SCAN|POLICY)\b"),
+    "phishing-triage": _p(r"\bphish", r"\bmalicious (email|attachment|link)\b"),
+    "critical-vulnerability-on-host": _p(r"\bCVE-\d{4}-\d{4,}\b", r"\bvulnerabilit(?:y|ies)\b"),
+    "velociraptor-sigma-follow-up": _p(r"\bsigma\b"),
+    "uba-anomalous-user": _p(r"\buba\b", r"\buser behaviou?r\b", r"\banomalous user\b"),
+    "duo-mfa-fatigue": _p(r"\bmfa (fatigue|bombing|push)", r"\bpush (bombing|fatigue|spam)"),
+    "linux-reverse-shell": _p(
+        r"\breverse shell\b",
+        r"\b(ncat|netcat|socat)\b",
+        r"\bnc\b.{0,48}?\b(shell|listen\w*|reverse)\b",
+        r"/dev/tcp/",
+    ),
+    "linux-persistence-review": _p(r"\bcron(tab)?\b", r"\bsystemd (unit|service|timer)\b", r"\bauthorized_keys\b"),
+    # lab alert 182 writes "command-and-control"
+    "c2-beacon-triage": _p(r"\bbeacon", r"\bc2\b", r"\bcommand[- ]and[- ]control\b", r"\bcobalt ?strike\b"),
+    "darktrace-model-breach": _p(r"\bmodel breach\b"),
+    "beyondtrust-session-review": _p(r"\bbeyondtrust\b", r"\bremote support session\b"),
+    "mimecast-phishing-with-case": _p(r"\bmimecast\b"),
+    "windows-suspicious-connection": _p(
+        r"\b(suspicious|outbound|unusual) (network )?connection\b",
+        r"\b(network )?connection to (an? )?(uncommon|unusual|rare) port\b",  # lab alert 151 (Sysmon event 3)
+    ),
+    # lab alert 148: "Sysmon - Event 1: Process creation Unapproved Software ..." carries the binary's sha256
+    "hash-triage": _p(r"\bunapproved software\b", r"\bunsigned (binary|executable)\b", r"\bmalicious (file|hash)\b"),
+    "network-device-auth-failures": _p(
+        rf"\b{_DEVICE}\b.{{0,64}}?\b{_AUTH_FAILURE}\b",
+        rf"\b{_AUTH_FAILURE}\b.{{0,64}}?\b{_DEVICE}\b",
+        rf"\b{_DEVICE}\b.{{0,64}}?\b{_FAILED_AUTH}\b",
+        rf"\b{_FAILED_AUTH}\b.{{0,64}}?\b{_DEVICE}\b",
+        rf"\b{_DEVICE}\b.{{0,64}}?\bbrute[- ]?forc",
+        rf"\bbrute[- ]?forc\w*\b.{{0,64}}?\b{_DEVICE}\b",
+    ),
+    "bitdefender-detection-triage": _p(r"\bbitdefender\b", r"\bgravity ?zone\b"),
+    "wazuh-fim-change-triage-windows": _p(*_FIM, r"\bregistry (key|value)\b.{0,48}?\b(integrity|added|deleted)\b"),
+    "wazuh-fim-change-triage-linux": _p(*_FIM),
+    "linux-rootcheck-anomaly": _p(
+        r"\brootcheck\b",
+        r"\brootkits?\b",
+        r"\bhidden (process(es)?|ports?)\b",
+        r"\bhidden from /?proc\b",
+        r"\btrojaned\b",
+    ),
+    "o365-oauth-consent-or-mfa-change": _p(
+        r"\bconsent(ed)?\b",
+        r"\boauth\w*",  # also "Add OAuth2PermissionGrant."
+        r"\b(delegated )?permission grants?\b",
+        r"\b(admin )?role assignments?\b",
+        r"\badd(ed)? member to (a )?role\b",
+        r"\bmfa (methods?|registration)\b",
+        r"\bsecurity info\b",  # "User registered security info", "User deleted security info"
+        r"\bstrong ?authentication\w*",  # "Disable Strong Authentication.", StrongAuthenticationMethod
+    ),
+}
+
+
+#: Slug -> title patterns that cancel its hint: the title is about something that template does not investigate.
+DETECTION_EXCLUSIONS: Dict[str, Tuple[Pattern[str], ...]] = {
+    # An SSH or VPN brute force is the Linux SSH or the firewall VPN template's, never the Windows logon template's.
+    "windows-logon-brute-force": _p(
+        r"\bsshd?\b",
+        r"\bvpn\b",
+        # PB-8: a switch, router or network device login failure is the network device template's. A firewall is not
+        # listed: "RDP brute force blocked by the firewall" is still a Windows logon.
+        r"\b(switch(es)?|routers?|network devices?)\b",
+    ),
+    # PB-8: a VPN login failure is the firewall VPN template's; a Windows title (Windows Firewall, 4625, RDP) is a Windows
+    # logon.
+    "network-device-auth-failures": _p(r"\bvpn\b", r"\bwindows\b", r"\b(4625|4740|rdp)\b"),
+    # PB-9: a registry or Windows title is the Windows FIM template's, a Linux title the Linux one's (the host OS rule
+    # already drops the wrong one when the host's OS is known).
+    "wazuh-fim-change-triage-linux": _p(r"\bregistry\b", r"\bwindows\b"),
+    "wazuh-fim-change-triage-windows": _p(r"\blinux\b"),
+}
+
+#: Templates a title names in passing: ranked below a specific template the same title names
+#: (``scenarios.DETECTION_GENERIC_MATCH_SCORE``).
+GENERIC_DETECTION_SLUGS: FrozenSet[str] = frozenset(
+    {"windows-suspicious-powershell", "windows-suspicious-connection", "velociraptor-sigma-follow-up"},
+)
+
+
+def detection_slugs(alert_name: object) -> FrozenSet[str]:
+    """The starter template slugs whose patterns match the alert's name (cut to ``MAX_ALERT_NAME_CHARS``), less those
+    ``DETECTION_EXCLUSIONS`` cancels. Anything but a non-blank string matches nothing. Pure."""
+    if not isinstance(alert_name, str) or not alert_name.strip():
+        return frozenset()
+    text = alert_name[:MAX_ALERT_NAME_CHARS]
+    return frozenset(
+        slug
+        for slug, patterns in DETECTION_HINTS.items()
+        if any(p.search(text) for p in patterns) and not any(p.search(text) for p in DETECTION_EXCLUSIONS.get(slug, ()))
+    )

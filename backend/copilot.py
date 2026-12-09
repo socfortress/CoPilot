@@ -121,6 +121,7 @@ from app.routers import sublime
 from app.routers import talon
 from app.routers import threat_intel
 from app.routers import correlation
+from app.routers import playbooks
 from app.routers import uba
 from app.routers import velociraptor
 from app.routers import version
@@ -343,6 +344,7 @@ api_router.include_router(talon.router)
 api_router.include_router(opencti.router)
 api_router.include_router(uba.router)
 api_router.include_router(correlation.router)
+api_router.include_router(playbooks.router)
 api_router.include_router(customer_waf.router)
 api_router.include_router(customer_knowledge.router)
 api_router.include_router(soc_management.router)
