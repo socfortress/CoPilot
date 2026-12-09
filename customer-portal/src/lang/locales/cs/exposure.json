@@ -19,8 +19,17 @@
 		"severityFilter": "Filtrovat podle závažnosti",
 		"all": "Vše",
 		"searchPlaceholder": "Vyhledejte ID CVE nebo balíček",
+		"criticalityFilter": "Kritičnost agenta",
+		"sort": {
+			"cvss": "Od nejvyššího CVSS",
+			"epss": "Od nejvyššího EPSS",
+			"hosts": "Od nejvíce agentů"
+		},
 		"totals": "{cves} · {agents} · {findings}",
 		"exportCsv": "Exportovat CSV",
+		"noEpss": "Řazení podle EPSS nyní není k dispozici, proto je seznam seřazen podle CVSS.",
+		"unassessed": "{count} agent nemá nastavenou kritičnost, takže ho filtr vynechává. | {count} agenti nemají nastavenou kritičnost, takže je filtr vynechává. | {count} agentů nemá nastavenou kritičnost, takže je filtr vynechává.",
+		"includeUnassessed": "Zahrnout | Zahrnout",
 		"columns": {
 			"vulnerability": "Zranitelnost",
 			"agents": "Agenti",
@@ -34,8 +43,8 @@
 		"noMatch": "Filtrům neodpovídá žádná zranitelnost",
 		"none": "Na vašich agentech nebyly nalezeny žádné zranitelnosti",
 		"range": "{start}–{end} z {total} CVE",
-		"truncated": "Seřazeno je pouze 10 000 CVE s nejvyšším skóre: pro zobrazení ostatních zužte vyhledávání nebo závažnost.",
-		"exportTruncated": "CSV obsahuje prvních 100 000 nálezů: pro ostatní zužte závažnost nebo vyhledávání.",
+		"truncated": "Uvedeno je pouze prvních 10 000 CVE: pro zobrazení ostatních zužte filtry.",
+		"exportTruncated": "CSV obsahuje prvních 100 000 nálezů: pro ostatní zužte filtry.",
 		"exportFailed": "Zranitelnosti se nepodařilo exportovat.",
 		"loadFailed": "Zranitelnosti se nepodařilo načíst."
 	},
@@ -44,6 +53,7 @@
 		"published": "Zveřejněno",
 		"epssTitle": "Pravděpodobnost zneužití v příštích 30 dnech",
 		"agentsHeading": "Vaši dotčení agenti · {count}",
+		"filter": "Filtr kritičnosti: {levels}",
 		"none": "Žádný z vašich agentů ji už nemá.",
 		"truncated": "Uvedeno je pouze prvních 1 000; export CSV obsahuje všechny.",
 		"references": "Odkazy · {count}",

@@ -1,20 +1,23 @@
 <template>
 	<n-select
 		to="body"
-		:value="selectedCritical"
-		:options="criticalOptions"
+		:value="selected"
+		:options
+		:render-label="renderCriticalityLabel"
 		:loading
 		size="small"
 		class="min-w-36"
 		:disabled="readOnly"
 		:title="readOnly ? $t('common.readOnly.hint') : undefined"
-		:status="selectedCritical === 'CRITICAL' ? 'error' : undefined"
 		:consistent-menu-width="false"
-		@update:value="handleCriticalChange"
+		data-testid="agent-criticality"
+		@update:value="handleChange"
 	/>
 </template>
 
 <script setup lang="ts">
+import type { CriticalityChoice } from "./criticality"
+import type { AgentCriticality } from "@/types/agents"
 import type { ApiError } from "@/types/common"
 import { NSelect, useMessage } from "naive-ui"
 import { computed, ref, watch } from "vue"
@@ -22,21 +25,34 @@ import { useI18n } from "vue-i18n"
 import Api from "@/api"
 import { useReadOnly } from "@/composables/common/useReadOnly"
 import { getApiErrorMessage } from "@/utils"
+import {
+	criticalityChoice,
+	criticalityLabel,
+	criticalityOptions,
+	criticalityValue,
+	normalizeCriticality,
+	renderCriticalityLabel
+} from "./criticality"
 
+/** The level saved, and `critical` (Critical only) for the cards that still count critical assets. */
 export interface AgentCriticalUpdateSuccessPayload {
 	agentId: string | number
+	criticality: AgentCriticality | null
 	critical: boolean
 }
 
+/** The level kept after a refused change. */
 export interface AgentCriticalUpdateErrorPayload {
 	agentId: string | number
+	criticality: AgentCriticality | null
 	critical: boolean
 	message: string
 }
 
 const props = defineProps<{
 	agentId: string | number
-	critical: boolean
+	/** Low to Critical, or null for Not set (#1410). */
+	criticality: string | null | undefined
 	/** Its customer: read-only there, the select is disabled (#1312). */
 	customerCode?: string | null
 }>()
@@ -51,55 +67,41 @@ const readOnly = useReadOnly(() => props.customerCode)
 const message = useMessage()
 const { t } = useI18n()
 
-const criticalOptions = computed(() => [
-	{ label: t("agents.agentCriticalSelect.critical"), value: "CRITICAL" },
-	{ label: t("agents.agentCriticalSelect.notCritical"), value: "NOT_CRITICAL" }
-])
+const options = computed(() => criticalityOptions())
 
-const selectedCritical = ref<string>(props.critical ? "CRITICAL" : "NOT_CRITICAL")
+const selected = ref<CriticalityChoice>(criticalityChoice(props.criticality))
 const loading = ref(false)
 
 watch(
-	() => props.critical,
-	newCritical => {
-		selectedCritical.value = newCritical ? "CRITICAL" : "NOT_CRITICAL"
+	() => props.criticality,
+	value => {
+		selected.value = criticalityChoice(value)
 	}
 )
 
-async function handleCriticalChange(value: string) {
-	if (loading.value || value === selectedCritical.value) return
+async function handleChange(value: CriticalityChoice) {
+	if (loading.value || value === selected.value) return
 
-	const previousCritical = selectedCritical.value
-	selectedCritical.value = value
+	const previous = selected.value
+	selected.value = value
 	loading.value = true
 
 	try {
-		if (selectedCritical.value === "CRITICAL") {
-			await Api.agents.markAgentAsCritical(props.agentId.toString())
-		} else {
-			await Api.agents.markAgentAsNotCritical(props.agentId.toString())
-		}
-		message.success(
-			t("agents.agentCriticalSelect.updated", {
-				level: t(
-					selectedCritical.value === "CRITICAL"
-						? "agents.agentCriticalSelect.critical"
-						: "agents.agentCriticalSelect.notCritical"
-				)
-			})
-		)
-		emit("success", {
-			agentId: props.agentId,
-			critical: selectedCritical.value === "CRITICAL"
-		})
+		const wanted = criticalityValue(value)
+		const { data } = await Api.agents.setAgentCriticality(props.agentId.toString(), wanted, props.customerCode)
+		// The server's answer is what was saved: cleared, an agent can get its level from the SOC's rules (#1434).
+		const saved = "criticality" in data ? normalizeCriticality(data.criticality) : wanted
+		selected.value = criticalityChoice(saved)
+		if (saved && !wanted) message.info(t("agents.criticality.setByRules", { level: criticalityLabel(saved) }))
+		else if (saved) message.success(t("agents.criticality.updated", { level: criticalityLabel(saved) }))
+		else message.success(t("agents.criticality.cleared"))
+		emit("success", { agentId: props.agentId, criticality: saved, critical: saved === "Critical" })
 	} catch (err) {
-		selectedCritical.value = previousCritical
-		message.error(getApiErrorMessage(err as ApiError))
-		emit("error", {
-			agentId: props.agentId,
-			critical: previousCritical === "CRITICAL",
-			message: getApiErrorMessage(err as ApiError)
-		})
+		selected.value = previous
+		const text = getApiErrorMessage(err as ApiError)
+		message.error(text)
+		const kept = criticalityValue(previous)
+		emit("error", { agentId: props.agentId, criticality: kept, critical: kept === "Critical", message: text })
 	} finally {
 		loading.value = false
 	}

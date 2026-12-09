@@ -1,9 +1,9 @@
+import type { AgentCriticalityFilter } from "@/types/agents"
 import type { CommonResponse } from "@/types/common"
 import type {
 	CveDetail,
 	ExposureAvailability,
 	ExposureCompliance,
-	ExposureSeverity,
 	ExposureVulnerabilities,
 	PolicyAgents,
 	VulnerabilityQuery
@@ -11,10 +11,15 @@ import type {
 import { HttpClient } from "../httpClient"
 import { withCustomerCodes } from "../params"
 
-function vulnerabilityParams({ severity, search, page, pageSize }: VulnerabilityQuery) {
+/** Lists go out as repeated query params, the shape FastAPI's `List[str] = Query(...)` reads. */
+const REPEATED = { indexes: null } as const
+
+function vulnerabilityParams({ severity, search, criticality, sort, page, pageSize }: VulnerabilityQuery) {
 	return {
 		...(severity ? { severity } : {}),
 		...(search?.trim() ? { search: search.trim() } : {}),
+		...(criticality?.length ? { criticality } : {}),
+		...(sort ? { sort_by: sort } : {}),
 		...(page ? { page } : {}),
 		...(pageSize ? { page_size: pageSize } : {})
 	}
@@ -38,27 +43,36 @@ export default {
 	getVulnerabilities(query: VulnerabilityQuery, customerCodes?: string[], signal?: AbortSignal) {
 		return HttpClient.get<CommonResponse<ExposureVulnerabilities>>(
 			"/customer_portal/exposure/vulnerabilities",
-			withCustomerCodes(customerCodes, { params: vulnerabilityParams(query), signal })
+			withCustomerCodes(customerCodes, {
+				params: vulnerabilityParams(query),
+				paramsSerializer: REPEATED,
+				signal
+			})
 		)
 	},
 
-	/** One CVE and the caller's agents it affects. */
-	getCve(cveId: string, customerCodes?: string[], signal?: AbortSignal) {
+	/** One CVE and the caller's agents it affects, of these criticalities only when any is given. */
+	getCve(cveId: string, criticality: AgentCriticalityFilter[] = [], customerCodes?: string[], signal?: AbortSignal) {
 		return HttpClient.get<CommonResponse<CveDetail>>(
 			`/customer_portal/exposure/vulnerabilities/cve/${encodeURIComponent(cveId)}`,
-			withCustomerCodes(customerCodes, { signal })
+			withCustomerCodes(customerCodes, {
+				params: vulnerabilityParams({ criticality }),
+				paramsSerializer: REPEATED,
+				signal
+			})
 		)
 	},
 
 	/** Every finding under the filter as CSV; `x-export-truncated` says when it was cut at its limit. */
 	exportVulnerabilities(
-		query: { severity?: ExposureSeverity | null; search?: string | null },
+		query: Pick<VulnerabilityQuery, "severity" | "search" | "criticality">,
 		customerCodes?: string[]
 	) {
 		return HttpClient.get<Blob>(
 			"/customer_portal/exposure/vulnerabilities/export",
 			withCustomerCodes(customerCodes, {
 				params: vulnerabilityParams(query),
+				paramsSerializer: REPEATED,
 				responseType: "blob",
 				keepOnNavigation: true
 			})

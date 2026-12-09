@@ -1,16 +1,27 @@
 from datetime import datetime
 from datetime import timezone
+from typing import Dict
 from typing import List
+from typing import Optional
 
 from fastapi import HTTPException
 from loguru import logger
+from sqlalchemy import update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.future import select
 
 import app.agents.velociraptor.services.agents as velociraptor_services
 import app.agents.wazuh.services.agents as wazuh_services
+from app.agents.asset_context.services import automatic_tags
+from app.agents.asset_context.services.asset_context import same_customer
+from app.agents.asset_context.services.criticality import VIA_SYNC
+from app.agents.asset_context.services.criticality import clear_for_another_machine
 from app.agents.schema.agents import SyncedAgentsResponse
 from app.agents.schema.agents import SyncedWazuhAgent
+from app.agents.services.agent_rows import has_velociraptor_client
+from app.agents.services.agent_rows import move_files_to_customer
+from app.agents.services.agent_rows import replace_vulnerability_id
+from app.agents.services.network_cards import network_cards
 from app.agents.velociraptor.schema.agents import VelociraptorAgent
 from app.agents.velociraptor.schema.agents import VelociraptorClients
 from app.agents.velociraptor.schema.agents import VelociraptorOrganizations
@@ -18,16 +29,38 @@ from app.agents.velociraptor.utils.matching import UNRESOLVED_AMBIGUOUS
 from app.agents.velociraptor.utils.matching import UNRESOLVED_CONTESTED
 from app.agents.velociraptor.utils.matching import UNRESOLVED_NO_MATCH
 from app.agents.velociraptor.utils.matching import UNRESOLVED_PINNED_CLIENT_MISSING
+from app.agents.velociraptor.utils.matching import UNRESOLVED_UNCONFIRMED
 from app.agents.velociraptor.utils.matching import AgentRef
 from app.agents.velociraptor.utils.matching import OrgClient
 from app.agents.velociraptor.utils.matching import Resolution
 from app.agents.velociraptor.utils.matching import resolve_velociraptor_clients
 from app.agents.wazuh.schema.agents import WazuhAgent
 from app.agents.wazuh.schema.agents import WazuhAgentsList
+from app.agents.wazuh.utils.customer_groups import CustomerCodes
+from app.agents.wazuh.utils.customer_groups import customer_from_groups
+from app.audit.models.audit import AuditAction
+from app.audit.services.audit import record_audit_event
 from app.connectors.models import Connectors
 from app.connectors.utils import is_connector_verified
 from app.db.db_session import get_db_session
 from app.db.universal_models import Agents
+from app.db.universal_models import Customers
+
+#: An agent's columns while it has no Velociraptor client.
+NO_VELOCIRAPTOR_CLIENT = {
+    "velociraptor_id": None,
+    "velociraptor_id_pinned": False,
+    "velociraptor_org": None,
+    "velociraptor_last_seen": None,
+    "velociraptor_agent_version": None,
+    "quarantined": False,
+}
+
+
+async def get_customer_codes(session: AsyncSession) -> List[str]:
+    """Every customer's code. With exactly one, every machine is that customer's. Before the first one
+    exists, agents' machines may be of customers still to be added."""
+    return list((await session.execute(select(Customers.customer_code))).scalars().all())
 
 
 async def fetch_wazuh_agents() -> WazuhAgentsList:
@@ -141,22 +174,62 @@ async def update_wazuh_agent_in_db(
     session: AsyncSession,
     existing_agent: Agents,
     agent: WazuhAgent,
-    customer_code: str,
+    customer_code: Optional[str],
+    single_customer: bool = False,
 ):
     """Update existing agent in database.
+
+    The row is found by host name, and Wazuh gives a removed or disconnected agent's name to the next
+    machine that registers with it. When that isn't known to be the same customer's machine, what the row
+    holds is the old machine's: its Velociraptor client goes, pinned or not, and so do its vulnerabilities
+    and its automatic tags. Its criticality goes only from one customer to another: without a customer, it
+    may be the same machine, not back in its group yet. Its collected files stay with the customer they were
+    collected for (``agent_rows``).
 
     Args:
         session (AsyncSession): The async session object for database operations.
         existing_agent (Agents): The existing agent object in the database.
         agent (WazuhAgent): The updated agent object.
         customer_code (str): The customer code associated with the agent.
+        single_customer (bool): Whether CoPilot has exactly one customer.
 
     Returns:
         None
 
     """
+    # As they were: the agent's child rows were written with them (#1414).
+    previous_agent_id = existing_agent.agent_id
+    previous_customer_code = existing_agent.customer_code
+    last_seen = existing_agent.wazuh_last_seen.replace(tzinfo=None)
+    velociraptor_id = existing_agent.velociraptor_id
+    pinned = existing_agent.velociraptor_id_pinned
     existing_agent.update_wazuh_agent_from_model(agent, customer_code)
+    # Wazuh can give a new registration the old one's id: the highest id is free again once its agent is
+    # removed, and a rebuilt manager starts again at 001.
+    registered_since = agent.registered_at is not None and agent.registered_at > last_seen
+    registered_again = existing_agent.agent_id != previous_agent_id or registered_since
+    another_machine = registered_again and not single_customer and not same_customer(previous_customer_code, customer_code)
+    drop_client = another_machine and has_velociraptor_client(velociraptor_id)
+    old_criticality = None
     try:
+        if registered_again:
+            # Another agent's rows with the old id stay with that agent.
+            await replace_vulnerability_id(
+                session,
+                row_id=existing_agent.id,
+                old_agent_id=previous_agent_id,
+                new_agent_id=existing_agent.agent_id,
+                customer_code=previous_customer_code,
+                same_machine=not another_machine,
+            )
+        elif customer_code and customer_code != previous_customer_code:
+            await move_files_to_customer(session, existing_agent, registered_at=agent.registered_at, customer_code=customer_code)
+        if drop_client:
+            await session.execute(update(Agents).where(Agents.id == existing_agent.id).values(**NO_VELOCIRAPTOR_CLIENT))
+        if another_machine:
+            await automatic_tags.forget(existing_agent.id, session)
+        if another_machine and previous_customer_code and customer_code:
+            old_criticality = await clear_for_another_machine(existing_agent, session)
         await session.commit()  # Use the await keyword to commit asynchronously
     except Exception:
         # Roll back so the session stays usable for the remaining agents — without this
@@ -164,19 +237,34 @@ async def update_wazuh_agent_in_db(
         await session.rollback()
         raise
     logger.info(f"Agent {agent.agent_name} updated in the database")
-
-
-def extract_customer_code(customer_code: str):
-    """Extracts the customer code from the agent label.
-
-    Args:
-        customer_code (str): The agent label containing the customer code.
-
-    Returns:
-        str: The extracted customer code, or None if the agent label is invalid.
-    """
-    parts = customer_code.split("_")
-    return parts[1] if len(parts) > 1 else None
+    reason = (
+        f"Wazuh agent {agent.agent_name} was registered again (id {previous_agent_id}, now {agent.agent_id}) "
+        f"and isn't known to be the same customer's machine ({previous_customer_code}, now {customer_code})"
+    )
+    if drop_client:
+        logger.warning(f"{reason}: removed its Velociraptor client {velociraptor_id}")
+        await record_audit_event(
+            action=AuditAction.AGENT_VELOCIRAPTOR_ID_CHANGE,
+            actor_username="agent sync",
+            customer_code=previous_customer_code,
+            entity_type="agent",
+            entity_id=agent.agent_id,
+            old_value={"velociraptor_id": velociraptor_id, "velociraptor_id_pinned": pinned},
+            new_value={"velociraptor_id": None, "velociraptor_id_pinned": False},
+            details=reason,
+        )
+    if old_criticality:
+        logger.warning(f"{reason}: cleared its criticality ({old_criticality['criticality']})")
+        await record_audit_event(
+            action=AuditAction.AGENT_CRITICALITY_CHANGE,
+            actor_username="agent sync",
+            customer_code=previous_customer_code,
+            entity_type="agent",
+            entity_id=agent.agent_id,
+            old_value=old_criticality,
+            new_value={"criticality": None, "critical_asset": False, "via": VIA_SYNC},
+            details=reason,
+        )
 
 
 async def get_velociraptor_connector(session):
@@ -265,13 +353,27 @@ async def sync_agents_wazuh() -> SyncedAgentsResponse:
 
     agents_added_list: List[WazuhAgent] = []
     failed_agents: List[str] = []
+    contested_agents: List[str] = []
 
     async with get_db_session() as session:  # Create a new session here
+        known_codes = await get_customer_codes(session)
+        customer_codes = CustomerCodes(known_codes)
         for wazuh_agent in wazuh_agents_list.agents:
             # One bad agent must not abort the run. A single failure used to propagate out of
             # this loop and 500 the whole sync, leaving every agent after it unprocessed.
             try:
-                customer_code = extract_customer_code(wazuh_agent.agent_label)
+                # Any of the agent's groups may name its customer, not only the first (#1381).
+                owner = customer_from_groups(wazuh_agent.agent_groups, customer_codes)
+                customer_code = owner.customer_code
+                if owner.group:
+                    # The label shows the group the customer was read from, not `default`.
+                    wazuh_agent = wazuh_agent.model_copy(update={"agent_label": owner.group})
+                if owner.claimed_by:
+                    contested_agents.append(f"{wazuh_agent.agent_name} ({', '.join(owner.claimed_by)})")
+                    logger.warning(
+                        f"Wazuh agent {wazuh_agent.agent_name} (agent_id {wazuh_agent.agent_id}) is in groups of several customers "
+                        f"({', '.join(owner.claimed_by)}): left without a customer until it is in one customer's groups only",
+                    )
 
                 existing_agent_query = select(Agents).filter(
                     Agents.hostname == wazuh_agent.agent_name,
@@ -280,7 +382,13 @@ async def sync_agents_wazuh() -> SyncedAgentsResponse:
                 existing_agent = result.scalars().first()
 
                 if existing_agent:
-                    await update_wazuh_agent_in_db(session, existing_agent, wazuh_agent, customer_code)
+                    await update_wazuh_agent_in_db(
+                        session,
+                        existing_agent,
+                        wazuh_agent,
+                        customer_code,
+                        single_customer=len(known_codes) == 1,
+                    )
                 else:
                     await add_wazuh_agent_in_db(session, wazuh_agent, customer_code)
 
@@ -299,6 +407,8 @@ async def sync_agents_wazuh() -> SyncedAgentsResponse:
     await session.close()
 
     message = f"Agents synced successfully ({len(agents_added_list)} of {len(wazuh_agents_list.agents)})"
+    if contested_agents:
+        message += f". Left without a customer, in groups of several customers: {', '.join(contested_agents)}"
     if failed_agents:
         message += f". Failed to sync {len(failed_agents)}: {', '.join(failed_agents)}"
         logger.warning(f"Wazuh agent sync completed with {len(failed_agents)} failure(s): {failed_agents}")
@@ -343,12 +453,35 @@ async def is_velociraptor_verified() -> bool:
         return await is_connector_verified("Velociraptor", session)
 
 
+def _agent_ref(agent: Agents) -> AgentRef:
+    return AgentRef(
+        key=agent.id,
+        hostname=agent.hostname,
+        velociraptor_id=agent.velociraptor_id,
+        pinned=bool(agent.velociraptor_id_pinned),
+        customer_code=agent.customer_code,
+        agent_id=agent.agent_id,
+    )
+
+
+async def _match_clients(agents: List[AgentRef], clients: List[OrgClient], single_customer: bool) -> Dict[int, Resolution]:
+    """Match the agents, asking Wazuh for the network cards of those that can't be matched without."""
+    if single_customer:
+        return resolve_velociraptor_clients(agents, clients)
+    resolutions = resolve_velociraptor_clients(agents, clients, cards={})
+    unsure = [agent for agent in agents if resolutions[agent.key].reason in (UNRESOLVED_AMBIGUOUS, UNRESOLVED_UNCONFIRMED)]
+    if not unsure:
+        return resolutions
+    return resolve_velociraptor_clients(agents, clients, cards=await network_cards(unsure))
+
+
 async def sync_agents_velociraptor() -> SyncedAgentsResponse:
     """
     Syncronizes the agents with Velociraptor. Collects the clients of every org, then
     matches them to the rows of the `Agents` table in one pass; see
     `app/agents/velociraptor/utils/matching.py` for the precedence (pinned id, stored id,
-    hostname). An agent that cannot be matched unambiguously keeps its current id.
+    hostname) and for what a new match needs when CoPilot has several customers. An agent
+    that cannot be matched unambiguously keeps its current id.
 
     Deployments that only run the Wazuh Manager have no Velociraptor connector to talk
     to — that is a supported configuration, so this returns a successful no-op response
@@ -400,23 +533,18 @@ async def sync_agents_velociraptor() -> SyncedAgentsResponse:
         logger.info(f"Collected Velociraptor Clients: {velociraptor_clients}")
         all_clients.extend(OrgClient(org_id=org.OrgId, client=client) for client in velociraptor_clients.clients)
 
-    unresolved: List[str] = []
     async with get_db_session() as session:
+        single_customer = len(await get_customer_codes(session)) == 1
         result = await session.execute(select(Agents))
         # Plain snapshots: a rollback expires every loaded row, and reading an expired
         # attribute under AsyncSession raises MissingGreenlet for the agents after it.
-        agent_refs = [
-            AgentRef(
-                key=agent.id,
-                hostname=agent.hostname,
-                velociraptor_id=agent.velociraptor_id,
-                pinned=bool(agent.velociraptor_id_pinned),
-                customer_code=agent.customer_code,
-            )
-            for agent in result.scalars().all()
-        ]
-        resolutions = resolve_velociraptor_clients(agent_refs, all_clients)
+        agent_refs = [_agent_ref(agent) for agent in result.scalars().all()]
 
+    # Outside the session: this may wait for Wazuh.
+    resolutions = await _match_clients(agent_refs, all_clients, single_customer)
+
+    unresolved: List[str] = []
+    async with get_db_session() as session:
         for agent_ref in agent_refs:
             resolution = resolutions[agent_ref.key]
             if not resolution.resolved:
@@ -435,7 +563,12 @@ async def sync_agents_velociraptor() -> SyncedAgentsResponse:
                     velociraptor_agent_version=org_client.client.agent_information.version,
                     velociraptor_org=org_client.org_id,
                 )
-                agent = await session.get(Agents, agent_ref.key)
+                agent = await session.get(Agents, agent_ref.key, with_for_update=True)
+                if agent is None or _agent_ref(agent) != agent_ref:
+                    # Deleted, set by hand or synced from Wazuh since it was matched.
+                    await session.rollback()
+                    logger.info(f"Agent {agent_ref.hostname} changed during the sync; the next one matches it")
+                    continue
                 await update_agent_with_velociraptor_in_db(session, agent, velociraptor_agent)
             except Exception as e:
                 await session.rollback()
@@ -463,6 +596,12 @@ def _log_unresolved(agent: AgentRef, resolution: Resolution) -> None:
         logger.warning(
             f"{subject}: hostname matches several Velociraptor clients ({', '.join(resolution.candidates)}); "
             "left unchanged. Set the Velociraptor ID on the agent to pin it.",
+        )
+    elif resolution.reason == UNRESOLVED_UNCONFIRMED:
+        logger.warning(
+            f"{subject}: Velociraptor client {', '.join(resolution.candidates)} has its hostname, but the network cards "
+            "Wazuh and Velociraptor report don't show it is the same machine; it may be another customer's. Left unchanged. "
+            "If it is this agent's, set the Velociraptor ID on the agent.",
         )
     elif resolution.reason == UNRESOLVED_CONTESTED:
         logger.warning(

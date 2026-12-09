@@ -6,13 +6,41 @@
 		:data-approval-id="approvalId"
 		:data-state="action?.state ?? (entry.gone ? 'gone' : 'loading')"
 		:data-talon-status="action?.talon_status ?? ''"
+		:data-origin="action ? (card ? 'investigation' : 'chat') : ''"
 	>
 		<div class="flex flex-wrap items-center gap-2">
 			<Icon name="carbon:user-certification" :size="14" />
 			<span class="text-sm font-semibold" data-testid="talon-approval-title">
 				{{ action ? actionLabel(action.action) : "Action proposal" }}
 			</span>
-			<span class="text-tertiary">proposed by Talon, decided in CoPilot</span>
+			<span class="text-tertiary" data-testid="talon-approval-origin">
+				<template v-if="!card">proposed by Talon, decided in CoPilot</template>
+				<template v-else-if="alertPage || cardAlertId === null">
+					{{
+						alertPage
+							? "proposed by this alert's investigation, decided in CoPilot"
+							: "proposed by an automatic investigation, decided in CoPilot"
+					}}
+				</template>
+				<template v-else>
+					proposed by the investigation of
+					<RouterLink
+						:to="{ name: 'IncidentManagement-Alert', params: { id: String(cardAlertId) } }"
+						class="text-primary underline"
+						data-testid="talon-approval-card-alert-link"
+					>
+						Alert #{{ cardAlertId }}</RouterLink>, decided in CoPilot
+				</template>
+			</span>
+			<n-tag
+				v-if="card && cardLevel !== null"
+				size="small"
+				:bordered="false"
+				data-testid="talon-approval-level"
+				:data-level="cardLevel"
+			>
+				Level {{ cardLevel }}
+			</n-tag>
 			<span class="grow" />
 			<n-tag v-if="action" size="small" :bordered="false" :type="tagType" data-testid="talon-approval-status">
 				{{ stateLabel(action) }}
@@ -35,6 +63,20 @@
 				data-testid="talon-approval-hidden-chars"
 			>
 				{{ HIDDEN_CHARS_WARNING }}
+			</n-alert>
+			<n-alert
+				v-if="downgrade"
+				type="warning"
+				:bordered="false"
+				class="text-xs"
+				data-testid="talon-approval-downgrade"
+				:data-rule="downgrade.rule ?? ''"
+			>
+				{{ downgrade.text }}
+				<template v-if="downgrade.rule && !downgrade.known">
+					Rule:
+					<TalonUntrusted :text="downgrade.rule" />
+				</template>
 			</n-alert>
 			<n-alert
 				v-for="warning of warnings"
@@ -251,8 +293,41 @@
 					:total-lines="commandLines"
 					test-id="talon-approval-command-text"
 				/>
-				<div v-if="whitespaceText" class="text-warning" data-testid="talon-approval-whitespace">
-					{{ whitespaceText }}
+				<div v-if="commandWhitespace" class="text-warning" data-testid="talon-approval-whitespace">
+					{{ commandWhitespace }}
+				</div>
+			</div>
+
+			<div
+				v-if="action.action === 'collect_endpoint_file'"
+				class="flex min-w-0 flex-col gap-1.5"
+				data-testid="talon-approval-file"
+			>
+				<span class="text-tertiary">The one file it collects, at exactly this path on the host</span>
+				<n-alert
+					v-for="warning of fileWarnings"
+					:key="warning.flag"
+					type="warning"
+					:bordered="false"
+					class="text-xs"
+					data-testid="talon-approval-file-warning"
+					:data-flag="warning.flag"
+				>
+					{{ warning.text }}
+				</n-alert>
+				<TalonCommandText :text="filePath" :max-rows="PATH_ROWS" test-id="talon-approval-file-path" />
+				<div v-if="fileWhitespace" class="text-warning" data-testid="talon-approval-file-whitespace">
+					{{ fileWhitespace }}
+				</div>
+				<div class="text-secondary" data-testid="talon-approval-file-source">
+					{{ FILE_SOURCE_CHECKED }}
+					<template v-if="fileSource">
+						Named by
+						<span class="font-mono break-all"><TalonUntrusted :text="fileSource" /></span>
+					</template>
+				</div>
+				<div v-if="fileKept" class="text-tertiary" data-testid="talon-approval-file-kept">
+					At most 50 MB. {{ FILE_KEPT_TEXT }}
 				</div>
 			</div>
 
@@ -279,7 +354,17 @@
 			</div>
 
 			<div class="text-tertiary flex flex-wrap gap-x-3 gap-y-0.5">
-				<span data-testid="talon-approval-requester">
+				<template v-if="card">
+					<span data-testid="talon-approval-job">
+						Investigation job
+						<span class="font-mono"><TalonUntrusted :text="action.job_id ?? ''" /></span>
+					</span>
+					<span v-if="action.model" data-testid="talon-approval-model">
+						Model
+						<span class="font-mono"><TalonUntrusted :text="action.model" /></span>
+					</span>
+				</template>
+				<span v-else data-testid="talon-approval-requester">
 					Requested by
 					<TalonUntrusted :text="requester" />
 				</span>
@@ -292,6 +377,12 @@
 				<TalonUntrusted :text="decisionLine.who" />
 				{{ decisionLine.at }}
 			</div>
+			<div v-if="deniedFor" class="text-secondary" data-testid="talon-approval-deny-reason">
+				Reason:
+				<TalonUntrusted :text="deniedFor.text" /><span v-if="deniedFor.neutral" class="text-tertiary">{{
+					" (counts neither way)"
+				}}</span>
+			</div>
 			<div v-if="resultText" class="text-secondary" data-testid="talon-approval-result">
 				Result:
 				<TalonUntrusted :text="resultText" />
@@ -299,6 +390,19 @@
 			<div v-if="flowId" class="text-secondary" data-testid="talon-approval-flow">
 				Velociraptor flow
 				<span class="font-mono"><TalonUntrusted :text="flowId" /></span>
+			</div>
+			<div
+				v-if="fileState"
+				class="text-secondary flex flex-wrap gap-x-3"
+				data-testid="talon-approval-file-state"
+				:data-state="action.file?.file_state ?? ''"
+			>
+				<span>The file: {{ fileState }}</span>
+				<span v-if="fileSize">{{ fileSize }}</span>
+				<span v-if="action.file?.file_sha256">
+					SHA-256
+					<span class="font-mono break-all">{{ action.file.file_sha256 }}</span>
+				</span>
 			</div>
 			<div v-if="reasonText" class="text-tertiary" data-testid="talon-approval-state-reason">
 				<TalonUntrusted :text="reasonText" />
@@ -339,6 +443,7 @@
 						Approve
 					</n-button>
 					<n-button
+						v-if="!card"
 						size="small"
 						secondary
 						:disabled="busy"
@@ -347,6 +452,18 @@
 						@click="decide('deny')"
 					>
 						Deny
+					</n-button>
+					<n-button
+						v-else
+						size="small"
+						secondary
+						:type="denying ? 'error' : 'default'"
+						:disabled="busy"
+						:aria-expanded="denying"
+						data-testid="talon-approval-deny"
+						@click="toggleDeny()"
+					>
+						Deny…
 					</n-button>
 				</template>
 				<n-button
@@ -363,6 +480,43 @@
 				<span v-if="entry.busy === 'approve'" class="text-tertiary">
 					Approving and running it in CoPilot...
 				</span>
+			</div>
+			<div
+				v-if="card && denying && action.can_decide"
+				class="flex flex-wrap items-center gap-2"
+				data-testid="talon-approval-deny-form"
+			>
+				<n-select
+					v-model:value="denyChoice"
+					:options="REASON_OPTIONS"
+					size="small"
+					placeholder="Why deny it?"
+					class="w-56!"
+					:disabled="busy"
+					data-testid="talon-approval-deny-reason-select"
+				/>
+				<n-button
+					size="small"
+					type="error"
+					:disabled="!denyChoice || busy"
+					:loading="entry.busy === 'deny'"
+					data-testid="talon-approval-deny-confirm"
+					@click="confirmDeny()"
+				>
+					Deny
+				</n-button>
+				<n-button
+					size="small"
+					text
+					:disabled="busy"
+					data-testid="talon-approval-deny-cancel"
+					@click="closeDeny()"
+				>
+					Cancel
+				</n-button>
+			</div>
+			<div v-if="card && evidenceNote && action.can_decide" class="text-tertiary" data-testid="talon-approval-evidence">
+				{{ evidenceNote }}
 			</div>
 		</div>
 
@@ -429,12 +583,38 @@
 						{{ warning.text }}
 					</span>
 				</div>
+				<div
+					v-if="action.action === 'collect_endpoint_file'"
+					class="flex min-w-0 flex-col gap-1"
+					data-testid="talon-approval-confirm-file"
+				>
+					<span class="text-secondary text-xs">The one file, at exactly this path:</span>
+					<TalonCommandText
+						:text="filePath"
+						:columns="56"
+						:max-rows="PATH_ROWS"
+						test-id="talon-approval-confirm-file-path"
+					/>
+					<span
+						v-for="warning of confirmFileWarnings"
+						:key="warning.flag"
+						class="text-warning text-xs"
+						data-testid="talon-approval-confirm-file-warning"
+						:data-flag="warning.flag"
+					>
+						{{ warning.text }}
+					</span>
+				</div>
 				<p class="text-secondary text-xs">
 					<template v-if="action.action === 'quarantine_host'">
 						Velociraptor cuts the host off the network but for its connection to Velociraptor.
 					</template>
 					<template v-else-if="action.action === 'release_host'">
 						Velociraptor gives the host its network connections back.
+					</template>
+					<template v-else-if="action.action === 'collect_artifact' && card">
+						Velociraptor collects the artifact on the host. The investigation has already ended, so the
+						results don't go into its report; Talon chat can read them on request.
 					</template>
 					<template v-else-if="action.action === 'collect_artifact'">
 						Velociraptor collects the artifact on the host; Talon reads the results.
@@ -443,7 +623,14 @@
 						Velociraptor runs the command on the host with its client's privileges (SYSTEM on Windows, root
 						on Linux); Talon reads the output.
 					</template>
+					<template v-else-if="action.action === 'collect_endpoint_file'">
+						Velociraptor collects this one file from the host. {{ FILE_KEPT_TEXT }} The investigation has
+						already ended, so nothing about the file goes into its report.
+					</template>
 					CoPilot runs it now, as you. The target and customer are CoPilot's record of the proposal.
+				</p>
+				<p v-if="card && evidenceNote" class="text-secondary text-xs" data-testid="talon-approval-confirm-evidence">
+					{{ evidenceNote }}
 				</p>
 			</div>
 			<template #footer>
@@ -480,30 +667,54 @@
 // also shows. The record, the read and the decision in flight are shared by every card of the
 // proposal, and one poll for the page keeps them fresh (`actionCards.ts`).
 //
+// An automatic investigation's card (talon-analyst AP-5; SPEC D106, D104), a record bound to the
+// investigation's job (CoPilot's `job_id`): proposed by the alert's investigation (`alertPage` on
+// the alert's own page, else a link to the alert), its automation level, the job and model, the
+// banner for a collection proposed instead of run on Auto, and the run's flags in an
+// investigation's words. Deny takes a reason from the agreement gate's list (each decision is
+// evidence for a gated level); no Withdraw (no person asked for it). The confirm says the results
+// don't go back into the finished investigation.
+//
 // Endpoint actions (talon-analyst's endpoint actions plan, EA-4; SPEC §9.5, D74-D79): a collection
 // shows its artifact and a table of the parameters CoPilot sends; a command shows its shell, its
 // read-only / free-form shape, talon-analyst's risk labels, its counts, and the command itself in a
 // `<pre>` of text nodes (`TalonCommandText`: whole, scrolled, tabs and trailing spaces marked). The
 // confirm names the host and, for a command, its first line.
+//
+// A single file (talon-analyst AP-6b; SPEC D107), only ever an investigation's card: its path in the
+// command's renderer, whole, on the card and in the confirm (an endpoint wrote it: spaces can push
+// `.exe` out of sight, and a letter can be another alphabet's), what named it, and, once approved,
+// where the file is (`action.file`, which the poll follows until it is collected or isn't).
 import type { DecisionKind } from "./actionCards"
-import { NAlert, NButton, NModal, NTable, NTag } from "naive-ui"
+import type { TalonAutomationJudgmentReason } from "@/api/endpoints/talonAutomation"
+import { NAlert, NButton, NModal, NSelect, NTable, NTag } from "naive-ui"
 import { computed, onBeforeUnmount, ref, watch } from "vue"
 import Icon from "@/components/common/Icon.vue"
+import { FILE_KEPT_TEXT, fileStateText } from "@/components/customers/talonAutomation/files"
+import {
+	isNeutralReason,
+	reasonText as judgmentReasonText,
+	REASON_OPTIONS
+} from "@/components/customers/talonAutomation/gate"
 import { useSettingsStore } from "@/stores/settings"
-import { formatDate } from "@/utils/format"
+import { formatBytes, formatDate } from "@/utils/format"
 import { useActionCard } from "./actionCards"
 import {
 	actionLabel,
+	cardEvidenceNote,
 	collectionParameters,
 	commandCounts,
 	commandShape,
 	countsText,
+	downgradeWarning,
 	expiryDeadline,
+	fileUnderWay,
 	firstContentLine,
 	hasHiddenChars,
 	hasUnseenChars,
 	HIDDEN_CHARS_WARNING,
 	isHostAction,
+	isInvestigationCard,
 	isWithdrawable,
 	lookalikeWarnings,
 	parseUtc,
@@ -517,12 +728,25 @@ import {
 	stateLabel,
 	stateTone,
 	timeLeft,
-	whitespaceCounts
+	whitespaceText
 } from "./approvals"
 import TalonCommandText from "./TalonCommandText"
 import TalonUntrusted from "./TalonUntrusted"
 
-const { approvalId } = defineProps<{ approvalId: string }>()
+const { approvalId, alertPage = false } = defineProps<{
+	approvalId: string
+	/** Shown on its own alert's page: an investigation's card says "this alert's investigation". */
+	alertPage?: boolean
+}>()
+
+/** Rows a file's path is shown in without scrolling: 1,024 characters, CoPilot's most, at the confirm's 56 columns. */
+const PATH_ROWS = 20
+const FILE_SOURCE_CHECKED =
+	"CoPilot checked that the alert's event, or a level-1 collection of its investigation, named this file. An attacker may have written either."
+/** Only Linux paths start with `/`; on Windows CoPilot reads the volume itself, which follows none. */
+const FILE_LINKS_WARNING = "On Linux, Velociraptor follows links, so this path may lead to another file."
+/** A card whose run is still to come, or under way. */
+const BEFORE_THE_FILE = new Set(["pending", "claiming", "claimed", "executing"])
 
 const dFormats = useSettingsStore().dateFormat
 
@@ -535,6 +759,26 @@ let clockTimer: ReturnType<typeof setInterval> | null = null
 
 function decide(kind: DecisionKind) {
 	decideCard(kind)
+}
+
+// ── an investigation's card: Deny takes a reason ──
+
+const denying = ref(false)
+const denyChoice = ref<TalonAutomationJudgmentReason | null>(null)
+
+function closeDeny() {
+	denying.value = false
+	denyChoice.value = null
+}
+
+function toggleDeny() {
+	if (denying.value) closeDeny()
+	else denying.value = true
+}
+
+function confirmDeny() {
+	if (!action.value?.can_decide || busy.value || !denyChoice.value) return
+	decideCard("deny", denyChoice.value)
 }
 
 function askApprove() {
@@ -578,6 +822,21 @@ const host = computed(() => {
 	}
 })
 
+// ── an investigation's card ──
+
+/** An investigation's card (CoPilot's `job_id`), not a chat proposal. */
+const card = computed(() => !!action.value && isInvestigationCard(action.value))
+const cardAlertId = computed(() => (card.value ? integer(action.value?.alert_id) : null))
+const cardLevel = computed(() => (card.value ? integer(action.value?.level) : null))
+const downgrade = computed(() => (card.value ? downgradeWarning(action.value?.provenance) : null))
+const evidenceNote = computed(() => (card.value ? cardEvidenceNote(cardLevel.value) : null))
+/** Why it was denied (CoPilot's `deny_reason`, the gate's list) and whether it counts neither way. */
+const deniedFor = computed(() => {
+	const reason = action.value?.deny_reason
+	if (typeof reason !== "string" || !reason) return null
+	return { text: judgmentReasonText(reason) ?? reason, neutral: isNeutralReason(reason) }
+})
+
 const args = computed(() =>
 	Object.entries(action.value?.args ?? {}).map(([key, value]) => ({ key, text: asText(value) }))
 )
@@ -593,6 +852,7 @@ const shownBelow = computed(() => {
 	const keys = new Set(["comment"])
 	if (action.value?.action === "collect_artifact") keys.add("parameters")
 	if (action.value?.action === "endpoint_command") keys.add("command")
+	if (action.value?.action === "collect_endpoint_file") keys.add("file_path")
 	return keys
 })
 const artifactName = computed(() => asText(action.value?.args?.artifact_name ?? ""))
@@ -660,18 +920,42 @@ const confirmWarnings = computed(() => {
 	if (hasUnseenChars(command.value)) out.unshift({ flag: "hidden", text: HIDDEN_CHARS_WARNING })
 	return out
 })
-const whitespace = computed(() => whitespaceCounts(command.value))
-const whitespaceText = computed(() => {
-	const { tabs, trailingLines, spaceRuns } = whitespace.value
-	const parts: string[] = []
-	if (tabs) parts.push(`${tabs} ${tabs === 1 ? "tab" : "tabs"}, marked →`)
-	if (spaceRuns) {
-		parts.push(`${spaceRuns} ${spaceRuns === 1 ? "run" : "runs"} of 4 or more spaces, shown as ␠×N`)
-	}
-	if (trailingLines) {
-		parts.push(`${trailingLines} ${trailingLines === 1 ? "line ends" : "lines end"} in whitespace, highlighted`)
-	}
-	return parts.length ? `Whitespace: ${parts.join("; ")}.` : null
+const commandWhitespace = computed(() => whitespaceText(command.value))
+
+// ── a single file (an investigation's card only) ──
+
+/** The path CoPilot collects, as the record holds it; "" for any other action. */
+const filePath = computed(() =>
+	action.value?.action === "collect_endpoint_file" ? asText(action.value.args?.file_path ?? "") : ""
+)
+/** What named the path, as talon-analyst wrote it (`provenance.file_source`): CoPilot checks it itself. */
+const fileSource = computed(() => {
+	const source = action.value?.provenance?.file_source
+	return filePath.value && typeof source === "string" && source.trim() ? source : null
+})
+const fileWarnings = computed(() => {
+	const out = lookalikeWarnings(filePath.value, "This path").map(w => ({ flag: w.flag as string, text: w.text }))
+	if (filePath.value.startsWith("/")) out.push({ flag: "links", text: FILE_LINKS_WARNING })
+	return out
+})
+const fileWhitespace = computed(() => whitespaceText(filePath.value))
+const confirmFileWarnings = computed(() => {
+	const out = [...fileWarnings.value]
+	if (hasUnseenChars(filePath.value)) out.unshift({ flag: "hidden", text: HIDDEN_CHARS_WARNING })
+	if (fileWhitespace.value) out.push({ flag: "whitespace", text: fileWhitespace.value })
+	return out
+})
+/** What CoPilot does with the file, while that can still happen or did: not on a card that collected none. */
+const fileKept = computed(() => {
+	const a = action.value
+	if (!a) return false
+	return a.file ? fileUnderWay(a) || a.file.file_state === "collected" : BEFORE_THE_FILE.has(a.state)
+})
+/** Where an approved card's file is: CoPilot's own words, size and hash. */
+const fileState = computed(() => (action.value?.file ? fileStateText(action.value.file) : null))
+const fileSize = computed(() => {
+	const size = action.value?.file?.file_bytes
+	return typeof size === "number" ? formatBytes(size) : null
 })
 
 /** "set Alert #840 to CLOSED (ACME)": the decision in the record's own words; untrusted parts marked. */
@@ -711,6 +995,9 @@ const summary = computed(() => {
 				? [plain(`run a ${shell.value} command on `), ...onHost()]
 				: [plain("run a command ("), untrusted(artifactName.value), plain(") on "), ...onHost()]
 			break
+		case "collect_endpoint_file":
+			parts = [plain("collect one file from "), ...onHost()]
+			break
 		default:
 			parts = [plain(actionLabel(a.action))]
 	}
@@ -736,6 +1023,10 @@ const hiddenChars = computed(() => {
 		a.customer_code,
 		a.state_reason,
 		a.requester_username,
+		a.job_id,
+		a.model,
+		downgrade.value?.rule,
+		fileSource.value,
 		a.execution_result?.message,
 		...Object.keys(a.args ?? {}),
 		...args.value.map(arg => arg.text),
@@ -746,11 +1037,14 @@ const hiddenChars = computed(() => {
 	return (
 		values.some(value => typeof value === "string" && hasHiddenChars(value)) ||
 		(a.action === "endpoint_command" && hasUnseenChars(command.value)) ||
+		hasUnseenChars(filePath.value) ||
 		parameters.value.rows.some(row => hasUnseenChars(row.key) || hasUnseenChars(row.value))
 	)
 })
 
-const warnings = computed(() => provenanceWarnings(action.value?.provenance))
+const warnings = computed(() =>
+	provenanceWarnings(action.value?.provenance, card.value ? "investigation" : "chat")
+)
 const requester = computed(() => {
 	const a = action.value
 	if (!a) return ""
@@ -802,6 +1096,7 @@ const confirmTitle = computed(() => {
 	if (action.value?.action === "release_host") return "Release this host from quarantine?"
 	if (action.value?.action === "collect_artifact") return "Collect this artifact on the host?"
 	if (action.value?.action === "endpoint_command") return "Run this command on the host?"
+	if (action.value?.action === "collect_endpoint_file") return "Collect this file from the host?"
 	return "Approve this action?"
 })
 const confirmVerb = computed(() => {
@@ -809,6 +1104,7 @@ const confirmVerb = computed(() => {
 	if (action.value?.action === "release_host") return "Release"
 	if (action.value?.action === "collect_artifact") return "Collect"
 	if (action.value?.action === "endpoint_command") return "Run the command"
+	if (action.value?.action === "collect_endpoint_file") return "Collect the file"
 	return "Approve and run"
 })
 
@@ -852,7 +1148,10 @@ watch(
 watch(
 	() => !!action.value?.can_decide,
 	can => {
-		if (!can) confirming.value = false
+		if (!can) {
+			confirming.value = false
+			closeDeny()
+		}
 	}
 )
 watch(busy, (running, wasRunning) => {

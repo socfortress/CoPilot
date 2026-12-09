@@ -8,14 +8,15 @@ About 3 minutes (``mysql:8.0.46-debian`` has no arm64 build, so on Apple silicon
 
 What it proves, on ``mysql:8.0.46-debian`` (docker-compose.yml's image before MySQL 8.4) and on
 ``mysql:8.4.13`` with ``--restrict-fk-on-non-standard-key=OFF`` (as docker-compose.yml runs it):
-- the whole chain applies and the index is unique: of the foreign keys pointing at a non-unique
-  index, only the 2 to ``agents.agent_id`` are left, which stays non-unique on purpose;
+- the chain up to this revision applies and the index is unique: of the foreign keys pointing at a
+  non-unique index, only the 2 to ``agents.agent_id`` are left, which stays non-unique on purpose
+  (a1414a0b1c2d drops those two later: ``tests/e2e/agent_id_keys_mysql_e2e.py``);
 - on 8.4 with the restriction back ON, a plain connection alters ``customers`` and adds a foreign
   key to ``customers.customer_code`` (against the pre-migration schema both fail, with ERROR 1553
   and 6125), while an ALTER on ``agents`` is still refused (ERROR 1553);
 - the downgrade puts the non-unique index back;
 - with duplicates (``E2E-DUP`` and ``e2e-dup`` are one value to the collation), the migration still
-  reaches head, leaves the index non-unique and names them, and the statement its warning gives
+  applies, leaves the index non-unique and names them, and the statement its warning gives
   works once they are resolved.
 """
 import logging
@@ -167,8 +168,8 @@ def insert_customer(code):
 def run(image, platform, flags):
     print(f"\n{image} {' '.join(flags)}")
     start(image, platform, flags)
-    version = alembic("upgrade", "head")
-    check("the whole chain applies", version == REVISION, version)
+    version = alembic("upgrade", REVISION)
+    check("the chain applies up to this revision", version == REVISION, version)
     check("customers.customer_code is unique", customer_code_unique())
     left = dict(non_standard_keys())
     check("only the 2 keys to agents.agent_id still point at a non-unique index", left == {"agents.agent_id": 2}, str(left))
@@ -198,9 +199,9 @@ def run(image, platform, flags):
     insert_customer("E2E-DUP")
     insert_customer("e2e-dup")
     warnings.clear()
-    version = alembic("upgrade", "head")
+    version = alembic("upgrade", REVISION)
     named = [w for w in warnings if "duplicate values" in w]
-    check("with duplicates the migration reaches head and leaves the index non-unique", version == REVISION and not customer_code_unique())
+    check("with duplicates the migration applies and leaves the index non-unique", version == REVISION and not customer_code_unique())
     check(
         "... and its warning names them",
         len(named) == 1 and "'E2E-DUP'" in named[0],

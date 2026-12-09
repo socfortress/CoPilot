@@ -1,0 +1,185 @@
+---
+title: Network access (firewall allowlist)
+description: Every Internet host CoPilot reaches, what it is for and what stops working without it, so you can allow them on your firewall or run CoPilot without Internet access.
+---
+
+CoPilot runs inside your network and reaches the Internet only for the features on this page, over HTTPS on port 443 unless a row says otherwise. Allow the hosts of the features you use. A blocked host breaks only its own feature: the rest of CoPilot keeps working.
+
+- **Allow host names, not IP addresses.** Most of these hosts sit behind CDNs whose addresses change.
+- **Refuse what you block, rather than drop it.** A feature whose host is refused fails at once; one whose packets are dropped waits for its timeout first, and some features try once per item.
+- **Your own stack isn't listed.** CoPilot reaches Wazuh, Graylog, Velociraptor, Grafana, InfluxDB, Shuffle, OpenCTI, Talon, UBA, CAPE and the rest at the URLs you set under **Platform → Connectors** or in `.env`, normally inside your network. Allow them too if one runs somewhere else. Talon's own outbound access is listed in [Installing Talon](/power-features/talon-install).
+- **No feature needs the Internet to connect to CoPilot**, except one integration: see [Inbound](#inbound).
+
+---
+
+## Installing and upgrading
+
+| Host | For |
+|---|---|
+| `ghcr.io`, `pkg-containers.githubusercontent.com` | CoPilot's images (`ghcr.io/socfortress/…`). The second host serves their layers. |
+| `registry-1.docker.io`, `auth.docker.io`, `production.cloudflare.docker.com` | The Docker Hub images: `mysql` and `tecnativa/docker-socket-proxy` |
+| `github.com`, `raw.githubusercontent.com` | Cloning the repository, or downloading `docker-compose.yml` and `upgrade.sh` |
+
+### Installing without Internet access
+
+Pull the images on a machine that has Internet access, then carry them over. In a checkout of the release you are installing (Compose needs a `.env` to read the file, but its values don't matter here):
+
+```bash
+cp .env.example .env
+docker compose pull
+docker pull ghcr.io/socfortress/copilot-inspector:latest
+docker save -o copilot-images.tar $(docker compose config --images) ghcr.io/socfortress/copilot-inspector:latest
+```
+
+`copilot-inspector` isn't a Compose service: `inspector-runner` starts one container from it for each File Analysis job, and never pulls it.
+
+On the CoPilot host, with the release's files in place:
+
+```bash
+docker load -i copilot-images.tar
+docker compose up -d
+```
+
+To upgrade, carry the new release's images over the same way and run `./upgrade.sh --no-pull`. If MySQL still holds 5.7 data, also save `mysql:8.0.46`: the script upgrades the data through it.
+
+---
+
+## What each feature reaches
+
+### SOCFortress services
+
+| Host | Used for | When |
+|---|---|---|
+| `license.socfortress.co` | **Platform → License**, and the check behind every feature your license unlocks (customers beyond the first, General Reports, SOCFortress Threat Intel, the AI Chatbot…) | Each answer is kept for an hour, so licensed features stop within an hour of losing this host |
+| `intel.socfortress.co` | SOCFortress Threat Intel lookups (**Investigate → Threat Intel**, IoCs on alerts) | On demand |
+| `ai.socfortress.co` | The SOCFortress AI actions on an alert: analysis, Wazuh exclusion rule, Velociraptor artifact recommendation | On demand |
+| `mcp.socfortress.co` | The AI Chatbot, and process name evaluation in Threat Intel | On demand |
+| `copilot-action.socfortress.co` | The **Respond → CoPilot Actions** catalogue | On demand. The endpoints then download each action's script from its repository, usually on `raw.githubusercontent.com` |
+| `sysmon-sync.socfortress.co` | The default Sysmon config, and the weekly Sysmon noise statistics (see [Sysmon Config](/user/ui/agents-sysmon-config)) | Every 6 hours. `SYSMON_DEFAULT_SYNC=off` stops both, unless `SYSMON_STATS_SHARING=on` keeps the statistics going |
+| `mdr-server.socfortress.co` | SOCFortress MDR alert forwarding | Only with `MDR_ENABLED=true`, for customers with the SOCFortress MDR integration |
+
+### Vulnerability and threat data
+
+| Host | Used for | When |
+|---|---|---|
+| `api.first.org` | EPSS scores: **Exposure → Vulnerabilities**, vulnerability reports, an agent's vulnerabilities CSV, Patch Tuesday, the Customer Portal's Exposure page | Once a day, all of them (about 40 MB), which CoPilot keeps; until the day's scores are out, it asks every hour. Without it, CoPilot uses the last scores it got, and with none the EPSS columns stay empty. `EPSS_ENABLED=false` turns the scores off. Patch Tuesday looks up its own CVEs on demand |
+| `api.msrc.microsoft.com` | **Exposure → Patch Tuesday**: Microsoft's monthly security updates | On demand. Without it, Patch Tuesday has no data |
+| `www.cisa.gov` | Patch Tuesday: CISA's Known Exploited Vulnerabilities catalog | On demand. Without it, no CVE is flagged as known exploited |
+| `www.virustotal.com` | VirusTotal lookups (Threat Intel, IoCs on alerts), File Analysis (a hash lookup per file; the file itself only with `ENRICHMENT_SUBMIT_FILES=true`), the Customer Portal's IoC enrichment | Once the VirusTotal connector has an API key |
+
+### GitHub
+
+All of these go to `api.github.com` and `raw.githubusercontent.com`.
+
+| Content | Used for | When |
+|---|---|---|
+| `socfortress/CoPilot-Search-Queries`, and any custom repository you add | **Detections → CoPilot Searches** and **Catalog** | A background job checks every 15 minutes; the rules are fetched again every 30 |
+| `mitre/cti` (MITRE ATT&CK, tens of MB) | The Catalog's tactic names and Coverage Gaps | The same job, once a day |
+| `socfortress/CoPilot-Case-Templates` | The library in **Incidents → Case Templates** | On demand |
+| `socfortress/CoPilot-SCA` | **Exposure → SCA Policies** | On demand |
+| `redcanaryco/atomic-red-team` | **Detections → Atomic Red Team** | On demand |
+| `socfortress/CoPilot` releases | The new-release notice on the Overview page | When the Overview opens |
+| `socfortress/copilot-announcements` | What's new | At most once an hour. `ANNOUNCEMENTS_ENABLED=false` turns it off; `ANNOUNCEMENTS_FEED_URL` points it at an internal copy of the feed |
+| Your organization | **Exposure → GitHub Audit** | When an audit runs |
+| Your repository | Publishing CoPilot Searches rules | On demand |
+
+### Talon release check
+
+| Host | Used for | When |
+|---|---|---|
+| `ghcr.io` | The "new version" tag beside Talon's version on the AI Analyst page's Overview | With a Talon connector, at most every 12 hours. `TALON_RELEASE_CHECK_ENABLED=false` turns it off |
+
+### Sign-in (SSO)
+
+Local accounts need none of these.
+
+| Provider | CoPilot's backend reaches | The browser reaches |
+|---|---|---|
+| Microsoft Entra ID | `login.microsoftonline.com` | `login.microsoftonline.com` |
+| Google | `oauth2.googleapis.com`, `www.googleapis.com` | `accounts.google.com` |
+| Cloudflare Access | Your team domain (for example `myteam.cloudflareaccess.com`) | Your team domain |
+
+### Notifications and email
+
+| Channel | Host |
+|---|---|
+| Resend | `api.resend.com`, or the Resend connector's URL |
+| Shuffle | `shuffler.io`, or your own Shuffle's URL |
+| Microsoft Teams | The webhook URL set on the channel |
+| Webhook | The URL set on the channel |
+| Email (SMTP) | `SMTP_HOST` on `SMTP_PORT`: temporary passwords and Customer Portal notifications |
+
+### Integrations
+
+Only for customers that have the integration.
+
+**Called by CoPilot's backend:**
+
+| Integration | Host |
+|---|---|
+| Mimecast | `api.mimecast.com`, then the regional API host it hands back for your account (for example `eu-api.mimecast.com`) |
+| Bitdefender GravityZone | `cloud.gravityzone.bitdefender.com`, when you press **Send to GravityZone** |
+| GitHub Audit | `api.github.com` |
+| AWS | `*.amazonaws.com` (STS and S3), to check the credentials before **Deploy**. CoPilot skips the check when it can't reach AWS: the Wazuh manager is what reads the bucket |
+
+**Run by a collector that CoPilot sets up.** The collector calls out from the host it runs on, usually the CoPilot host, and its image comes from `ghcr.io` (Filebeat's from `docker.elastic.co`).
+
+| Integration | Image | Host |
+|---|---|---|
+| CrowdStrike | `ghcr.io/socfortress/crowdstrike-connector` | `*.crowdstrike.com`: the API base URL you set (for example `api.crowdstrike.com`) and the event stream it hands out |
+| Microsoft Defender for Endpoint | `docker.elastic.co/beats/filebeat` | `login.microsoftonline.com`, `api.securitycenter.windows.com` |
+| Huntress, Cato, Duo, Carbon Black, Darktrace, SAP | `ghcr.io/socfortress/copilot-*-module` | `api.huntress.io`, `api.catonetworks.com`, your Duo API host (`api-….duosecurity.com`), or the Carbon Black, Darktrace or SAP Customer Data Cloud URL you set |
+| Bitdefender | `ghcr.io/socfortress/bitdefender-connector` | Nothing outbound: GravityZone pushes events to it (see [Inbound](#inbound)) |
+
+**Collected by your own stack, not CoPilot:** the Wazuh manager reads Office 365 and AWS logs, and network connectors send syslog to Graylog. Allow that traffic on those hosts.
+
+### Containers beside the backend
+
+| Container | Reaches |
+|---|---|
+| `copilot-prowler` | The clouds you scan (see [Cloud security assessment](/power-features/cloud-security-assessment)): AWS (`*.amazonaws.com`), Azure (`login.microsoftonline.com`, `management.azure.com`, `graph.microsoft.com`), Google Cloud (`*.googleapis.com`), Microsoft 365 (`login.microsoftonline.com`, `graph.microsoft.com`, and the Exchange Online and Teams hosts in Microsoft's [Office 365 URLs and IP address ranges](https://learn.microsoft.com/microsoft-365/enterprise/urls-and-ip-address-ranges)) |
+| `copilot-nuclei-module` | The targets you scan (see [Web vulnerability assessment](/power-features/web-vulnerability-assessment)); `api.github.com` and `codeload.github.com` for Nuclei's templates, downloaded at the first scan; `api.pdtm.sh` for Nuclei's update check |
+| `inspector-runner`, and the inspectors it starts | Nothing: File Analysis inspects files with no network |
+
+### In the browser
+
+Analysts' and portal users' browsers reach a few hosts themselves.
+
+| Host | Used for |
+|---|---|
+| `api.iconify.design` | The analyst console's icons, which it loads from Iconify as they are shown. Without it, the icons are blank. The Customer Portal bundles its own |
+| Your SSO provider | Signing in with Microsoft, Google or Cloudflare Access (see [Sign-in](#sign-in-sso)) |
+| Your Shuffle URL | **Platform → Shuffle App Auth** and the Shuffle app details, which talk to Shuffle from the browser |
+| The hosts a What's new item names | The item's image (hidden when it can't load) and its link |
+
+---
+
+## Inbound
+
+Only one integration needs the Internet to reach you: Bitdefender GravityZone's Event Push Service sends events to the Bitdefender connector at `WEBSERVER_HOSTNAME:WEBSERVER_PORT`. Forward that port to the host running the connector and allow GravityZone's addresses: see [Bitdefender](/integrations/bitdefender).
+
+---
+
+## Running without Internet access
+
+Everything that needs only your own stack works offline: alerts and cases, the connectors, Event Search and dashboards, SOC Management and the Customer Portal. CoPilot gets the EPSS scores, Patch Tuesday and the KEV catalog from their sources and has no way to import them by hand, so without the hosts above these stop working:
+
+- Licensed features, within an hour: adding customers beyond the first, General Reports, and the rest your license unlocks.
+- SOCFortress Threat Intel, the SOCFortress AI actions, the AI Chatbot and the CoPilot Actions catalogue.
+- EPSS scores (a CoPilot that once got them keeps using the last ones), Patch Tuesday and VirusTotal.
+- CoPilot Searches, the Catalog's Coverage Gaps, the case template and SCA policy libraries, and Atomic Red Team.
+- SSO with Microsoft, Google or Cloudflare Access. Local accounts keep working.
+- The analyst console's icons, unless the browsers can reach `api.iconify.design`.
+- Cloud security assessment, the cloud integrations, and web vulnerability scans of Internet targets.
+
+Turn off the background calls that would only fail, in `.env`:
+
+```bash
+ANNOUNCEMENTS_ENABLED=false
+EPSS_ENABLED=false
+TALON_RELEASE_CHECK_ENABLED=false
+SYSMON_DEFAULT_SYNC=off
+SYSMON_STATS_SHARING=off
+```
+
+Then recreate the backend with `docker compose up -d copilot-backend`. `MDR_ENABLED` and `ENRICHMENT_SUBMIT_FILES` stay off unless you turned them on. The Detections Catalog's background refresh and the new-release notice have no switch: offline, they fail without affecting anything else.

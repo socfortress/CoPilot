@@ -21,6 +21,8 @@ class AgentModel(BaseModel):
     agent_id: Optional[str] = None
     hostname: Optional[str] = None
     critical_asset: Optional[bool] = None
+    # Low, Medium, High or Critical; None for Not set (#1410). critical_asset stays beside it.
+    criticality: Optional[str] = None
     velociraptor_id: Optional[str] = None
     wazuh_agent_version: Optional[str] = None
     customer_code: Optional[str] = None

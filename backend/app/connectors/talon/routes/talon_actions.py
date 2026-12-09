@@ -6,20 +6,27 @@ each answers 404 ``{"detail": "Not Found"}`` like a path that doesn't exist.
 
 - ``GET ?scope=pending|mine`` (admin, analyst): the caller's decidable pending proposals plus their
   own (``pending``), or all of their own (``mine``), with ``can_decide`` and ``is_requester``;
+  ``GET ?scope=alert&alert_id=N``: the investigation cards of alert N (talon-analyst AP-5) the caller
+  may decide, whatever their state, newest first (``alert_id`` goes with ``scope=alert`` only);
 - ``GET /{id}`` (admin, analyst): the card's read, synced from talon-analyst as the caller; 404
   unless the caller is its requester or may decide it;
 - ``POST /{id}/approve`` and ``/deny`` (admin, analyst, responder, named on purpose: they are
   listed in ``tests/test_responder_role.py``'s ``RESPONDER_ROUTES``): D47 is checked by the user's
-  role in the database, not by these scopes (``services/talon_action_execution.py``);
-- ``POST /{id}/withdraw`` (admin, analyst; the requester only).
+  role in the database, not by these scopes (``services/talon_action_execution.py``). ``/deny``
+  takes an optional body ``{"reason": <the agreement gate's reason>}``, required to deny an
+  investigation's card (400 without it);
+- ``POST /{id}/withdraw`` (admin, analyst; the requester only; never a card).
 
 A responder's token carries ``analyst`` too, so the analyst routes admit responders.
 """
 import uuid
 from typing import Literal
+from typing import Optional
 
 from fastapi import APIRouter
+from fastapi import Body
 from fastapi import Depends
+from fastapi import HTTPException
 from fastapi import Query
 from fastapi import Request
 from fastapi import Security
@@ -27,6 +34,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.models.users import User
 from app.auth.utils import AuthHandler
+from app.connectors.talon.schema.talon_actions import ActionDenyBody
 from app.connectors.talon.schema.talon_actions import ActionListResponse
 from app.connectors.talon.schema.talon_actions import ActionResponse
 from app.connectors.talon.services import talon_actions as service
@@ -42,15 +50,21 @@ DECIDERS = [Security(AuthHandler().require_any_scope("admin", "analyst", "respon
 @talon_actions_router.get(
     "",
     response_model=ActionListResponse,
-    description="Talon action proposals: those the caller may decide now and their own (pending), or all of their own (mine)",
+    description=(
+        "Talon action proposals: those the caller may decide now and their own (pending), all of their own (mine), "
+        "or an alert's investigation cards the caller may decide (alert, with alert_id)"
+    ),
     dependencies=READERS,
 )
 async def list_talon_actions(
-    scope: Literal["pending", "mine"] = Query("pending"),
+    scope: Literal["pending", "mine", "alert"] = Query("pending"),
+    alert_id: Optional[int] = Query(None, ge=1),
     current_user: User = Depends(AuthHandler().get_current_user),
     session: AsyncSession = Depends(get_db),
 ) -> ActionListResponse:
-    return await service.list_actions(current_user, session, scope)
+    if (scope == "alert") != (alert_id is not None):
+        raise HTTPException(status_code=400, detail="alert_id goes with scope=alert, and only with it")
+    return await service.list_actions(current_user, session, scope, alert_id)
 
 
 @talon_actions_router.get(
@@ -91,10 +105,12 @@ async def approve_talon_action(
 async def deny_talon_action(
     action_id: uuid.UUID,
     request: Request,
+    body: Optional[ActionDenyBody] = Body(None),
     current_user: User = Depends(AuthHandler().get_current_user),
     session: AsyncSession = Depends(get_db),
 ) -> ActionResponse:
-    return await service.decide(str(action_id), current_user, session, request, approve=False)
+    reason = body.reason if body is not None else None
+    return await service.decide(str(action_id), current_user, session, request, approve=False, reason=reason)
 
 
 @talon_actions_router.post(

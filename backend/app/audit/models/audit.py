@@ -67,10 +67,26 @@ class AuditAction(str, Enum):
     CONNECTOR_CREATE = "connector.create"
     CONNECTOR_UPDATE = "connector.update"
     CONNECTOR_DELETE = "connector.delete"
+    # A customer's GravityZone told where to push its events (its Bitdefender connector).
+    BITDEFENDER_PUSH_SETTINGS = "bitdefender.push_settings"
 
     # Agents / assets
     AGENT_DELETE = "agent.delete"
     AGENT_CRITICALITY_CHANGE = "agent.criticality_change"
+    # The Velociraptor client set by hand on an agent, or unpinned: everything CoPilot does on the
+    # agent's machine goes to that client. Refusals too, with the agents that have the client.
+    AGENT_VELOCIRAPTOR_ID_CHANGE = "agent.velociraptor_id_change"
+    # What the SOC records about an agent (#1410): role, services, owner, business unit and notes
+    # (old and new values), and its tags one at a time.
+    AGENT_ASSET_CONTEXT_UPDATE = "agent.asset_context_update"
+    AGENT_ASSET_CONTEXT_DELETE = "agent.asset_context_delete"
+    AGENT_ASSET_TAG_ADD = "agent.asset_tag_add"
+    AGENT_ASSET_TAG_REMOVE = "agent.asset_tag_remove"
+    # The rules that give agents their criticality by tag (#1434). Each level one changes is an
+    # `agent.criticality_change` of its own, written in the same transaction.
+    CRITICALITY_RULE_CREATE = "criticality_rule.create"
+    CRITICALITY_RULE_UPDATE = "criticality_rule.update"
+    CRITICALITY_RULE_DELETE = "criticality_rule.delete"
 
     # Velociraptor response actions
     RESPONSE_QUARANTINE = "response.quarantine"
@@ -83,6 +99,20 @@ class AuditAction(str, Enum):
     # This CoPilot's default Sysmon config replaced (it pre-fills "Add new Configuration"). The row identifies the
     # config by its sha256 and size; the XML itself is never stored.
     SYSMON_CONFIG_DEFAULT_SAVE = "response.sysmon_default_save"
+    # A signed SOCFortress release stored as that default (or an equal default adopted) by the default sync: the
+    # scheduled job (actor "system", no user id) or an admin's Sync now. Identified by release number, commit and
+    # sha256; the XML itself is never stored.
+    SYSMON_DEFAULT_SYNC = "response.sysmon_default_sync"
+    # The weekly Sysmon noise statistics sent to SOCFortress (app/active_response/services/sysmon_stats/). Every row
+    # identifies a report by week, customer pseudonym, payload sha256 and counts; no value, payload or license key.
+    # A report POST (the scheduled job, actor "system", or an admin's Send now)
+    SYSMON_STATS_SEND = "response.sysmon_stats_send"
+    # A customer's sharing turned off or on, or its redaction hints changed
+    SYSMON_STATS_SHARING = "response.sysmon_stats_sharing"
+    # A withdraw request: SOCFortress asked to delete a customer's stored reports
+    SYSMON_STATS_WITHDRAW = "response.sysmon_stats_withdraw"
+    # The pause set after SOCFortress refused a report for its content, cleared by an admin
+    SYSMON_STATS_RESUME = "response.sysmon_stats_resume"
 
     # Cases
     CASE_CREATE = "case.create"
@@ -141,6 +171,10 @@ class AuditAction(str, Enum):
     # same transaction as its talon_automation_start row, before the flow starts.
     TALON_AUTOMATION_POLICY_UPDATE = "talon_automation.policy_update"
     TALON_AUTOMATION_START = "talon_automation.start"
+    # A person's judgment of an automated start or dry run (talon-analyst AP-2b, D104): the evidence
+    # levels 2-4 earn auto from. The gate's own changes (a promotion, a demotion, a new investigation
+    # model) are talon_automation.policy_update rows, a demotion's with "agreement gate" as actor.
+    TALON_AUTOMATION_JUDGMENT = "talon_automation.judgment"
     # A Talon memory forgotten from the AI Analyst page's Memory tab: a customer's one-off review
     # lesson or chat `remember` lesson, or one of the caller's own chat memories. Refusals (by
     # CoPilot or by talon-analyst) are recorded as failures.
@@ -160,6 +194,18 @@ class AuditAction(str, Enum):
     CUSTOMER_KNOWLEDGE_CREATE = "customer_knowledge.create"
     CUSTOMER_KNOWLEDGE_UPDATE = "customer_knowledge.update"
     CUSTOMER_KNOWLEDGE_DELETE = "customer_knowledge.delete"
+
+    # Cloud security assessment with Prowler (#1328): a customer's cloud accounts (settings before
+    # and after, never a credential), connection tests, scans started, cancelled or deleted, and
+    # report downloads. Scheduled scans are the scheduler's and aren't recorded.
+    CLOUD_ASSESSMENT_ACCOUNT_CREATE = "cloud_assessment.account_create"
+    CLOUD_ASSESSMENT_ACCOUNT_UPDATE = "cloud_assessment.account_update"
+    CLOUD_ASSESSMENT_ACCOUNT_DELETE = "cloud_assessment.account_delete"
+    CLOUD_ASSESSMENT_CONNECTION_TEST = "cloud_assessment.connection_test"
+    CLOUD_ASSESSMENT_SCAN_START = "cloud_assessment.scan_start"
+    CLOUD_ASSESSMENT_SCAN_CANCEL = "cloud_assessment.scan_cancel"
+    CLOUD_ASSESSMENT_SCAN_DELETE = "cloud_assessment.scan_delete"
+    CLOUD_ASSESSMENT_REPORT_DOWNLOAD = "cloud_assessment.report_download"
 
     # SOCFortress UBA per customer (#1241)
     UBA_MODE_CHANGE = "uba.mode_change"

@@ -1,5 +1,13 @@
 <template>
-	<n-modal v-model:show="showModal" preset="card" title="Bulk Delete Agents" class="max-w-160!">
+	<n-modal
+		v-model:show="showModal"
+		preset="card"
+		title="Bulk Delete Agents"
+		class="max-w-160!"
+		:closable="!loading"
+		:mask-closable="!loading"
+		:close-on-esc="!loading"
+	>
 		<n-tabs v-model:value="activeTab" type="line">
 			<n-tab-pane name="selection" tab="By Selection">
 				<div class="tab-content">
@@ -12,18 +20,9 @@
 							<strong>{{ selectedAgents.length }}</strong>
 							selected agent(s).
 						</p>
-						<n-scrollbar class="mb-4 max-h-50">
-							<div class="flex flex-wrap gap-2">
-								<n-tag
-									v-for="agent in selectedAgents"
-									:key="agent.agent_id"
-									closable
-									@close="$emit('remove-selection', agent)"
-								>
-									{{ agent.hostname }} ({{ agent.agent_id }})
-								</n-tag>
-							</div>
-						</n-scrollbar>
+						<n-spin :show="loading">
+							<SelectedAgents :agents="selectedAgents" @remove="emit('remove-selection', $event)" />
+						</n-spin>
 					</template>
 				</div>
 			</n-tab-pane>
@@ -70,8 +69,14 @@
 		</n-tabs>
 
 		<template #footer>
-			<n-space justify="end">
-				<n-button @click="closeModal">Cancel</n-button>
+			<n-space justify="end" align="center">
+				<template v-if="progress">
+					<span class="text-secondary text-sm" data-testid="bulk-delete-progress">{{ progress }}</span>
+					<n-button :disabled="stopping" data-testid="bulk-delete-stop" @click="stopping = true">
+						{{ stopping ? "Stopping…" : "Stop" }}
+					</n-button>
+				</template>
+				<n-button v-else :disabled="loading" @click="closeModal">Cancel</n-button>
 				<n-button type="error" :loading :disabled="!canDelete" @click="confirmDelete">
 					<template #icon>
 						<Icon :name="DeleteIcon" />
@@ -117,33 +122,24 @@
 						<template #value>{{ selectedAgents.length }}</template>
 					</CardKV>
 
-					<n-scrollbar v-if="selectedAgents.length" class="max-h-30">
-						<div class="flex flex-col gap-2 pr-2">
-							<CardEntity
-								v-for="agent in selectedAgents"
-								:key="agent.agent_id"
-								embedded
-								size="small"
-								status="error"
-							>
-								<template #headerMain>
-									<span class="text-default text-sm">{{ agent.hostname }}</span>
-								</template>
-								<template #headerExtra>
-									<Badge type="splitted" bright size="small" class="text-default font-mono">
-										<template #label>ID</template>
-										<template #value>{{ agent.agent_id }}</template>
-									</Badge>
-								</template>
-							</CardEntity>
-						</div>
-					</n-scrollbar>
+					<label for="bulk-delete-typed" class="text-default text-sm">
+						To confirm, type the number of agents to delete:
+						<strong>{{ selectedAgents.length }}</strong>
+					</label>
+					<n-input
+						v-model:value="typed"
+						:status="typed && !confirmed ? 'error' : undefined"
+						:placeholder="String(selectedAgents.length)"
+						:input-props="{ id: 'bulk-delete-typed', inputmode: 'numeric', autocomplete: 'off' }"
+						data-testid="bulk-delete-typed"
+						@keyup.enter="executeDelete()"
+					/>
 				</template>
 			</div>
 		</template>
 		<template #action>
 			<n-button @click="showConfirmDialog = false">Cancel</n-button>
-			<n-button type="error" :loading @click="executeDelete">Confirm Delete</n-button>
+			<n-button type="error" :loading :disabled="!confirmed" @click="executeDelete">Confirm Delete</n-button>
 		</template>
 	</n-modal>
 
@@ -167,14 +163,24 @@
 				<n-scrollbar class="max-h-50">
 					<div class="flex flex-col gap-2 pr-3">
 						<CardEntity
-							v-for="result in deleteResults.results"
-							:key="result.agent_id"
+							v-for="(result, index) in deleteResults.results"
+							:key="index"
 							embedded
 							:status="result.success ? 'success' : 'error'"
 						>
 							<template #headerMain>
-								ID:
-								<span class="text-default font-mono text-sm">{{ result.agent_id }}</span>
+								<div class="flex flex-wrap items-center gap-2">
+									<span>
+										ID:
+										<span class="text-default font-mono text-sm">{{ result.agent_id }}</span>
+									</span>
+									<span v-if="result.hostname" class="text-default text-sm">
+										{{ result.hostname }}
+									</span>
+									<span v-if="result.customer_code" class="text-secondary text-xs">
+										{{ result.customer_code }}
+									</span>
+								</div>
 							</template>
 							<template #headerExtra>
 								<Badge
@@ -205,7 +211,7 @@
 
 <script setup lang="ts">
 import type { ItemProps } from "@/components/common/cards/CardStatsBars.vue"
-import type { Agent, BulkDeleteAgentsResponse, BulkDeleteFilterRequest } from "@/types/agents"
+import type { Agent, BulkDeleteAgentResult, BulkDeleteAgentsResponse, BulkDeleteFilterRequest } from "@/types/agents"
 import type { ApiError } from "@/types/common"
 import type { FlaskBaseResponse } from "@/types/flask"
 import {
@@ -213,14 +219,15 @@ import {
 	NButton,
 	NForm,
 	NFormItem,
+	NInput,
 	NInputNumber,
 	NModal,
 	NScrollbar,
 	NSelect,
 	NSpace,
+	NSpin,
 	NTabPane,
 	NTabs,
-	NTag,
 	useMessage
 } from "naive-ui"
 import { computed, ref, watch } from "vue"
@@ -230,7 +237,10 @@ import CardEntity from "@/components/common/cards/CardEntity.vue"
 import CardKV from "@/components/common/cards/CardKV.vue"
 import CardStatsBars from "@/components/common/cards/CardStatsBars.vue"
 import Icon from "@/components/common/Icon.vue"
+import { chunk, confirmationMatches, DELETE_CHUNK_SIZE } from "@/components/customers/healthcheck/unhealthyDelete"
 import { getApiErrorMessage } from "@/utils"
+import { agentsText } from "./bulkEdit/bulkEdit"
+import SelectedAgents from "./SelectedAgents.vue"
 
 const props = defineProps<{
 	show: boolean
@@ -257,6 +267,15 @@ const loading = ref(false)
 const showConfirmDialog = ref(false)
 const showResultsModal = ref(false)
 const deleteResults = ref<(FlaskBaseResponse & BulkDeleteAgentsResponse) | null>(null)
+/** The count typed to confirm deleting the selection. */
+const typed = ref("")
+/** How far deleting the selection is; empty when it isn't running. */
+const progress = ref("")
+const stopping = ref(false)
+
+const confirmed = computed(
+	() => activeTab.value === "filter" || confirmationMatches(typed.value, props.selectedAgents.length)
+)
 
 const filterForm = ref<BulkDeleteFilterRequest>({
 	customer_code: undefined,
@@ -337,38 +356,74 @@ function closeResultsModal() {
 }
 
 function confirmDelete() {
+	typed.value = ""
 	showConfirmDialog.value = true
 }
 
+/**
+ * Deletes the selection in small parts, one at a time: "Select all" can select thousands, and one request
+ * for them all would outlast the proxy's timeout. A part that fails ends the run; the rest is never sent.
+ */
+async function deleteSelection() {
+	// Each agent by its id, customer and host name: an id is unique per Wazuh manager only (#1414).
+	const agents = props.selectedAgents.map(({ agent_id, customer_code, hostname }) => ({
+		agent_id,
+		customer_code,
+		hostname
+	}))
+	const results: BulkDeleteAgentResult[] = []
+	let failure = ""
+	stopping.value = false
+	for (const part of chunk(agents, DELETE_CHUNK_SIZE)) {
+		if (stopping.value) break
+		progress.value = `${results.length.toLocaleString()} of ${agentsText(agents.length)} done`
+		try {
+			results.push(...(await Api.agents.bulkDeleteAgents(part)).data.results)
+		} catch (err) {
+			if (!results.length) throw err
+			failure = `, then a request failed: ${getApiErrorMessage(err as ApiError)}`
+			break
+		}
+	}
+	const deleted = results.filter(result => result.success).length
+	return {
+		success: deleted === agents.length,
+		message: `${deleted.toLocaleString()} of ${agentsText(agents.length)} deleted${failure}`,
+		total_requested: agents.length,
+		successful_deletions: deleted,
+		failed_deletions: results.length - deleted,
+		results
+	}
+}
+
 async function executeDelete() {
+	if (!confirmed.value) return
 	showConfirmDialog.value = false
 	loading.value = true
 	deleteResults.value = null
 
 	try {
-		let response
-		if (activeTab.value === "selection") {
-			const agentIds = props.selectedAgents.map(a => a.agent_id)
-			response = await Api.agents.bulkDeleteAgents(agentIds)
-		} else {
-			response = await Api.agents.bulkDeleteAgentsByFilter(filterForm.value)
-		}
+		const outcome =
+			activeTab.value === "selection"
+				? await deleteSelection()
+				: (await Api.agents.bulkDeleteAgentsByFilter(filterForm.value)).data
 
-		deleteResults.value = response.data
+		deleteResults.value = outcome
 		showModal.value = false
 
-		if (response.data.success) {
-			message.success(response.data.message)
-			emit("deleted")
+		if (outcome.success) {
+			message.success(outcome.message)
 		} else {
-			message.warning(response.data.message)
+			message.warning(outcome.message)
 		}
+		if (outcome.successful_deletions) emit("deleted")
 
 		showResultsModal.value = true
 	} catch (err) {
 		message.error(getApiErrorMessage(err as ApiError) || "Failed to delete agents")
 	} finally {
 		loading.value = false
+		progress.value = ""
 	}
 }
 

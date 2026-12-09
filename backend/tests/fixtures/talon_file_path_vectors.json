@@ -1,0 +1,3856 @@
+{
+ "version": 1,
+ "description": "Shared test vectors for the single-file collection path rules (talon-analyst plan AP-6f): CoPilot (backend/app/connectors/talon/services/talon_file_paths.py) and talon-analyst both run every case, and each repo pins this file's SHA-256, so both copies change together.",
+ "paths": [
+  {
+   "id": "windows-downloads-exe-allowed",
+   "os": "windows",
+   "path": "C:\\Users\\bob\\Downloads\\invoice.exe",
+   "globs": [
+    "C:\\Users\\*\\Downloads\\*"
+   ],
+   "code": null,
+   "canonical": "C:\\Users\\bob\\Downloads\\invoice.exe"
+  },
+  {
+   "id": "windows-downloads-exe-no-glob-matches",
+   "os": "windows",
+   "path": "C:\\Users\\bob\\Downloads\\invoice.exe",
+   "globs": [
+    "C:\\Users\\*\\Documents\\*"
+   ],
+   "code": "FILE_NOT_ALLOWED",
+   "canonical": "C:\\Users\\bob\\Downloads\\invoice.exe"
+  },
+  {
+   "id": "windows-downloads-exe-empty-globs",
+   "os": "windows",
+   "path": "C:\\Users\\bob\\Downloads\\invoice.exe",
+   "globs": [],
+   "code": "FILE_NOT_ALLOWED",
+   "canonical": "C:\\Users\\bob\\Downloads\\invoice.exe"
+  },
+  {
+   "id": "windows-public-dll-allowed",
+   "os": "windows",
+   "path": "C:\\Users\\Public\\x.dll",
+   "globs": [
+    "C:\\Users\\Public\\*.dll"
+   ],
+   "code": null,
+   "canonical": "C:\\Users\\Public\\x.dll"
+  },
+  {
+   "id": "windows-public-dll-no-glob-matches",
+   "os": "windows",
+   "path": "C:\\Users\\Public\\x.dll",
+   "globs": [
+    "C:\\Users\\Public\\*.exe"
+   ],
+   "code": "FILE_NOT_ALLOWED",
+   "canonical": "C:\\Users\\Public\\x.dll"
+  },
+  {
+   "id": "windows-public-dll-empty-globs",
+   "os": "windows",
+   "path": "C:\\Users\\Public\\x.dll",
+   "globs": [],
+   "code": "FILE_NOT_ALLOWED",
+   "canonical": "C:\\Users\\Public\\x.dll"
+  },
+  {
+   "id": "windows-temp-ps1-allowed",
+   "os": "windows",
+   "path": "C:\\Windows\\Temp\\a.ps1",
+   "globs": [
+    "C:\\Windows\\Temp\\**"
+   ],
+   "code": null,
+   "canonical": "C:\\Windows\\Temp\\a.ps1"
+  },
+  {
+   "id": "windows-temp-ps1-no-glob-matches",
+   "os": "windows",
+   "path": "C:\\Windows\\Temp\\a.ps1",
+   "globs": [
+    "C:\\Temp\\**"
+   ],
+   "code": "FILE_NOT_ALLOWED",
+   "canonical": "C:\\Windows\\Temp\\a.ps1"
+  },
+  {
+   "id": "windows-temp-ps1-empty-globs",
+   "os": "windows",
+   "path": "C:\\Windows\\Temp\\a.ps1",
+   "globs": [],
+   "code": "FILE_NOT_ALLOWED",
+   "canonical": "C:\\Windows\\Temp\\a.ps1"
+  },
+  {
+   "id": "linux-tmp-sh-allowed",
+   "os": "linux",
+   "path": "/tmp/x.sh",
+   "globs": [
+    "/tmp/*"
+   ],
+   "code": null,
+   "canonical": "/tmp/x.sh"
+  },
+  {
+   "id": "linux-tmp-sh-no-glob-matches",
+   "os": "linux",
+   "path": "/tmp/x.sh",
+   "globs": [
+    "/var/tmp/*"
+   ],
+   "code": "FILE_NOT_ALLOWED",
+   "canonical": "/tmp/x.sh"
+  },
+  {
+   "id": "linux-tmp-sh-empty-globs",
+   "os": "linux",
+   "path": "/tmp/x.sh",
+   "globs": [],
+   "code": "FILE_NOT_ALLOWED",
+   "canonical": "/tmp/x.sh"
+  },
+  {
+   "id": "linux-local-bin-allowed",
+   "os": "linux",
+   "path": "/home/bob/.local/bin/evil",
+   "globs": [
+    "/home/*/.local/bin/*"
+   ],
+   "code": null,
+   "canonical": "/home/bob/.local/bin/evil"
+  },
+  {
+   "id": "linux-local-bin-no-glob-matches",
+   "os": "linux",
+   "path": "/home/bob/.local/bin/evil",
+   "globs": [
+    "/home/*/Downloads/*"
+   ],
+   "code": "FILE_NOT_ALLOWED",
+   "canonical": "/home/bob/.local/bin/evil"
+  },
+  {
+   "id": "linux-local-bin-empty-globs",
+   "os": "linux",
+   "path": "/home/bob/.local/bin/evil",
+   "globs": [],
+   "code": "FILE_NOT_ALLOWED",
+   "canonical": "/home/bob/.local/bin/evil"
+  },
+  {
+   "id": "windows-catch-all-glob-allows",
+   "os": "windows",
+   "path": "C:\\ProgramData\\Vendor\\x.exe",
+   "globs": [
+    "C:\\**"
+   ],
+   "code": null,
+   "canonical": "C:\\ProgramData\\Vendor\\x.exe"
+  },
+  {
+   "id": "linux-catch-all-glob-allows",
+   "os": "linux",
+   "path": "/opt/app/bin/tool",
+   "globs": [
+    "/**"
+   ],
+   "code": null,
+   "canonical": "/opt/app/bin/tool"
+  },
+  {
+   "id": "windows-forward-slashes-read-as-backslashes",
+   "os": "windows",
+   "path": "C:/Users/bob/Downloads/invoice.exe",
+   "globs": [
+    "C:\\Users\\*\\Downloads\\*"
+   ],
+   "code": null,
+   "canonical": "C:\\Users\\bob\\Downloads\\invoice.exe"
+  },
+  {
+   "id": "windows-mixed-and-repeated-separators-collapse",
+   "os": "windows",
+   "path": "C:\\\\Users//bob\\/Downloads\\\\\\invoice.exe",
+   "globs": [
+    "C:\\Users\\*\\Downloads\\*"
+   ],
+   "code": null,
+   "canonical": "C:\\Users\\bob\\Downloads\\invoice.exe"
+  },
+  {
+   "id": "windows-drive-letter-upper-cased",
+   "os": "windows",
+   "path": "c:\\Users\\bob\\Downloads\\invoice.exe",
+   "globs": [
+    "C:\\Users\\*\\Downloads\\*"
+   ],
+   "code": null,
+   "canonical": "C:\\Users\\bob\\Downloads\\invoice.exe"
+  },
+  {
+   "id": "windows-case-kept-glob-casefolded",
+   "os": "windows",
+   "path": "C:\\USERS\\BOB\\DOWNLOADS\\INVOICE.EXE",
+   "globs": [
+    "c:/users/*/downloads/*.exe"
+   ],
+   "code": null,
+   "canonical": "C:\\USERS\\BOB\\DOWNLOADS\\INVOICE.EXE"
+  },
+  {
+   "id": "windows-other-drive-allowed",
+   "os": "windows",
+   "path": "D:\\Data\\x.exe",
+   "globs": [
+    "D:\\Data\\*"
+   ],
+   "code": null,
+   "canonical": "D:\\Data\\x.exe"
+  },
+  {
+   "id": "windows-glob-for-another-drive-not-allowed",
+   "os": "windows",
+   "path": "D:\\Data\\x.exe",
+   "globs": [
+    "C:\\Data\\*"
+   ],
+   "code": "FILE_NOT_ALLOWED",
+   "canonical": "D:\\Data\\x.exe"
+  },
+  {
+   "id": "linux-repeated-slashes-collapse",
+   "os": "linux",
+   "path": "//tmp///x.sh",
+   "globs": [
+    "/tmp/*"
+   ],
+   "code": null,
+   "canonical": "/tmp/x.sh"
+  },
+  {
+   "id": "windows-1024-characters-allowed",
+   "os": "windows",
+   "path": "C:\\Temp\\aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "globs": [
+    "C:\\Temp\\*"
+   ],
+   "code": null,
+   "canonical": "C:\\Temp\\aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  },
+  {
+   "id": "windows-1025-characters-refused",
+   "os": "windows",
+   "path": "C:\\Temp\\aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "globs": [
+    "C:\\Temp\\*"
+   ],
+   "code": "FILE_PATH_REFUSED",
+   "canonical": null
+  },
+  {
+   "id": "linux-1024-characters-allowed",
+   "os": "linux",
+   "path": "/tmp/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "globs": [
+    "/tmp/*"
+   ],
+   "code": null,
+   "canonical": "/tmp/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  },
+  {
+   "id": "linux-1025-characters-refused",
+   "os": "linux",
+   "path": "/tmp/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "globs": [
+    "/tmp/*"
+   ],
+   "code": "FILE_PATH_REFUSED",
+   "canonical": null
+  },
+  {
+   "id": "linux-length-counts-the-path-as-given",
+   "os": "linux",
+   "path": "//tmp/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "globs": [
+    "/tmp/*"
+   ],
+   "code": "FILE_PATH_REFUSED",
+   "canonical": null
+  },
+  {
+   "id": "windows-empty-path-refused",
+   "os": "windows",
+   "path": "",
+   "globs": [
+    "C:\\**"
+   ],
+   "code": "FILE_PATH_REFUSED",
+   "canonical": null
+  },
+  {
+   "id": "linux-empty-path-refused",
+   "os": "linux",
+   "path": "",
+   "globs": [
+    "/**"
+   ],
+   "code": "FILE_PATH_REFUSED",
+   "canonical": null
+  },
+  {
+   "id": "linux-nfc-e-acute-allowed",
+   "os": "linux",
+   "path": "/tmp/caf\u00e9.sh",
+   "globs": [
+    "/tmp/*"
+   ],
+   "code": null,
+   "canonical": "/tmp/caf\u00e9.sh"
+  },
+  {
+   "id": "linux-nfd-e-acute-refused",
+   "os": "linux",
+   "path": "/tmp/cafe\u0301.sh",
+   "globs": [
+    "/tmp/*"
+   ],
+   "code": "FILE_PATH_REFUSED",
+   "canonical": null
+  },
+  {
+   "id": "windows-nfc-e-acute-allowed",
+   "os": "windows",
+   "path": "C:\\Temp\\caf\u00e9.exe",
+   "globs": [
+    "C:\\Temp\\*"
+   ],
+   "code": null,
+   "canonical": "C:\\Temp\\caf\u00e9.exe"
+  },
+  {
+   "id": "windows-nfd-e-acute-refused",
+   "os": "windows",
+   "path": "C:\\Temp\\cafe\u0301.exe",
+   "globs": [
+    "C:\\Temp\\*"
+   ],
+   "code": "FILE_PATH_REFUSED",
+   "canonical": null
+  },
+  {
+   "id": "linux-cyrillic-name-allowed",
+   "os": "linux",
+   "path": "/tmp/\u0444\u0430\u0439\u043b.sh",
+   "globs": [
+    "/tmp/*"
+   ],
+   "code": null,
+   "canonical": "/tmp/\u0444\u0430\u0439\u043b.sh"
+  },
+  {
+   "id": "linux-cc-new-line-refused",
+   "os": "linux",
+   "path": "/tmp/a\nb.sh",
+   "globs": [
+    "/tmp/*"
+   ],
+   "code": "FILE_PATH_REFUSED",
+   "canonical": null
+  },
+  {
+   "id": "linux-cc-carriage-return-refused",
+   "os": "linux",
+   "path": "/tmp/a\rb.sh",
+   "globs": [
+    "/tmp/*"
+   ],
+   "code": "FILE_PATH_REFUSED",
+   "canonical": null
+  },
+  {
+   "id": "linux-cc-tab-refused",
+   "os": "linux",
+   "path": "/tmp/a\tb.sh",
+   "globs": [
+    "/tmp/*"
+   ],
+   "code": "FILE_PATH_REFUSED",
+   "canonical": null
+  },
+  {
+   "id": "linux-cc-nul-refused",
+   "os": "linux",
+   "path": "/tmp/a\u0000b.sh",
+   "globs": [
+    "/tmp/*"
+   ],
+   "code": "FILE_PATH_REFUSED",
+   "canonical": null
+  },
+  {
+   "id": "linux-cc-delete-refused",
+   "os": "linux",
+   "path": "/tmp/a\u007fb.sh",
+   "globs": [
+    "/tmp/*"
+   ],
+   "code": "FILE_PATH_REFUSED",
+   "canonical": null
+  },
+  {
+   "id": "linux-cc-next-line-u0085-refused",
+   "os": "linux",
+   "path": "/tmp/a\u0085b.sh",
+   "globs": [
+    "/tmp/*"
+   ],
+   "code": "FILE_PATH_REFUSED",
+   "canonical": null
+  },
+  {
+   "id": "linux-cf-right-to-left-override-u202e-refused",
+   "os": "linux",
+   "path": "/tmp/a\u202eb.sh",
+   "globs": [
+    "/tmp/*"
+   ],
+   "code": "FILE_PATH_REFUSED",
+   "canonical": null
+  },
+  {
+   "id": "linux-cf-zero-width-space-u200b-refused",
+   "os": "linux",
+   "path": "/tmp/a\u200bb.sh",
+   "globs": [
+    "/tmp/*"
+   ],
+   "code": "FILE_PATH_REFUSED",
+   "canonical": null
+  },
+  {
+   "id": "linux-cf-byte-order-mark-ufeff-refused",
+   "os": "linux",
+   "path": "/tmp/a\ufeffb.sh",
+   "globs": [
+    "/tmp/*"
+   ],
+   "code": "FILE_PATH_REFUSED",
+   "canonical": null
+  },
+  {
+   "id": "linux-zl-line-separator-u2028-refused",
+   "os": "linux",
+   "path": "/tmp/a\u2028b.sh",
+   "globs": [
+    "/tmp/*"
+   ],
+   "code": "FILE_PATH_REFUSED",
+   "canonical": null
+  },
+  {
+   "id": "linux-zp-paragraph-separator-u2029-refused",
+   "os": "linux",
+   "path": "/tmp/a\u2029b.sh",
+   "globs": [
+    "/tmp/*"
+   ],
+   "code": "FILE_PATH_REFUSED",
+   "canonical": null
+  },
+  {
+   "id": "linux-co-private-use-ue000-refused",
+   "os": "linux",
+   "path": "/tmp/a\ue000b.sh",
+   "globs": [
+    "/tmp/*"
+   ],
+   "code": "FILE_PATH_REFUSED",
+   "canonical": null
+  },
+  {
+   "id": "linux-cn-unassigned-u0378-refused",
+   "os": "linux",
+   "path": "/tmp/a\u0378b.sh",
+   "globs": [
+    "/tmp/*"
+   ],
+   "code": "FILE_PATH_REFUSED",
+   "canonical": null
+  },
+  {
+   "id": "linux-angstrom-sign-u212b-refused",
+   "os": "linux",
+   "path": "/tmp/a\u212bb.sh",
+   "globs": [
+    "/tmp/*"
+   ],
+   "code": "FILE_PATH_REFUSED",
+   "canonical": null
+  },
+  {
+   "id": "linux-comma-refused",
+   "os": "linux",
+   "path": "/tmp/a,b.sh",
+   "globs": [
+    "/tmp/*"
+   ],
+   "code": "FILE_PATH_REFUSED",
+   "canonical": null
+  },
+  {
+   "id": "linux-double-quote-refused",
+   "os": "linux",
+   "path": "/tmp/a\"b.sh",
+   "globs": [
+    "/tmp/*"
+   ],
+   "code": "FILE_PATH_REFUSED",
+   "canonical": null
+  },
+  {
+   "id": "linux-star-refused",
+   "os": "linux",
+   "path": "/tmp/a*b.sh",
+   "globs": [
+    "/tmp/*"
+   ],
+   "code": "FILE_PATH_REFUSED",
+   "canonical": null
+  },
+  {
+   "id": "linux-question-mark-refused",
+   "os": "linux",
+   "path": "/tmp/a?b.sh",
+   "globs": [
+    "/tmp/*"
+   ],
+   "code": "FILE_PATH_REFUSED",
+   "canonical": null
+  },
+  {
+   "id": "linux-open-bracket-refused",
+   "os": "linux",
+   "path": "/tmp/a[b.sh",
+   "globs": [
+    "/tmp/*"
+   ],
+   "code": "FILE_PATH_REFUSED",
+   "canonical": null
+  },
+  {
+   "id": "linux-close-bracket-refused",
+   "os": "linux",
+   "path": "/tmp/a]b.sh",
+   "globs": [
+    "/tmp/*"
+   ],
+   "code": "FILE_PATH_REFUSED",
+   "canonical": null
+  },
+  {
+   "id": "linux-open-brace-refused",
+   "os": "linux",
+   "path": "/tmp/a{b.sh",
+   "globs": [
+    "/tmp/*"
+   ],
+   "code": "FILE_PATH_REFUSED",
+   "canonical": null
+  },
+  {
+   "id": "linux-close-brace-refused",
+   "os": "linux",
+   "path": "/tmp/a}b.sh",
+   "globs": [
+    "/tmp/*"
+   ],
+   "code": "FILE_PATH_REFUSED",
+   "canonical": null
+  },
+  {
+   "id": "linux-backslash-refused",
+   "os": "linux",
+   "path": "/tmp/a\\b.sh",
+   "globs": [
+    "/tmp/*"
+   ],
+   "code": "FILE_PATH_REFUSED",
+   "canonical": null
+  },
+  {
+   "id": "linux-long-s-u017f-refused",
+   "os": "linux",
+   "path": "/home/bob/.\u017f\u017fh/x",
+   "globs": [
+    "/**"
+   ],
+   "code": "FILE_PATH_REFUSED",
+   "canonical": null
+  },
+  {
+   "id": "linux-kelvin-sign-u212a-refused",
+   "os": "linux",
+   "path": "/home/bob/.\u212aube/config",
+   "globs": [
+    "/**"
+   ],
+   "code": "FILE_PATH_REFUSED",
+   "canonical": null
+  },
+  {
+   "id": "linux-dotted-capital-i-u0130-refused",
+   "os": "linux",
+   "path": "/home/bob/\u0130d_rsa",
+   "globs": [
+    "/**"
+   ],
+   "code": "FILE_PATH_REFUSED",
+   "canonical": null
+  },
+  {
+   "id": "linux-dotless-i-u0131-refused",
+   "os": "linux",
+   "path": "/home/bob/\u0131d_rsa",
+   "globs": [
+    "/**"
+   ],
+   "code": "FILE_PATH_REFUSED",
+   "canonical": null
+  },
+  {
+   "id": "windows-cc-new-line-refused",
+   "os": "windows",
+   "path": "C:\\Temp\\a\nb.exe",
+   "globs": [
+    "C:\\Temp\\*"
+   ],
+   "code": "FILE_PATH_REFUSED",
+   "canonical": null
+  },
+  {
+   "id": "windows-cf-right-to-left-override-u202e-refused",
+   "os": "windows",
+   "path": "C:\\Temp\\a\u202eb.exe",
+   "globs": [
+    "C:\\Temp\\*"
+   ],
+   "code": "FILE_PATH_REFUSED",
+   "canonical": null
+  },
+  {
+   "id": "windows-comma-refused",
+   "os": "windows",
+   "path": "C:\\Temp\\a,b.exe",
+   "globs": [
+    "C:\\Temp\\*"
+   ],
+   "code": "FILE_PATH_REFUSED",
+   "canonical": null
+  },
+  {
+   "id": "windows-double-quote-refused",
+   "os": "windows",
+   "path": "C:\\Temp\\a\"b.exe",
+   "globs": [
+    "C:\\Temp\\*"
+   ],
+   "code": "FILE_PATH_REFUSED",
+   "canonical": null
+  },
+  {
+   "id": "windows-star-refused",
+   "os": "windows",
+   "path": "C:\\Temp\\a*b.exe",
+   "globs": [
+    "C:\\Temp\\*"
+   ],
+   "code": "FILE_PATH_REFUSED",
+   "canonical": null
+  },
+  {
+   "id": "windows-question-mark-refused",
+   "os": "windows",
+   "path": "C:\\Temp\\a?b.exe",
+   "globs": [
+    "C:\\Temp\\*"
+   ],
+   "code": "FILE_PATH_REFUSED",
+   "canonical": null
+  },
+  {
+   "id": "windows-less-than-refused",
+   "os": "windows",
+   "path": "C:\\Temp\\a<b.exe",
+   "globs": [
+    "C:\\Temp\\*"
+   ],
+   "code": "FILE_PATH_REFUSED",
+   "canonical": null
+  },
+  {
+   "id": "windows-greater-than-refused",
+   "os": "windows",
+   "path": "C:\\Temp\\a>b.exe",
+   "globs": [
+    "C:\\Temp\\*"
+   ],
+   "code": "FILE_PATH_REFUSED",
+   "canonical": null
+  },
+  {
+   "id": "windows-pipe-refused",
+   "os": "windows",
+   "path": "C:\\Temp\\a|b.exe",
+   "globs": [
+    "C:\\Temp\\*"
+   ],
+   "code": "FILE_PATH_REFUSED",
+   "canonical": null
+  },
+  {
+   "id": "windows-long-s-u017f-refused",
+   "os": "windows",
+   "path": "C:\\Users\\bob\\.\u017f\u017fh\\x",
+   "globs": [
+    "C:\\**"
+   ],
+   "code": "FILE_PATH_REFUSED",
+   "canonical": null
+  },
+  {
+   "id": "windows-spoofed-extension-u202e-refused",
+   "os": "windows",
+   "path": "C:\\Users\\bob\\Downloads\\invoice\u202etxt.exe",
+   "globs": [
+    "C:\\Users\\*\\Downloads\\*"
+   ],
+   "code": "FILE_PATH_REFUSED",
+   "canonical": null
+  },
+  {
+   "id": "linux-angle-brackets-pipe-and-colon-allowed",
+   "os": "linux",
+   "path": "/tmp/a<b>|c:d.sh",
+   "globs": [
+    "/tmp/*"
+   ],
+   "code": null,
+   "canonical": "/tmp/a<b>|c:d.sh"
+  },
+  {
+   "id": "linux-first-segment-leading-space-refused",
+   "os": "linux",
+   "path": "/ etc/shadow",
+   "globs": [
+    "/**"
+   ],
+   "code": "FILE_PATH_REFUSED",
+   "canonical": null
+  },
+  {
+   "id": "linux-first-segment-leading-no-break-space-refused",
+   "os": "linux",
+   "path": "/\u00a0etc/shadow",
+   "globs": [
+    "/**"
+   ],
+   "code": "FILE_PATH_REFUSED",
+   "canonical": null
+  },
+  {
+   "id": "windows-first-segment-leading-space-refused",
+   "os": "windows",
+   "path": "C:\\ ProgramData\\ssh\\ssh_host_rsa_key",
+   "globs": [
+    "C:\\**"
+   ],
+   "code": "FILE_PATH_REFUSED",
+   "canonical": null
+  },
+  {
+   "id": "windows-first-segment-leading-ideographic-space-refused",
+   "os": "windows",
+   "path": "C:\\\u3000Windows\\System32\\config\\SOFTWARE",
+   "globs": [
+    "C:\\**"
+   ],
+   "code": "FILE_PATH_REFUSED",
+   "canonical": null
+  },
+  {
+   "id": "linux-later-segment-leading-space-allowed",
+   "os": "linux",
+   "path": "/tmp/ x.sh",
+   "globs": [
+    "/tmp/*"
+   ],
+   "code": null,
+   "canonical": "/tmp/ x.sh"
+  },
+  {
+   "id": "windows-later-segment-leading-space-allowed",
+   "os": "windows",
+   "path": "C:\\Temp\\ x.exe",
+   "globs": [
+    "C:\\Temp\\*"
+   ],
+   "code": null,
+   "canonical": "C:\\Temp\\ x.exe"
+  },
+  {
+   "id": "windows-space-inside-the-first-segment-allowed",
+   "os": "windows",
+   "path": "C:\\Program Files\\Vendor\\app.exe",
+   "globs": [
+    "C:\\Program Files\\**"
+   ],
+   "code": null,
+   "canonical": "C:\\Program Files\\Vendor\\app.exe"
+  },
+  {
+   "id": "linux-first-segment-trailing-space-allowed",
+   "os": "linux",
+   "path": "/tmp /x.sh",
+   "globs": [
+    "/**"
+   ],
+   "code": null,
+   "canonical": "/tmp /x.sh"
+  },
+  {
+   "id": "windows-no-drive-refused",
+   "os": "windows",
+   "path": "\\Users\\bob\\x.exe",
+   "globs": [
+    "C:\\**"
+   ],
+   "code": "FILE_PATH_REFUSED",
+   "canonical": null
+  },
+  {
+   "id": "windows-relative-path-refused",
+   "os": "windows",
+   "path": "Users\\bob\\x.exe",
+   "globs": [
+    "C:\\**"
+   ],
+   "code": "FILE_PATH_REFUSED",
+   "canonical": null
+  },
+  {
+   "id": "windows-drive-relative-path-refused",
+   "os": "windows",
+   "path": "C:Users\\bob\\x.exe",
+   "globs": [
+    "C:\\**"
+   ],
+   "code": "FILE_PATH_REFUSED",
+   "canonical": null
+  },
+  {
+   "id": "windows-drive-only-refused",
+   "os": "windows",
+   "path": "C:",
+   "globs": [
+    "C:\\**"
+   ],
+   "code": "FILE_PATH_REFUSED",
+   "canonical": null
+  },
+  {
+   "id": "windows-drive-root-refused",
+   "os": "windows",
+   "path": "C:\\",
+   "globs": [
+    "C:\\**"
+   ],
+   "code": "FILE_PATH_REFUSED",
+   "canonical": null
+  },
+  {
+   "id": "windows-digit-drive-refused",
+   "os": "windows",
+   "path": "1:\\x.exe",
+   "globs": [
+    "C:\\**"
+   ],
+   "code": "FILE_PATH_REFUSED",
+   "canonical": null
+  },
+  {
+   "id": "windows-non-ascii-drive-letter-refused",
+   "os": "windows",
+   "path": "\u00c9:\\x.exe",
+   "globs": [
+    "C:\\**"
+   ],
+   "code": "FILE_PATH_REFUSED",
+   "canonical": null
+  },
+  {
+   "id": "windows-trailing-backslash-refused",
+   "os": "windows",
+   "path": "C:\\Users\\bob\\",
+   "globs": [
+    "C:\\**"
+   ],
+   "code": "FILE_PATH_REFUSED",
+   "canonical": null
+  },
+  {
+   "id": "windows-trailing-forward-slash-refused",
+   "os": "windows",
+   "path": "C:\\Users\\bob/",
+   "globs": [
+    "C:\\**"
+   ],
+   "code": "FILE_PATH_REFUSED",
+   "canonical": null
+  },
+  {
+   "id": "windows-dot-segment-refused",
+   "os": "windows",
+   "path": "C:\\Users\\.\\bob\\x.exe",
+   "globs": [
+    "C:\\**"
+   ],
+   "code": "FILE_PATH_REFUSED",
+   "canonical": null
+  },
+  {
+   "id": "windows-dot-dot-segment-refused",
+   "os": "windows",
+   "path": "C:\\Users\\bob\\..\\..\\Windows\\System32\\config\\SAM",
+   "globs": [
+    "C:\\**"
+   ],
+   "code": "FILE_PATH_REFUSED",
+   "canonical": null
+  },
+  {
+   "id": "windows-file-name-ending-in-dot-refused",
+   "os": "windows",
+   "path": "C:\\Temp\\x.exe.",
+   "globs": [
+    "C:\\**"
+   ],
+   "code": "FILE_PATH_REFUSED",
+   "canonical": null
+  },
+  {
+   "id": "windows-file-name-ending-in-space-refused",
+   "os": "windows",
+   "path": "C:\\Temp\\x.exe ",
+   "globs": [
+    "C:\\**"
+   ],
+   "code": "FILE_PATH_REFUSED",
+   "canonical": null
+  },
+  {
+   "id": "windows-directory-ending-in-dot-refused",
+   "os": "windows",
+   "path": "C:\\Temp.\\x.exe",
+   "globs": [
+    "C:\\**"
+   ],
+   "code": "FILE_PATH_REFUSED",
+   "canonical": null
+  },
+  {
+   "id": "windows-stream-refused",
+   "os": "windows",
+   "path": "C:\\x\\a.txt:hidden",
+   "globs": [
+    "C:\\**"
+   ],
+   "code": "FILE_PATH_REFUSED",
+   "canonical": null
+  },
+  {
+   "id": "windows-default-stream-refused",
+   "os": "windows",
+   "path": "C:\\x\\a.txt::$DATA",
+   "globs": [
+    "C:\\**"
+   ],
+   "code": "FILE_PATH_REFUSED",
+   "canonical": null
+  },
+  {
+   "id": "windows-colon-in-a-directory-refused",
+   "os": "windows",
+   "path": "C:\\Temp\\a:b\\x.exe",
+   "globs": [
+    "C:\\**"
+   ],
+   "code": "FILE_PATH_REFUSED",
+   "canonical": null
+  },
+  {
+   "id": "windows-short-name-directory-refused",
+   "os": "windows",
+   "path": "C:\\PROGRA~1\\x.exe",
+   "globs": [
+    "C:\\**"
+   ],
+   "code": "FILE_PATH_REFUSED",
+   "canonical": null
+  },
+  {
+   "id": "windows-short-name-file-refused",
+   "os": "windows",
+   "path": "C:\\Users\\bob\\Downloads\\INVOIC~1.EXE",
+   "globs": [
+    "C:\\**"
+   ],
+   "code": "FILE_PATH_REFUSED",
+   "canonical": null
+  },
+  {
+   "id": "windows-tilde-and-digit-inside-a-name-refused",
+   "os": "windows",
+   "path": "C:\\Temp\\a~1b.txt",
+   "globs": [
+    "C:\\**"
+   ],
+   "code": "FILE_PATH_REFUSED",
+   "canonical": null
+  },
+  {
+   "id": "windows-long-path-prefix-refused",
+   "os": "windows",
+   "path": "\\\\?\\C:\\x",
+   "globs": [
+    "C:\\**"
+   ],
+   "code": "FILE_PATH_REFUSED",
+   "canonical": null
+  },
+  {
+   "id": "windows-device-path-prefix-refused",
+   "os": "windows",
+   "path": "\\\\.\\C:\\x",
+   "globs": [
+    "C:\\**"
+   ],
+   "code": "FILE_PATH_REFUSED",
+   "canonical": null
+  },
+  {
+   "id": "windows-nt-object-prefix-refused",
+   "os": "windows",
+   "path": "\\??\\C:\\x",
+   "globs": [
+    "C:\\**"
+   ],
+   "code": "FILE_PATH_REFUSED",
+   "canonical": null
+  },
+  {
+   "id": "windows-unc-path-refused",
+   "os": "windows",
+   "path": "\\\\server\\share\\x",
+   "globs": [
+    "C:\\**"
+   ],
+   "code": "FILE_PATH_REFUSED",
+   "canonical": null
+  },
+  {
+   "id": "windows-unc-path-with-forward-slashes-refused",
+   "os": "windows",
+   "path": "//server/share/x",
+   "globs": [
+    "C:\\**"
+   ],
+   "code": "FILE_PATH_REFUSED",
+   "canonical": null
+  },
+  {
+   "id": "windows-globalroot-refused",
+   "os": "windows",
+   "path": "C:\\GLOBALROOT\\x",
+   "globs": [
+    "C:\\**"
+   ],
+   "code": "FILE_PATH_REFUSED",
+   "canonical": null
+  },
+  {
+   "id": "windows-globalroot-inside-a-name-refused",
+   "os": "windows",
+   "path": "C:\\Temp\\x-GlobalRoot-y.txt",
+   "globs": [
+    "C:\\**"
+   ],
+   "code": "FILE_PATH_REFUSED",
+   "canonical": null
+  },
+  {
+   "id": "windows-shadow-copy-refused",
+   "os": "windows",
+   "path": "C:\\x\\HarddiskVolumeShadowCopy1\\y",
+   "globs": [
+    "C:\\**"
+   ],
+   "code": "FILE_PATH_REFUSED",
+   "canonical": null
+  },
+  {
+   "id": "windows-harddisk-volume-refused",
+   "os": "windows",
+   "path": "C:\\x\\HarddiskVolume3\\y",
+   "globs": [
+    "C:\\**"
+   ],
+   "code": "FILE_PATH_REFUSED",
+   "canonical": null
+  },
+  {
+   "id": "windows-device-first-segment-refused",
+   "os": "windows",
+   "path": "C:\\Device\\x",
+   "globs": [
+    "C:\\**"
+   ],
+   "code": "FILE_PATH_REFUSED",
+   "canonical": null
+  },
+  {
+   "id": "windows-device-first-segment-any-case-refused",
+   "os": "windows",
+   "path": "C:\\DEVICE\\HarddiskVolume1\\x",
+   "globs": [
+    "C:\\**"
+   ],
+   "code": "FILE_PATH_REFUSED",
+   "canonical": null
+  },
+  {
+   "id": "windows-device-name-con-refused",
+   "os": "windows",
+   "path": "C:\\Temp\\CON",
+   "globs": [
+    "C:\\**"
+   ],
+   "code": "FILE_PATH_REFUSED",
+   "canonical": null
+  },
+  {
+   "id": "windows-device-name-con-with-extension-refused",
+   "os": "windows",
+   "path": "C:\\Temp\\con.txt",
+   "globs": [
+    "C:\\**"
+   ],
+   "code": "FILE_PATH_REFUSED",
+   "canonical": null
+  },
+  {
+   "id": "windows-device-name-nul-with-two-extensions-refused",
+   "os": "windows",
+   "path": "C:\\Temp\\NUL.tar.gz",
+   "globs": [
+    "C:\\**"
+   ],
+   "code": "FILE_PATH_REFUSED",
+   "canonical": null
+  },
+  {
+   "id": "windows-device-name-nul-with-trailing-spaces-refused",
+   "os": "windows",
+   "path": "C:\\Temp\\nul  .txt",
+   "globs": [
+    "C:\\**"
+   ],
+   "code": "FILE_PATH_REFUSED",
+   "canonical": null
+  },
+  {
+   "id": "windows-device-name-prn-refused",
+   "os": "windows",
+   "path": "C:\\Temp\\PRN",
+   "globs": [
+    "C:\\**"
+   ],
+   "code": "FILE_PATH_REFUSED",
+   "canonical": null
+  },
+  {
+   "id": "windows-device-name-aux-refused",
+   "os": "windows",
+   "path": "C:\\Temp\\AUX.log",
+   "globs": [
+    "C:\\**"
+   ],
+   "code": "FILE_PATH_REFUSED",
+   "canonical": null
+  },
+  {
+   "id": "windows-device-name-com1-refused",
+   "os": "windows",
+   "path": "C:\\Temp\\COM1",
+   "globs": [
+    "C:\\**"
+   ],
+   "code": "FILE_PATH_REFUSED",
+   "canonical": null
+  },
+  {
+   "id": "windows-device-name-com0-refused",
+   "os": "windows",
+   "path": "C:\\Temp\\com0",
+   "globs": [
+    "C:\\**"
+   ],
+   "code": "FILE_PATH_REFUSED",
+   "canonical": null
+  },
+  {
+   "id": "windows-device-name-com9-refused",
+   "os": "windows",
+   "path": "C:\\Temp\\COM9.txt",
+   "globs": [
+    "C:\\**"
+   ],
+   "code": "FILE_PATH_REFUSED",
+   "canonical": null
+  },
+  {
+   "id": "windows-device-name-lpt1-refused",
+   "os": "windows",
+   "path": "C:\\Temp\\LPT1",
+   "globs": [
+    "C:\\**"
+   ],
+   "code": "FILE_PATH_REFUSED",
+   "canonical": null
+  },
+  {
+   "id": "windows-device-name-lpt0-refused",
+   "os": "windows",
+   "path": "C:\\Temp\\lpt0.x",
+   "globs": [
+    "C:\\**"
+   ],
+   "code": "FILE_PATH_REFUSED",
+   "canonical": null
+  },
+  {
+   "id": "windows-device-name-lpt9-refused",
+   "os": "windows",
+   "path": "C:\\Temp\\LPT9",
+   "globs": [
+    "C:\\**"
+   ],
+   "code": "FILE_PATH_REFUSED",
+   "canonical": null
+  },
+  {
+   "id": "windows-device-name-conin-refused",
+   "os": "windows",
+   "path": "C:\\Temp\\CONIN$",
+   "globs": [
+    "C:\\**"
+   ],
+   "code": "FILE_PATH_REFUSED",
+   "canonical": null
+  },
+  {
+   "id": "windows-device-name-conout-refused",
+   "os": "windows",
+   "path": "C:\\Temp\\conout$.log",
+   "globs": [
+    "C:\\**"
+   ],
+   "code": "FILE_PATH_REFUSED",
+   "canonical": null
+  },
+  {
+   "id": "windows-device-name-com-superscript-one-refused",
+   "os": "windows",
+   "path": "C:\\Temp\\COM\u00b9",
+   "globs": [
+    "C:\\**"
+   ],
+   "code": "FILE_PATH_REFUSED",
+   "canonical": null
+  },
+  {
+   "id": "windows-device-name-com-superscript-two-refused",
+   "os": "windows",
+   "path": "C:\\Temp\\com\u00b2.txt",
+   "globs": [
+    "C:\\**"
+   ],
+   "code": "FILE_PATH_REFUSED",
+   "canonical": null
+  },
+  {
+   "id": "windows-device-name-lpt-superscript-three-refused",
+   "os": "windows",
+   "path": "C:\\Temp\\LPT\u00b3",
+   "globs": [
+    "C:\\**"
+   ],
+   "code": "FILE_PATH_REFUSED",
+   "canonical": null
+  },
+  {
+   "id": "windows-device-name-as-a-directory-refused",
+   "os": "windows",
+   "path": "C:\\CON\\x.exe",
+   "globs": [
+    "C:\\**"
+   ],
+   "code": "FILE_PATH_REFUSED",
+   "canonical": null
+  },
+  {
+   "id": "windows-com10-is-not-a-device-name",
+   "os": "windows",
+   "path": "C:\\Temp\\COM10",
+   "globs": [
+    "C:\\**"
+   ],
+   "code": null,
+   "canonical": "C:\\Temp\\COM10"
+  },
+  {
+   "id": "windows-console-is-not-a-device-name",
+   "os": "windows",
+   "path": "C:\\Temp\\CONSOLE.txt",
+   "globs": [
+    "C:\\**"
+   ],
+   "code": null,
+   "canonical": "C:\\Temp\\CONSOLE.txt"
+  },
+  {
+   "id": "windows-device-name-as-extension-allowed",
+   "os": "windows",
+   "path": "C:\\Temp\\x.con",
+   "globs": [
+    "C:\\**"
+   ],
+   "code": null,
+   "canonical": "C:\\Temp\\x.con"
+  },
+  {
+   "id": "windows-tilde-not-before-a-digit-allowed",
+   "os": "windows",
+   "path": "C:\\Temp\\~$report.docx",
+   "globs": [
+    "C:\\Temp\\*"
+   ],
+   "code": null,
+   "canonical": "C:\\Temp\\~$report.docx"
+  },
+  {
+   "id": "windows-device-below-the-first-segment-allowed",
+   "os": "windows",
+   "path": "C:\\Temp\\Device\\x.exe",
+   "globs": [
+    "C:\\Temp\\**"
+   ],
+   "code": null,
+   "canonical": "C:\\Temp\\Device\\x.exe"
+  },
+  {
+   "id": "linux-relative-path-refused",
+   "os": "linux",
+   "path": "tmp/x.sh",
+   "globs": [
+    "/**"
+   ],
+   "code": "FILE_PATH_REFUSED",
+   "canonical": null
+  },
+  {
+   "id": "linux-root-refused",
+   "os": "linux",
+   "path": "/",
+   "globs": [
+    "/**"
+   ],
+   "code": "FILE_PATH_REFUSED",
+   "canonical": null
+  },
+  {
+   "id": "linux-trailing-slash-refused",
+   "os": "linux",
+   "path": "/tmp/x/",
+   "globs": [
+    "/**"
+   ],
+   "code": "FILE_PATH_REFUSED",
+   "canonical": null
+  },
+  {
+   "id": "linux-dot-segment-refused",
+   "os": "linux",
+   "path": "/tmp/./x.sh",
+   "globs": [
+    "/**"
+   ],
+   "code": "FILE_PATH_REFUSED",
+   "canonical": null
+  },
+  {
+   "id": "linux-dot-dot-segment-refused",
+   "os": "linux",
+   "path": "/tmp/../etc/shadow",
+   "globs": [
+    "/**"
+   ],
+   "code": "FILE_PATH_REFUSED",
+   "canonical": null
+  },
+  {
+   "id": "linux-colon-and-tilde-digit-allowed",
+   "os": "linux",
+   "path": "/tmp/a:b~1.sh",
+   "globs": [
+    "/tmp/*"
+   ],
+   "code": null,
+   "canonical": "/tmp/a:b~1.sh"
+  },
+  {
+   "id": "linux-trailing-dot-and-space-allowed",
+   "os": "linux",
+   "path": "/tmp/x. ",
+   "globs": [
+    "/tmp/*"
+   ],
+   "code": null,
+   "canonical": "/tmp/x. "
+  },
+  {
+   "id": "linux-device-name-allowed",
+   "os": "linux",
+   "path": "/tmp/CON",
+   "globs": [
+    "/tmp/*"
+   ],
+   "code": null,
+   "canonical": "/tmp/CON"
+  },
+  {
+   "id": "linux-globalroot-allowed",
+   "os": "linux",
+   "path": "/tmp/GLOBALROOT/x",
+   "globs": [
+    "/**"
+   ],
+   "code": null,
+   "canonical": "/tmp/GLOBALROOT/x"
+  },
+  {
+   "id": "linux-three-dots-allowed",
+   "os": "linux",
+   "path": "/tmp/.../x.sh",
+   "globs": [
+    "/tmp/**"
+   ],
+   "code": null,
+   "canonical": "/tmp/.../x.sh"
+  },
+  {
+   "id": "linux-review-string-backslash-x0a-refused",
+   "os": "linux",
+   "path": "/home/bob/a\\x0aetc\\x2fshadow",
+   "globs": [
+    "/**"
+   ],
+   "code": "FILE_PATH_REFUSED",
+   "canonical": null
+  },
+  {
+   "id": "windows-review-string-backslash-x0a-is-three-names",
+   "os": "windows",
+   "path": "C:\\Users\\bob\\a\\x0aetc\\x2fshadow",
+   "globs": [
+    "C:\\Users\\*\\**"
+   ],
+   "code": null,
+   "canonical": "C:\\Users\\bob\\a\\x0aetc\\x2fshadow"
+  },
+  {
+   "id": "linux-review-string-backslash-x2a-refused",
+   "os": "linux",
+   "path": "/home/bob/a\\x2a",
+   "globs": [
+    "/**"
+   ],
+   "code": "FILE_PATH_REFUSED",
+   "canonical": null
+  },
+  {
+   "id": "windows-review-string-backslash-x2a-is-a-name",
+   "os": "windows",
+   "path": "C:\\Users\\bob\\a\\x2a",
+   "globs": [
+    "C:\\Users\\*\\**"
+   ],
+   "code": null,
+   "canonical": "C:\\Users\\bob\\a\\x2a"
+  },
+  {
+   "id": "windows-deny-dir-windows-system32-config",
+   "os": "windows",
+   "path": "C:\\Windows\\System32\\config\\SOFTWARE",
+   "globs": [
+    "C:\\**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "C:\\Windows\\System32\\config\\SOFTWARE"
+  },
+  {
+   "id": "windows-deny-dir-windows-ntds",
+   "os": "windows",
+   "path": "C:\\Windows\\NTDS\\edb.log",
+   "globs": [
+    "C:\\**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "C:\\Windows\\NTDS\\edb.log"
+  },
+  {
+   "id": "windows-deny-dir-microsoft-protect",
+   "os": "windows",
+   "path": "C:\\Users\\bob\\AppData\\Roaming\\Microsoft\\Protect\\CREDHIST",
+   "globs": [
+    "C:\\**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "C:\\Users\\bob\\AppData\\Roaming\\Microsoft\\Protect\\CREDHIST"
+  },
+  {
+   "id": "windows-deny-dir-microsoft-credentials",
+   "os": "windows",
+   "path": "C:\\Users\\bob\\AppData\\Local\\Microsoft\\Credentials\\DFBE70A7E5CC19A398EBF1B96859CE5D",
+   "globs": [
+    "C:\\**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "C:\\Users\\bob\\AppData\\Local\\Microsoft\\Credentials\\DFBE70A7E5CC19A398EBF1B96859CE5D"
+  },
+  {
+   "id": "windows-deny-dir-microsoft-vault",
+   "os": "windows",
+   "path": "C:\\ProgramData\\Microsoft\\Vault\\4BF4C442-9B8A-41A0-B380-DD4A704DDB28\\Policy.vpol",
+   "globs": [
+    "C:\\**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "C:\\ProgramData\\Microsoft\\Vault\\4BF4C442-9B8A-41A0-B380-DD4A704DDB28\\Policy.vpol"
+  },
+  {
+   "id": "windows-deny-dir-microsoft-crypto",
+   "os": "windows",
+   "path": "C:\\ProgramData\\Microsoft\\Crypto\\RSA\\MachineKeys\\6de9cb26d2b98c01ec4e9e8b34824aa2_x",
+   "globs": [
+    "C:\\**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "C:\\ProgramData\\Microsoft\\Crypto\\RSA\\MachineKeys\\6de9cb26d2b98c01ec4e9e8b34824aa2_x"
+  },
+  {
+   "id": "windows-deny-dir-microsoft-wlansvc-profiles",
+   "os": "windows",
+   "path": "C:\\ProgramData\\Microsoft\\Wlansvc\\Profiles\\Interfaces\\x.xml",
+   "globs": [
+    "C:\\**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "C:\\ProgramData\\Microsoft\\Wlansvc\\Profiles\\Interfaces\\x.xml"
+  },
+  {
+   "id": "windows-deny-dir-programdata-ssh",
+   "os": "windows",
+   "path": "C:\\ProgramData\\ssh\\sshd_config",
+   "globs": [
+    "C:\\**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "C:\\ProgramData\\ssh\\sshd_config"
+  },
+  {
+   "id": "windows-deny-dir-ssh",
+   "os": "windows",
+   "path": "C:\\Users\\bob\\.ssh\\known_hosts",
+   "globs": [
+    "C:\\**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "C:\\Users\\bob\\.ssh\\known_hosts"
+  },
+  {
+   "id": "windows-deny-dir-gnupg",
+   "os": "windows",
+   "path": "C:\\Users\\bob\\.gnupg\\pubring.kbx",
+   "globs": [
+    "C:\\**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "C:\\Users\\bob\\.gnupg\\pubring.kbx"
+  },
+  {
+   "id": "windows-deny-dir-aws",
+   "os": "windows",
+   "path": "C:\\Users\\bob\\.aws\\credentials",
+   "globs": [
+    "C:\\**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "C:\\Users\\bob\\.aws\\credentials"
+  },
+  {
+   "id": "windows-deny-dir-azure",
+   "os": "windows",
+   "path": "C:\\Users\\bob\\.azure\\msal_token_cache.json",
+   "globs": [
+    "C:\\**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "C:\\Users\\bob\\.azure\\msal_token_cache.json"
+  },
+  {
+   "id": "windows-deny-dir-gcloud",
+   "os": "windows",
+   "path": "C:\\Users\\bob\\AppData\\Roaming\\gcloud\\credentials.db",
+   "globs": [
+    "C:\\**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "C:\\Users\\bob\\AppData\\Roaming\\gcloud\\credentials.db"
+  },
+  {
+   "id": "windows-deny-dir-kube",
+   "os": "windows",
+   "path": "C:\\Users\\bob\\.kube\\config",
+   "globs": [
+    "C:\\**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "C:\\Users\\bob\\.kube\\config"
+  },
+  {
+   "id": "windows-deny-dir-docker",
+   "os": "windows",
+   "path": "C:\\Users\\bob\\.docker\\config.json",
+   "globs": [
+    "C:\\**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "C:\\Users\\bob\\.docker\\config.json"
+  },
+  {
+   "id": "windows-deny-dir-program-files-velociraptor",
+   "os": "windows",
+   "path": "C:\\Program Files\\Velociraptor\\Velociraptor.config.yaml",
+   "globs": [
+    "C:\\**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "C:\\Program Files\\Velociraptor\\Velociraptor.config.yaml"
+  },
+  {
+   "id": "windows-deny-dir-program-files-ossec-agent",
+   "os": "windows",
+   "path": "C:\\Program Files\\ossec-agent\\ossec.conf",
+   "globs": [
+    "C:\\**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "C:\\Program Files\\ossec-agent\\ossec.conf"
+  },
+  {
+   "id": "windows-deny-dir-program-files-x86-ossec-agent",
+   "os": "windows",
+   "path": "C:\\Program Files (x86)\\ossec-agent\\ossec.conf",
+   "globs": [
+    "C:\\**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "C:\\Program Files (x86)\\ossec-agent\\ossec.conf"
+  },
+  {
+   "id": "windows-deny-dir-as-the-last-segment",
+   "os": "windows",
+   "path": "C:\\Users\\bob\\.aws",
+   "globs": [
+    "C:\\**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "C:\\Users\\bob\\.aws"
+  },
+  {
+   "id": "windows-deny-rooted-dir-extend",
+   "os": "windows",
+   "path": "C:\\$Extend\\$RmMetadata\\$Repair",
+   "globs": [
+    "C:\\**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "C:\\$Extend\\$RmMetadata\\$Repair"
+  },
+  {
+   "id": "windows-deny-rooted-name-mft",
+   "os": "windows",
+   "path": "C:\\$MFT",
+   "globs": [
+    "C:\\**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "C:\\$MFT"
+  },
+  {
+   "id": "windows-deny-rooted-name-mftmirr",
+   "os": "windows",
+   "path": "C:\\$MFTMirr",
+   "globs": [
+    "C:\\**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "C:\\$MFTMirr"
+  },
+  {
+   "id": "windows-deny-rooted-name-logfile",
+   "os": "windows",
+   "path": "C:\\$LogFile",
+   "globs": [
+    "C:\\**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "C:\\$LogFile"
+  },
+  {
+   "id": "windows-deny-rooted-name-volume",
+   "os": "windows",
+   "path": "C:\\$Volume",
+   "globs": [
+    "C:\\**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "C:\\$Volume"
+  },
+  {
+   "id": "windows-deny-rooted-name-attrdef",
+   "os": "windows",
+   "path": "C:\\$AttrDef",
+   "globs": [
+    "C:\\**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "C:\\$AttrDef"
+  },
+  {
+   "id": "windows-deny-rooted-name-bitmap",
+   "os": "windows",
+   "path": "C:\\$Bitmap",
+   "globs": [
+    "C:\\**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "C:\\$Bitmap"
+  },
+  {
+   "id": "windows-deny-rooted-name-boot",
+   "os": "windows",
+   "path": "C:\\$Boot",
+   "globs": [
+    "C:\\**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "C:\\$Boot"
+  },
+  {
+   "id": "windows-deny-rooted-name-badclus",
+   "os": "windows",
+   "path": "C:\\$BadClus",
+   "globs": [
+    "C:\\**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "C:\\$BadClus"
+  },
+  {
+   "id": "windows-deny-rooted-name-secure",
+   "os": "windows",
+   "path": "C:\\$Secure",
+   "globs": [
+    "C:\\**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "C:\\$Secure"
+  },
+  {
+   "id": "windows-deny-rooted-name-upcase",
+   "os": "windows",
+   "path": "C:\\$UpCase",
+   "globs": [
+    "C:\\**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "C:\\$UpCase"
+  },
+  {
+   "id": "windows-deny-name-ntuser-dat",
+   "os": "windows",
+   "path": "C:\\Users\\bob\\NTUSER.DAT",
+   "globs": [
+    "C:\\**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "C:\\Users\\bob\\NTUSER.DAT"
+  },
+  {
+   "id": "windows-deny-name-ntuser-dat-log",
+   "os": "windows",
+   "path": "C:\\Users\\bob\\ntuser.dat.LOG1",
+   "globs": [
+    "C:\\**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "C:\\Users\\bob\\ntuser.dat.LOG1"
+  },
+  {
+   "id": "windows-deny-name-usrclass-dat",
+   "os": "windows",
+   "path": "C:\\Users\\bob\\AppData\\Local\\Microsoft\\Windows\\UsrClass.dat",
+   "globs": [
+    "C:\\**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "C:\\Users\\bob\\AppData\\Local\\Microsoft\\Windows\\UsrClass.dat"
+  },
+  {
+   "id": "windows-deny-name-sam-copied-elsewhere",
+   "os": "windows",
+   "path": "C:\\Temp\\SAM",
+   "globs": [
+    "C:\\**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "C:\\Temp\\SAM"
+  },
+  {
+   "id": "windows-deny-name-security",
+   "os": "windows",
+   "path": "C:\\Temp\\SECURITY",
+   "globs": [
+    "C:\\**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "C:\\Temp\\SECURITY"
+  },
+  {
+   "id": "windows-deny-name-system",
+   "os": "windows",
+   "path": "C:\\Temp\\SYSTEM",
+   "globs": [
+    "C:\\**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "C:\\Temp\\SYSTEM"
+  },
+  {
+   "id": "windows-deny-name-ntds-dit",
+   "os": "windows",
+   "path": "C:\\Temp\\ntds.dit",
+   "globs": [
+    "C:\\**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "C:\\Temp\\ntds.dit"
+  },
+  {
+   "id": "windows-deny-name-pagefile",
+   "os": "windows",
+   "path": "C:\\pagefile.sys",
+   "globs": [
+    "C:\\**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "C:\\pagefile.sys"
+  },
+  {
+   "id": "windows-deny-name-hiberfil",
+   "os": "windows",
+   "path": "C:\\hiberfil.sys",
+   "globs": [
+    "C:\\**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "C:\\hiberfil.sys"
+  },
+  {
+   "id": "windows-deny-name-swapfile",
+   "os": "windows",
+   "path": "C:\\swapfile.sys",
+   "globs": [
+    "C:\\**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "C:\\swapfile.sys"
+  },
+  {
+   "id": "windows-deny-name-dmp",
+   "os": "windows",
+   "path": "C:\\Windows\\MEMORY.DMP",
+   "globs": [
+    "C:\\**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "C:\\Windows\\MEMORY.DMP"
+  },
+  {
+   "id": "windows-deny-name-lsass-dmp",
+   "os": "windows",
+   "path": "C:\\Temp\\lsass.dmp",
+   "globs": [
+    "C:\\**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "C:\\Temp\\lsass.dmp"
+  },
+  {
+   "id": "windows-deny-name-mdmp",
+   "os": "windows",
+   "path": "C:\\Temp\\x.mdmp",
+   "globs": [
+    "C:\\**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "C:\\Temp\\x.mdmp"
+  },
+  {
+   "id": "windows-deny-name-hdmp",
+   "os": "windows",
+   "path": "C:\\Temp\\x.hdmp",
+   "globs": [
+    "C:\\**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "C:\\Temp\\x.hdmp"
+  },
+  {
+   "id": "windows-deny-name-login-data",
+   "os": "windows",
+   "path": "C:\\Users\\bob\\AppData\\Local\\Google\\Chrome\\User Data\\Default\\Login Data",
+   "globs": [
+    "C:\\**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "C:\\Users\\bob\\AppData\\Local\\Google\\Chrome\\User Data\\Default\\Login Data"
+  },
+  {
+   "id": "windows-deny-name-login-data-journal",
+   "os": "windows",
+   "path": "C:\\Users\\bob\\AppData\\Local\\Google\\Chrome\\User Data\\Default\\Login Data-journal",
+   "globs": [
+    "C:\\**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "C:\\Users\\bob\\AppData\\Local\\Google\\Chrome\\User Data\\Default\\Login Data-journal"
+  },
+  {
+   "id": "windows-deny-name-cookies",
+   "os": "windows",
+   "path": "C:\\Users\\bob\\AppData\\Local\\Google\\Chrome\\User Data\\Default\\Network\\Cookies",
+   "globs": [
+    "C:\\**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "C:\\Users\\bob\\AppData\\Local\\Google\\Chrome\\User Data\\Default\\Network\\Cookies"
+  },
+  {
+   "id": "windows-deny-name-web-data",
+   "os": "windows",
+   "path": "C:\\Users\\bob\\AppData\\Local\\Google\\Chrome\\User Data\\Default\\Web Data",
+   "globs": [
+    "C:\\**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "C:\\Users\\bob\\AppData\\Local\\Google\\Chrome\\User Data\\Default\\Web Data"
+  },
+  {
+   "id": "windows-deny-name-local-state",
+   "os": "windows",
+   "path": "C:\\Users\\bob\\AppData\\Local\\Google\\Chrome\\User Data\\Local State",
+   "globs": [
+    "C:\\**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "C:\\Users\\bob\\AppData\\Local\\Google\\Chrome\\User Data\\Local State"
+  },
+  {
+   "id": "windows-deny-name-key3-db",
+   "os": "windows",
+   "path": "C:\\Users\\bob\\AppData\\Roaming\\Mozilla\\Firefox\\Profiles\\abcd.default\\key3.db",
+   "globs": [
+    "C:\\**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "C:\\Users\\bob\\AppData\\Roaming\\Mozilla\\Firefox\\Profiles\\abcd.default\\key3.db"
+  },
+  {
+   "id": "windows-deny-name-key4-db",
+   "os": "windows",
+   "path": "C:\\Users\\bob\\AppData\\Roaming\\Mozilla\\Firefox\\Profiles\\abcd.default\\key4.db",
+   "globs": [
+    "C:\\**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "C:\\Users\\bob\\AppData\\Roaming\\Mozilla\\Firefox\\Profiles\\abcd.default\\key4.db"
+  },
+  {
+   "id": "windows-deny-name-logins-json",
+   "os": "windows",
+   "path": "C:\\Users\\bob\\AppData\\Roaming\\Mozilla\\Firefox\\Profiles\\abcd.default\\logins.json",
+   "globs": [
+    "C:\\**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "C:\\Users\\bob\\AppData\\Roaming\\Mozilla\\Firefox\\Profiles\\abcd.default\\logins.json"
+  },
+  {
+   "id": "windows-deny-name-kdbx",
+   "os": "windows",
+   "path": "C:\\Users\\bob\\Documents\\Passwords.kdbx",
+   "globs": [
+    "C:\\**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "C:\\Users\\bob\\Documents\\Passwords.kdbx"
+  },
+  {
+   "id": "windows-deny-name-pfx",
+   "os": "windows",
+   "path": "C:\\Temp\\cert.pfx",
+   "globs": [
+    "C:\\**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "C:\\Temp\\cert.pfx"
+  },
+  {
+   "id": "windows-deny-name-p12",
+   "os": "windows",
+   "path": "C:\\Temp\\cert.p12",
+   "globs": [
+    "C:\\**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "C:\\Temp\\cert.p12"
+  },
+  {
+   "id": "windows-deny-name-pem",
+   "os": "windows",
+   "path": "C:\\Temp\\server.pem",
+   "globs": [
+    "C:\\**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "C:\\Temp\\server.pem"
+  },
+  {
+   "id": "windows-deny-name-key",
+   "os": "windows",
+   "path": "C:\\Temp\\server.key",
+   "globs": [
+    "C:\\**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "C:\\Temp\\server.key"
+  },
+  {
+   "id": "windows-deny-name-ppk",
+   "os": "windows",
+   "path": "C:\\Users\\bob\\Documents\\putty.ppk",
+   "globs": [
+    "C:\\**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "C:\\Users\\bob\\Documents\\putty.ppk"
+  },
+  {
+   "id": "windows-deny-name-id-rsa",
+   "os": "windows",
+   "path": "C:\\Temp\\id_rsa",
+   "globs": [
+    "C:\\**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "C:\\Temp\\id_rsa"
+  },
+  {
+   "id": "windows-deny-name-id-dsa",
+   "os": "windows",
+   "path": "C:\\Temp\\id_dsa.pub",
+   "globs": [
+    "C:\\**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "C:\\Temp\\id_dsa.pub"
+  },
+  {
+   "id": "windows-deny-name-id-ecdsa",
+   "os": "windows",
+   "path": "C:\\Temp\\id_ecdsa",
+   "globs": [
+    "C:\\**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "C:\\Temp\\id_ecdsa"
+  },
+  {
+   "id": "windows-deny-name-id-ed25519",
+   "os": "windows",
+   "path": "C:\\Temp\\id_ed25519",
+   "globs": [
+    "C:\\**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "C:\\Temp\\id_ed25519"
+  },
+  {
+   "id": "windows-deny-name-keytab",
+   "os": "windows",
+   "path": "C:\\Temp\\krb5.keytab",
+   "globs": [
+    "C:\\**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "C:\\Temp\\krb5.keytab"
+  },
+  {
+   "id": "windows-deny-name-ovpn",
+   "os": "windows",
+   "path": "C:\\Users\\bob\\OpenVPN\\config\\client.ovpn",
+   "globs": [
+    "C:\\**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "C:\\Users\\bob\\OpenVPN\\config\\client.ovpn"
+  },
+  {
+   "id": "windows-deny-name-netrc",
+   "os": "windows",
+   "path": "C:\\Users\\bob\\.netrc",
+   "globs": [
+    "C:\\**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "C:\\Users\\bob\\.netrc"
+  },
+  {
+   "id": "windows-deny-name-underscore-netrc",
+   "os": "windows",
+   "path": "C:\\Users\\bob\\_netrc",
+   "globs": [
+    "C:\\**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "C:\\Users\\bob\\_netrc"
+  },
+  {
+   "id": "windows-deny-name-pgpass",
+   "os": "windows",
+   "path": "C:\\Users\\bob\\.pgpass",
+   "globs": [
+    "C:\\**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "C:\\Users\\bob\\.pgpass"
+  },
+  {
+   "id": "windows-deny-name-git-credentials",
+   "os": "windows",
+   "path": "C:\\Users\\bob\\.git-credentials",
+   "globs": [
+    "C:\\**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "C:\\Users\\bob\\.git-credentials"
+  },
+  {
+   "id": "windows-deny-name-client-keys",
+   "os": "windows",
+   "path": "C:\\Temp\\client.keys",
+   "globs": [
+    "C:\\**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "C:\\Temp\\client.keys"
+  },
+  {
+   "id": "windows-deny-name-writeback-yaml",
+   "os": "windows",
+   "path": "C:\\Temp\\velociraptor.writeback.yaml",
+   "globs": [
+    "C:\\**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "C:\\Temp\\velociraptor.writeback.yaml"
+  },
+  {
+   "id": "windows-deny-name-client-config-yaml",
+   "os": "windows",
+   "path": "C:\\Temp\\client.config.yaml",
+   "globs": [
+    "C:\\**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "C:\\Temp\\client.config.yaml"
+  },
+  {
+   "id": "windows-deny-name-unattend-xml",
+   "os": "windows",
+   "path": "C:\\Windows\\Panther\\unattend.xml",
+   "globs": [
+    "C:\\**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "C:\\Windows\\Panther\\unattend.xml"
+  },
+  {
+   "id": "windows-deny-name-autounattend-xml",
+   "os": "windows",
+   "path": "C:\\autounattend.xml",
+   "globs": [
+    "C:\\**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "C:\\autounattend.xml"
+  },
+  {
+   "id": "windows-deny-name-sysprep-xml",
+   "os": "windows",
+   "path": "C:\\Windows\\System32\\Sysprep\\sysprep.xml",
+   "globs": [
+    "C:\\**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "C:\\Windows\\System32\\Sysprep\\sysprep.xml"
+  },
+  {
+   "id": "windows-deny-name-sysprep-inf",
+   "os": "windows",
+   "path": "C:\\sysprep\\sysprep.inf",
+   "globs": [
+    "C:\\**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "C:\\sysprep\\sysprep.inf"
+  },
+  {
+   "id": "windows-deny-case-insensitive",
+   "os": "windows",
+   "path": "C:\\USERS\\BOB\\.SSH\\ID_RSA",
+   "globs": [
+    "C:\\**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "C:\\USERS\\BOB\\.SSH\\ID_RSA"
+  },
+  {
+   "id": "windows-deny-dir-anywhere-in-the-path",
+   "os": "windows",
+   "path": "D:\\Backup\\C\\Windows\\System32\\config\\SOFTWARE",
+   "globs": [
+    "D:\\**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "D:\\Backup\\C\\Windows\\System32\\config\\SOFTWARE"
+  },
+  {
+   "id": "windows-deny-rooted-dir-on-another-drive",
+   "os": "windows",
+   "path": "E:\\$Extend\\$ObjId",
+   "globs": [
+    "E:\\**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "E:\\$Extend\\$ObjId"
+  },
+  {
+   "id": "windows-deny-rooted-name-any-case",
+   "os": "windows",
+   "path": "D:\\$mft",
+   "globs": [
+    "D:\\**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "D:\\$mft"
+  },
+  {
+   "id": "windows-deny-before-allow-with-empty-globs",
+   "os": "windows",
+   "path": "C:\\Temp\\SAM",
+   "globs": [],
+   "code": "FILE_DENIED",
+   "canonical": "C:\\Temp\\SAM"
+  },
+  {
+   "id": "windows-refusal-before-deny",
+   "os": "windows",
+   "path": "C:\\Users\\bob\\.ssh\\id_rsa\u200b",
+   "globs": [
+    "C:\\**"
+   ],
+   "code": "FILE_PATH_REFUSED",
+   "canonical": null
+  },
+  {
+   "id": "windows-deny-dir-needs-consecutive-segments",
+   "os": "windows",
+   "path": "C:\\Windows\\Temp\\System32\\config\\x.log",
+   "globs": [
+    "C:\\**"
+   ],
+   "code": null,
+   "canonical": "C:\\Windows\\Temp\\System32\\config\\x.log"
+  },
+  {
+   "id": "windows-extend-below-the-root-allowed",
+   "os": "windows",
+   "path": "C:\\Temp\\$Extend\\x.txt",
+   "globs": [
+    "C:\\**"
+   ],
+   "code": null,
+   "canonical": "C:\\Temp\\$Extend\\x.txt"
+  },
+  {
+   "id": "windows-ntfs-metadata-name-below-the-root-allowed",
+   "os": "windows",
+   "path": "C:\\Temp\\$MFT",
+   "globs": [
+    "C:\\**"
+   ],
+   "code": null,
+   "canonical": "C:\\Temp\\$MFT"
+  },
+  {
+   "id": "linux-deny-rooted-dir-proc",
+   "os": "linux",
+   "path": "/proc/1/environ",
+   "globs": [
+    "/**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "/proc/1/environ"
+  },
+  {
+   "id": "linux-deny-rooted-dir-sys",
+   "os": "linux",
+   "path": "/sys/kernel/security/x",
+   "globs": [
+    "/**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "/sys/kernel/security/x"
+  },
+  {
+   "id": "linux-deny-rooted-dir-dev",
+   "os": "linux",
+   "path": "/dev/sda",
+   "globs": [
+    "/**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "/dev/sda"
+  },
+  {
+   "id": "linux-deny-rooted-dir-run",
+   "os": "linux",
+   "path": "/run/secrets/token",
+   "globs": [
+    "/**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "/run/secrets/token"
+  },
+  {
+   "id": "linux-deny-rooted-dir-var-run",
+   "os": "linux",
+   "path": "/var/run/secrets/kubernetes.io/serviceaccount/token",
+   "globs": [
+    "/**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "/var/run/secrets/kubernetes.io/serviceaccount/token"
+  },
+  {
+   "id": "linux-deny-rooted-dir-var-lock",
+   "os": "linux",
+   "path": "/var/lock/subsys/sshd",
+   "globs": [
+    "/**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "/var/lock/subsys/sshd"
+  },
+  {
+   "id": "linux-deny-dir-etc-sudoers-d",
+   "os": "linux",
+   "path": "/etc/sudoers.d/90-cloud-init-users",
+   "globs": [
+    "/**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "/etc/sudoers.d/90-cloud-init-users"
+  },
+  {
+   "id": "linux-deny-dir-etc-ssl-private",
+   "os": "linux",
+   "path": "/etc/ssl/private/cert.der",
+   "globs": [
+    "/**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "/etc/ssl/private/cert.der"
+  },
+  {
+   "id": "linux-deny-dir-etc-pki-tls-private",
+   "os": "linux",
+   "path": "/etc/pki/tls/private/localhost",
+   "globs": [
+    "/**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "/etc/pki/tls/private/localhost"
+  },
+  {
+   "id": "linux-deny-dir-var-lib-sss",
+   "os": "linux",
+   "path": "/var/lib/sss/secrets/secrets.ldb",
+   "globs": [
+    "/**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "/var/lib/sss/secrets/secrets.ldb"
+  },
+  {
+   "id": "linux-deny-dir-var-ossec-etc",
+   "os": "linux",
+   "path": "/var/ossec/etc/ossec.conf",
+   "globs": [
+    "/**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "/var/ossec/etc/ossec.conf"
+  },
+  {
+   "id": "linux-deny-dir-etc-velociraptor",
+   "os": "linux",
+   "path": "/etc/velociraptor/server.config.yaml",
+   "globs": [
+    "/**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "/etc/velociraptor/server.config.yaml"
+  },
+  {
+   "id": "linux-deny-dir-networkmanager-system-connections",
+   "os": "linux",
+   "path": "/etc/NetworkManager/system-connections/Office.nmconnection",
+   "globs": [
+    "/**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "/etc/NetworkManager/system-connections/Office.nmconnection"
+  },
+  {
+   "id": "linux-deny-dir-wpa-supplicant",
+   "os": "linux",
+   "path": "/etc/wpa_supplicant/wpa_supplicant.conf",
+   "globs": [
+    "/**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "/etc/wpa_supplicant/wpa_supplicant.conf"
+  },
+  {
+   "id": "linux-deny-dir-var-crash",
+   "os": "linux",
+   "path": "/var/crash/_usr_bin_app.1000.crash",
+   "globs": [
+    "/**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "/var/crash/_usr_bin_app.1000.crash"
+  },
+  {
+   "id": "linux-deny-dir-systemd-coredump",
+   "os": "linux",
+   "path": "/var/lib/systemd/coredump/core.app.1000.zst",
+   "globs": [
+    "/**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "/var/lib/systemd/coredump/core.app.1000.zst"
+  },
+  {
+   "id": "linux-deny-dir-apport-coredump",
+   "os": "linux",
+   "path": "/var/lib/apport/coredump/core._usr_bin_app.1000.boot.1234",
+   "globs": [
+    "/**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "/var/lib/apport/coredump/core._usr_bin_app.1000.boot.1234"
+  },
+  {
+   "id": "linux-deny-dir-ssh",
+   "os": "linux",
+   "path": "/home/bob/.ssh/known_hosts",
+   "globs": [
+    "/**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "/home/bob/.ssh/known_hosts"
+  },
+  {
+   "id": "linux-deny-dir-gnupg",
+   "os": "linux",
+   "path": "/root/.gnupg/pubring.kbx",
+   "globs": [
+    "/**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "/root/.gnupg/pubring.kbx"
+  },
+  {
+   "id": "linux-deny-dir-aws",
+   "os": "linux",
+   "path": "/home/bob/.aws/credentials",
+   "globs": [
+    "/**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "/home/bob/.aws/credentials"
+  },
+  {
+   "id": "linux-deny-dir-azure",
+   "os": "linux",
+   "path": "/home/bob/.azure/msal_token_cache.json",
+   "globs": [
+    "/**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "/home/bob/.azure/msal_token_cache.json"
+  },
+  {
+   "id": "linux-deny-dir-gcloud",
+   "os": "linux",
+   "path": "/home/bob/.config/gcloud/credentials.db",
+   "globs": [
+    "/**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "/home/bob/.config/gcloud/credentials.db"
+  },
+  {
+   "id": "linux-deny-dir-kube",
+   "os": "linux",
+   "path": "/home/bob/.kube/config",
+   "globs": [
+    "/**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "/home/bob/.kube/config"
+  },
+  {
+   "id": "linux-deny-dir-docker",
+   "os": "linux",
+   "path": "/home/bob/.docker/config.json",
+   "globs": [
+    "/**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "/home/bob/.docker/config.json"
+  },
+  {
+   "id": "linux-deny-dir-anywhere-in-the-path",
+   "os": "linux",
+   "path": "/var/lib/docker/overlay2/abc/merged/etc/sudoers.d/x",
+   "globs": [
+    "/**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "/var/lib/docker/overlay2/abc/merged/etc/sudoers.d/x"
+  },
+  {
+   "id": "linux-deny-etc-shadow",
+   "os": "linux",
+   "path": "/etc/shadow",
+   "globs": [
+    "/**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "/etc/shadow"
+  },
+  {
+   "id": "linux-deny-etc-shadow-backup",
+   "os": "linux",
+   "path": "/etc/shadow-",
+   "globs": [
+    "/**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "/etc/shadow-"
+  },
+  {
+   "id": "linux-deny-etc-shadow-in-a-container-root",
+   "os": "linux",
+   "path": "/var/lib/docker/overlay2/abc/merged/etc/shadow",
+   "globs": [
+    "/**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "/var/lib/docker/overlay2/abc/merged/etc/shadow"
+  },
+  {
+   "id": "linux-deny-etc-gshadow",
+   "os": "linux",
+   "path": "/etc/gshadow",
+   "globs": [
+    "/**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "/etc/gshadow"
+  },
+  {
+   "id": "linux-deny-etc-security-opasswd",
+   "os": "linux",
+   "path": "/etc/security/opasswd",
+   "globs": [
+    "/**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "/etc/security/opasswd"
+  },
+  {
+   "id": "linux-deny-etc-sudoers",
+   "os": "linux",
+   "path": "/etc/sudoers",
+   "globs": [
+    "/**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "/etc/sudoers"
+  },
+  {
+   "id": "linux-deny-etc-ssh-host-key",
+   "os": "linux",
+   "path": "/etc/ssh/ssh_host_ed25519_key",
+   "globs": [
+    "/**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "/etc/ssh/ssh_host_ed25519_key"
+  },
+  {
+   "id": "linux-deny-name-swapfile",
+   "os": "linux",
+   "path": "/swapfile",
+   "globs": [
+    "/**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "/swapfile"
+  },
+  {
+   "id": "linux-deny-name-swap-img",
+   "os": "linux",
+   "path": "/swap.img",
+   "globs": [
+    "/**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "/swap.img"
+  },
+  {
+   "id": "linux-deny-name-core",
+   "os": "linux",
+   "path": "/home/bob/core",
+   "globs": [
+    "/**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "/home/bob/core"
+  },
+  {
+   "id": "linux-deny-name-dmp",
+   "os": "linux",
+   "path": "/tmp/core.dmp",
+   "globs": [
+    "/**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "/tmp/core.dmp"
+  },
+  {
+   "id": "linux-deny-name-mdmp",
+   "os": "linux",
+   "path": "/tmp/app.mdmp",
+   "globs": [
+    "/**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "/tmp/app.mdmp"
+  },
+  {
+   "id": "linux-deny-name-hdmp",
+   "os": "linux",
+   "path": "/tmp/app.hdmp",
+   "globs": [
+    "/**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "/tmp/app.hdmp"
+  },
+  {
+   "id": "linux-deny-name-login-data",
+   "os": "linux",
+   "path": "/home/bob/.config/google-chrome/Default/Login Data",
+   "globs": [
+    "/**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "/home/bob/.config/google-chrome/Default/Login Data"
+  },
+  {
+   "id": "linux-deny-name-cookies",
+   "os": "linux",
+   "path": "/home/bob/.config/google-chrome/Default/Cookies",
+   "globs": [
+    "/**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "/home/bob/.config/google-chrome/Default/Cookies"
+  },
+  {
+   "id": "linux-deny-name-web-data",
+   "os": "linux",
+   "path": "/home/bob/.config/google-chrome/Default/Web Data",
+   "globs": [
+    "/**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "/home/bob/.config/google-chrome/Default/Web Data"
+  },
+  {
+   "id": "linux-deny-name-local-state",
+   "os": "linux",
+   "path": "/home/bob/.config/google-chrome/Local State",
+   "globs": [
+    "/**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "/home/bob/.config/google-chrome/Local State"
+  },
+  {
+   "id": "linux-deny-name-key3-db",
+   "os": "linux",
+   "path": "/home/bob/.mozilla/firefox/abcd.default/key3.db",
+   "globs": [
+    "/**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "/home/bob/.mozilla/firefox/abcd.default/key3.db"
+  },
+  {
+   "id": "linux-deny-name-key4-db",
+   "os": "linux",
+   "path": "/home/bob/.mozilla/firefox/abcd.default/key4.db",
+   "globs": [
+    "/**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "/home/bob/.mozilla/firefox/abcd.default/key4.db"
+  },
+  {
+   "id": "linux-deny-name-logins-json",
+   "os": "linux",
+   "path": "/home/bob/.mozilla/firefox/abcd.default/logins.json",
+   "globs": [
+    "/**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "/home/bob/.mozilla/firefox/abcd.default/logins.json"
+  },
+  {
+   "id": "linux-deny-name-kdbx",
+   "os": "linux",
+   "path": "/home/bob/Passwords.kdbx",
+   "globs": [
+    "/**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "/home/bob/Passwords.kdbx"
+  },
+  {
+   "id": "linux-deny-name-pfx",
+   "os": "linux",
+   "path": "/tmp/cert.pfx",
+   "globs": [
+    "/**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "/tmp/cert.pfx"
+  },
+  {
+   "id": "linux-deny-name-p12",
+   "os": "linux",
+   "path": "/tmp/cert.p12",
+   "globs": [
+    "/**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "/tmp/cert.p12"
+  },
+  {
+   "id": "linux-deny-name-pem",
+   "os": "linux",
+   "path": "/tmp/server.pem",
+   "globs": [
+    "/**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "/tmp/server.pem"
+  },
+  {
+   "id": "linux-deny-name-key",
+   "os": "linux",
+   "path": "/tmp/server.key",
+   "globs": [
+    "/**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "/tmp/server.key"
+  },
+  {
+   "id": "linux-deny-name-ppk",
+   "os": "linux",
+   "path": "/tmp/putty.ppk",
+   "globs": [
+    "/**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "/tmp/putty.ppk"
+  },
+  {
+   "id": "linux-deny-name-id-rsa",
+   "os": "linux",
+   "path": "/tmp/id_rsa",
+   "globs": [
+    "/**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "/tmp/id_rsa"
+  },
+  {
+   "id": "linux-deny-name-id-dsa",
+   "os": "linux",
+   "path": "/tmp/id_dsa",
+   "globs": [
+    "/**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "/tmp/id_dsa"
+  },
+  {
+   "id": "linux-deny-name-id-ecdsa",
+   "os": "linux",
+   "path": "/tmp/id_ecdsa.pub",
+   "globs": [
+    "/**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "/tmp/id_ecdsa.pub"
+  },
+  {
+   "id": "linux-deny-name-id-ed25519",
+   "os": "linux",
+   "path": "/tmp/id_ed25519",
+   "globs": [
+    "/**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "/tmp/id_ed25519"
+  },
+  {
+   "id": "linux-deny-name-keytab",
+   "os": "linux",
+   "path": "/etc/krb5.keytab",
+   "globs": [
+    "/**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "/etc/krb5.keytab"
+  },
+  {
+   "id": "linux-deny-name-ovpn",
+   "os": "linux",
+   "path": "/etc/openvpn/client.ovpn",
+   "globs": [
+    "/**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "/etc/openvpn/client.ovpn"
+  },
+  {
+   "id": "linux-deny-name-netrc",
+   "os": "linux",
+   "path": "/home/bob/.netrc",
+   "globs": [
+    "/**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "/home/bob/.netrc"
+  },
+  {
+   "id": "linux-deny-name-underscore-netrc",
+   "os": "linux",
+   "path": "/home/bob/_netrc",
+   "globs": [
+    "/**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "/home/bob/_netrc"
+  },
+  {
+   "id": "linux-deny-name-pgpass",
+   "os": "linux",
+   "path": "/home/bob/.pgpass",
+   "globs": [
+    "/**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "/home/bob/.pgpass"
+  },
+  {
+   "id": "linux-deny-name-git-credentials",
+   "os": "linux",
+   "path": "/home/bob/.git-credentials",
+   "globs": [
+    "/**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "/home/bob/.git-credentials"
+  },
+  {
+   "id": "linux-deny-name-client-keys",
+   "os": "linux",
+   "path": "/tmp/client.keys",
+   "globs": [
+    "/**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "/tmp/client.keys"
+  },
+  {
+   "id": "linux-deny-name-writeback-yaml",
+   "os": "linux",
+   "path": "/etc/velociraptor.writeback.yaml",
+   "globs": [
+    "/**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "/etc/velociraptor.writeback.yaml"
+  },
+  {
+   "id": "linux-deny-name-client-config-yaml",
+   "os": "linux",
+   "path": "/tmp/client.config.yaml",
+   "globs": [
+    "/**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "/tmp/client.config.yaml"
+  },
+  {
+   "id": "linux-deny-case-insensitive-dir",
+   "os": "linux",
+   "path": "/home/bob/.SSH/x",
+   "globs": [
+    "/**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "/home/bob/.SSH/x"
+  },
+  {
+   "id": "linux-deny-case-insensitive-dir-and-name",
+   "os": "linux",
+   "path": "/ETC/SHADOW",
+   "globs": [
+    "/**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "/ETC/SHADOW"
+  },
+  {
+   "id": "linux-deny-case-insensitive-name",
+   "os": "linux",
+   "path": "/tmp/ID_RSA",
+   "globs": [
+    "/**"
+   ],
+   "code": "FILE_DENIED",
+   "canonical": "/tmp/ID_RSA"
+  },
+  {
+   "id": "linux-deny-before-allow-with-empty-globs",
+   "os": "linux",
+   "path": "/etc/shadow",
+   "globs": [],
+   "code": "FILE_DENIED",
+   "canonical": "/etc/shadow"
+  },
+  {
+   "id": "linux-refusal-before-deny",
+   "os": "linux",
+   "path": "/home/bob/.ssh/id_rsa\nx",
+   "globs": [
+    "/**"
+   ],
+   "code": "FILE_PATH_REFUSED",
+   "canonical": null
+  },
+  {
+   "id": "linux-proc-below-the-root-allowed",
+   "os": "linux",
+   "path": "/home/bob/proc/x",
+   "globs": [
+    "/**"
+   ],
+   "code": null,
+   "canonical": "/home/bob/proc/x"
+  },
+  {
+   "id": "linux-var-run-below-the-root-allowed",
+   "os": "linux",
+   "path": "/srv/var/run/app.pid",
+   "globs": [
+    "/**"
+   ],
+   "code": null,
+   "canonical": "/srv/var/run/app.pid"
+  },
+  {
+   "id": "linux-var-runner-allowed",
+   "os": "linux",
+   "path": "/var/runner/app.log",
+   "globs": [
+    "/**"
+   ],
+   "code": null,
+   "canonical": "/var/runner/app.log"
+  },
+  {
+   "id": "linux-shadow-outside-etc-allowed",
+   "os": "linux",
+   "path": "/tmp/shadow",
+   "globs": [
+    "/**"
+   ],
+   "code": null,
+   "canonical": "/tmp/shadow"
+  },
+  {
+   "id": "linux-shadow-below-an-etc-subdirectory-allowed",
+   "os": "linux",
+   "path": "/etc/backup/shadow",
+   "globs": [
+    "/**"
+   ],
+   "code": null,
+   "canonical": "/etc/backup/shadow"
+  },
+  {
+   "id": "linux-windows-hive-name-not-denied",
+   "os": "linux",
+   "path": "/tmp/SAM",
+   "globs": [
+    "/**"
+   ],
+   "code": null,
+   "canonical": "/tmp/SAM"
+  },
+  {
+   "id": "linux-core-with-an-extension-not-denied",
+   "os": "linux",
+   "path": "/tmp/core.js",
+   "globs": [
+    "/**"
+   ],
+   "code": null,
+   "canonical": "/tmp/core.js"
+  },
+  {
+   "id": "linux-answer-file-name-not-denied",
+   "os": "linux",
+   "path": "/tmp/unattend.xml",
+   "globs": [
+    "/**"
+   ],
+   "code": null,
+   "canonical": "/tmp/unattend.xml"
+  },
+  {
+   "id": "linux-glob-star-stays-in-one-segment",
+   "os": "linux",
+   "path": "/tmp/a/x.sh",
+   "globs": [
+    "/tmp/*"
+   ],
+   "code": "FILE_NOT_ALLOWED",
+   "canonical": "/tmp/a/x.sh"
+  },
+  {
+   "id": "linux-glob-double-star-matches-many-segments",
+   "os": "linux",
+   "path": "/tmp/a/b/c/x.sh",
+   "globs": [
+    "/tmp/**/x.sh"
+   ],
+   "code": null,
+   "canonical": "/tmp/a/b/c/x.sh"
+  },
+  {
+   "id": "linux-glob-double-star-matches-no-segment",
+   "os": "linux",
+   "path": "/tmp/x.sh",
+   "globs": [
+    "/tmp/**/x.sh"
+   ],
+   "code": null,
+   "canonical": "/tmp/x.sh"
+  },
+  {
+   "id": "linux-glob-trailing-double-star-matches-the-name-itself",
+   "os": "linux",
+   "path": "/home/bob",
+   "globs": [
+    "/home/bob/**"
+   ],
+   "code": null,
+   "canonical": "/home/bob"
+  },
+  {
+   "id": "linux-glob-question-mark-is-one-character",
+   "os": "linux",
+   "path": "/tmp/a.sh",
+   "globs": [
+    "/tmp/?.sh"
+   ],
+   "code": null,
+   "canonical": "/tmp/a.sh"
+  },
+  {
+   "id": "linux-glob-question-mark-is-not-two-characters",
+   "os": "linux",
+   "path": "/tmp/ab.sh",
+   "globs": [
+    "/tmp/?.sh"
+   ],
+   "code": "FILE_NOT_ALLOWED",
+   "canonical": "/tmp/ab.sh"
+  },
+  {
+   "id": "linux-glob-question-mark-is-not-zero-characters",
+   "os": "linux",
+   "path": "/tmp/.sh",
+   "globs": [
+    "/tmp/?.sh"
+   ],
+   "code": "FILE_NOT_ALLOWED",
+   "canonical": "/tmp/.sh"
+  },
+  {
+   "id": "linux-glob-star-matches-an-empty-run",
+   "os": "linux",
+   "path": "/tmp/.sh",
+   "globs": [
+    "/tmp/*.sh"
+   ],
+   "code": null,
+   "canonical": "/tmp/.sh"
+  },
+  {
+   "id": "linux-glob-stars-and-question-marks-in-one-segment",
+   "os": "linux",
+   "path": "/tmp/report-2026-12.tar.gz",
+   "globs": [
+    "/tmp/report-*-??.*"
+   ],
+   "code": null,
+   "canonical": "/tmp/report-2026-12.tar.gz"
+  },
+  {
+   "id": "linux-glob-is-case-sensitive",
+   "os": "linux",
+   "path": "/TMP/x.sh",
+   "globs": [
+    "/tmp/*"
+   ],
+   "code": "FILE_NOT_ALLOWED",
+   "canonical": "/TMP/x.sh"
+  },
+  {
+   "id": "windows-glob-casefold-sharp-s",
+   "os": "windows",
+   "path": "C:\\Temp\\stra\u00dfe.exe",
+   "globs": [
+    "C:\\Temp\\STRASSE.EXE"
+   ],
+   "code": null,
+   "canonical": "C:\\Temp\\stra\u00dfe.exe"
+  },
+  {
+   "id": "windows-glob-question-marks-count-casefolded-characters",
+   "os": "windows",
+   "path": "C:\\Temp\\\u00df.exe",
+   "globs": [
+    "C:\\Temp\\??.exe"
+   ],
+   "code": null,
+   "canonical": "C:\\Temp\\\u00df.exe"
+  },
+  {
+   "id": "windows-glob-repeated-separators",
+   "os": "windows",
+   "path": "C:\\Temp\\x.exe",
+   "globs": [
+    "C:\\\\Temp//*"
+   ],
+   "code": null,
+   "canonical": "C:\\Temp\\x.exe"
+  },
+  {
+   "id": "linux-invalid-glob-is-ignored",
+   "os": "linux",
+   "path": "/tmp/x.sh",
+   "globs": [
+    "/tmp/**.sh"
+   ],
+   "code": "FILE_NOT_ALLOWED",
+   "canonical": "/tmp/x.sh"
+  },
+  {
+   "id": "linux-valid-glob-beside-an-invalid-one-matches",
+   "os": "linux",
+   "path": "/tmp/x.sh",
+   "globs": [
+    "/tmp/**.sh",
+    "/tmp/*.sh"
+   ],
+   "code": null,
+   "canonical": "/tmp/x.sh"
+  },
+  {
+   "id": "windows-invalid-glob-is-ignored",
+   "os": "windows",
+   "path": "C:\\Temp\\x.exe",
+   "globs": [
+    "C:\\Temp\\[x].exe"
+   ],
+   "code": "FILE_NOT_ALLOWED",
+   "canonical": "C:\\Temp\\x.exe"
+  },
+  {
+   "id": "linux-windows-glob-does-not-match",
+   "os": "linux",
+   "path": "/tmp/x.sh",
+   "globs": [
+    "C:\\tmp\\*"
+   ],
+   "code": "FILE_NOT_ALLOWED",
+   "canonical": "/tmp/x.sh"
+  },
+  {
+   "id": "windows-linux-glob-does-not-match",
+   "os": "windows",
+   "path": "C:\\tmp\\x.exe",
+   "globs": [
+    "/tmp/*"
+   ],
+   "code": "FILE_NOT_ALLOWED",
+   "canonical": "C:\\tmp\\x.exe"
+  }
+ ],
+ "globs": [
+  {
+   "id": "windows-glob-star-segments-valid",
+   "os": "windows",
+   "glob": "C:\\Users\\*\\Downloads\\*.exe",
+   "valid": true
+  },
+  {
+   "id": "windows-glob-double-star-valid",
+   "os": "windows",
+   "glob": "C:\\Users\\**\\x.exe",
+   "valid": true
+  },
+  {
+   "id": "windows-glob-question-mark-valid",
+   "os": "windows",
+   "glob": "C:\\Temp\\a?.ps1",
+   "valid": true
+  },
+  {
+   "id": "windows-glob-forward-slashes-valid",
+   "os": "windows",
+   "glob": "C:/Users/*/Downloads/*",
+   "valid": true
+  },
+  {
+   "id": "windows-glob-repeated-separators-valid",
+   "os": "windows",
+   "glob": "C:\\\\Users//\\*",
+   "valid": true
+  },
+  {
+   "id": "windows-glob-lower-case-drive-valid",
+   "os": "windows",
+   "glob": "c:\\temp\\*",
+   "valid": true
+  },
+  {
+   "id": "windows-glob-catch-all-valid",
+   "os": "windows",
+   "glob": "C:\\**",
+   "valid": true
+  },
+  {
+   "id": "windows-glob-tilde-not-before-a-digit-valid",
+   "os": "windows",
+   "glob": "C:\\Temp\\~$*",
+   "valid": true
+  },
+  {
+   "id": "windows-glob-device-name-valid",
+   "os": "windows",
+   "glob": "C:\\Temp\\CON",
+   "valid": true
+  },
+  {
+   "id": "windows-glob-512-characters-valid",
+   "os": "windows",
+   "glob": "C:\\Temp\\aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "valid": true
+  },
+  {
+   "id": "linux-glob-catch-all-valid",
+   "os": "linux",
+   "glob": "/**",
+   "valid": true
+  },
+  {
+   "id": "linux-glob-star-segments-valid",
+   "os": "linux",
+   "glob": "/home/*/.local/bin/*",
+   "valid": true
+  },
+  {
+   "id": "linux-glob-question-mark-valid",
+   "os": "linux",
+   "glob": "/tmp/?.sh",
+   "valid": true
+  },
+  {
+   "id": "linux-glob-repeated-slashes-valid",
+   "os": "linux",
+   "glob": "//tmp//*",
+   "valid": true
+  },
+  {
+   "id": "linux-glob-colon-and-tilde-digit-valid",
+   "os": "linux",
+   "glob": "/tmp/a:b~1*",
+   "valid": true
+  },
+  {
+   "id": "linux-glob-double-star-in-the-middle-valid",
+   "os": "linux",
+   "glob": "/var/**/log/*.log",
+   "valid": true
+  },
+  {
+   "id": "linux-glob-stars-inside-a-segment-valid",
+   "os": "linux",
+   "glob": "/tmp/*a*b*",
+   "valid": true
+  },
+  {
+   "id": "linux-glob-nfc-valid",
+   "os": "linux",
+   "glob": "/tmp/caf\u00e9*",
+   "valid": true
+  },
+  {
+   "id": "linux-glob-angle-brackets-and-pipe-valid",
+   "os": "linux",
+   "glob": "/tmp/a<b>|*",
+   "valid": true
+  },
+  {
+   "id": "linux-glob-512-characters-valid",
+   "os": "linux",
+   "glob": "/tmp/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "valid": true
+  },
+  {
+   "id": "windows-glob-empty-invalid",
+   "os": "windows",
+   "glob": "",
+   "valid": false
+  },
+  {
+   "id": "windows-glob-513-characters-invalid",
+   "os": "windows",
+   "glob": "C:\\Temp\\aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "valid": false
+  },
+  {
+   "id": "windows-glob-right-to-left-override-invalid",
+   "os": "windows",
+   "glob": "C:\\Temp\\*\u202etxt.exe",
+   "valid": false
+  },
+  {
+   "id": "windows-glob-pipe-invalid",
+   "os": "windows",
+   "glob": "C:\\Temp\\a|*",
+   "valid": false
+  },
+  {
+   "id": "windows-glob-less-than-invalid",
+   "os": "windows",
+   "glob": "C:\\Temp\\<*",
+   "valid": false
+  },
+  {
+   "id": "windows-glob-greater-than-invalid",
+   "os": "windows",
+   "glob": "C:\\Temp\\>*",
+   "valid": false
+  },
+  {
+   "id": "windows-glob-no-drive-invalid",
+   "os": "windows",
+   "glob": "\\Users\\*",
+   "valid": false
+  },
+  {
+   "id": "windows-glob-star-drive-invalid",
+   "os": "windows",
+   "glob": "*:\\Users\\*",
+   "valid": false
+  },
+  {
+   "id": "windows-glob-question-mark-drive-invalid",
+   "os": "windows",
+   "glob": "?:\\Users\\*",
+   "valid": false
+  },
+  {
+   "id": "windows-glob-unc-invalid",
+   "os": "windows",
+   "glob": "\\\\server\\share\\*",
+   "valid": false
+  },
+  {
+   "id": "windows-glob-device-path-invalid",
+   "os": "windows",
+   "glob": "\\\\.\\C:\\*",
+   "valid": false
+  },
+  {
+   "id": "windows-glob-trailing-separator-invalid",
+   "os": "windows",
+   "glob": "C:\\Users\\*\\",
+   "valid": false
+  },
+  {
+   "id": "windows-glob-drive-root-invalid",
+   "os": "windows",
+   "glob": "C:\\",
+   "valid": false
+  },
+  {
+   "id": "windows-glob-dot-segment-invalid",
+   "os": "windows",
+   "glob": "C:\\Users\\.\\*",
+   "valid": false
+  },
+  {
+   "id": "windows-glob-dot-dot-segment-invalid",
+   "os": "windows",
+   "glob": "C:\\Users\\..\\*",
+   "valid": false
+  },
+  {
+   "id": "windows-glob-colon-after-the-drive-invalid",
+   "os": "windows",
+   "glob": "C:\\Temp\\*:*",
+   "valid": false
+  },
+  {
+   "id": "windows-glob-short-name-invalid",
+   "os": "windows",
+   "glob": "C:\\PROGRA~1\\*",
+   "valid": false
+  },
+  {
+   "id": "windows-glob-double-star-inside-a-segment-invalid",
+   "os": "windows",
+   "glob": "C:\\Temp\\a**b",
+   "valid": false
+  },
+  {
+   "id": "windows-glob-linux-form-invalid",
+   "os": "windows",
+   "glob": "/tmp/*",
+   "valid": false
+  },
+  {
+   "id": "linux-glob-empty-invalid",
+   "os": "linux",
+   "glob": "",
+   "valid": false
+  },
+  {
+   "id": "linux-glob-513-characters-invalid",
+   "os": "linux",
+   "glob": "/tmp/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "valid": false
+  },
+  {
+   "id": "linux-glob-nfd-invalid",
+   "os": "linux",
+   "glob": "/tmp/cafe\u0301*",
+   "valid": false
+  },
+  {
+   "id": "linux-glob-new-line-invalid",
+   "os": "linux",
+   "glob": "/tmp/*\n/etc/*",
+   "valid": false
+  },
+  {
+   "id": "linux-glob-zero-width-space-invalid",
+   "os": "linux",
+   "glob": "/tmp/\u200b*",
+   "valid": false
+  },
+  {
+   "id": "linux-glob-unassigned-invalid",
+   "os": "linux",
+   "glob": "/tmp/\u0378*",
+   "valid": false
+  },
+  {
+   "id": "linux-glob-long-s-invalid",
+   "os": "linux",
+   "glob": "/home/*/.\u017f\u017fh/*",
+   "valid": false
+  },
+  {
+   "id": "linux-glob-kelvin-sign-invalid",
+   "os": "linux",
+   "glob": "/home/*/.\u212aube/*",
+   "valid": false
+  },
+  {
+   "id": "linux-glob-comma-invalid",
+   "os": "linux",
+   "glob": "/tmp/a,b*",
+   "valid": false
+  },
+  {
+   "id": "linux-glob-double-quote-invalid",
+   "os": "linux",
+   "glob": "/tmp/\"*\"",
+   "valid": false
+  },
+  {
+   "id": "linux-glob-open-bracket-invalid",
+   "os": "linux",
+   "glob": "/tmp/[a*",
+   "valid": false
+  },
+  {
+   "id": "linux-glob-close-bracket-invalid",
+   "os": "linux",
+   "glob": "/tmp/a]*",
+   "valid": false
+  },
+  {
+   "id": "linux-glob-open-brace-invalid",
+   "os": "linux",
+   "glob": "/tmp/{a*",
+   "valid": false
+  },
+  {
+   "id": "linux-glob-close-brace-invalid",
+   "os": "linux",
+   "glob": "/tmp/a}*",
+   "valid": false
+  },
+  {
+   "id": "linux-glob-backslash-invalid",
+   "os": "linux",
+   "glob": "/tmp/\\*",
+   "valid": false
+  },
+  {
+   "id": "linux-glob-relative-invalid",
+   "os": "linux",
+   "glob": "tmp/*",
+   "valid": false
+  },
+  {
+   "id": "linux-glob-trailing-separator-invalid",
+   "os": "linux",
+   "glob": "/tmp/",
+   "valid": false
+  },
+  {
+   "id": "linux-glob-root-invalid",
+   "os": "linux",
+   "glob": "/",
+   "valid": false
+  },
+  {
+   "id": "linux-glob-dot-segment-invalid",
+   "os": "linux",
+   "glob": "/tmp/./*",
+   "valid": false
+  },
+  {
+   "id": "linux-glob-dot-dot-segment-invalid",
+   "os": "linux",
+   "glob": "/tmp/../*",
+   "valid": false
+  },
+  {
+   "id": "linux-glob-triple-star-invalid",
+   "os": "linux",
+   "glob": "/tmp/***",
+   "valid": false
+  },
+  {
+   "id": "linux-glob-double-star-with-a-suffix-invalid",
+   "os": "linux",
+   "glob": "/tmp/**.sh",
+   "valid": false
+  },
+  {
+   "id": "linux-glob-double-star-with-a-prefix-invalid",
+   "os": "linux",
+   "glob": "/tmp/a**",
+   "valid": false
+  },
+  {
+   "id": "linux-glob-question-mark-and-double-star-invalid",
+   "os": "linux",
+   "glob": "/tmp/?**",
+   "valid": false
+  },
+  {
+   "id": "linux-glob-windows-form-invalid",
+   "os": "linux",
+   "glob": "C:\\tmp\\*",
+   "valid": false
+  }
+ ],
+ "sources": [
+  {
+   "id": "windows-source-is-the-request-same",
+   "os": "windows",
+   "request": "C:\\Users\\bob\\Downloads\\invoice.exe",
+   "source": "C:\\Users\\bob\\Downloads\\invoice.exe",
+   "same": true
+  },
+  {
+   "id": "windows-source-device-prefix-same",
+   "os": "windows",
+   "request": "C:\\Users\\bob\\Downloads\\invoice.exe",
+   "source": "\\\\.\\C:\\Users\\bob\\Downloads\\invoice.exe",
+   "same": true
+  },
+  {
+   "id": "windows-source-long-path-prefix-same",
+   "os": "windows",
+   "request": "C:\\Users\\bob\\Downloads\\invoice.exe",
+   "source": "\\\\?\\C:\\Users\\bob\\Downloads\\invoice.exe",
+   "same": true
+  },
+  {
+   "id": "windows-source-device-prefix-lower-case-drive-same",
+   "os": "windows",
+   "request": "C:\\Users\\bob\\Downloads\\invoice.exe",
+   "source": "\\\\.\\c:\\Users\\bob\\Downloads\\invoice.exe",
+   "same": true
+  },
+  {
+   "id": "windows-source-case-difference-same",
+   "os": "windows",
+   "request": "C:\\Users\\bob\\Downloads\\invoice.exe",
+   "source": "c:\\users\\BOB\\downloads\\INVOICE.EXE",
+   "same": true
+  },
+  {
+   "id": "windows-source-forward-slashes-same",
+   "os": "windows",
+   "request": "C:\\Users\\bob\\Downloads\\invoice.exe",
+   "source": "C:/Users/bob/Downloads/invoice.exe",
+   "same": true
+  },
+  {
+   "id": "windows-source-different-file-not-same",
+   "os": "windows",
+   "request": "C:\\Users\\bob\\Downloads\\invoice.exe",
+   "source": "C:\\Users\\bob\\Downloads\\invoice2.exe",
+   "same": false
+  },
+  {
+   "id": "windows-source-other-drive-not-same",
+   "os": "windows",
+   "request": "C:\\Users\\bob\\Downloads\\invoice.exe",
+   "source": "D:\\Users\\bob\\Downloads\\invoice.exe",
+   "same": false
+  },
+  {
+   "id": "windows-source-stream-not-same",
+   "os": "windows",
+   "request": "C:\\Users\\bob\\Downloads\\invoice.exe",
+   "source": "C:\\Users\\bob\\Downloads\\invoice.exe:Zone.Identifier",
+   "same": false
+  },
+  {
+   "id": "windows-source-short-name-not-same",
+   "os": "windows",
+   "request": "C:\\Users\\bob\\Downloads\\invoice.exe",
+   "source": "C:\\Users\\bob\\DOWNLO~1\\invoice.exe",
+   "same": false
+  },
+  {
+   "id": "windows-source-trailing-separator-not-same",
+   "os": "windows",
+   "request": "C:\\Users\\bob\\Downloads\\invoice.exe",
+   "source": "C:\\Users\\bob\\Downloads\\invoice.exe\\",
+   "same": false
+  },
+  {
+   "id": "windows-source-unc-not-same",
+   "os": "windows",
+   "request": "C:\\Users\\bob\\Downloads\\invoice.exe",
+   "source": "\\\\server\\share\\Users\\bob\\Downloads\\invoice.exe",
+   "same": false
+  },
+  {
+   "id": "windows-source-device-path-without-a-drive-not-same",
+   "os": "windows",
+   "request": "C:\\Users\\bob\\Downloads\\invoice.exe",
+   "source": "\\\\.\\HarddiskVolume3\\Users\\bob\\Downloads\\invoice.exe",
+   "same": false
+  },
+  {
+   "id": "windows-source-shadow-copy-not-same",
+   "os": "windows",
+   "request": "C:\\Users\\bob\\Downloads\\invoice.exe",
+   "source": "\\\\?\\GLOBALROOT\\Device\\HarddiskVolumeShadowCopy1\\Users\\bob\\Downloads\\invoice.exe",
+   "same": false
+  },
+  {
+   "id": "windows-source-forward-slash-device-prefix-not-same",
+   "os": "windows",
+   "request": "C:\\Users\\bob\\Downloads\\invoice.exe",
+   "source": "//./C:/Users/bob/Downloads/invoice.exe",
+   "same": false
+  },
+  {
+   "id": "windows-source-doubled-device-prefix-not-same",
+   "os": "windows",
+   "request": "C:\\Users\\bob\\Downloads\\invoice.exe",
+   "source": "\\\\.\\\\\\.\\C:\\Users\\bob\\Downloads\\invoice.exe",
+   "same": false
+  },
+  {
+   "id": "linux-source-is-the-request-same",
+   "os": "linux",
+   "request": "/home/bob/.local/bin/evil",
+   "source": "/home/bob/.local/bin/evil",
+   "same": true
+  },
+  {
+   "id": "linux-source-repeated-slashes-same",
+   "os": "linux",
+   "request": "/home/bob/.local/bin/evil",
+   "source": "//home/bob//.local/bin/evil",
+   "same": true
+  },
+  {
+   "id": "linux-source-case-difference-not-same",
+   "os": "linux",
+   "request": "/home/bob/.local/bin/evil",
+   "source": "/home/bob/.local/bin/EVIL",
+   "same": false
+  },
+  {
+   "id": "linux-source-different-file-not-same",
+   "os": "linux",
+   "request": "/home/bob/.local/bin/evil",
+   "source": "/home/bob/.local/bin/evil2",
+   "same": false
+  },
+  {
+   "id": "linux-source-dot-dot-not-same",
+   "os": "linux",
+   "request": "/home/bob/.local/bin/evil",
+   "source": "/home/bob/../bob/.local/bin/evil",
+   "same": false
+  },
+  {
+   "id": "linux-source-trailing-separator-not-same",
+   "os": "linux",
+   "request": "/home/bob/.local/bin/evil",
+   "source": "/home/bob/.local/bin/evil/",
+   "same": false
+  },
+  {
+   "id": "linux-source-relative-not-same",
+   "os": "linux",
+   "request": "/home/bob/.local/bin/evil",
+   "source": "home/bob/.local/bin/evil",
+   "same": false
+  },
+  {
+   "id": "linux-source-new-line-not-same",
+   "os": "linux",
+   "request": "/home/bob/.local/bin/evil",
+   "source": "/home/bob/.local/bin/evil\n",
+   "same": false
+  },
+  {
+   "id": "linux-source-backslash-not-same",
+   "os": "linux",
+   "request": "/home/bob/.local/bin/evil",
+   "source": "/home/bob/.local/bin\\evil",
+   "same": false
+  }
+ ]
+}

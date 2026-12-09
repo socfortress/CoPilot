@@ -44,6 +44,13 @@ Details → AI Notifications**. Three sub-tabs:
 | **Shuffle integrations** | Per-customer Shuffle org configurations + the "Manage apps" drawer for authenticating new Shuffle apps |
 | **Dispatch log** | Read-only audit of every notification attempt — `sent`, `failed`, `skipped`, latency, error messages |
 
+<Note>
+  These routes deliver reports to the customer. What only your SOC should hear about goes on an
+  internal route (**Notifications → Internal Routes**) instead, for example a
+  [Talon investigation card](/power-features/talon-investigation-cards#notifications) waiting for a
+  decision or about to expire. A customer route can't be saved with those triggers.
+</Note>
+
 ---
 
 ## One-time prerequisite: deployment Shuffle connector
@@ -390,3 +397,6 @@ a Shuffle workflow reads the JSON are in
   engine that produces the reports being routed
 - [AI Analyst — Analyst review workflow](/power-features/ai-analyst-review)
   — review and grade the reports after they're produced
+- [Talon investigation cards](/power-features/talon-investigation-cards)
+  — the collections an investigation proposes for a person to decide, and
+  the internal triggers that tell the SOC about them

@@ -1,7 +1,7 @@
 """add response playbook run + node_run tables (Response Builder async flow engine, #1316)
 
 Revision ID: a1316a0b1c2d
-Revises: 38c2e85a670a
+Revises: c1434b0d2e3f
 Create Date: 2026-11-12
 
 Durable state for a response-playbook run: one ``response_playbook_run`` per launch (status, the
@@ -10,7 +10,7 @@ so the builder can launch, poll and later replay a run.
 
 Re-chained 2026-11-23 when origin/main was merged into branch 1316: this migration originally sat on
 ``e1310a0b1c2d``, the same parent as main's ``f1312a0b1c2d``, which forked the history into two heads.
-It now follows main's head ``38c2e85a670a`` so the chain is linear (… → 38c2e85a670a → a1316a → b → c → d).
+It now follows main's head ``c1434b0d2e3f`` so the chain is linear (… → c1434b0d2e3f → a1316a → b → c → d).
 """
 from typing import Sequence
 from typing import Union
@@ -19,7 +19,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision: str = "a1316a0b1c2d"
-down_revision: Union[str, Sequence[str], None] = "38c2e85a670a"
+down_revision: Union[str, Sequence[str], None] = "c1434b0d2e3f"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 

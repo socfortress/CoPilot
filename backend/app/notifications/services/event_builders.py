@@ -16,15 +16,20 @@ governed by the route's trigger filter rather than accidentally suppressed.
 from __future__ import annotations
 
 import os
+import unicodedata
 from datetime import datetime
+from datetime import timedelta
 from typing import Any
+from typing import Dict
 from typing import Optional
+from urllib.parse import quote
 
 from app.incidents.services.alert_severity import default_severity
 from app.notifications.schema.events import EntityType
 from app.notifications.schema.events import NotificationEvent
 from app.notifications.schema.notifications import NotificationSeverity
 from app.notifications.schema.notifications import NotificationTrigger
+from app.time_utils import to_naive_utc
 
 #: Used when an assignment concerns something with no severity of its own — a
 #: case or a task. Alerts now carry a stored severity (#1040), so an alert
@@ -71,6 +76,15 @@ def _copilot_link(path: str) -> Optional[str]:
     return f"{base}/{path.lstrip('/')}" if base else None
 
 
+def _alert_page(alert_id: int) -> str:
+    """The alert's page in CoPilot's UI, the path its router serves (`IncidentManagement-Alert`).
+
+    The alert triggers linked `/alerts/<id>`, which no route matches, so their links opened the
+    Not Found page. The frontend now redirects those old links here too.
+    """
+    return f"/incident-management/alerts/{alert_id}"
+
+
 def investigation_complete_event(
     *,
     alert_id: int,
@@ -101,7 +115,7 @@ def investigation_complete_event(
         entity_type=EntityType.ALERT,
         entity_id=alert_id,
         dedupe_key=f"{EntityType.ALERT}:{alert_id}:{NotificationTrigger.INVESTIGATION_COMPLETE.value}",
-        link_url=_copilot_link(f"/alerts/{alert_id}"),
+        link_url=_copilot_link(_alert_page(alert_id)),
         context={"alert_name": alert_name, "asset_name": asset_name},
     )
 
@@ -144,7 +158,7 @@ def ai_report_reviewed_event(
         entity_type=EntityType.ALERT,
         entity_id=alert_id,
         dedupe_key=f"{EntityType.ALERT}:{alert_id}:{NotificationTrigger.AI_REPORT_REVIEWED.value}",
-        link_url=_copilot_link(f"/alerts/{alert_id}"),
+        link_url=_copilot_link(_alert_page(alert_id)),
         actor_username=reviewer,
         context={
             "report_id": report_id,
@@ -182,7 +196,7 @@ def alert_created_event(
         entity_type=EntityType.ALERT,
         entity_id=alert_id,
         dedupe_key=f"{EntityType.ALERT}:{alert_id}:{NotificationTrigger.ALERT_CREATED.value}",
-        link_url=link_url or _copilot_link(f"/alerts/{alert_id}"),
+        link_url=link_url or _copilot_link(_alert_page(alert_id)),
         context={"alert_name": title, "rule_level": rule_level, "asset_name": asset_name},
     )
 
@@ -463,4 +477,202 @@ def talon_ops_finding_event(finding: Any, *, job_title: Optional[str] = None) ->
         dedupe_key=ops_dedupe_key(finding),
         link_url=link,
         context={"title": block["title"], "ops_finding": block, "ops_finding_json": ops_finding_v1_json(block)},
+    )
+
+
+#: The customer's AI Automation section (``CustomerDetailsTabs.vue``, ``?tab=`` names the section).
+AUTOMATION_PAGE_PATH = "/customers/{code}?tab=AI%20Automation"
+
+
+def automation_settings_link(customer_code: str) -> Optional[str]:
+    return _copilot_link(AUTOMATION_PAGE_PATH.format(code=quote(customer_code, safe="")))
+
+
+def talon_automation_event(
+    *,
+    earned: bool,
+    customer_code: str,
+    level: int,
+    entity_id: int,
+    reason: str,
+    code: Optional[str],
+    agreed: int,
+    decided: int,
+    lower_bound: float,
+    upper_bound: float,
+    floor: float,
+    model: Optional[str],
+    policy_version: int,
+    target_mode: str,
+    effective_mode: str,
+    card_id: Optional[str] = None,
+) -> NotificationEvent:
+    """A customer's Talon automation level 2-4 earned ``auto``, or was demoted from it (talon-analyst
+    plan AP-2b, SPEC D104; ``services/talon_automation_gate.py``), for the SOC's internal routes.
+
+    Every field is CoPilot's own: the gate's numbers and reason, the customer's code and the
+    investigation model talon-analyst named (``CollectStartBody.model``'s pattern: letters, digits and
+    ``._:/-`` only). The dedupe key names the change, so each one notifies once: a demotion by the
+    policy's version after it, an "earned" by the newest judged start behind it, and the newest decided
+    investigation card (``card_id``, a talon-analyst action id) when one counts."""
+    state = "earned" if earned else "demoted"
+    link = automation_settings_link(customer_code)
+    block: Dict[str, Any] = {
+        "customer_code": customer_code,
+        "level": level,
+        "state": state,
+        "code": code,
+        "reason": reason,
+        "target_mode": target_mode,
+        "effective_mode": effective_mode,
+        "agreed": agreed,
+        "decided": decided,
+        "lower_bound": round(lower_bound, 4),
+        "upper_bound": round(upper_bound, 4),
+        "floor": floor,
+        "model": model,
+        "policy_version": policy_version,
+        "settings_url": link,
+    }
+    if earned:
+        subject = f"Talon automation: level {level} for {customer_code} has earned auto"
+        summary = (
+            f"{agreed} of {decided} decisions agreed with Talon (lower bound {lower_bound:.2f}, floor {floor:.2f}). "
+            f"An admin can now turn auto on for level {level}."
+        )
+    else:
+        subject = f"Talon automation: level {level} for {customer_code} demoted to propose"
+        summary = f"CoPilot moved level {level} from auto to propose: {reason}. Only an admin can turn auto back on."
+    return NotificationEvent(
+        customer_code=customer_code,
+        trigger=NotificationTrigger.TALON_AUTOMATION_EARNED if earned else NotificationTrigger.TALON_AUTOMATION_DEMOTED,
+        severity=NotificationSeverity.LOW if earned else NotificationSeverity.MEDIUM,
+        subject=subject,
+        summary=summary,
+        entity_type=EntityType.AUTOMATION_POLICY,
+        entity_id=entity_id,
+        dedupe_key=f"automation:{state}:{customer_code}:{level}:{entity_id}" + (f":{card_id}" if card_id is not None else ""),
+        link_url=link,
+        context={"title": subject, "automation": block},
+    )
+
+
+#: The AI Analyst page's Approvals tab (``AiAnalyst.vue`` opens it from ``?tab=approvals``).
+APPROVALS_PAGE_PATH = "/ai-analyst?tab=approvals"
+
+#: Why talon-analyst proposed a card instead of running it on ``auto`` (its ``provenance.downgrade``),
+#: in CoPilot's own words (the card's banner, ``approvals.ts`` ``DOWNGRADE_*``). ``other`` is a rule
+#: CoPilot doesn't know, whose name is never repeated.
+CARD_DOWNGRADES: Dict[str, str] = {
+    "flagged": (
+        "Proposed instead of run on Auto: the investigation read text the injection defender flagged or couldn't "
+        "fully scan, so Talon didn't run the collection on its own."
+    ),
+    "policy": "Proposed instead of run on Auto: the level was lowered while the investigation ran.",
+    "other": "Proposed instead of run on Auto: Talon lowered the collection to a proposal.",
+}
+
+#: The downgrades that make a card's notification High: the run was flagged, or CoPilot can't tell
+#: why it was downgraded. A level lowered while the run went on (``policy``) stays Medium.
+CARD_HIGH_DOWNGRADES = frozenset({"flagged", "other"})
+
+#: Characters a reader can't see, or that move or break the text around them: shown as ``⟨U+XXXX⟩``.
+_UNSEEN_CATEGORIES = frozenset({"Cc", "Cf", "Cs", "Zl", "Zp"})
+
+
+def _visible(text: str) -> str:
+    """``text`` with every control, format (bidi, zero-width) or line-separator character written as
+    ``⟨U+XXXX⟩``, so a host name can't hide or reorder what a notification says around it."""
+    return "".join(f"⟨U+{ord(ch):04X}⟩" if unicodedata.category(ch) in _UNSEEN_CATEGORIES else ch for ch in text)
+
+
+def _utc_iso(moment: Optional[datetime]) -> Optional[str]:
+    naive = to_naive_utc(moment)
+    return None if naive is None else naive.isoformat(timespec="seconds") + "Z"
+
+
+def _time_left(delta: timedelta) -> str:
+    minutes = max(0, int(delta.total_seconds() // 60))
+    hours, minutes = divmod(minutes, 60)
+    return f"{hours} h {minutes} min" if hours else f"{minutes} min"
+
+
+def talon_card_event(
+    *,
+    expiring: bool,
+    card_id: str,
+    customer_code: str,
+    alert_id: int,
+    job_id: str,
+    level: Optional[int],
+    artifact: str,
+    hostname: str,
+    model: Optional[str],
+    downgrade: Optional[str],
+    proposed_at: Optional[datetime],
+    expires_at: datetime,
+    now: datetime,
+    file: bool = False,
+) -> NotificationEvent:
+    """An automatic investigation's card waits for a person's decision, or nobody has decided it and
+    it expires soon (talon-analyst plan AP-5-6; ``connectors/talon/services/talon_card_notices.py``),
+    for the SOC's internal routes.
+
+    Every value is CoPilot's mirror of the card, which the binding checked against CoPilot's own job,
+    alert, agent and catalogue before mirroring it: the customer, alert, job, level, host, artifact and
+    model, the times, and fixed words for a downgrade (``CARD_DOWNGRADES``). Never the model's reason
+    or anything else it wrote, nor the path of a single file (``file``: the card asks for one,
+    talon-analyst plan AP-6b, and the summary says so). The host and artifact are shown with their
+    invisible characters written out (``_visible``). ``EntityType.TALON_CARD``, so no AI report rides
+    it; ``entity_id`` is the alert, and the dedupe key names the card, so each card notifies once of
+    each kind."""
+    state = "expiring" if expiring else "waiting"
+    if downgrade is not None and downgrade not in CARD_DOWNGRADES:
+        downgrade = "other"
+    expires = to_naive_utc(expires_at)
+    host, what = _visible(hostname), _visible(artifact)
+    collection = "single-file collection" if file else "collection"
+    if level is not None:
+        collection = f"level {level} {collection}"
+    alert_link = _copilot_link(f"/incident-management/alerts/{alert_id}")
+    approvals_link = _copilot_link(APPROVALS_PAGE_PATH)
+    deadline = expires.strftime("%Y-%m-%d %H:%M UTC")
+    if expiring:
+        subject = f"Talon card expiring: {what} on {host} ({customer_code}, alert {alert_id})"
+        summary = (
+            f"Nobody has decided the {collection} the investigation of alert {alert_id} proposed. It expires at {deadline}, "
+            f"in {_time_left(expires - to_naive_utc(now))}, and then never runs."
+        )
+    else:
+        subject = f"Talon card waiting: {what} on {host} ({customer_code}, alert {alert_id})"
+        summary = f"The automatic investigation of alert {alert_id} proposes a {collection}. Approve or deny it by {deadline}."
+    if downgrade is not None:
+        summary += " " + CARD_DOWNGRADES[downgrade]
+    block: Dict[str, Any] = {
+        "state": state,
+        "card_id": card_id,
+        "customer_code": customer_code,
+        "alert_id": alert_id,
+        "job_id": job_id,
+        "level": level,
+        "artifact": what,
+        "hostname": host,
+        "model": model,
+        "downgrade": downgrade,
+        "proposed_at": _utc_iso(proposed_at),
+        "expires_at": _utc_iso(expires),
+        "alert_url": alert_link,
+        "approvals_url": approvals_link,
+    }
+    return NotificationEvent(
+        customer_code=customer_code,
+        trigger=NotificationTrigger.TALON_CARD_EXPIRING if expiring else NotificationTrigger.TALON_CARD_WAITING,
+        severity=NotificationSeverity.HIGH if downgrade in CARD_HIGH_DOWNGRADES else NotificationSeverity.MEDIUM,
+        subject=subject,
+        summary=summary,
+        entity_type=EntityType.TALON_CARD,
+        entity_id=alert_id,
+        dedupe_key=f"talon_card:{state}:{card_id}",
+        link_url=alert_link,
+        context={"title": subject, "talon_card": block},
     )

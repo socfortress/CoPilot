@@ -4,6 +4,7 @@ import os
 import re
 from datetime import datetime
 from datetime import timedelta
+from datetime import timezone
 from typing import Any
 from typing import Dict
 from typing import List
@@ -12,10 +13,13 @@ from typing import Tuple
 
 from fastapi import HTTPException
 from loguru import logger
+from sqlalchemy import and_
+from sqlalchemy import or_
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.future import select
 from sqlalchemy.sql import func
 
+from app.agents.asset_context.services.agent_match import store_match
 from app.auth.models.users import User
 from app.blocking import run_blocking
 from app.connectors.shuffle.schema.integrations import ExecuteWorkflowRequest
@@ -187,6 +191,13 @@ def clean_alert_title(title: str) -> str:
     return title
 
 
+def _trigger_time(timefield: Optional[str]) -> datetime:
+    try:
+        return datetime.fromisoformat(timefield) if timefield else datetime.utcnow()
+    except (ValueError, TypeError):
+        return datetime.utcnow()
+
+
 async def update_alert_creation_time(
     alert_id: int,
     timefield_payload: Optional[str],
@@ -196,13 +207,7 @@ async def update_alert_creation_time(
     alert_obj = await session.get(Alert, alert_id)
     if not alert_obj:
         return
-    if timefield_payload:
-        try:
-            alert_obj.alert_creation_time = datetime.fromisoformat(timefield_payload)
-        except (ValueError, TypeError):
-            alert_obj.alert_creation_time = datetime.utcnow()
-    else:
-        alert_obj.alert_creation_time = datetime.utcnow()
+    alert_obj.alert_creation_time = _trigger_time(timefield_payload)
     session.add(alert_obj)
     await session.commit()
     logger.info(f"Updated alert_creation_time for alert ID {alert_id} to {alert_obj.alert_creation_time}")
@@ -474,25 +479,29 @@ async def add_alert_to_document(
             return False
 
 
-async def retrieve_agent_details_from_db(agent_name: str, session: AsyncSession):
+async def retrieve_agent_details_from_db(agent_name: str, customer_code: str, session: AsyncSession) -> Optional[Agents]:
     """
-    Retrieve agent details from the database.
+    Retrieve the customer's agent with this host name.
+
+    Another customer's agent never counts: an alert can name a host that runs no agent, and another
+    customer can have an agent called the same. Several agents with the name give none, never a guess;
+    MySQL ignores case here, so one written exactly like it goes first.
 
     Args:
         agent_name (str): The name of the agent.
+        customer_code (str): The alert's customer.
         session (AsyncSession): The database session.
 
     Returns:
-        Agents: The agent details.
+        Agents: The agent details, or None.
     """
     logger.info(f"Retrieving agent details for {agent_name}")
     result = await session.execute(
-        select(Agents).where(Agents.hostname == agent_name),
+        select(Agents).where(Agents.hostname == agent_name, Agents.customer_code == customer_code),
     )
-    agent = result.scalars().first()
-    if agent:
-        return agent
-    return None
+    agents = result.scalars().all()
+    agents = [agent for agent in agents if agent.hostname == agent_name] or agents
+    return agents[0] if len(agents) == 1 else None
 
 
 async def validate_syslog_type_source(source: str, session: AsyncSession) -> bool:
@@ -742,8 +751,13 @@ async def build_alert_payload(
     # None and callers simply omit/null the field rather than failing.
     rule_level = extract_rule_level(alert_payload)
 
+    context = await build_alert_context_payload(alert_payload, field_names)
+    if syslog_type.lower() == "uba" and isinstance(alert_payload.get("uba_alert_id"), str):
+        # Older source mappings may omit the identifier the incident uses to open the UBA alert.
+        context["uba_alert_id"] = alert_payload["uba_alert_id"]
+
     return CreatedAlertPayload(
-        alert_context_payload=await build_alert_context_payload(alert_payload, field_names),
+        alert_context_payload=context,
         asset_payload=asset_name_value,
         timefield_payload=timefield_value,
         alert_title_payload=cleaned_alert_title,
@@ -1051,16 +1065,8 @@ async def create_alert_full(
 
     # If not velo_sigma_alert or no existing alert found, proceed with normal alert creation
     alert_id = (await create_alert_in_copilot(alert_payload=alert_payload, customer_code=customer_code, session=session)).id
-    alert_context_id = (
-        await create_alert_context_payload(source=alert_payload.source, alert_payload=alert_payload.alert_context_payload, session=session)
-    ).id
-    asset = await create_asset_context_payload(
-        customer_code=customer_code,
-        asset_payload=alert_payload,
-        alert_context_id=alert_context_id,
-        alert_id=alert_id,
-        session=session,
-    )
+    asset = await create_asset_context_payload(customer_code, alert_payload, alert_id, session)
+    alert_context_id = asset.alert_context_id
     if alert_payload.ioc_payload is not None:
         ioc_id = (
             await create_ioc_payload(
@@ -1196,7 +1202,12 @@ async def does_assit_exist(alert_payload: CreatedAlertPayload, alert_id: int, se
     return False
 
 
-async def add_asset_to_copilot_alert(alert_payload: CreatedAlertPayload, alert_id: int, customer_code: str, session: AsyncSession) -> None:
+async def add_asset_to_copilot_alert(
+    alert_payload: CreatedAlertPayload,
+    alert_id: int,
+    customer_code: str,
+    session: AsyncSession,
+) -> Optional[Asset]:
     """
     Add the asset to the alert in CoPilot.
 
@@ -1205,28 +1216,9 @@ async def add_asset_to_copilot_alert(alert_payload: CreatedAlertPayload, alert_i
         alert_id (int): The alert ID.
         session (AsyncSession): The database session.
     """
-    if await does_assit_exist(alert_payload, alert_id, session):
+    if alert_payload.source.lower() != "uba" and await does_assit_exist(alert_payload, alert_id, session):
         return None
-    agent_details = await retrieve_agent_details_from_db(alert_payload.asset_payload, session)
-    alert_context_id = (
-        await create_alert_context_payload(source=alert_payload.source, alert_payload=alert_payload.alert_context_payload, session=session)
-    ).id
-    agent_id = agent_details.agent_id if agent_details else None
-    velociraptor_id = agent_details.velociraptor_id if agent_details else None
-    asset_context = Asset(
-        alert_linked=alert_id,
-        asset_name=alert_payload.asset_payload,
-        alert_context_id=alert_context_id,
-        agent_id=agent_id,
-        velociraptor_id=velociraptor_id,
-        customer_code=customer_code,
-        index_name=alert_payload.index_name,
-        index_id=alert_payload.index_id,
-    )
-    # Commit it to the database
-    session.add(asset_context)
-    await session.commit()
-    return asset_context
+    return await create_asset_context_payload(customer_code, alert_payload, alert_id, session)
 
 
 async def does_ioc_exist(alert_payload: CreatedAlertPayload, alert_id: int, session: AsyncSession) -> bool:
@@ -1334,47 +1326,76 @@ async def create_alert_in_copilot(alert_payload: CreatedAlertPayload, customer_c
     return alert
 
 
-async def create_alert_context_payload(source: str, alert_payload: dict, session: AsyncSession) -> AlertContext:
-    """
-    Build the alert context payload based on the valid field names and the alert payload. Then
-    create the alert context in the database.
-    """
-    logger.info(f"Creating alert context for source {source} with payload {alert_payload}")
-    alert_context = AlertContext(
-        source=source,
-        context=alert_payload,
+async def _existing_uba_opening(customer_code: str, payload: CreatedAlertPayload, alert_id: int, session: AsyncSession) -> Optional[Asset]:
+    opening_id = payload.alert_context_payload.get("uba_alert_id")
+    if not isinstance(opening_id, str):
+        opening_id = None
+    same_document = and_(Asset.index_name == payload.index_name, Asset.index_id == payload.index_id)
+    identity = same_document
+    if opening_id:
+        stored_id = AlertContext.context["uba_alert_id"].as_string()
+        identity = or_(stored_id == opening_id, and_(same_document, or_(stored_id.is_(None), stored_id == "")))
+    result = await session.execute(
+        select(Asset, AlertContext)
+        .join(AlertContext, Asset.alert_context_id == AlertContext.id)
+        .where(Asset.alert_linked == alert_id, Asset.customer_code == customer_code, func.lower(AlertContext.source) == "uba", identity)
+        .limit(1),
     )
-    # Commit it to the database
-    session.add(alert_context)
-    await session.commit()
-    return alert_context
+    row = result.first()
+    if row is None:
+        return None
+    asset, context = row
+    if opening_id and not (context.context or {}).get("uba_alert_id"):
+        context.context = {**(context.context or {}), "uba_alert_id": opening_id}
+    return asset
 
 
 async def create_asset_context_payload(
     customer_code: str,
     asset_payload: CreatedAlertPayload,
-    alert_context_id: int,
     alert_id: int,
     session: AsyncSession,
 ) -> Asset:
-    """
-    Build the asset context payload based on the valid field names and the asset payload. Then
-    create the asset context in the database.
-    """
-    agent_details = await retrieve_agent_details_from_db(asset_payload.asset_payload, session)
+    """Persist the source context and its incident link together."""
+    if asset_payload.source.lower() == "uba":
+        # The parent is already committed. End source discovery's read transaction before
+        # locking it: on InnoDB the first consistent read must see the preceding writer's links.
+        # A locking range scan on the child table would also block inserts for unrelated incidents.
+        await session.commit()
+        parent = await session.execute(
+            select(Alert)
+            .where(Alert.id == alert_id, Alert.customer_code == customer_code)
+            .with_for_update()
+            .execution_options(populate_existing=True),
+        )
+        incident = parent.scalar_one()
+        existing = await _existing_uba_opening(customer_code, asset_payload, alert_id, session)
+        if existing is not None:
+            await session.commit()
+            return existing
+        trigger_time = _trigger_time(asset_payload.timefield_payload)
+        if trigger_time.tzinfo is not None:
+            trigger_time = trigger_time.astimezone(timezone.utc).replace(tzinfo=None)
+        if trigger_time > incident.alert_creation_time:
+            incident.alert_creation_time = trigger_time
+
+    agent_details = await retrieve_agent_details_from_db(asset_payload.asset_payload, customer_code, session)
     agent_id = agent_details.agent_id if agent_details else None
     velociraptor_id = agent_details.velociraptor_id if agent_details else None
 
     asset_context = Asset(
         alert_linked=alert_id,
         asset_name=asset_payload.asset_payload,
-        alert_context_id=alert_context_id,
+        alert_context=AlertContext(source=asset_payload.source, context=asset_payload.alert_context_payload),
         agent_id=agent_id,
         velociraptor_id=velociraptor_id,
         customer_code=customer_code,
         index_name=asset_payload.index_name,
         index_id=asset_payload.index_id,
     )
+    # The agent it is (#1412), which the alert's priority and its responses read. The agent_id above
+    # helps: the lookup tells two host names apart that differ by case only, and the matcher doesn't.
+    await store_match(asset_context, customer_code, session)
     # Commit it to the database
     session.add(asset_context)
     await session.commit()
@@ -1413,25 +1434,17 @@ async def create_ioc_payload(
     return ioc_context
 
 
-async def open_alert_exists(alert_payload: CreatedAlertPayload, customer_code: str, session: AsyncSession) -> bool:
-    """
-    Check if an open alert exists for the given alert payload.
-
-    Args:
-        alert_payload (dict): The alert payload.
-        customer_code (str): The customer code.
-
-    Returns:
-        bool: True if an open alert exists, None otherwise.
-    """
+async def open_alert_exists(alert_payload: CreatedAlertPayload, customer_code: str, session: AsyncSession) -> Optional[int]:
+    """Return the ID of an open alert this source can merge into."""
     logger.info(f"Checking if an open alert exists for customer code {customer_code} with alert title {alert_payload.alert_title_payload}")
-    result = await session.execute(
-        select(Alert).where(
-            Alert.customer_code == customer_code,
-            Alert.alert_name == alert_payload.alert_title_payload,
-            Alert.status == "OPEN",
-        ),
+    query = select(Alert).where(
+        Alert.customer_code == customer_code,
+        Alert.alert_name == alert_payload.alert_title_payload,
+        Alert.status == "OPEN",
     )
+    if alert_payload.source.lower() == "uba":
+        query = query.where(func.lower(Alert.source) == "uba")
+    result = await session.execute(query)
     alert = result.scalars().first()
     if alert:
         logger.info(f"Open alert exists for customer code {customer_code} with alert title {alert_payload.alert_title_payload}")
@@ -1485,13 +1498,13 @@ async def create_alert(
         logger.info(
             f"Open alert exists for customer code {customer_code} with alert title {alert_payload.alert_title_payload} and alert ID {existing_alert}",
         )
-        # Update the alert_creation_time to the latest trigger time
-        await update_alert_creation_time(existing_alert, alert_payload.timefield_payload, session)
+        if alert_payload.source.lower() != "uba":
+            await update_alert_creation_time(existing_alert, alert_payload.timefield_payload, session)
+        await add_asset_to_copilot_alert(alert_payload, existing_alert, customer_code, session)
         await add_alert_to_document(
             CreateAlertRequest(index_name=alert_payload.index_name, alert_id=alert_payload.index_id),
             existing_alert,
         )
-        await add_asset_to_copilot_alert(alert_payload, existing_alert, customer_code, session)
         # If the alert has an IoC, add it to the alert
         if alert_payload.ioc_payload is not None:
             logger.info(f"Adding IoC to alert {existing_alert}")

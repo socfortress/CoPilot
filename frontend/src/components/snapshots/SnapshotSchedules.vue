@@ -15,9 +15,11 @@
 					v-for="schedule in schedules"
 					:key="schedule.id"
 					:schedule
+					:running="runningIds.has(schedule.id)"
 					@toggle-enabled="enabled => toggleEnabled(schedule, enabled)"
 					@edit="openEditModal(schedule)"
 					@delete="deleteSchedule(schedule)"
+					@run="runSchedule(schedule)"
 				/>
 			</div>
 
@@ -44,7 +46,8 @@
 
 <script setup lang="ts">
 import type { ApiError } from "@/types/common.ts"
-import type { SnapshotScheduleResponse } from "@/types/snapshots"
+import type { FlaskBaseResponse } from "@/types/flask"
+import type { ScheduleRunResponse, SnapshotScheduleResponse } from "@/types/snapshots"
 import { NButton, NEmpty, NModal, NSpin, useMessage } from "naive-ui"
 import { onBeforeMount, ref } from "vue"
 import Api from "@/api"
@@ -61,6 +64,8 @@ const schedules = ref<SnapshotScheduleResponse[]>([])
 const showCreateModal = ref(false)
 const showEditModal = ref(false)
 const selectedSchedule = ref<SnapshotScheduleResponse | null>(null)
+/** Schedules a Run now is under way for. */
+const runningIds = ref(new Set<number>())
 
 function openEditModal(schedule: SnapshotScheduleResponse) {
 	selectedSchedule.value = schedule
@@ -95,6 +100,34 @@ async function deleteSchedule(schedule: SnapshotScheduleResponse) {
 	}
 }
 
+/** What a Run now did, in the backend's words, as a toast of its outcome's kind. */
+function confirmRun(run: FlaskBaseResponse & ScheduleRunResponse) {
+	const options = { duration: 8000, closable: true }
+	if (run.outcome === "snapshot_started") message.success(run.message, options)
+	else if (run.outcome === "nothing_new") message.info(run.message, options)
+	else if (run.outcome === "no_match") message.warning(run.message, options)
+	else message.error(run.message, options)
+}
+
+async function runSchedule(schedule: SnapshotScheduleResponse) {
+	if (runningIds.value.has(schedule.id)) return
+	runningIds.value.add(schedule.id)
+	try {
+		const response = await Api.snapshots.runSchedule(schedule.id)
+		confirmRun(response.data)
+		// The card shows the run's status, time and snapshot without reloading the list.
+		const ran = response.data.schedule
+		schedules.value = schedules.value.map(item => (item.id === ran.id ? ran : item))
+	} catch (error) {
+		const text = getApiErrorMessage(error as ApiError) || "Failed to run the schedule"
+		// 409: a run of it (a scheduled one, or someone else's Run now) is under way.
+		if ((error as ApiError).response?.status === 409) message.warning(text)
+		else message.error(text)
+	} finally {
+		runningIds.value.delete(schedule.id)
+	}
+}
+
 async function fetchSchedules() {
 	loading.value = true
 	try {
@@ -111,16 +144,28 @@ async function fetchSchedules() {
 	}
 }
 
-function onScheduleCreated() {
-	showCreateModal.value = false
-	fetchSchedules()
-	message.success("Schedule created successfully")
+/** The save confirmation, with how many indices the pattern matches right now when the backend counted them. */
+function confirmSaved(verb: "created" | "updated", matchingIndexCount: number | null) {
+	if (matchingIndexCount === 0) {
+		message.warning(`Schedule ${verb}, but its index pattern matches no index right now`)
+	} else if (matchingIndexCount == null) {
+		message.success(`Schedule ${verb} successfully`)
+	} else {
+		const noun = matchingIndexCount === 1 ? "index" : "indices"
+		message.success(`Schedule ${verb}: its index pattern matches ${matchingIndexCount} ${noun}`)
+	}
 }
 
-function onScheduleUpdated() {
+function onScheduleCreated(matchingIndexCount: number | null) {
+	showCreateModal.value = false
+	fetchSchedules()
+	confirmSaved("created", matchingIndexCount)
+}
+
+function onScheduleUpdated(matchingIndexCount: number | null) {
 	showEditModal.value = false
 	fetchSchedules()
-	message.success("Schedule updated successfully")
+	confirmSaved("updated", matchingIndexCount)
 }
 
 onBeforeMount(() => {

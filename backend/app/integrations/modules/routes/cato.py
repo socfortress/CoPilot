@@ -4,6 +4,7 @@ from fastapi import Security
 from loguru import logger
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.auth.models.users import User
 from app.auth.routes.auth import AuthHandler
 from app.db.db_session import get_db
 from app.integrations.modules.schema.cato import CatoAuthKeys
@@ -14,6 +15,7 @@ from app.integrations.modules.services.cato import post_to_copilot_cato_module
 from app.integrations.routes import find_customer_integration
 from app.integrations.utils.utils import extract_auth_keys
 from app.integrations.utils.utils import get_customer_integration_response
+from app.middleware.customer_access import customer_access_handler
 from app.utils import get_connector_attribute
 
 module_cato_router = APIRouter()
@@ -59,14 +61,13 @@ async def get_collect_cato_data(cato_request, session, auth_keys):
     )
 
 
-@module_cato_router.post(
-    "",
-    response_model=InvokeCatoResponse,
-    description="Invoke the cato module.",
-    dependencies=[Security(AuthHandler().require_any_scope("admin", "analyst"))],
-)
-async def collect_cato_route(cato_request: InvokeCatoRequest, session: AsyncSession = Depends(get_db)):
-    """Pull down cato Events."""
+async def collect_cato_for_customer(cato_request: InvokeCatoRequest, session: AsyncSession) -> InvokeCatoResponse:
+    """
+    Pull down cato Events.
+
+    No access check here: the scheduler calls this for every customer with the integration, and
+    the route below checks its caller first.
+    """
     logger.info(f"Collecting Cato Events for {cato_request.customer_code}")
     try:
         customer_integration_response = await get_customer_integration_response(
@@ -91,3 +92,21 @@ async def collect_cato_route(cato_request: InvokeCatoRequest, session: AsyncSess
         return InvokeCatoResponse(success=False, message=str(e))
 
     return InvokeCatoResponse(success=True, message="Cato Events collected successfully.")
+
+
+@module_cato_router.post(
+    "",
+    response_model=InvokeCatoResponse,
+    description="Invoke the cato module.",
+    dependencies=[Security(AuthHandler().require_any_scope("admin", "analyst"))],
+)
+async def collect_cato_route(
+    cato_request: InvokeCatoRequest,
+    current_user: User = Depends(AuthHandler().get_current_user),
+    session: AsyncSession = Depends(get_db),
+) -> InvokeCatoResponse:
+    """Pull down cato Events."""
+    # The customer is named in the body, where no route dependency can reach it: checked before the
+    # stored credentials are read.
+    await customer_access_handler.enforce_customer_access(current_user, cato_request.customer_code, session)
+    return await collect_cato_for_customer(cato_request, session)

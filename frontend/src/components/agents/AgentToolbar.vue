@@ -40,9 +40,87 @@
 						size="small"
 					/>
 				</n-form-item>
+				<div class="grid grid-cols-2 gap-x-3 gap-y-2">
+					<n-form-item label="Criticality" :show-feedback="false" class="mb-0!">
+						<n-select
+							v-model:value="criticality"
+							:options="CRITICALITY_FILTER_OPTIONS"
+							:render-label="renderCriticality"
+							placeholder="Any"
+							multiple
+							clearable
+							max-tag-count="responsive"
+							size="small"
+							data-testid="agents-filter-criticality"
+						/>
+					</n-form-item>
+					<n-form-item label="Sort by" :show-feedback="false" class="mb-0!">
+						<n-select
+							v-model:value="sortBy"
+							:options="SORT_OPTIONS"
+							size="small"
+							data-testid="agents-sort"
+						/>
+					</n-form-item>
+					<n-form-item label="Role" :show-feedback="false" class="mb-0!">
+						<n-select
+							v-model:value="role"
+							:options="roleOptions"
+							placeholder="Any"
+							filterable
+							clearable
+							size="small"
+							data-testid="agents-filter-role"
+						/>
+					</n-form-item>
+					<n-form-item label="Tags" :show-feedback="false" class="mb-0!">
+						<n-select
+							v-model:value="tags"
+							:options="tagOptions"
+							placeholder="Any"
+							multiple
+							filterable
+							clearable
+							max-tag-count="responsive"
+							:consistent-menu-width="false"
+							size="small"
+							data-testid="agents-filter-tags"
+						/>
+					</n-form-item>
+				</div>
+				<div v-if="incompleteCount" class="text-secondary text-xs" data-testid="agents-incomplete">
+					{{ agentsText(incompleteCount) }} not fully checked for automatic tags
+					<span class="inline-flex gap-3">
+						<n-popover trigger="click" to="body" :style="{ maxWidth: '400px' }">
+							<template #trigger>
+								<n-button text size="tiny" type="primary">Why?</n-button>
+							</template>
+							<ul
+								class="m-0 flex list-none flex-col gap-2 p-0 text-sm"
+								data-testid="agents-incomplete-why"
+							>
+								<li v-for="(count, state) of incomplete" :key="state">
+									<strong>
+										{{ count?.toLocaleString() }} · {{ INVENTORY_PROBLEMS[state].label }}
+									</strong>
+									<div>{{ INVENTORY_PROBLEMS[state].hint }}</div>
+								</li>
+							</ul>
+						</n-popover>
+						<n-button
+							text
+							size="tiny"
+							type="primary"
+							data-testid="agents-incomplete-show"
+							@click="incompleteOnly = !incompleteOnly"
+						>
+							{{ incompleteOnly ? "Show all agents" : "Show them" }}
+						</n-button>
+					</span>
+				</div>
 			</div>
 
-			<!-- Selection Mode & Bulk Delete Section -->
+			<!-- Selection Mode, Bulk Edit & Bulk Delete Section -->
 			<n-card embedded content-class="flex flex-col gap-3" size="small" class="hidden! lg:flex!">
 				<div v-if="!hideSelectionSwitch" class="flex items-center gap-2">
 					<n-switch v-model:value="selectionMode" @update:value="emit('update:selection-mode', $event)">
@@ -52,22 +130,50 @@
 				</div>
 
 				<p v-if="selectionMode" class="text-secondary-color text-xs">
-					Click agents to select them for bulk operations. Or select "Bulk Delete" and apply a filter to
-					delete multiple agents at once.
+					Tick agents, or select all that match the search and filters, to edit or delete them together. Bulk
+					Delete also works by filter.
 				</p>
 
 				<div class="flex items-center justify-between gap-2">
+					<n-button
+						secondary
+						size="small"
+						:disabled="!canSelectAll"
+						data-testid="agents-select-all"
+						@click="emit('select-all')"
+					>
+						Select all {{ agentsFilteredLength?.toLocaleString() }}
+					</n-button>
+					<n-button v-if="selectedCount" size="small" quaternary @click="emit('clear-selection')">
+						Clear
+					</n-button>
+				</div>
+
+				<div class="flex items-center gap-2">
+					<n-button
+						type="primary"
+						secondary
+						size="small"
+						:disabled="!selectedCount || tooManyToEdit"
+						data-testid="agents-bulk-edit"
+						@click="emit('bulk-edit')"
+					>
+						<template #icon>
+							<Icon :name="EditIcon" />
+						</template>
+						Edit {{ selectedCount ? selectedCount.toLocaleString() : "" }}
+					</n-button>
 					<n-button type="error" secondary size="small" :disabled="syncing" @click="emit('bulk-delete')">
 						<template #icon>
 							<Icon :name="DeleteIcon" />
 						</template>
-						{{ selectedCount ? `Delete ${selectedCount}` : "Bulk Delete" }}
+						{{ selectedCount ? `Delete ${selectedCount.toLocaleString()}` : "Bulk Delete" }}
 					</n-button>
-
-					<div v-if="selectedCount && selectedCount > 0">
-						<n-button size="small" quaternary @click="emit('clear-selection')">Clear</n-button>
-					</div>
 				</div>
+
+				<p v-if="tooManyToEdit" class="text-secondary-color text-xs" data-testid="agents-too-many">
+					Up to {{ MAX_AGENTS.toLocaleString() }} agents can be edited at a time.
+				</p>
 			</n-card>
 
 			<div class="hidden grow flex-col overflow-hidden lg:flex">
@@ -116,17 +222,35 @@
 
 <script setup lang="ts">
 import type { DropdownMixedOption } from "naive-ui/es/dropdown/src/interface"
-import type { Agent } from "@/types/agents"
+import type { AgentsSort, CriticalityFilterValue } from "./assetContext/criticality"
+import type { Agent, AssetContextOptions, AssetContextSummary } from "@/types/agents"
 import type { ApiError } from "@/types/common"
 import type { Customer } from "@/types/customers"
 import { useWindowSize } from "@vueuse/core"
 import _isEqual from "lodash/isEqual"
-import { NButton, NCard, NDropdown, NFormItem, NInput, NScrollbar, NSelect, NSwitch, NTag, useMessage } from "naive-ui"
+import _sum from "lodash/sum"
+import {
+	NButton,
+	NCard,
+	NDropdown,
+	NFormItem,
+	NInput,
+	NPopover,
+	NScrollbar,
+	NSelect,
+	NSwitch,
+	NTag,
+	useMessage
+} from "naive-ui"
 import { computed, h, onBeforeMount, ref, toRefs } from "vue"
 import Api from "@/api"
 import Icon from "@/components/common/Icon.vue"
 import { useGlobalCustomerFilter } from "@/composables/useGlobalCustomerFilter"
 import { getApiErrorMessage } from "@/utils"
+import { allTagFilterOptions, INVENTORY_PROBLEMS } from "./assetContext/assetContext"
+import { CRITICALITY_FILTER_OPTIONS } from "./assetContext/criticality"
+import { renderCriticality } from "./assetContext/renderCriticality"
+import { agentsText, MAX_AGENTS } from "./bulkEdit/bulkEdit"
 
 const props = defineProps<{
 	modelValue: string
@@ -137,15 +261,23 @@ const props = defineProps<{
 	agentsCritical?: Agent[]
 	agentsOnline?: Agent[]
 	selectedCount?: number
+	/** Whether the search and filters match an agent that isn't selected yet. */
+	canSelectAll?: boolean
 	hideSelectionSwitch?: boolean
+	/** Roles and tags in use, for the asset context filters (#1410). */
+	assetOptions?: AssetContextOptions | null
+	/** How many agents couldn't be fully checked for automatic tags (#1434), by the reason. */
+	incomplete?: Partial<Record<NonNullable<AssetContextSummary["inventory"]>, number>>
 }>()
 
 const emit = defineEmits<{
 	(e: "run", value: "sync-agents" | `sync-vulnerabilities:${string}`): void
 	(e: "update:modelValue", value: string): void
 	(e: "click", value: Agent): void
+	(e: "bulk-edit"): void
 	(e: "bulk-delete"): void
 	(e: "update:selection-mode", value: boolean): void
+	(e: "select-all"): void
 	(e: "clear-selection"): void
 }>()
 
@@ -158,15 +290,36 @@ const {
 	agentsOnline,
 	enableSyncVulnerabilitiesDropdown,
 	selectedCount,
-	hideSelectionSwitch
+	canSelectAll,
+	hideSelectionSwitch,
+	assetOptions,
+	incomplete
 } = toRefs(props)
 
 const SearchIcon = "carbon:search"
+const EditIcon = "carbon:edit"
 const DeleteIcon = "carbon:trash-can"
 const message = useMessage()
 const { applyGlobalCustomerPrefill, onGlobalCustomerFilterChange } = useGlobalCustomerFilter()
 
 const customerCodes = defineModel<string[]>("customerCodes", { default: () => [] })
+const criticality = defineModel<CriticalityFilterValue[]>("criticality", { default: () => [] })
+const role = defineModel<string | null>("role", { default: null })
+const tags = defineModel<string[]>("tags", { default: () => [] })
+const sortBy = defineModel<AgentsSort>("sortBy", { default: "agent_id" })
+/** List only the agents that weren't fully checked. */
+const incompleteOnly = defineModel<boolean>("incompleteOnly", { default: false })
+
+const SORT_OPTIONS: { label: string; value: AgentsSort }[] = [
+	{ label: "Agent ID", value: "agent_id" },
+	{ label: "Criticality", value: "criticality" }
+]
+
+const tooManyToEdit = computed(() => (selectedCount.value ?? 0) > MAX_AGENTS)
+
+const roleOptions = computed(() => (assetOptions.value?.roles ?? []).map(value => ({ label: value, value })))
+const tagOptions = computed(() => allTagFilterOptions(assetOptions.value))
+const incompleteCount = computed(() => _sum(Object.values(incomplete.value ?? {})))
 
 const textFilter = computed<string>({
 	get() {

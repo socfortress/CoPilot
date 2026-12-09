@@ -6,6 +6,10 @@ returns; it is the only source of the mirror. ``reason``, ``args`` (a comment in
 
 ``ActionOut`` is what CoPilot's own routes answer: the mirror row, plus ``can_decide`` and
 ``is_requester`` for the caller.
+
+A record is bound to exactly one of a chat thread (``thread_id``) or an automatic investigation's job
+(``job_id``: a card, talon-analyst plan AP-5); a card also carries its alert, its automation level and
+its investigation model at the top (all null for a chat proposal).
 """
 from datetime import datetime
 from typing import Any
@@ -18,7 +22,11 @@ from pydantic import BaseModel
 from pydantic import ConfigDict
 from pydantic import Field
 from pydantic import StrictBool
+from pydantic import StrictInt
 from pydantic import StrictStr
+from pydantic import model_validator
+
+from app.connectors.talon.schema.talon_automation import JudgmentReason
 
 TalonStatus = Literal["pending", "approved", "denied", "expired", "executed", "failed", "withdrawn"]
 
@@ -30,7 +38,14 @@ class TalonActionBody(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
     id: StrictStr
-    thread_id: StrictStr = Field(..., min_length=1, max_length=36)
+    #: Exactly one of these two: a chat proposal's thread, or a card's job (talon-analyst AP-5).
+    thread_id: Optional[StrictStr] = Field(default=None, min_length=1, max_length=36)
+    job_id: Optional[StrictStr] = Field(default=None, min_length=1, max_length=64)
+    #: A card's alert, automation level and investigation model (talon-analyst's ``provenance``);
+    #: null for a chat proposal. CoPilot checks each against its own records before believing it.
+    alert_id: Optional[StrictInt] = None
+    level: Optional[StrictInt] = None
+    model: Optional[StrictStr] = Field(default=None, max_length=80)
     tool_call_id: StrictStr = Field(..., min_length=1, max_length=255)
     customer_code: StrictStr = Field(..., min_length=1, max_length=64)
     user_id: StrictStr = Field(..., min_length=1, max_length=64)
@@ -52,6 +67,17 @@ class TalonActionBody(BaseModel):
     expires_at: datetime
     result_due_by: Optional[datetime] = None
 
+    @model_validator(mode="after")
+    def _one_binding(self) -> "TalonActionBody":
+        if (self.thread_id is None) == (self.job_id is None):
+            raise ValueError("a record is bound to exactly one of a thread and a job")
+        return self
+
+    @property
+    def is_card(self) -> bool:
+        """An investigation's card (bound to a job), not a chat proposal."""
+        return self.job_id is not None
+
 
 class TalonOutcomeAnswer(TalonActionBody):
     """talon-analyst's answer to ``POST /v2/actions/{id}/outcome``: the record, plus ``claimed`` for
@@ -61,11 +87,32 @@ class TalonOutcomeAnswer(TalonActionBody):
     recorded: Optional[StrictBool] = None
 
 
+class ActionFile(BaseModel):
+    """Where the file an approved card collects is (talon-analyst plan AP-6b): the card's start row
+    (``talon_automation_start``), as CoPilot's finisher and retention move it on. Named as the automated
+    starts' list names them. Never the file's contents."""
+
+    start_id: int
+    #: One of ``FILE_STATES``; ``pending`` and ``finishing`` are still under way.
+    file_state: Optional[str] = None
+    #: The collected file's size (never the zip's) and SHA-256.
+    file_bytes: Optional[int] = None
+    file_sha256: Optional[str] = None
+    #: Why it wasn't collected.
+    code: Optional[str] = None
+
+
 class ActionOut(BaseModel):
     """One mirrored proposal, as CoPilot's action routes show it."""
 
     id: str
-    thread_id: str
+    #: A chat proposal's thread; null for a card.
+    thread_id: Optional[str] = None
+    #: A card's job, alert, automation level and investigation model; null for a chat proposal.
+    job_id: Optional[str] = None
+    alert_id: Optional[int] = None
+    level: Optional[int] = None
+    model: Optional[str] = None
     customer_code: str
     requester_user_id: str
     #: The requester's CoPilot user name, read now; None if the user no longer exists.
@@ -97,12 +144,26 @@ class ActionOut(BaseModel):
     approver_user_id: Optional[int] = None
     approver_username: Optional[str] = None
     decided_at: Optional[datetime] = None
+    #: Why it was denied (a reason from the agreement gate's list), when the decider gave one.
+    deny_reason: Optional[str] = None
     execution_result: Optional[Dict[str, Any]] = None
     executed_at: Optional[datetime] = None
+    #: An executed ``collect_endpoint_file`` card's file; null for anything else.
+    file: Optional[ActionFile] = None
     #: Whether talon-analyst has the result (``executed`` or ``failed``).
     outcome_reported: bool
     can_decide: bool
     is_requester: bool
+
+
+class ActionDenyBody(BaseModel):
+    """``POST /api/talon/actions/{id}/deny``'s optional body: why. Required to deny a card (its denial
+    is the agreement gate's evidence, talon-analyst SPEC D104: a reason in ``QUALITY_REASONS`` counts
+    against Talon, one in ``NEUTRAL_REASONS`` neither way); optional for a chat proposal."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    reason: Optional[JudgmentReason] = None
 
 
 class ActionResponse(BaseModel):

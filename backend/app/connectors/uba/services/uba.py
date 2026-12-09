@@ -9,6 +9,7 @@ from typing import Dict
 from typing import Optional
 
 from app.connectors.uba.schema.uba import UbaAlertThresholdRequest
+from app.connectors.uba.schema.uba import UbaAliasUnlinkRequest
 from app.connectors.uba.schema.uba import UbaAvailabilityResponse
 from app.connectors.uba.schema.uba import UbaBacktestRequest
 from app.connectors.uba.schema.uba import UbaCustomerStatusResponse
@@ -89,6 +90,10 @@ async def list_alerts(customer_code: str, **params: Any) -> UbaResponse:
 
 async def get_alert(customer_code: str, alert_id: str) -> UbaResponse:
     return await _get(f"{_tenant(customer_code)}/alerts/{path_segment(alert_id)}")
+
+
+async def get_opening_evidence(customer_code: str, alert_id: str, rule_id: str) -> UbaResponse:
+    return await _get(f"{_tenant(customer_code)}/alerts/{path_segment(alert_id)}/evidence", {"rule_id": rule_id})
 
 
 async def submit_feedback(customer_code: str, alert_id: str, body: UbaFeedbackRequest, actor: str) -> UbaResponse:
@@ -193,8 +198,16 @@ async def reset_alert_threshold(customer_code: str, actor: str) -> UbaResponse:
     return UbaResponse(**await uba_request("DELETE", f"{_tenant(customer_code)}/risk-policy", actor=actor))
 
 
-async def get_identity_review(customer_code: str, include_reviewed: bool) -> UbaResponse:
-    return await _get(f"{_tenant(customer_code)}/identities/review", {"include_reviewed": include_reviewed})
+async def get_identity_review(
+    customer_code: str,
+    include_reviewed: bool,
+    include_changes: bool = False,
+    change_page: int = 1,
+) -> UbaResponse:
+    return await _get(
+        f"{_tenant(customer_code)}/identities/review",
+        {"include_reviewed": include_reviewed, "include_changes": include_changes, "change_page": change_page},
+    )
 
 
 async def search_identities(customer_code: str, q: str) -> UbaResponse:
@@ -204,6 +217,21 @@ async def search_identities(customer_code: str, q: str) -> UbaResponse:
 async def merge_identity(customer_code: str, identity_id: str, body: UbaIdentityMergeRequest, actor: str) -> UbaResponse:
     path = f"{_tenant(customer_code)}/identities/{path_segment(identity_id)}/merge"
     return UbaResponse(**await uba_request("POST", path, json=body.model_dump(), actor=actor))
+
+
+async def unlink_aliases(customer_code: str, identity_id: str, body: UbaAliasUnlinkRequest, actor: str) -> UbaResponse:
+    path = f"{_tenant(customer_code)}/identities/{path_segment(identity_id)}/unlink"
+    return UbaResponse(**await uba_request("POST", path, json=body.model_dump(), actor=actor))
+
+
+async def undo_identity_merge(customer_code: str, change_id: str, actor: str) -> UbaResponse:
+    path = f"{_tenant(customer_code)}/identity-changes/{path_segment(change_id)}/undo"
+    return UbaResponse(**await uba_request("POST", path, actor=actor))
+
+
+async def cancel_identity_change(customer_code: str, change_id: str, actor: str) -> UbaResponse:
+    path = f"{_tenant(customer_code)}/identity-changes/{path_segment(change_id)}/cancel"
+    return UbaResponse(**await uba_request("POST", path, actor=actor))
 
 
 async def mark_identity_reviewed(customer_code: str, identity_id: str, reviewed: bool, actor: str) -> UbaResponse:

@@ -40,6 +40,10 @@ _TABLE_NAMES = (
     "customer_portal_activity_settings",
     "customer_portal_exposure_settings",
     "agents",
+    "agent_automatic_tag",
+    "agent_inventory_check",
+    "criticality_rule",
+    "agent_rule_level",
 )
 
 

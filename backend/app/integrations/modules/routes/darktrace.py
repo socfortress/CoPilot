@@ -4,6 +4,7 @@ from fastapi import Security
 from loguru import logger
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.auth.models.users import User
 from app.auth.routes.auth import AuthHandler
 from app.db.db_session import get_db
 from app.integrations.modules.schema.darktrace import CollectDarktrace
@@ -14,6 +15,7 @@ from app.integrations.modules.services.darktrace import post_to_copilot_darktrac
 from app.integrations.routes import find_customer_integration
 from app.integrations.utils.utils import extract_auth_keys
 from app.integrations.utils.utils import get_customer_integration_response
+from app.middleware.customer_access import customer_access_handler
 from app.utils import get_connector_attribute
 
 module_darktrace_router = APIRouter()
@@ -60,14 +62,13 @@ async def get_collect_darktrace_data(darktrace_request, session, auth_keys):
     )
 
 
-@module_darktrace_router.post(
-    "",
-    response_model=InvokeDarktraceResponse,
-    description="Invoke the Darktrace module.",
-    dependencies=[Security(AuthHandler().require_any_scope("admin", "analyst"))],
-)
-async def collect_darktrace_route(darktrace_request: InvokeDarktraceRequest, session: AsyncSession = Depends(get_db)):
-    """Pull down Darktrace Events."""
+async def collect_darktrace_for_customer(darktrace_request: InvokeDarktraceRequest, session: AsyncSession) -> InvokeDarktraceResponse:
+    """
+    Pull down Darktrace Events.
+
+    No access check here: the scheduler calls this for every customer with the integration, and
+    the route below checks its caller first.
+    """
     logger.info(f"Invoke Darktrace Request: {darktrace_request}")
     try:
         customer_integration_response = await get_customer_integration_response(
@@ -92,3 +93,21 @@ async def collect_darktrace_route(darktrace_request: InvokeDarktraceRequest, ses
         return InvokeDarktraceResponse(success=False, message=str(e))
 
     return InvokeDarktraceResponse(success=True, message="Darktrace Events collected successfully.")
+
+
+@module_darktrace_router.post(
+    "",
+    response_model=InvokeDarktraceResponse,
+    description="Invoke the Darktrace module.",
+    dependencies=[Security(AuthHandler().require_any_scope("admin", "analyst"))],
+)
+async def collect_darktrace_route(
+    darktrace_request: InvokeDarktraceRequest,
+    current_user: User = Depends(AuthHandler().get_current_user),
+    session: AsyncSession = Depends(get_db),
+) -> InvokeDarktraceResponse:
+    """Pull down Darktrace Events."""
+    # The customer is named in the body, where no route dependency can reach it: checked before the
+    # stored credentials are read.
+    await customer_access_handler.enforce_customer_access(current_user, darktrace_request.customer_code, session)
+    return await collect_darktrace_for_customer(darktrace_request, session)

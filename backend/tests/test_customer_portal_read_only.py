@@ -42,6 +42,7 @@ from app.auth.models.users import UserCustomerAccess  # noqa: E402
 from app.auth.services import read_only  # noqa: E402
 from app.auth.services.read_only import READ_ONLY  # noqa: E402
 from app.auth.utils import AuthHandler  # noqa: E402
+from app.connectors.talon.models.talon_v2 import TalonConnectorSettings  # noqa: E402
 from app.customer_portal.services.audit import label_for  # noqa: E402
 from app.db.db_session import get_db  # noqa: E402
 from app.db.universal_models import CustomerPortalSocRequest  # noqa: E402
@@ -64,7 +65,14 @@ from tests.test_customer_user_write_allowlist import (  # noqa: E402
 # "boss" administers ACME's portal users; "admin" and "ana" are the SOC.
 PEOPLE = [(1, "admin", 1), (2, "ana", 2), (10, "reader", 4), (11, "writer", 4), (12, "boss", 4), (13, "solo", 4)]
 SCOPES = {name: ["customer_user"] if role == 4 else (["admin"] if role == 1 else ["analyst"]) for _, name, role in PEOPLE}
-TABLES = {"customer_portal_soc_request", "customer_portal_soc_request_settings", "user_totp", "customer_portal_language_settings"}
+# The last: the case data store's upload asks first whether the caller is the Talon service account.
+TABLES = {
+    "customer_portal_soc_request",
+    "customer_portal_soc_request_settings",
+    "user_totp",
+    "customer_portal_language_settings",
+    TalonConnectorSettings.__tablename__,
+}
 DB = "/incidents/db_operations"
 NEW_CASE = {"case_name": "x", "case_description": "x", "case_creation_time": "2026-10-27T08:00:00", "case_status": "OPEN"}
 
@@ -93,6 +101,7 @@ REFUSED = frozenset(
         ("POST", "/api/customer_portal/soc_requests/case/{case_id}"),
         ("POST", "/api/agents/{agent_id}/critical"),
         ("POST", "/api/agents/{agent_id}/noncritical"),
+        ("PUT", "/api/agents/{agent_id}/criticality"),
         # A Talon portal chat draft sent to the SOC (talon-analyst D97): refused with code read_only.
         ("POST", "/api/customer_portal/talon_chat/drafts/{draft_id}/submit"),
     },

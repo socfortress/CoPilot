@@ -93,6 +93,90 @@ export function collectAction(extra: Partial<TalonAction> = {}): TalonAction {
 	})
 }
 
+export const JOB_ID = "copilot-inv-840-1764496800000"
+
+/**
+ * An automatic investigation's card (talon-analyst AP-5, D106) as CoPilot mirrors it: a level-2
+ * collection bound to the job (no thread), requested by `talon-investigation`, with CoPilot's
+ * alert, level and the investigation model, and the run's provenance.
+ */
+export function investigationCard(extra: Partial<TalonAction> = {}): TalonAction {
+	return collectAction({
+		thread_id: null,
+		job_id: JOB_ID,
+		alert_id: 840,
+		level: 2,
+		model: "claude-sonnet-5-5",
+		requester_user_id: "talon-investigation",
+		requester_username: null,
+		is_requester: false,
+		args: {
+			hostname: "WIN-DC01",
+			velociraptor_id: "C.1234567890abcdef",
+			artifact_name: "Windows.System.DNSCache",
+			parameters: { env: [] }
+		},
+		reason: "The alert names a lookup of a rare domain; the DNS cache shows whether the host resolved it.",
+		provenance: {
+			untrusted_seen: false,
+			injection_detected: false,
+			review_signal: false,
+			unscanned_chars: 0,
+			injection_detections: 0,
+			catalogue_note: "The host's DNS resolver cache.",
+			source: "investigation",
+			alert_id: 840,
+			level: 2,
+			endpoint_collection_id: "ec-1",
+			downgraded_from: null,
+			downgrade: null,
+			model: "claude-sonnet-5-5"
+		},
+		expires_at: naiveUtc(24),
+		expires_in_seconds: 24 * 3600,
+		deny_reason: null,
+		...extra
+	})
+}
+
+export const FILE_PATH = "C:\\Users\\bob\\Downloads\\invoice.exe"
+export const FILE_SHA256 = "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+
+/**
+ * A single file's card (talon-analyst AP-6b, D107): an investigation's card whose arguments are the
+ * host, its client and one path, with what named the path.
+ */
+export function fileCard(extra: Partial<TalonAction> = {}, path: string = FILE_PATH): TalonAction {
+	return investigationCard({
+		action: "collect_endpoint_file",
+		executes_through: "CoPilot's single-file collection",
+		args: { hostname: "WIN-DC01", velociraptor_id: "C.1234567890abcdef", file_path: path },
+		reason: "The program the alert says ran.",
+		provenance: {
+			...investigationCard().provenance,
+			catalogue_note: undefined,
+			file_source: "data_win_eventdata_image"
+		},
+		file: null,
+		...extra
+	})
+}
+
+/** The card once approved: its run only started the collection; `file` is where it is. */
+export function startedFileCard(file: TalonAction["file"], extra: Partial<TalonAction> = {}): TalonAction {
+	return fileCard({
+		state: "executed",
+		talon_status: "executed",
+		decision: "approve",
+		approver_username: "rita",
+		can_decide: false,
+		execution_result: { success: true, message: "Collection started", flow_id: "F.FILE1" },
+		outcome_reported: true,
+		file,
+		...extra
+	})
+}
+
 /** A command run as the shell's artifact (talon-analyst EA-3's record), verbatim. */
 export function commandAction(command: string, extra: Partial<TalonAction> = {}): TalonAction {
 	return talonAction({

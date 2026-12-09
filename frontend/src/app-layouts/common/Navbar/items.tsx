@@ -50,7 +50,7 @@ export default function getItems(): MenuMixedOption[] {
 		getRespondItem(authStore.canRespond),
 		detectionsItem,
 		exposureItem,
-		getEndpointsItem(authStore.canRespond),
+		getEndpointsItem(authStore.canRespond, authStore.isAdmin),
 		{
 			...routerLinkItem("Customers", "Customers"),
 			icon: renderIcon(CustomersIcon)

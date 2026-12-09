@@ -1,18 +1,29 @@
 import type {
 	Agent,
 	AgentArtifactData,
+	AgentRef,
 	AgentSca,
 	AgentVulnerabilities,
+	AssetContext,
+	AssetContextOptions,
+	AssetContextPayload,
+	AssetContextSummary,
+	AssetCriticality,
+	AssetTag,
 	BulkDeleteAgentRequest,
 	BulkDeleteAgentsResponse,
 	BulkDeleteFilterRequest,
+	BulkEditRequest,
+	BulkEditResult,
+	BulkEditReview,
+	CriticalityResult,
 	OutdatedVelociraptorAgents,
 	OutdatedWazuhAgents,
 	ScaPolicyResult
 } from "@/types/agents"
 import type { FlaskBaseResponse } from "@/types/flask"
 import { HttpClient } from "../http-client"
-import { searchLimitParams } from "../params"
+import { agentParams, searchLimitParams } from "../params"
 
 export interface AgentPayload {
 	velociraptor_id: string
@@ -25,10 +36,16 @@ export interface GetAgentsQuery {
 	search?: string
 	/** Cap the number of returned agents (used by the search palette). */
 	limit?: number
+	/** Any of these levels; `not_set` for agents nobody has assessed (#1410). */
+	criticality?: (AssetCriticality | "not_set")[]
+	/** The asset context's role, exactly (ignoring case). */
+	role?: string
+	/** Every one of these tags: `key`, or `key=value`. */
+	tags?: string[]
 }
 
 export interface AgentArtifactsQuery {
-	agentId: string
+	agent: AgentRef
 	flowId?: string
 }
 
@@ -40,6 +57,9 @@ export default {
 
 		const params: Record<string, number | string | string[]> = {
 			...(query.customerCodes?.length ? { customer_codes: query.customerCodes } : {}),
+			...(query.criticality?.length ? { criticality: query.criticality } : {}),
+			...(query.role?.trim() ? { role: query.role.trim() } : {}),
+			...(query.tags?.length ? { tag: query.tags } : {}),
 			...searchLimitParams(query)
 		}
 
@@ -50,21 +70,90 @@ export default {
 
 		return HttpClient.get<FlaskBaseResponse & { agents: Agent[] }>(url, requestConfig)
 	},
-	markCritical(agentId: string) {
-		return HttpClient.post<FlaskBaseResponse>(`/agents/${agentId}/critical`)
+	/**
+	 * Low, Medium, High or Critical; null for Not set (#1410), which hands the agent to the criticality rules:
+	 * the answer is the level it has then. `customerCode` picks one customer's agent where two customers'
+	 * agents share the id, as the agent list can show them side by side.
+	 */
+	setCriticality(agentId: string, criticality: AssetCriticality | null, customerCode?: string | null) {
+		return HttpClient.put<FlaskBaseResponse & CriticalityResult>(
+			`/agents/${agentId}/criticality`,
+			{ criticality },
+			customerCode ? { params: { customer_code: customerCode } } : undefined
+		)
 	},
-	markNonCritical(agentId: string) {
-		return HttpClient.post<FlaskBaseResponse>(`/agents/${agentId}/noncritical`)
+	getAssetContext(agentId: string, signal?: AbortSignal) {
+		return HttpClient.get<FlaskBaseResponse & { asset_context: AssetContext }>(`/agents/${agentId}/asset-context`, {
+			signal
+		})
 	},
-	deleteAgent(agentId: string) {
-		return HttpClient.delete<FlaskBaseResponse>(`/agents/${agentId}/delete`)
+	/** A 409 means the context changed after `expected_version` was read. */
+	saveAssetContext(agentId: string, payload: AssetContextPayload) {
+		return HttpClient.put<FlaskBaseResponse & { asset_context: AssetContext }>(
+			`/agents/${agentId}/asset-context`,
+			payload
+		)
+	},
+	/** Clears the role, services, owner, business unit, notes and tags. The criticality stays, unless a rule gave it for a tag. */
+	clearAssetContext(agentId: string) {
+		return HttpClient.delete<FlaskBaseResponse & { asset_context: AssetContext }>(
+			`/agents/${agentId}/asset-context`
+		)
+	},
+	addAssetTag(agentId: string, tag: AssetTag) {
+		return HttpClient.post<FlaskBaseResponse & { asset_context: AssetContext }>(
+			`/agents/${agentId}/asset-context/tags`,
+			tag.value ? tag : { key: tag.key }
+		)
+	},
+	removeAssetTag(agentId: string, tagId: number) {
+		return HttpClient.delete<FlaskBaseResponse & { asset_context: AssetContext }>(
+			`/agents/${agentId}/asset-context/tags/${tagId}`
+		)
+	},
+	/** Every visible agent with asset context or tags (no notes), for the agent lists. */
+	getAssetContextSummaries(customerCodes?: string[], signal?: AbortSignal) {
+		return HttpClient.get<FlaskBaseResponse & { summaries: AssetContextSummary[] }>(
+			`/agents/asset-context/summaries`,
+			{
+				params: customerCodes?.length ? { customer_codes: customerCodes } : undefined,
+				paramsSerializer: { indexes: null },
+				signal
+			}
+		)
+	},
+	getAssetContextOptions(customerCodes?: string[], signal?: AbortSignal) {
+		return HttpClient.get<FlaskBaseResponse & AssetContextOptions>(`/agents/asset-context/options`, {
+			params: customerCodes?.length ? { customer_codes: customerCodes } : undefined,
+			paramsSerializer: { indexes: null },
+			signal
+		})
+	},
+	/** What an edit of many agents (#1430) would change. Writes nothing. */
+	previewBulkEdit(payload: BulkEditRequest, signal?: AbortSignal) {
+		return HttpClient.post<FlaskBaseResponse & { review: BulkEditReview }>(
+			`/agents/asset-context/bulk/preview`,
+			payload,
+			{ signal }
+		)
+	},
+	/** All of it or nothing: a 409 means an agent changed since the review, or is in use. */
+	bulkEdit(payload: BulkEditRequest & { review: string }) {
+		return HttpClient.post<FlaskBaseResponse & BulkEditResult>(`/agents/asset-context/bulk`, payload)
 	},
 	/**
-	 * Bulk delete agents by their IDs
-	 * @param agentIds - Array of agent IDs to delete
+	 * Delete one agent. An agent id is unique per Wazuh manager only (#1414): the customer and host
+	 * name say which agent, and the backend refuses an id that more than one agent answers to.
 	 */
-	bulkDeleteAgents(agentIds: string[]) {
-		const payload: BulkDeleteAgentRequest = { agent_ids: agentIds }
+	deleteAgent(agent: AgentRef) {
+		return HttpClient.delete<FlaskBaseResponse>(`/agents/${agent.agent_id}/delete`, { params: agentParams(agent) })
+	},
+	/**
+	 * Bulk delete agents, each named by its id, customer and host name
+	 * @param agents - The agents to delete
+	 */
+	bulkDeleteAgents(agents: AgentRef[]) {
+		const payload: BulkDeleteAgentRequest = { agents }
 		return HttpClient.post<FlaskBaseResponse & BulkDeleteAgentsResponse>(`/agents/bulk/delete`, payload)
 	},
 	/**
@@ -129,19 +218,25 @@ export default {
 	scaResultsDownload(agentId: string | number, policyId: string, signal?: AbortSignal) {
 		return HttpClient.get<Blob>(`/agents/${agentId}/csv/sca/${policyId}`, { responseType: "blob", signal })
 	},
-	updateAgent(agentId: string, payload: AgentPayload) {
-		return HttpClient.put<FlaskBaseResponse>(
-			`/agents/${agentId}/update`,
+	/** Set the agent's Velociraptor ID by hand and pin it. `warning`: another agent has that client too. */
+	updateAgent(agent: AgentRef, payload: AgentPayload) {
+		return HttpClient.put<FlaskBaseResponse & { warning?: string | null }>(
+			`/agents/${agent.agent_id}/update`,
 			{},
 			{
 				params: {
-					velociraptor_id: payload.velociraptor_id
+					velociraptor_id: payload.velociraptor_id,
+					...agentParams(agent)
 				}
 			}
 		)
 	},
-	unpinAgentVelociraptorId(agentId: string) {
-		return HttpClient.put<FlaskBaseResponse>(`/agents/${agentId}/velociraptor/unpin`)
+	unpinAgentVelociraptorId(agent: AgentRef) {
+		return HttpClient.put<FlaskBaseResponse>(
+			`/agents/${agent.agent_id}/velociraptor/unpin`,
+			{},
+			{ params: agentParams(agent) }
+		)
 	},
 	upgradeWazuhAgent(agentId: string) {
 		return HttpClient.post<FlaskBaseResponse>(`/agents/${agentId}/wazuh/upgrade`)
@@ -149,13 +244,13 @@ export default {
 	// Agent Data Store / Artifact Collection Methods
 	/** List all artifact files for a specific agent. */
 	listAgentArtifacts(query: AgentArtifactsQuery, signal?: AbortSignal) {
-		const params = query.flowId ? { flow_id: query.flowId } : {}
+		const params = { ...agentParams(query.agent), ...(query.flowId ? { flow_id: query.flowId } : {}) }
 		return HttpClient.get<
 			FlaskBaseResponse & {
 				data: AgentArtifactData[]
 				total: number
 			}
-		>(`/agent_data_store/agent/${query.agentId}/artifacts`, signal ? { signal, params } : { params })
+		>(`/agent_data_store/agent/${query.agent.agent_id}/artifacts`, signal ? { signal, params } : { params })
 	},
 
 	/**

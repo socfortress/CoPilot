@@ -37,6 +37,11 @@ Common naming pattern:
 Example groups visible in the lab:
 - `Windows_lab`, `Linux_lab`, `Mac_lab`
 
+How CoPilot files an agent under a customer:
+- The agent sync reads **every** group the agent is in. A group named `<prefix>_<customer_code>` (the text after the first underscore is the customer code) puts the agent under that customer, wherever it sits in the list, so an agent that keeps `default` as its first group is still found.
+- Groups that name no customer (`default`, `web_servers`) are ignored.
+- An agent in groups of two different customers is left without a customer (only admins see it), and the sync's result names it. Remove it from the wrong customer's group and the next sync files it.
+
 ---
 
 ## Why groups matter

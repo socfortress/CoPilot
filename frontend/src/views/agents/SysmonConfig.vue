@@ -56,6 +56,79 @@
 								<span class="ml-1.5 truncate">Add new Configuration</span>
 							</n-button>
 						</n-dropdown>
+						<!-- Where this CoPilot's default comes from: the SOCFortress default sync. -->
+						<div
+							v-if="isAdmin && defaultSyncLine"
+							class="mt-4 flex flex-col gap-2 text-xs"
+							data-testid="default-sync"
+						>
+							<div class="flex items-start gap-1.5">
+								<Icon
+									:name="defaultSyncLine.icon"
+									:size="14"
+									class="mt-0.5 shrink-0"
+									:class="defaultSyncLine.iconClass"
+								/>
+								<span data-testid="default-sync-line">{{ defaultSyncLine.text }}</span>
+							</div>
+							<div v-if="defaultSyncLine.detail" class="text-secondary" data-testid="default-sync-detail">
+								{{ defaultSyncLine.detail }}
+							</div>
+							<n-button
+								size="small"
+								secondary
+								:loading="syncingDefault"
+								:disabled="!defaultSyncLine.canSync"
+								data-testid="default-sync-now"
+								@click="syncDefaultNow()"
+							>
+								<template #icon>
+									<Icon :name="SyncIcon" />
+								</template>
+								Sync now
+							</n-button>
+						</div>
+						<!-- The weekly, redacted Sysmon noise statistics this CoPilot sends SOCFortress. -->
+						<div v-if="isAdmin && statsLineValue" class="mt-4 flex flex-col gap-2 text-xs" data-testid="stats-sharing">
+							<div class="flex items-start gap-1.5">
+								<Icon
+									:name="statsLineValue.icon"
+									:size="14"
+									class="mt-0.5 shrink-0"
+									:class="statsLineValue.iconClass"
+								/>
+								<span data-testid="stats-line">{{ statsLineValue.text }}</span>
+							</div>
+							<div v-if="statsLineValue.detail" class="text-secondary" data-testid="stats-detail">
+								{{ statsLineValue.detail }}
+							</div>
+							<div class="flex gap-2">
+								<n-button size="small" secondary data-testid="stats-manage" @click="showStatsDialog = true">
+									Manage
+								</n-button>
+								<n-button
+									v-if="statsLineValue.latched"
+									size="small"
+									secondary
+									:loading="sendingStats"
+									data-testid="stats-resume"
+									@click="confirmSendStats(true)"
+								>
+									Resume
+								</n-button>
+								<n-button
+									v-else
+									size="small"
+									secondary
+									:loading="sendingStats"
+									:disabled="!statsLineValue.canSend"
+									data-testid="stats-send-now"
+									@click="confirmSendStats(false)"
+								>
+									Send now
+								</n-button>
+							</div>
+						</div>
 					</div>
 				</n-spin>
 			</template>
@@ -159,6 +232,47 @@
 			<template #main-content>
 				<div v-if="currentConfig" class="px-4.5 py-2.5 text-sm break-all">
 					<div class="font-mono">Customer: {{ currentConfig?.customer_code }}</div>
+					<!-- This customer's noise statistics: sharing, its pseudonym in the reports, the last report. -->
+					<div
+						v-if="isAdmin && currentStatsCustomer"
+						class="text-secondary mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs"
+						data-testid="stats-customer"
+					>
+						<span class="flex items-center gap-1.5">
+							<n-switch
+								size="small"
+								:value="currentStatsCustomer.sharing"
+								:loading="savingSharing"
+								:disabled="statsStatus?.mode === 'off'"
+								data-testid="stats-customer-switch"
+								@update:value="setCustomerSharing($event)"
+							/>
+							Noise statistics
+						</span>
+						<span v-if="currentStatsCustomer.pseudonym" class="flex items-center gap-1 font-mono">
+							{{ currentStatsCustomer.pseudonym }}
+							<n-button size="tiny" text data-testid="stats-copy-pseudonym" @click="copy(currentStatsCustomer.pseudonym)">
+								<template #icon>
+									<Icon :name="CopyIcon" />
+								</template>
+							</n-button>
+						</span>
+						<n-tooltip :disabled="!currentStatsReport?.message">
+							<template #trigger>
+								<span data-testid="stats-customer-last">{{ currentStatsReportText }}</span>
+							</template>
+							{{ currentStatsReport?.message }}
+						</n-tooltip>
+						<n-button
+							size="tiny"
+							secondary
+							:disabled="statsStatus?.mode === 'off'"
+							data-testid="stats-customer-preview"
+							@click="openStatsPreview(currentStatsCustomer.customer_code)"
+						>
+							Preview
+						</n-button>
+					</div>
 				</div>
 				<n-spin
 					:show="loadingConfig || uploadingConfig || deployingConfig"
@@ -181,6 +295,8 @@
 				</n-spin>
 			</template>
 		</SegmentedPage>
+		<SysmonStatsDialog v-model:show="showStatsDialog" :status="statsStatus" @customer="onStatsCustomer($event)" />
+		<SysmonStatsPreview v-model:show="showStatsPreview" :customer-code="statsPreviewCode" />
 	</div>
 </template>
 
@@ -190,27 +306,47 @@ import type { DropdownMixedOption } from "naive-ui/es/dropdown/src/interface"
 import type { XMLEditorCtx, XMLError } from "@/components/common/XMLEditor.vue"
 import type { ApiError } from "@/types/common"
 import type { Customer } from "@/types/customers"
-import type { ConfigContent } from "@/types/sysmon-config"
+import type { ConfigContent, DefaultSyncStatus, StatsCustomer, StatsStatus } from "@/types/sysmon-config"
+import { useClipboard } from "@vueuse/core"
 import _clone from "lodash/cloneDeep"
-import { NButton, NDropdown, NEmpty, NPopover, NScrollbar, NSpin, NTooltip, useDialog, useMessage } from "naive-ui"
+import {
+	NButton,
+	NDropdown,
+	NEmpty,
+	NPopover,
+	NScrollbar,
+	NSpin,
+	NSwitch,
+	NTooltip,
+	useDialog,
+	useMessage
+} from "naive-ui"
 import { computed, h, onBeforeMount, onBeforeUnmount, ref } from "vue"
 import Api from "@/api"
 import Icon from "@/components/common/Icon.vue"
 import SegmentedPage from "@/components/common/SegmentedPage.vue"
 import XMLEditor from "@/components/common/XMLEditor.vue"
+import { statsLine, toggleSharing, weekStateText } from "@/components/sysmon/statsSharing"
+import SysmonStatsDialog from "@/components/sysmon/SysmonStatsDialog.vue"
+import SysmonStatsPreview from "@/components/sysmon/SysmonStatsPreview.vue"
 import { useNavigation } from "@/composables/useNavigation"
 import { useAuthStore } from "@/stores/auth"
+import { useSettingsStore } from "@/stores/settings"
 import { getApiErrorMessage } from "@/utils"
+import { formatDate } from "@/utils/format"
 
 const message = useMessage()
 const dialog = useDialog()
 const { routeCustomer } = useNavigation()
 const isAdmin = computed(() => useAuthStore().isAdmin)
+const dFormats = useSettingsStore().dateFormat
 const loadingList = ref(false)
 const loadingConfig = ref(false)
 const uploadingConfig = ref(false)
 const deployingConfig = ref(false)
 const savingDefault = ref(false)
+const syncingDefault = ref(false)
+const defaultSync = ref<DefaultSyncStatus | null>(null)
 const customers = ref<string[]>([])
 const currentConfig = ref<ConfigContent | null>(null)
 const backupConfig = ref<ConfigContent | null>(null)
@@ -222,6 +358,7 @@ const DeployIcon = "carbon:deploy"
 const UploadIcon = "carbon:cloud-upload"
 const NewConfigIcon = "carbon:document-add"
 const SaveDefaultIcon = "carbon:template"
+const SyncIcon = "carbon:renew"
 
 const isDirty = computed(() => currentConfig.value?.config_content !== backupConfig.value?.config_content)
 const xmlErrors = ref<XMLError[]>([])
@@ -521,6 +658,8 @@ function saveAsDefault(configContent: string, customerCode?: string) {
 						closable: true
 					})
 				}
+				// A default saved here is no longer SOCFortress's release: the status line says sync now leaves it alone.
+				getDefaultSync()
 			} else {
 				message.error(res.data?.message || "An error occurred. Please try again later.")
 			}
@@ -533,13 +672,292 @@ function saveAsDefault(configContent: string, customerCode?: string) {
 		})
 }
 
+// The SOCFortress default sync: this CoPilot pulls the signed default from SOCFortress every 6 hours, unless an admin
+// changed the default here. One line says which release the default is, or why it is not.
+interface DefaultSyncLine {
+	text: string
+	detail: string | null
+	icon: string
+	iconClass: string
+	canSync: boolean
+	/** The default was changed on this CoPilot: Sync now asks before replacing it (force). */
+	differs: boolean
+}
+
+const defaultSyncLine = computed<DefaultSyncLine | null>(() => {
+	const status = defaultSync.value
+	if (!status) return null
+
+	const { applied, last_check: lastCheck } = status
+	const line = (
+		text: string,
+		tone: "success" | "warning" | "info",
+		detail: string | null,
+		extra: Partial<DefaultSyncLine> = {}
+	): DefaultSyncLine => ({
+		text,
+		detail: status.read_error || detail,
+		icon: { success: "carbon:checkmark-outline", warning: "carbon:warning-alt", info: "carbon:information" }[tone],
+		iconClass: { success: "text-success", warning: "text-warning", info: "text-secondary" }[tone],
+		canSync: true,
+		differs: false,
+		...extra
+	})
+
+	if (status.mode === "off") {
+		return line("SOCFortress default sync off", "info", "SYSMON_DEFAULT_SYNC=off on this CoPilot.", {
+			canSync: false
+		})
+	}
+	if (!status.configured) {
+		return line("SOCFortress default sync not configured", "info", null, { canSync: false })
+	}
+	// What failed last, unless that is the guard itself (the line says it)
+	const failed =
+		lastCheck && !lastCheck.ok && lastCheck.outcome !== "local_default_differs" ? lastCheck.message : null
+	const newest = Math.max(applied?.sequence ?? 0, lastCheck?.sequence ?? 0)
+	if (status.local_default_differs || (!applied && lastCheck?.outcome === "local_default_differs")) {
+		return line(`Local default differs from SOCFortress release #${newest}: not updated`, "warning", failed, {
+			differs: true
+		})
+	}
+	if (applied) {
+		const synced = applied.applied_at ? `, synced ${formatDate(applied.applied_at, dFormats.datetime)}` : ""
+		return line(
+			`Default: SOCFortress release #${applied.sequence} (${applied.commit.slice(0, 7)})${synced}`,
+			failed ? "warning" : "success",
+			failed ? `Last check: ${failed}` : null
+		)
+	}
+	return line("Default not synced from SOCFortress yet", failed ? "warning" : "info", lastCheck?.message ?? null)
+})
+
+function getDefaultSync() {
+	if (!isAdmin.value) return
+
+	Api.sysmonConfig
+		.getDefaultSyncStatus()
+		.then(res => {
+			if (res.data.success) {
+				defaultSync.value = res.data.status
+			}
+		})
+		.catch(() => {
+			// Only an information line: the page works without it
+			defaultSync.value = null
+		})
+}
+
+function syncDefaultNow() {
+	if (!defaultSyncLine.value?.differs) {
+		runDefaultSync(false)
+		return
+	}
+	dialog.warning({
+		title: "Replace with SOCFortress's default",
+		content:
+			"This CoPilot's default Sysmon config was changed here, so sync does not update it. Replace it with SOCFortress's latest release? Customers' stored configs do not change.",
+		positiveText: "Replace",
+		negativeText: "Cancel",
+		onPositiveClick: () => {
+			runDefaultSync(true)
+		}
+	})
+}
+
+function runDefaultSync(force: boolean) {
+	syncingDefault.value = true
+
+	Api.sysmonConfig
+		.syncDefaultConfig(force)
+		.then(res => {
+			if (res.data.success) {
+				defaultSync.value = res.data.status
+				const { result } = res.data
+				if (result.ok) {
+					message.success(result.message, { duration: 10000, closable: true })
+				} else if (result.outcome === "local_default_differs" || result.outcome === "off") {
+					message.warning(result.message, { duration: 10000, closable: true })
+				} else {
+					message.error(result.message, { duration: 0, closable: true })
+				}
+			} else {
+				message.error(res.data?.message || "An error occurred. Please try again later.")
+			}
+		})
+		.catch(err => {
+			message.error(getApiErrorMessage(err as ApiError) || "An error occurred. Please try again later.")
+		})
+		.finally(() => {
+			syncingDefault.value = false
+		})
+}
+
+// The weekly Sysmon noise statistics sent to SOCFortress: a status line, per customer a sharing switch, the preview.
+const statsStatus = ref<StatsStatus | null>(null)
+const showStatsDialog = ref(false)
+const showStatsPreview = ref(false)
+const statsPreviewCode = ref<string | null>(null)
+const sendingStats = ref(false)
+const savingSharing = ref(false)
+const CopyIcon = "carbon:copy"
+const { copy: copyText } = useClipboard({ legacy: true })
+
+const statsLineValue = computed(() => statsLine(statsStatus.value))
+const currentStatsCustomer = computed<StatsCustomer | null>(
+	() => statsStatus.value?.customers.find(c => c.customer_code === currentConfig.value?.customer_code) ?? null
+)
+const currentStatsReport = computed(() => {
+	const customer = currentStatsCustomer.value
+	return customer?.target_week_state ?? customer?.last_sent_state ?? null
+})
+const currentStatsReportText = computed(() => {
+	const customer = currentStatsCustomer.value
+	if (!customer) return ""
+	const week = customer.target_week_state ? statsStatus.value?.target_week ?? null : customer.last_sent_week
+	return weekStateText(week, currentStatsReport.value, iso => formatDate(iso, dFormats.datetime) as string)
+})
+
+function copy(text: string | null) {
+	if (!text) return
+	Promise.resolve(copyText(text))
+		.then(() => message.success("Copied"))
+		.catch(() => message.warning("Could not copy"))
+}
+
+// Send now runs in the background: the status is asked again every few seconds while a run is in progress
+const STATS_POLL_MS = 5000
+let statsPollTimer: ReturnType<typeof setTimeout> | null = null
+// The last_tick a Send now started after: its result is announced once a newer one is in
+let statsSentAfter: string | null | undefined
+
+function stopStatsPolling() {
+	if (statsPollTimer !== null) {
+		clearTimeout(statsPollTimer)
+		statsPollTimer = null
+	}
+}
+
+function announceStatsRun(status: StatsStatus) {
+	const tick = status.last_tick
+	if (!tick || tick.started_at === statsSentAfter || !tick.outcome) {
+		message.info("The noise statistics run has finished.", { duration: 10000, closable: true })
+		return
+	}
+	const text = tick.message || tick.outcome.replace(/_/g, " ")
+	if (tick.outcome === "completed" && tick.pending === 0 && tick.terminal === 0 && tick.sent > 0) {
+		message.success(text, { duration: 10000, closable: true })
+	} else if (["completed", "nothing_due", "service_not_accepting", "sharing_off"].includes(tick.outcome)) {
+		message.warning(text, { duration: 10000, closable: true })
+	} else {
+		message.error(text, { duration: 0, closable: true })
+	}
+}
+
+function applyStatsStatus(status: StatsStatus | null) {
+	statsStatus.value = status
+	stopStatsPolling()
+	if (status?.running) {
+		sendingStats.value = true
+		statsPollTimer = setTimeout(getStatsStatus, STATS_POLL_MS)
+		return
+	}
+	if (sendingStats.value) {
+		sendingStats.value = false
+		if (status && statsSentAfter !== undefined) announceStatsRun(status)
+	}
+	statsSentAfter = undefined
+}
+
+function getStatsStatus() {
+	if (!isAdmin.value) return
+	// Only an information block: the page works without it
+	Promise.resolve()
+		.then(() => Api.sysmonConfig.getStatsStatus())
+		.then(res => {
+			applyStatsStatus(res.data.success ? res.data.status : null)
+		})
+		.catch(() => {
+			applyStatsStatus(null)
+		})
+}
+
+function onStatsCustomer(updated: StatsCustomer) {
+	if (!statsStatus.value) return
+	statsStatus.value = {
+		...statsStatus.value,
+		customers: statsStatus.value.customers.map(c => (c.customer_code === updated.customer_code ? updated : c))
+	}
+}
+
+function setCustomerSharing(value: boolean) {
+	const customer = currentStatsCustomer.value
+	if (!customer) return
+	savingSharing.value = true
+	toggleSharing(dialog, message, customer, value).then(updated => {
+		savingSharing.value = false
+		if (updated) onStatsCustomer(updated)
+	})
+}
+
+function openStatsPreview(code: string) {
+	statsPreviewCode.value = code
+	showStatsPreview.value = true
+}
+
+function confirmSendStats(resume: boolean) {
+	dialog.warning({
+		title: resume ? "Resume noise statistics" : "Send noise statistics now",
+		content: resume
+			? `SOCFortress refused a report (${statsStatus.value?.latch?.reason ?? ""}), so reports are paused. Resume and send the due reports now? Update CoPilot first if a newer version is available.`
+			: "Send every due weekly report now, without waiting for its scheduled time? A week already sent for a customer is not sent again.",
+		positiveText: resume ? "Resume" : "Send now",
+		negativeText: "Cancel",
+		onPositiveClick: () => {
+			sendStats(resume)
+		}
+	})
+}
+
+function sendStats(resume: boolean) {
+	sendingStats.value = true
+	statsSentAfter = statsStatus.value?.last_tick?.started_at ?? null
+
+	Api.sysmonConfig
+		.sendStatsNow({ resume })
+		.then(res => {
+			if (!res.data.success) {
+				sendingStats.value = false
+				message.error(res.data?.message || "An error occurred. Please try again later.")
+				return
+			}
+			const { result } = res.data
+			if (result.outcome === "started") {
+				message.info(result.message, { duration: 10000, closable: true })
+			} else {
+				sendingStats.value = false
+				statsSentAfter = undefined
+				message.warning(result.message, { duration: 10000, closable: true })
+			}
+			applyStatsStatus(res.data.status)
+		})
+		.catch(err => {
+			sendingStats.value = false
+			statsSentAfter = undefined
+			message.error(getApiErrorMessage(err as ApiError) || "An error occurred. Please try again later.")
+		})
+}
+
 onBeforeMount(() => {
 	getList()
 	getCustomers()
+	getDefaultSync()
+	getStatsStatus()
 })
 
 onBeforeUnmount(() => {
 	// Drops a default still loading, so its message never shows up on another page.
 	startEditorRequest()
+	stopStatsPolling()
 })
 </script>

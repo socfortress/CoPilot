@@ -2,8 +2,10 @@ import type { FlaskBaseResponse } from "@/types/flask"
 import type {
 	CreateSnapshotRequest,
 	CreateSnapshotResponse,
+	IndexPatternPreview,
 	RestoreSnapshotRequest,
 	RestoreSnapshotResponse,
+	ScheduleRunResponse,
 	SnapshotListResponse,
 	SnapshotRepositoryListResponse,
 	SnapshotScheduleCreate,
@@ -67,6 +69,15 @@ export default {
 		return HttpClient.post<FlaskBaseResponse & SnapshotScheduleOperationResponse>("/snapshots/schedules", request)
 	},
 
+	/** Which indices a pattern matches right now, before a schedule is saved with it. */
+	previewSchedulePattern(indexPattern: string, signal?: AbortSignal) {
+		return HttpClient.post<FlaskBaseResponse & IndexPatternPreview>(
+			"/snapshots/schedules/preview",
+			{ index_pattern: indexPattern },
+			{ signal }
+		)
+	},
+
 	updateSchedule(scheduleId: number, request: SnapshotScheduleUpdate) {
 		return HttpClient.put<FlaskBaseResponse & SnapshotScheduleOperationResponse>(
 			`/snapshots/schedules/${scheduleId}`,
@@ -78,5 +89,10 @@ export default {
 		return HttpClient.delete<FlaskBaseResponse & SnapshotScheduleOperationResponse>(
 			`/snapshots/schedules/${scheduleId}`
 		)
+	},
+
+	/** Runs a schedule once, now, outside its window and interval; a 409 while a run of it is under way. */
+	runSchedule(scheduleId: number) {
+		return HttpClient.post<FlaskBaseResponse & ScheduleRunResponse>(`/snapshots/schedules/${scheduleId}/run`)
 	}
 }

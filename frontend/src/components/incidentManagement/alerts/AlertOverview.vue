@@ -145,6 +145,10 @@
 					</template>
 				</CardKV>
 
+				<AlertUbaLink :alert />
+
+				<AlertAssetContext :alert />
+
 				<div class="grid-auto-fit-250 grid gap-2">
 					<CardKV>
 						<template #key>id</template>
@@ -165,8 +169,6 @@
 							<span v-else>-</span>
 						</template>
 					</CardKV>
-
-					<AlertUbaLink :alert />
 
 					<CardKV>
 						<template #key>customer code</template>
@@ -288,6 +290,7 @@ const AlertMergeCaseButton = defineAsyncComponent(() => import("./AlertMergeCase
 const AlertExclusionRules = defineAsyncComponent(() => import("./AlertExclusionRules.vue"))
 const AlertLinkedCases = defineAsyncComponent(() => import("./AlertLinkedCases.vue"))
 const AlertUbaLink = defineAsyncComponent(() => import("./AlertUbaLink.vue"))
+const AlertAssetContext = defineAsyncComponent(() => import("./AlertAssetContext.vue"))
 
 const { alert } = toRefs(props)
 

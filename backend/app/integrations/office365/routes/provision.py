@@ -6,6 +6,7 @@ from fastapi import HTTPException
 from fastapi import Security
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.auth.models.users import User
 from app.auth.utils import AuthHandler
 from app.db.db_session import get_db
 from app.integrations.office365.schema.provision import ProvisionOffice365AuthKeys
@@ -18,6 +19,7 @@ from app.integrations.routes import normalize_instance_name
 from app.integrations.routes import resolve_integration_instance
 from app.integrations.schema import CustomerIntegrations
 from app.integrations.schema import CustomerIntegrationsResponse
+from app.middleware.customer_access import customer_access_handler
 
 integration_office365_router = APIRouter()
 
@@ -91,6 +93,7 @@ def extract_office365_auth_keys(
 )
 async def provision_office365_route(
     provision_office365_request: ProvisionOffice365Request,
+    current_user: User = Depends(AuthHandler().get_current_user),
     session: AsyncSession = Depends(get_db),
 ) -> ProvisionOffice365Response:
     """
@@ -103,6 +106,9 @@ async def provision_office365_route(
     Returns:
         ProvisionOffice365Response: The response object containing the result of the provisioning.
     """
+    # The customer is named in the body, where no route dependency can reach it.
+    await customer_access_handler.enforce_customer_access(current_user, provision_office365_request.customer_code, session)
+
     customer_integration_response = await get_customer_integration_response(
         provision_office365_request.customer_code,
         session,

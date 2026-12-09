@@ -71,10 +71,13 @@
 					<h3 :class="HEAD" class="m-0">
 						{{
 							$t("exposure.cve.agentsHeading", {
-								count: `${detail.agents.length.toLocaleString()}${detail.truncated ? "+" : ""}`
+								count: `${agentCount.toLocaleString()}${detail.truncated ? "+" : ""}`
 							})
 						}}
 					</h3>
+					<p v-if="criticality.length" class="text-secondary m-0 text-xs" data-testid="exposure-cve-filter">
+						{{ $t("exposure.cve.filter", { levels: criticality.map(criticalityLabel).join(", ") }) }}
+					</p>
 					<p v-if="!detail.agents.length" class="text-tertiary m-0 text-sm" data-testid="exposure-cve-none">
 						{{ $t("exposure.cve.none") }}
 					</p>
@@ -84,7 +87,7 @@
 					>
 						<li
 							v-for="agent of detail.agents"
-							:key="`${agent.agent_id}-${agent.package}-${agent.version}`"
+							:key="`${agent.agent_id}-${agent.hostname}-${agent.package}-${agent.version}`"
 							data-testid="exposure-cve-agent"
 						>
 							<!-- The whole row opens the agent's vulnerabilities, searched for this CVE. -->
@@ -95,10 +98,16 @@
 								@click="show = false"
 							>
 								<span class="flex min-w-0 grow flex-col gap-0.5">
-									<span
-										class="text-default group-hover:text-primary truncate text-sm font-medium transition-colors"
-									>
-										<bdi>{{ agent.hostname }}</bdi>
+									<span class="flex min-w-0 items-center gap-2.5">
+										<span
+											class="text-default group-hover:text-primary truncate text-sm font-medium transition-colors"
+										>
+											<bdi>{{ agent.hostname }}</bdi>
+										</span>
+										<CriticalityLabel
+											:criticality="agent.criticality"
+											class="text-secondary shrink-0 text-xs"
+										/>
 									</span>
 									<span class="text-tertiary truncate font-mono text-xs">
 										<bdi>{{ [agent.package, agent.version].filter(Boolean).join(" ") || "—" }}</bdi>
@@ -143,12 +152,14 @@
 </template>
 
 <script setup lang="ts">
+import type { CriticalityChoice } from "@/components/agents/criticality"
 import type { ApiError } from "@/types/common"
 import type { CveDetail } from "@/types/exposure"
 import { NAlert, NDrawer, NDrawerContent, NSkeleton } from "naive-ui"
 import { computed, ref, watch } from "vue"
 import { RouterLink } from "vue-router"
 import Api from "@/api"
+import { CriticalityLabel, criticalityLabel } from "@/components/agents/criticality"
 import Icon from "@/components/common/Icon.vue"
 import { useLatestRequest } from "@/composables/common/useLatestRequest"
 import { i18nGlobal } from "@/lang"
@@ -160,10 +171,12 @@ import { agentLink, formatCvss, formatEpss, isWebLink, severityClasses, severity
 
 /**
  * One CVE of the Exposure page (#1289): what Wazuh says of it, and the customer's agents it
- * affects, each a link to that agent's vulnerabilities searched for it. Loads when opened.
+ * affects, the most critical first, each a link to that agent's vulnerabilities searched for it.
+ * The list's criticality filter applies here too (#1424), so both count the same agents. Loads
+ * when opened.
  */
 
-const { cveId } = defineProps<{ cveId: string | null }>()
+const { cveId, criticality } = defineProps<{ cveId: string | null; criticality: CriticalityChoice[] }>()
 const show = defineModel<boolean>("show", { required: true })
 
 const HEAD = "text-tertiary text-xxs font-medium tracking-[0.12em] uppercase"
@@ -176,13 +189,17 @@ const error = ref<string | null>(null)
 const { loading, run } = useLatestRequest()
 
 const failure = computed(() => error.value || detail.value?.error || null)
+/** Agents, not rows: one with two affected packages is listed twice. */
+const agentCount = computed(
+	() => new Set(detail.value?.agents.map(agent => `${agent.agent_id}|${agent.hostname}`)).size
+)
 
 function load(id: string) {
 	detail.value = null
 	error.value = null
 	return run(
 		async signal => {
-			const response = await Api.exposure.getCve(id, customerFilterStore.queryCustomerCodes, signal)
+			const response = await Api.exposure.getCve(id, criticality, customerFilterStore.queryCustomerCodes, signal)
 			if (signal.aborted) return
 			detail.value = response.data
 		},
@@ -195,7 +212,7 @@ function load(id: string) {
 watch(
 	() => [show.value, cveId] as const,
 	([open, id]) => {
-		if (open && id && detail.value?.cve_id !== id) load(id)
+		if (open && id) load(id)
 	},
 	{ immediate: true }
 )

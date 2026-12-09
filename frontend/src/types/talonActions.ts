@@ -7,6 +7,12 @@
  * Everything the card shows comes from here, never from the chat stream: `target`, `args`,
  * `customer_code` and `reason` are talon-analyst's record as CoPilot stored it. `reason` and a
  * comment are untrusted plain data (the model wrote them): shown as text, never rendered.
+ *
+ * An automatic investigation's **card** (talon-analyst AP-5; SPEC D106, D85 e) is the same record
+ * bound to the investigation's job instead of a chat thread: `job_id` set, `thread_id` null,
+ * requested by `talon-investigation` (no person), with CoPilot's alert, automation level and the
+ * investigation model. CoPilot mirrors it only once its binding checks passed. A single file
+ * (`collect_endpoint_file`; talon-analyst AP-6b, SPEC D107) is only ever such a card's.
  */
 
 /** talon-analyst's own status of the record. */
@@ -35,6 +41,7 @@ export type TalonActionName =
 	| "release_host"
 	| "collect_artifact"
 	| "endpoint_command"
+	| "collect_endpoint_file"
 
 export interface TalonActionProvenance {
 	/** The thread had read text the injection defender flagged, before this turn. */
@@ -56,6 +63,22 @@ export interface TalonActionProvenance {
 	shape?: unknown
 	/** A collection only: the catalogue's one-line note for the artifact, plain text. */
 	catalogue_note?: unknown
+	/**
+	 * A single file's card only: what named its path, the alert's context field or a level-1
+	 * collection's artifact and column, as talon-analyst wrote it. CoPilot checks that itself.
+	 */
+	file_source?: unknown
+	/** An investigation's card: `investigation`. */
+	source?: unknown
+	/** A card the investigation would have run on Auto but proposed instead: `auto`; else null. */
+	downgraded_from?: unknown
+	/**
+	 * Why it was proposed instead of run: `flagged` (the investigation read text the injection
+	 * defender flagged or couldn't fully scan) or `policy` (the level was lowered while it ran).
+	 */
+	downgrade?: unknown
+	/** A card: characters of text the investigation read that the injection defender didn't scan. */
+	unscanned_chars?: unknown
 	[key: string]: unknown
 }
 
@@ -66,9 +89,33 @@ export interface TalonActionResult {
 	[key: string]: unknown
 }
 
+/**
+ * Where the file an approved card collects is (`ActionFile`; talon-analyst AP-6b): the run only starts
+ * the collection. Named as the automated starts' list names them (`TalonAutomationStart`).
+ */
+export interface TalonActionFile {
+	start_id: number
+	/** `TalonAutomationFileState`; `pending` and `finishing` are still under way. */
+	file_state?: string | null
+	/** The collected file's size (never the zip's) and SHA-256. */
+	file_bytes?: number | null
+	file_sha256?: string | null
+	/** CoPilot's code for why it wasn't collected. */
+	code: string | null
+}
+
 export interface TalonAction {
 	id: string
-	thread_id: string
+	/** A chat proposal's thread; null for an investigation's card. */
+	thread_id: string | null
+	/** An investigation's card: its job (CoPilot's `ai_analyst_job` id); null for a chat proposal. */
+	job_id?: string | null
+	/** An investigation's card: its job's alert, as CoPilot's binding checked it. */
+	alert_id?: number | null
+	/** An investigation's card: the automation level CoPilot classified its artifact at (1–4). */
+	level?: number | null
+	/** An investigation's card: the investigation model the run named, if any (untrusted text). */
+	model?: string | null
 	customer_code: string
 	/** CoPilot's user id of whoever asked Talon for it, as a string (talon-analyst's `user_id`). */
 	requester_user_id: string
@@ -85,7 +132,8 @@ export interface TalonAction {
 	/**
 	 * CoPilot's arguments for the route that runs it (a comment is in `args.comment`). A collection:
 	 * `{hostname, velociraptor_id, artifact_name, parameters: {env: [{key, value}]}}`; a command:
-	 * `{hostname, velociraptor_id, artifact_name, command}`, the command verbatim.
+	 * `{hostname, velociraptor_id, artifact_name, command}`, the command verbatim; a single file:
+	 * `{hostname, velociraptor_id, file_path}`, the path as it is collected.
 	 */
 	args: Record<string, unknown>
 	/** The model's reason as one plain line: untrusted, shown as text. */
@@ -110,8 +158,15 @@ export interface TalonAction {
 	approver_user_id?: number | null
 	approver_username?: string | null
 	decided_at?: string | null
+	/**
+	 * Why it was denied: a reason from the agreement gate's list (`JudgmentReason`), required to deny
+	 * an investigation's card (its denial is evidence, SPEC D104), optional for a chat proposal.
+	 */
+	deny_reason?: string | null
 	execution_result?: TalonActionResult | null
 	executed_at?: string | null
+	/** An executed single file's card: where its file is; null for anything else. */
+	file?: TalonActionFile | null
 	/** talon-analyst has the result (`executed` or `failed`). */
 	outcome_reported: boolean
 	can_decide: boolean

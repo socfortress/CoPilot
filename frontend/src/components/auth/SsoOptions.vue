@@ -35,6 +35,7 @@ import { computed, onBeforeMount, ref, watch } from "vue"
 import Api from "@/api"
 import Icon from "@/components/common/Icon.vue"
 import { getApiErrorMessage } from "@/utils"
+import { keepRedirectForSso } from "@/utils/login-redirect"
 
 const emit = defineEmits<{
 	(e: "show2faForm", value: string): void
@@ -62,11 +63,15 @@ watch(show, val => {
 	emit("available", val)
 })
 
+// The identity provider returns to `/sso-callback`, without the login page's `redirect`: keep it
+// in this tab for the trip.
 function loginWithAzure() {
+	keepRedirectForSso()
 	window.location.href = "/api/auth/sso/azure/login"
 }
 
 function loginWithGoogle() {
+	keepRedirectForSso()
 	window.location.href = "/api/auth/sso/google/login"
 }
 

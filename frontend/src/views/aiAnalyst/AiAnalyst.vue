@@ -87,12 +87,14 @@ const TalonUsagePanel = defineAsyncComponent(() => import("@/components/aiAnalys
 const TalonBudgets = defineAsyncComponent(() => import("@/components/aiAnalyst/usage/TalonBudgets.vue"))
 const TalonAutomationSettings = defineAsyncComponent(() => import("@/components/aiAnalyst/TalonAutomationSettings.vue"))
 
-// `?tab=ops&finding=<id>` (an ops notification's link) opens the Ops tab on that finding. Read
+// `?tab=ops&finding=<id>` (an ops notification's link) opens the Ops tab on that finding, and
+// `?tab=approvals` (a Talon card notification's, talon-analyst AP-5-6) the Approvals tab. Read
 // without `useRoute`, so the page also mounts without a router (its tests).
+const LINKED_TABS = ["ops", "approvals"]
 const route = inject(routeLocationKey, null)
-const linkedTab = route?.query?.tab === "ops" ? "ops" : null
+const linkedTab = LINKED_TABS.find(tab => tab === route?.query?.tab) ?? null
 const linkedId = Number(route?.query?.finding)
-const linkedFinding = linkedTab && Number.isSafeInteger(linkedId) && linkedId > 0 ? linkedId : null
+const linkedFinding = linkedTab === "ops" && Number.isSafeInteger(linkedId) && linkedId > 0 ? linkedId : null
 const activeTab = ref(linkedTab ?? "overview")
 const { available: talonV2Available, settled: talonV2Settled } = useTalonV2Availability()
 
@@ -100,11 +102,11 @@ const { available: talonV2Available, settled: talonV2Settled } = useTalonV2Avail
 // here too so nothing is asked for before the tab is).
 const visited = reactive(new Set<string>())
 watch(activeTab, tab => visited.add(tab), { immediate: true })
-// A link to the Ops tab while "Talon v2" is off: there is no such tab, so the Overview instead.
+// A link to the Ops or Approvals tab while "Talon v2" is off: there is no such tab, so the Overview.
 watch(
 	[talonV2Settled, talonV2Available],
 	([settled, on]) => {
-		if (settled && !on && activeTab.value === "ops") activeTab.value = "overview"
+		if (settled && !on && LINKED_TABS.includes(activeTab.value)) activeTab.value = "overview"
 	},
 	{ immediate: true }
 )

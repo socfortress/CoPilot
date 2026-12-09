@@ -9,7 +9,9 @@ run itself (plan M5-11a steps 2, 5 and 6; talon-analyst SPEC §5.3 M5-11, §9.5,
 - ``enforce_customer_access`` on the record's customer;
 - an alert target: ``_ensure_alert_access`` (customer and tags, as the alert routes check), and the
   alert's customer must be the record's;
-- a host target: ``enforce_hostname_access``.
+- a host target: ``enforce_hostname_access``;
+- an investigation's card (``job_id``; talon-analyst AP-5, D106) also its alert, as for an alert
+  target: the approver sees the alert's customer and tags, and the alert is the record's customer's.
 
 **Re-checks** (``recheck``), after talon-analyst granted the claim and just before running; a
 failure runs nothing:
@@ -45,6 +47,18 @@ unescaping would run ``C:\\Users`` as ``C:Users``, which is not what the approve
 adds the flow id, the client id and the artifact; only the flow id is read by talon-analyst's
 resume, and only in its ``F.`` form. ``TALON_ACTION_EXECUTE``'s audit keeps a command's SHA-256 and length,
 never its text (D84 f, ``audited_args``); the mirror keeps it verbatim for the card.
+
+**An investigation's card** (talon-analyst AP-5; ``talon_job_cards``) runs as an approved chat
+collection, plus ``Plan.limits`` (the automated starts' ``FlowLimits``) and ``Plan.audit_values``
+(its alert, job and card in the audit event); ``talon_actions`` adds the level's own policy before
+the claim and again after this module's re-check.
+
+**A single file** (``collect_endpoint_file``; talon-analyst AP-6b, SPEC D107) is a card's only: ``plan_for``
+refuses a record without a ``job_id``, arguments other than ``{hostname, velociraptor_id, file_path}``
+and a path that isn't already in ``talon_file_paths``' canonical form for Windows or Linux. Everything
+else about it (the host's OS, the deny list, the customer's globs and file mode, the deployment's
+approval, where the path came from) is the level's own policy, and so is its run
+(``talon_job_cards.start_file``: ``start_file_collection_as`` as the approver, then the finisher).
 """
 import hashlib
 import re
@@ -69,9 +83,11 @@ from app.auth.models.users import SOC_ROLES
 from app.auth.models.users import RoleEnum
 from app.auth.models.users import User
 from app.connectors.talon.models.talon_v2 import TalonActionRequest
+from app.connectors.talon.services import talon_file_paths
 from app.connectors.talon.services.talon_action_sync import ACTION_CLASSES
 from app.connectors.talon.services.talon_action_sync import ALERT_ACTIONS
 from app.connectors.talon.services.talon_action_sync import APPROVER_ROLES
+from app.connectors.talon.services.talon_action_sync import CARD_ONLY_ACTIONS
 from app.connectors.talon.services.talon_action_sync import FLOW_ACTIONS
 from app.connectors.talon.services.talon_action_sync import HOST_ACTIONS
 from app.connectors.talon.services.talon_action_sync import QUARANTINE_ACTIONS
@@ -86,6 +102,7 @@ from app.connectors.velociraptor.schema.artifacts import ParameterKeyValue
 from app.connectors.velociraptor.schema.artifacts import QuarantineArtifactsEnum
 from app.connectors.velociraptor.schema.artifacts import QuarantineBody
 from app.connectors.velociraptor.schema.artifacts import RunCommandBody
+from app.connectors.velociraptor.services.artifacts import FlowLimits
 from app.connectors.velociraptor.services.talon_catalogue import catalogue_violation
 from app.connectors.velociraptor.utils.validation import validate_artifact_name
 from app.connectors.velociraptor.utils.validation import (
@@ -125,10 +142,12 @@ COMMAND_ARTIFACTS = frozenset({CommandArtifactsEnum.windows_powershell.value, Co
 #: (bidi controls, zero-width), control but newline and tab, surrogate, line and paragraph separators.
 _NOT_PLAIN = frozenset({"Cc", "Cf", "Cs", "Zl", "Zp"})
 _PLAIN_CONTROLS = frozenset("\n\t")
-#: The argument keys each flow action takes, exactly (talon-analyst ``talon.tools.artifacts``).
+#: The argument keys each flow action takes, exactly (talon-analyst ``talon.tools.artifacts``, and
+#: ``talon.workflows.automation`` for a file card).
 FLOW_ARGS = {
     "collect_artifact": frozenset({"hostname", "velociraptor_id", "artifact_name", "parameters"}),
     "endpoint_command": frozenset({"hostname", "velociraptor_id", "artifact_name", "command"}),
+    "collect_endpoint_file": frozenset({"hostname", "velociraptor_id", "file_path"}),
 }
 #: A collection's flow id as talon-analyst's resume accepts it (``talon.actions.FLOW_ID``): never a
 #: hunt's ``.H``, at most 64 characters after ``F.``.
@@ -177,6 +196,18 @@ class ProposalShape(ValueError):
 
 
 @dataclass(frozen=True)
+class CardSource:
+    """The investigation's card a file collection runs for (talon-analyst AP-6b): what its start row
+    and audit name. The mirror's values, which the binding checked against CoPilot's own records."""
+
+    action_id: str
+    customer_code: str
+    alert_id: int
+    job_id: str
+    model: Optional[str]
+
+
+@dataclass(frozen=True)
 class Plan:
     """What CoPilot will run for a proposal: its arguments, checked against its target."""
 
@@ -193,12 +224,23 @@ class Plan:
     parameters: Tuple[Tuple[str, str], ...] = ()
     #: ``endpoint_command``: the command, verbatim.
     command: Optional[str] = None
+    #: ``collect_endpoint_file``: the one file's path, in canonical form (``talon_file_paths``).
+    file_path: Optional[str] = None
+    #: An investigation's card (``talon_job_cards.bound_plan``): the flow's resource limits
+    #: (``FlowLimits``) and more values for its ``ARTIFACT_COLLECT`` audit event. None for a chat
+    #: proposal, whose collection runs as ``/collect``'s.
+    limits: Optional[FlowLimits] = None
+    audit_values: Optional[Dict[str, Any]] = None
+    #: ``collect_endpoint_file``: the card it runs for (``bound_plan``); without one, nothing runs.
+    card: Optional[CardSource] = None
 
 
 def plan_for(row: TalonActionRequest) -> Plan:
     """The run a record asks for, or ``ProposalShape``. The arguments must name the target the
     record binds (talon-analyst wrote both from the same check); anything else isn't run."""
     target, args = row.target or {}, row.args or {}
+    if row.action in CARD_ONLY_ACTIONS and row.job_id is None:
+        raise ProposalShape("only an investigation's card may ask for this")
     if row.action in ALERT_ACTIONS:
         alert_id = _int(target.get("alert_id"))
         if alert_id is None or _int(args.get("alert_id")) != alert_id:
@@ -246,6 +288,11 @@ def _flow_plan(action: str, args: Dict[str, Any], hostname: str, client: str) ->
     """A collection's or a command's plan; the host is already checked against the target."""
     if set(args) != FLOW_ARGS[action]:
         raise ProposalShape("the arguments are not this action's")
+    if action == "collect_endpoint_file":
+        path = args.get("file_path")
+        if not _is_canonical_path(path):
+            raise ProposalShape("not one file's path in canonical form")
+        return Plan(action, hostname=hostname, velociraptor_id=client, artifact_name=velociraptor_routes.FILE_COLLECTOR, file_path=path)
     artifact = args.get("artifact_name")
     if action == "endpoint_command":
         if artifact not in COMMAND_ARTIFACTS:
@@ -263,6 +310,18 @@ def _flow_plan(action: str, args: Dict[str, Any], hostname: str, client: str) ->
     if refused is not None:
         raise ProposalShape(refused)
     return Plan(action, hostname=hostname, velociraptor_id=client, artifact_name=artifact, parameters=parameters)
+
+
+def _is_canonical_path(value: object) -> bool:
+    """Whether ``value`` is one file's path exactly as ``talon_file_paths.canonical_path`` writes it, for
+    Windows or Linux (no path is both): what the approver reads is what is collected."""
+    for os_name in talon_file_paths.OS_NAMES:
+        try:
+            if talon_file_paths.canonical_path(os_name, value) == value:
+                return True
+        except talon_file_paths.PathRefused:
+            continue
+    return False
 
 
 def plain_text_ok(text: str) -> bool:
@@ -309,7 +368,8 @@ def _parameters(value: object) -> Tuple[Tuple[str, str], ...]:
 def audited_args(action: str, args: Dict[str, Any]) -> Dict[str, Any]:
     """A record's arguments as ``TALON_ACTION_EXECUTE``'s audit keeps them: a command replaced by
     its SHA-256 (of its UTF-8) and its length in characters, as ``/command``'s own audit keeps no
-    command (talon-analyst D84 f). The mirror keeps it verbatim."""
+    command (talon-analyst D84 f). The mirror keeps it verbatim. A file's path stays, as in
+    ``ARTIFACT_COLLECT``'s."""
     if action != "endpoint_command" or "command" not in args:
         return dict(args)
     command = args["command"]
@@ -345,6 +405,14 @@ async def check_d47(user: Any, row: TalonActionRequest, session: AsyncSession) -
         await enforce_hostname_access(user, hostname, session)
     else:
         raise HTTPException(status_code=409, detail="an action CoPilot doesn't run")
+    if row.job_id is not None:
+        # An investigation's card: its alert is part of what the approver decides on (D41's tags too).
+        alert_id = _int(row.alert_id)
+        if alert_id is None:
+            raise HTTPException(status_code=409, detail="this proposal names no alert")
+        alert = await incident_routes._ensure_alert_access(alert_id, user, session)
+        if getattr(alert, "customer_code", None) != row.customer_code:
+            raise HTTPException(status_code=403, detail="the alert is not this proposal's customer's")
 
 
 async def may_decide(user: Any, row: TalonActionRequest, session: AsyncSession) -> bool:
@@ -517,10 +585,24 @@ async def call_handler(plan: Plan, approver: Any, session: AsyncSession, request
             artifact_name=plan.artifact_name,
             parameters={"env": [ParameterKeyValue(key=key, value=value) for key, value in plan.parameters]} if plan.parameters else None,
         )
-        return await velociraptor_routes.start_collection_as(approver, body, request, session, literal_values=True, require_built_in=True)
+        return await velociraptor_routes.start_collection_as(
+            approver,
+            body,
+            request,
+            session,
+            literal_values=True,
+            require_built_in=True,
+            limits=plan.limits,
+            audit_values=plan.audit_values,
+        )
     if plan.action == "endpoint_command":
         body = RunCommandBody(hostname=plan.hostname, command=plan.command, artifact_name=CommandArtifactsEnum(plan.artifact_name))
         return await velociraptor_routes.start_command_as(approver, body, request, session, literal_values=True)
+    if plan.action == "collect_endpoint_file":
+        # An investigation's card (AP-6b): its start row, the one file, then the finisher.
+        from app.connectors.talon.services import talon_job_cards
+
+        return await talon_job_cards.start_file(plan, approver, session, request)
     if plan.action in QUARANTINE_ACTIONS:
         return await velociraptor_routes.quarantine(
             quarantine_body=QuarantineBody(

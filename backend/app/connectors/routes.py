@@ -180,8 +180,14 @@ async def update_connector(
         connector,
         session=session,
     )
+    if isinstance(updated_connector, Exception):
+        # The service logs the cause and rolls back; the browser gets a fixed text.
+        raise HTTPException(status_code=500, detail="Failed to update the connector")
     if updated_connector is not None:
-        await ConnectorServices.verify_connector_by_id(connector_id, session=session)
+        verification = await ConnectorServices.verify_connector_by_id(connector_id, session=session)
+        verified, outcome = ConnectorServices.save_outcome(verification)
+        # The update answered the row as it was before the check; the page shows what the check left.
+        updated_connector.connector_verified = verified
         # Audit the change WITHOUT recording connector values — connector config holds
         # secrets (API keys, passwords). Capture only identity (GHSA-aligned: no secrets in
         # audit records).
@@ -197,7 +203,7 @@ async def update_connector(
         return {
             "connector": updated_connector,
             "success": True,
-            "message": "Connector updated successfully",
+            "message": outcome,
         }
     else:
         raise HTTPException(
@@ -329,11 +335,12 @@ async def upload_yaml_file(
     try:
         save_file_result = await ConnectorServices.save_file(file, connector_id, session=session)
         if save_file_result:
-            await ConnectorServices.verify_connector_by_id(
+            verification = await ConnectorServices.verify_connector_by_id(
                 connector_id,
                 session=session,
             )
-            return {"success": True, "message": "File uploaded successfully"}
+            verified, outcome = ConnectorServices.save_outcome(verification)
+            return {"success": True, "message": outcome, "connector_verified": verified}
         else:
             raise HTTPException(status_code=500, detail="Failed to upload file")
     except Exception as e:

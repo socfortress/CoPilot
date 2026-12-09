@@ -172,6 +172,8 @@ Every customer goes through the same loop, one at a time: **shadow**, a comparis
 | Endpoint collections and commands | `TALON_ENDPOINT_ACTIONS=true` (needs v2) | A CoPilot release newer than v0.1.99; the artifacts Talon's service account may start |
 | Budgets | Deployment-wide limits in `.env`; per customer on the **Budgets** tab | — |
 | Automation level 1 | `TALON_AUTOMATION_MAX_LEVEL=1`, and the customer's ceiling in Talon | The customer's **AI Automation** tab and the global switch (**AI Analyst → Settings**) |
+| [Investigation cards](/power-features/talon-investigation-cards#turning-cards-on) | `TALON_AUTOMATION_PROPOSE=true` (needs v2) | CoPilot v0.2.05 or later; the customer's level on **Propose** |
+| [Level 2's single files](/power-features/ai-analyst#automation-levels) | `TALON_AUTOMATION_FILES=true`, with talon-analyst 0.1.19 or later and level 2 allowed | CoPilot v0.2.05 or later; single-file collection approved for the deployment; the customer's file mode and globs; the [fields that name a file](/user/ui/incident-sources#fields-that-name-a-file) on the `wazuh` source |
 
 The stricter setting always wins. Automation stays at level 0 unless SOCFortress and you agree on a level for a customer.
 

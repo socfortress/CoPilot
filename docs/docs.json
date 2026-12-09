@@ -21,6 +21,7 @@
         "pages": [
           "getting-started/start-here",
           "getting-started/install-upgrade",
+          "getting-started/network-access",
           "getting-started/supported-tool-versions",
           "getting-started/what-is-copilot",
           "getting-started/roles-and-mental-model",
@@ -220,6 +221,7 @@
               "power-features/talon-health-dashboard",
               "power-features/talon-memory",
               "power-features/talon-ops",
+              "power-features/talon-investigation-cards",
               "power-features/ai-analyst-review",
               "power-features/ai-analyst-notifications",
               "power-features/user-behavior-analytics",

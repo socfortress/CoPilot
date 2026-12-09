@@ -43,6 +43,7 @@ from app.connectors.uba.schema.provision import UbaRollbackReportResponse
 from app.connectors.uba.schema.provision import UbaRollbackResponse
 from app.connectors.uba.schema.provision import UbaRollbackSummary
 from app.connectors.uba.schema.uba import UbaAlertThresholdRequest
+from app.connectors.uba.schema.uba import UbaAliasUnlinkRequest
 from app.connectors.uba.schema.uba import UbaAvailabilityResponse
 from app.connectors.uba.schema.uba import UbaBacktestRequest
 from app.connectors.uba.schema.uba import UbaCustomerStatusResponse
@@ -217,6 +218,16 @@ async def get_alert(customer_code: str, alert_id: str):
     return await _call(svc.get_alert(customer_code, alert_id))
 
 
+@uba_router.get(
+    "/{customer_code}/alerts/{alert_id}/evidence",
+    response_model=UbaResponse,
+    description="Source events recorded for one earlier rule in this alert's opening score",
+    dependencies=_READ,
+)
+async def get_opening_evidence(customer_code: str, alert_id: str, rule_id: str = Query(..., min_length=1, max_length=128)):
+    return await _call(svc.get_opening_evidence(customer_code, alert_id, rule_id))
+
+
 @uba_router.post(
     "/{customer_code}/alerts/{alert_id}/feedback",
     response_model=UbaResponse,
@@ -328,8 +339,13 @@ async def get_signal_evidence(customer_code: str, signal_id: str):
     description="Identity review: merge candidates from directory syncs, unmatched accounts with recent findings, recent merges",
     dependencies=_READ,
 )
-async def get_identity_review(customer_code: str, include_reviewed: bool = False):
-    return await _call(svc.get_identity_review(customer_code, include_reviewed))
+async def get_identity_review(
+    customer_code: str,
+    include_reviewed: bool = False,
+    include_changes: bool = False,
+    change_page: int = Query(1, ge=1, le=2**31 - 1),
+):
+    return await _call(svc.get_identity_review(customer_code, include_reviewed, include_changes, change_page))
 
 
 @uba_router.get(
@@ -345,7 +361,7 @@ async def search_identities(customer_code: str, q: str = Query(..., min_length=2
 @uba_router.post(
     "/{customer_code}/identities/merge",
     response_model=UbaResponse,
-    description="Merge one identity into another (admin; cannot be undone). Body: identity_id, into",
+    description="Merge one identity into another (admin). The worker records the change.",
     dependencies=_ADMIN,
 )
 async def merge_identity(
@@ -355,6 +371,26 @@ async def merge_identity(
     current_user: User = Depends(AuthHandler().get_current_user),
 ):
     return await _call(svc.merge_identity(customer_code, identity_id, body, current_user.username))
+
+
+@uba_router.post("/{customer_code}/identities/unlink", response_model=UbaResponse, dependencies=_ADMIN)
+async def unlink_aliases(
+    customer_code: str,
+    body: UbaAliasUnlinkRequest,
+    identity_id: str = Query(..., min_length=1, max_length=64),
+    current_user: User = Depends(AuthHandler().get_current_user),
+):
+    return await _call(svc.unlink_aliases(customer_code, identity_id, body, current_user.username))
+
+
+@uba_router.post("/{customer_code}/identity-changes/{change_id}/undo", response_model=UbaResponse, dependencies=_ADMIN)
+async def undo_identity_merge(customer_code: str, change_id: str, current_user: User = Depends(AuthHandler().get_current_user)):
+    return await _call(svc.undo_identity_merge(customer_code, change_id, current_user.username))
+
+
+@uba_router.post("/{customer_code}/identity-changes/{change_id}/cancel", response_model=UbaResponse, dependencies=_ADMIN)
+async def cancel_identity_change(customer_code: str, change_id: str, current_user: User = Depends(AuthHandler().get_current_user)):
+    return await _call(svc.cancel_identity_change(customer_code, change_id, current_user.username))
 
 
 @uba_router.post(

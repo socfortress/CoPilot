@@ -5,7 +5,10 @@ export interface Agent {
 	os: string
 	hostname: string
 	label: string
+	/** Always criticality === "Critical": kept for talon-analyst and older clients (#1410). */
 	critical_asset: boolean
+	/** Null until someone assesses the asset (Not set), never read as Low (#1410). */
+	criticality?: AssetCriticality | null
 	wazuh_last_seen: string
 	velociraptor_id: string
 	velociraptor_last_seen: string
@@ -120,8 +123,20 @@ export interface AgentArtifactData {
 // Bulk Delete Types
 export type BulkDeleteAgentStatus = "disconnected" | "never_connected" | "active"
 
+/**
+ * One agent, as a request names it. An agent id is unique per Wazuh manager only (#1414): the customer,
+ * and within one customer the host name, say which agent when several carry the id.
+ */
+export interface AgentRef {
+	agent_id: string
+	customer_code?: string | null
+	hostname?: string
+}
+
 export interface BulkDeleteAgentRequest {
-	agent_ids: string[]
+	/** An id more than one of the caller's agents carries is refused: name those in `agents`. */
+	agent_ids?: string[]
+	agents?: AgentRef[]
 }
 
 export interface BulkDeleteFilterRequest {
@@ -134,6 +149,9 @@ export interface BulkDeleteAgentResult {
 	agent_id: string
 	success: boolean
 	message: string
+	/** The agent's, once found; else what the request named. */
+	customer_code?: string | null
+	hostname?: string | null
 }
 
 export interface BulkDeleteAgentsResponse {
@@ -141,4 +159,209 @@ export interface BulkDeleteAgentsResponse {
 	successful_deletions: number
 	failed_deletions: number
 	results: BulkDeleteAgentResult[]
+}
+
+/** An agent's criticality, least to most critical (#1410). Null is Not set: nobody has assessed it. */
+export type AssetCriticality = "Low" | "Medium" | "High" | "Critical"
+
+/** A tag on an agent: a plain label (`value` is "") or a key and a value. */
+export interface AssetTag {
+	key: string
+	value: string
+}
+
+export interface AssetTagOut extends AssetTag {
+	id: number
+	created_at: string | null
+	created_by: string | null
+}
+
+/** A tag CoPilot added for software it found on the agent (#1434). Nobody edits these. */
+export interface AutomaticTag extends AssetTag {
+	/** What it's based on, as a sentence. Names in it come from the endpoint: text, never markup. */
+	evidence: string
+	found_at: string | null
+	/** Days the agent has reported without the software; the tag goes after 7. */
+	missing_days: number
+}
+
+/** How far Wazuh's inventory let CoPilot check an agent for automatic tags. */
+export type InventoryState = "full" | "no_services" | "none" | "ambiguous" | "unchecked"
+
+/** A Customer Knowledge `asset_role` fact recorded for the agent's host (read-only beside the context). */
+export interface AssetKnowledgeRole {
+	id: number
+	/** Customer Knowledge's value, e.g. `domain_controller`. */
+	role: string
+	crown_jewel: boolean
+	owner: string | null
+	note: string | null
+}
+
+/** What the SOC records about one agent (`GET /agents/{agent_id}/asset-context`). */
+export interface AssetContext {
+	agent_id: string
+	hostname: string
+	customer_code: string | null
+	criticality: AssetCriticality | null
+	critical_asset: boolean
+	/** The rule that gave it its criticality (#1434); null when it was set by hand. */
+	criticality_rule: string | null
+	role: string | null
+	services: string[]
+	owner: string | null
+	business_unit: string | null
+	notes: string | null
+	tags: AssetTagOut[]
+	/** 0 while nothing has been recorded; an edit sends the version it was made from. */
+	version: number
+	updated_at: string | null
+	updated_by: string | null
+	knowledge_roles: AssetKnowledgeRole[]
+	automatic_tags: AutomaticTag[]
+	/** Null for an agent without a customer, which gets no automatic tags. */
+	inventory: InventoryState | null
+	inventory_checked_at: string | null
+}
+
+/** Replaces the role, services, owner, business unit and notes (a field left empty is cleared). */
+export interface AssetContextPayload {
+	role: string | null
+	services: string[]
+	owner: string | null
+	business_unit: string | null
+	notes: string | null
+	expected_version: number
+}
+
+/** An agent's context as the agent list shows it: no notes. */
+export interface AssetContextSummary {
+	agent_id: string
+	hostname: string
+	customer_code: string | null
+	criticality: AssetCriticality | null
+	role: string | null
+	services: string[]
+	owner: string | null
+	business_unit: string | null
+	tags: AssetTag[]
+	automatic_tags: AutomaticTag[]
+	/** Why the agent couldn't be fully checked for automatic tags; null when it was. */
+	inventory: Exclude<InventoryState, "full"> | null
+}
+
+/** What one edit changes on every agent it names (#1430). A key left out isn't touched; null clears it. */
+export interface AssetChanges {
+	criticality?: AssetCriticality | null
+	role?: string | null
+	owner?: string | null
+	business_unit?: string | null
+	services?: { add: string[]; remove: string[] }
+	tags?: { add: AssetTag[]; remove: AssetTag[] }
+}
+
+export interface BulkEditRequest {
+	agents: AgentRef[]
+	changes: AssetChanges
+	/** Keep the criticality, role, owner and business unit an agent already has. */
+	only_missing: boolean
+}
+
+/** What setting (or with a null value, clearing) one field does; the counts add up to the review's agents. */
+export interface BulkFieldReview {
+	field: "criticality" | "role" | "owner" | "business_unit"
+	value: string | null
+	filled: number
+	replaced: number
+	unchanged: number
+	kept: number
+	/** Agents whose criticality a rule gave: set to that level it becomes set by hand, cleared it stays (#1434). */
+	by_rule: number
+	replaced_values: { value: string; agents: number }[]
+}
+
+/** What adding or removing one service or tag (`key` or `key=value`) does. */
+export interface BulkItemReview {
+	field: "services" | "tags"
+	action: "add" | "remove"
+	value: string
+	changed: number
+	unchanged: number
+}
+
+export interface BulkLeftOutAgent {
+	agent_id: string
+	hostname: string | null
+	customer_code: string | null
+	reason: "not_found" | "ambiguous" | "no_customer" | "too_many_services" | "too_many_tags"
+	message: string
+}
+
+export interface BulkEditReview {
+	agents: number
+	changing: number
+	customers: { customer_code: string | null; agents: number }[]
+	fields: BulkFieldReview[]
+	items: BulkItemReview[]
+	/** Agents that leave Critical or High for a lower level, the rules' part included: the first 50. */
+	lowered: { agent_id: string; hostname: string; customer_code: string | null; criticality: AssetCriticality }[]
+	lowered_total: number
+	/** What the criticality rules do right after the edit (#1434): the level they give, or null for Not set. */
+	rules: { criticality: AssetCriticality | null; rule: string | null; agents: number }[]
+	left_out: BulkLeftOutAgent[]
+	/** Sent back to apply exactly this. */
+	review: string
+}
+
+export interface BulkEditResult {
+	updated: number
+	left_out: BulkLeftOutAgent[]
+	edit_id: string | null
+}
+
+export interface AssetTagOption {
+	key: string
+	/** The values in use with this key; a plain label has none. */
+	values: string[]
+}
+
+/** What is in use across the agents the caller can see, for pickers and filters. */
+export interface AssetContextOptions {
+	roles: string[]
+	services: string[]
+	owners: string[]
+	business_units: string[]
+	/** The tags people added. */
+	tags: AssetTagOption[]
+	automatic_tags: AssetTagOption[]
+}
+
+/** The criticality an agent has now, and the rule that gave it (#1434); null when it was set by hand. */
+export type CriticalityResult = Pick<AssetContext, "agent_id" | "criticality" | "critical_asset" | "criticality_rule">
+
+/** How an alert's asset was matched to an agent, among the alert's own customer's agents only. */
+export type AssetMatch = "agent_id" | "hostname" | "velociraptor_id" | "none" | "ambiguous"
+
+/** One of an alert's assets with its agent's context (`GET …/alert/{id}/asset-context`). */
+export interface AlertAssetContext {
+	asset_id: number
+	asset_name: string
+	match: AssetMatch
+	/** Not matched yet: the agent shown comes from a lookup now, which the alert's priority doesn't count (#1412). */
+	match_pending?: boolean
+	/** This asset's agent is the one whose criticality the alert's priority went by. */
+	decides_priority?: boolean
+	agent_id: string | null
+	hostname: string | null
+	/** The agent's customer, which with its id and host name says which agent. */
+	customer_code: string | null
+	criticality: AssetCriticality | null
+	role: string | null
+	services: string[]
+	owner: string | null
+	business_unit: string | null
+	notes: string | null
+	tags: AssetTag[]
+	automatic_tags: AutomaticTag[]
+	knowledge_roles: AssetKnowledgeRole[]
 }

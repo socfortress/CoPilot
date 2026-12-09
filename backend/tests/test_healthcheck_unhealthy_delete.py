@@ -48,7 +48,9 @@ from sqlmodel import SQLModel  # noqa: E402
 import app.auth.models.users  # noqa: E402,F401 — registers user/role tables
 import app.connectors.talon.models.talon_v2  # noqa: E402,F401 — the service account's settings row
 from app.agents.services import deletion  # noqa: E402
+from app.agents.services.agent_rows import file_owner  # noqa: E402
 from app.agents.services.deletion import AgentRef  # noqa: E402
+from app.agents.wazuh.services.agents import WazuhAgentCheck  # noqa: E402
 from app.audit.models.audit import AuditAction  # noqa: E402
 from app.audit.models.audit import AuditResult  # noqa: E402
 from app.auth.models.users import User  # noqa: E402
@@ -290,9 +292,10 @@ async def seed(db: Db) -> None:
         session.add_all([UserCustomerAccess(user_id=2, customer_code="ACME"), UserCustomerAccess(user_id=7, customer_code="ACME")])
         session.add_all([agent_row(agent_id, **fields) for agent_id, fields in SEED])
         await session.commit()
+        agent = (await session.execute(select(Agents).where(Agents.agent_id == "001"))).scalar_one()
         session.add(
             AgentDataStore(
-                agent_id="001",
+                **file_owner(agent),
                 velociraptor_id="C.0123456789abcdef",
                 artifact_name="Generic.Client.Info",
                 flow_id="F.1",
@@ -308,11 +311,16 @@ async def seed(db: Db) -> None:
 
 
 class Upstreams:
-    """Records what Wazuh and Velociraptor were asked to delete; a set of ids can refuse."""
+    """Records what Wazuh and Velociraptor were asked to delete; a set of ids can refuse. The manager
+    names every agent as the host CoPilot's row does (#1414's check passes) unless told otherwise."""
 
-    def __init__(self, *, wazuh_refuses=(), velociraptor_refuses=()):
+    def __init__(self, *, wazuh_refuses=(), velociraptor_refuses=(), wazuh_checks=None):
         self.wazuh, self.velociraptor = [], []
         self.wazuh_refuses, self.velociraptor_refuses = set(wazuh_refuses), set(velociraptor_refuses)
+        self.wazuh_checks = wazuh_checks or {}
+
+    async def check_wazuh(self, agent_id, hostname):
+        return self.wazuh_checks.get(agent_id, WazuhAgentCheck.SAME_HOST)
 
     async def delete_wazuh(self, agent_id):
         self.wazuh.append(agent_id)
@@ -358,6 +366,10 @@ def call(scenario, *, upstreams=None):
                 "_resolve_user",
                 resolve_user,
             ), patch.object(service, "judgement_time", lambda: NOW), patch.object(
+                deletion,
+                "check_wazuh_agent",
+                upstreams.check_wazuh,
+            ), patch.object(
                 deletion,
                 "delete_agent_wazuh",
                 upstreams.delete_wazuh,
@@ -535,13 +547,13 @@ def test_an_upstream_that_does_not_confirm_is_reported_and_the_agent_still_leave
 def test_a_database_failure_fails_that_agent_only_and_the_rest_are_still_deleted():
     real = deletion.delete_agent_from_database
 
-    async def failing(db, agent_id):
-        if agent_id == "001":
+    async def failing(db, agent):
+        if agent.agent_id == "001":
             # What the real function does on a database error: roll back, then raise. The rollback
             # expires every row in the session, which the loop must survive.
             await db.rollback()
             raise HTTPException(status_code=500, detail="Failed to delete agent 001 from database: deadlock")
-        return await real(db=db, agent_id=agent_id)
+        return await real(db=db, agent=agent)
 
     async def scenario(client, db):
         with patch.object(deletion, "delete_agent_from_database", failing):

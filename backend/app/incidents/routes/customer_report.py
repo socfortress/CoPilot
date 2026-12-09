@@ -21,6 +21,9 @@ from app.auth.models.users import RoleEnum
 from app.auth.models.users import User
 from app.auth.routes.auth import AuthHandler
 from app.auth.services.read_only import ensure_may_write
+from app.connectors.talon.services.talon_service_account import (
+    refuse_talon_service_account_files_dependency,
+)
 from app.customer_portal.services.notification_events import notify_report_ready
 from app.db.db_session import get_db
 from app.db.db_session import get_db_session
@@ -94,7 +97,10 @@ async def _ensure_customer_access(user: User, session: AsyncSession, customer_co
     "/generate/background",
     response_model=CustomerReportGenerateBackgroundResponse,
     description="Queue generation of a customer Incident-Management PDF report (aggregated over a date range).",
-    dependencies=[Security(AuthHandler().require_any_scope("admin", "analyst", "customer_user"))],
+    dependencies=[
+        Security(AuthHandler().require_any_scope("admin", "analyst", "customer_user")),
+        Depends(refuse_talon_service_account_files_dependency),
+    ],
 )
 async def generate_report_background(
     request: CustomerReportGenerateRequest,
@@ -237,7 +243,10 @@ async def report_status(
 @customer_reports_router.get(
     "/{report_id}/download",
     description="Download a customer Incident-Management report PDF.",
-    dependencies=[Security(AuthHandler().require_any_scope("admin", "analyst", "customer_user"))],
+    dependencies=[
+        Security(AuthHandler().require_any_scope("admin", "analyst", "customer_user")),
+        Depends(refuse_talon_service_account_files_dependency),
+    ],
 )
 async def download_report(
     report_id: int,
@@ -265,7 +274,10 @@ async def download_report(
     "/{report_id}",
     response_model=dict,
     description="Delete a customer Incident-Management report (admin, or the user who generated it).",
-    dependencies=[Security(AuthHandler().require_any_scope("admin", "analyst", "customer_user"))],
+    dependencies=[
+        Security(AuthHandler().require_any_scope("admin", "analyst", "customer_user")),
+        Depends(refuse_talon_service_account_files_dependency),
+    ],
 )
 async def delete_report(
     report_id: int,

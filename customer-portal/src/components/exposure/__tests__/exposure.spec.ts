@@ -1,3 +1,4 @@
+import type { VulnerabilityState } from "../exposure"
 import { describe, expect, it } from "vitest"
 import {
 	agentLink,
@@ -5,13 +6,16 @@ import {
 	formatEpss,
 	isWebLink,
 	severityOptions,
+	sortOptions,
 	tabFromQuery,
 	totalsLine,
 	vulnerabilityStateFromQuery,
 	withExposureQuery
 } from "../exposure"
 
-/** The Exposure page's URL state and how its figures read (#1289). */
+const DEFAULTS: VulnerabilityState = { severity: null, search: "", criticality: [], sort: "cvss", page: 1 }
+
+/** The Exposure page's URL state and how its figures read (#1289, #1424). */
 describe("exposure URL state", () => {
 	it("reads the tab, the first one when absent or unknown", () => {
 		expect(tabFromQuery({})).toBe("vulnerabilities")
@@ -21,16 +25,26 @@ describe("exposure URL state", () => {
 	})
 
 	it("reads the filters, dropping what it cannot read", () => {
-		expect(vulnerabilityStateFromQuery({ severity: "High", q: " openssl ", page: "3" })).toEqual({
+		expect(
+			vulnerabilityStateFromQuery({
+				severity: "High",
+				q: " openssl ",
+				criticality: ["Critical", "not_set"],
+				sort: "epss",
+				page: "3"
+			})
+		).toEqual({
 			severity: "High",
 			search: "openssl",
+			criticality: ["not_set", "Critical"],
+			sort: "epss",
 			page: 3
 		})
-		expect(vulnerabilityStateFromQuery({ severity: "high", page: "0" })).toEqual({
-			severity: null,
-			search: "",
-			page: 1
-		})
+		expect(
+			vulnerabilityStateFromQuery({ severity: "high", criticality: "urgent", sort: "age", page: "0" })
+		).toEqual(DEFAULTS)
+		expect(vulnerabilityStateFromQuery({})).toEqual(DEFAULTS)
+		expect(vulnerabilityStateFromQuery({ criticality: "High" }).criticality).toEqual(["High"])
 		expect(vulnerabilityStateFromQuery({ page: "two" }).page).toBe(1)
 		expect(vulnerabilityStateFromQuery({ page: "-2" }).page).toBe(1)
 		expect(vulnerabilityStateFromQuery({ q: "x".repeat(150) }).search).toHaveLength(100)
@@ -38,21 +52,24 @@ describe("exposure URL state", () => {
 
 	it("writes defaults out of the URL and keeps every other key", () => {
 		expect(
-			withExposureQuery({ other: "1", tab: "compliance" }, "vulnerabilities", {
-				severity: null,
-				search: " ",
-				page: 1
+			withExposureQuery({ other: "1", tab: "compliance", sort: "hosts" }, "vulnerabilities", {
+				...DEFAULTS,
+				search: " "
 			})
 		).toEqual({ other: "1" })
-		expect(withExposureQuery({}, "vulnerabilities", { severity: "Critical", search: "curl", page: 2 })).toEqual({
-			severity: "Critical",
-			q: "curl",
-			page: "2"
-		})
+		expect(
+			withExposureQuery({}, "vulnerabilities", {
+				severity: "Critical",
+				search: "curl",
+				criticality: ["Critical", "High", "High"],
+				sort: "epss",
+				page: 2
+			})
+		).toEqual({ severity: "Critical", q: "curl", criticality: ["High", "Critical"], sort: "epss", page: "2" })
 	})
 
 	it("keeps the filters when only the tab changes, for the way back", () => {
-		const query = { severity: "High", q: "curl", page: "2" }
+		const query = { severity: "High", q: "curl", criticality: ["High"], sort: "hosts", page: "2" }
 		expect(withExposureQuery(query, "compliance")).toEqual({ ...query, tab: "compliance" })
 		expect(withExposureQuery({ ...query, tab: "compliance" }, "vulnerabilities")).toEqual(query)
 	})
@@ -81,6 +98,14 @@ describe("exposure figures", () => {
 		expect(formatEpss(null)).toBe("—")
 		expect(formatEpss("")).toBe("—")
 		expect(formatEpss("n/a")).toBe("—")
+	})
+
+	it("offers the orders by what they put first, CVSS to start with", () => {
+		expect(sortOptions()).toEqual([
+			{ label: "Highest CVSS first", value: "cvss" },
+			{ label: "Highest EPSS first", value: "epss" },
+			{ label: "Most agents first", value: "hosts" }
+		])
 	})
 
 	it("states the totals in the singular where it is one", () => {
@@ -116,9 +141,12 @@ describe("exposure links", () => {
 
 	it("names the CSV after its filter and time, with no unsafe character", () => {
 		const now = new Date("2026-10-20T09:08:07Z")
-		expect(exportFilename({ severity: null, search: "" }, now)).toBe("vulnerabilities-2026-10-20-09-08-07.csv")
-		expect(exportFilename({ severity: "High", search: "../open ssl" }, now)).toBe(
+		expect(exportFilename(DEFAULTS, now)).toBe("vulnerabilities-2026-10-20-09-08-07.csv")
+		expect(exportFilename({ ...DEFAULTS, severity: "High", search: "../open ssl" }, now)).toBe(
 			"vulnerabilities-high-.._open_ssl-2026-10-20-09-08-07.csv"
+		)
+		expect(exportFilename({ ...DEFAULTS, criticality: ["not_set", "Critical"] }, now)).toBe(
+			"vulnerabilities-agents_not_set_critical-2026-10-20-09-08-07.csv"
 		)
 	})
 })

@@ -76,10 +76,16 @@ socket.socket.connect = _guarded_connect
 socket.socket.connect_ex = _guarded_connect_ex
 
 from app.agents.services import deletion  # noqa: E402
+from app.agents.wazuh.services.agents import WazuhAgentCheck  # noqa: E402
 from copilot import app  # noqa: E402
 from tests.e2e.healthcheck_delete_seed import seed  # noqa: E402
 
 CALLS = {"wazuh": [], "velociraptor": []}
+
+
+async def _same_host(agent_id, hostname):
+    """The manager names every agent as the host CoPilot's row does (#1414's check passes)."""
+    return WazuhAgentCheck.SAME_HOST
 
 
 async def _record_wazuh(agent_id):
@@ -90,6 +96,7 @@ async def _record_velociraptor(client_id):
     CALLS["velociraptor"].append(client_id)
 
 
+deletion.check_wazuh_agent = _same_host
 deletion.delete_agent_wazuh = _record_wazuh
 deletion.delete_agent_velociraptor = _record_velociraptor
 

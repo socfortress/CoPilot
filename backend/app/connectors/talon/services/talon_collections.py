@@ -14,17 +14,34 @@ startup state) on the alert's own host without an approval, as talon-analyst's C
 3. the artifact. **The Talon service account** (``talon_service_account.is_service_account``: the
    user id recorded with the setting, the user named by ``collect_service_username``, and
    ``talon-analyst``, whatever its role; every other route that starts endpoint work refuses it)
-   must name its alert (403 ``ALERT_REQUIRED``, first), then pass the **automation policy**
+   must name its alert (403 ``ALERT_REQUIRED``, first); the body's ``model`` is recorded
+   (talon-analyst plan AP-2b, ``talon_automation_gate.observe_model``: a model other than the last
+   one seen demotes every level 2-4 on ``auto``, for every customer); then it must pass the **automation policy**
    (talon-analyst plan AP-2, ``talon_automation.check_policy``): the global switch
    (``automation_enabled``), the host's customer's ``talon_automation_policy`` row (none: every level
    off), and the level CoPilot classifies itself (an auto-run artifact is level 1, another catalogue
    artifact level 2, anything else none) on ``auto`` (``off``, ``shadow`` and ``propose`` start
-   nothing) and startable here (level 1 only, for now), each a fixed 403; then it must name an artifact on the admin's allowlist (``collect_allowed_artifacts``) with exactly its
-   pins and nothing else (``talon_catalogue.auto_run_violation``), else 403; **with the allowlist
-   unset it starts nothing** (403); and the artifact's and its dependencies' definitions must have
-   the SHA-256s saved with the allowlist (``collect_definition_hashes``), else 403 until an admin
-   reviews the change and saves again. Everyone else: no command, script, quarantine or remediation
-   artifact (403), then ``/collect``'s own analyst policy as usual;
+   nothing) and startable here (levels 1 and 2), each a fixed 403. **Level 1:** it must name an
+   artifact on the admin's allowlist (``collect_allowed_artifacts``) with exactly its pins and
+   nothing else (``talon_catalogue.auto_run_violation``), else 403; **with the allowlist unset it
+   starts nothing** (403); and the artifact's and its dependencies' definitions must have the
+   SHA-256s saved with the allowlist (``collect_definition_hashes``), else 403 until an admin reviews
+   the change and saves again. **Level 2** (talon-analyst plan AP-6a, SPEC D105): the artifact on
+   the customer's ``level_2_artifacts`` (403 ``NOT_ON_LIST``), approved for the deployment
+   (``level_2_allowed_artifacts``, 403 ``LEVEL_2_NOT_APPROVED``), sent by name only, with exactly
+   the catalogue's pins and no settable value (``talon_catalogue.level_2_violation``, 403), and its
+   definitions the ones approved (``level_2_definition_hashes``, 403 ``DEFINITION_CHANGED``).
+   **A single file** (talon-analyst plan AP-6f, SPEC D107: ``file_path``, with
+   ``Generic.Collectors.File`` and no parameters, else 400 ``FILE_BODY``; the service account only,
+   else 403 ``FILE_SERVICE_ONLY``): level 2 in the stricter of its mode and the customer's
+   ``file_mode``; ``Generic.Collectors.File`` approved for the deployment (``file_collection_approved``,
+   403 ``FILE_NOT_APPROVED``) with its definitions the ones approved (``file_definition_hash``, 403
+   ``FILE_DEFINITION_CHANGED``); the host's OS, the path rules, the deny list and the customer's globs
+   (``talon_automation.check_file_policy``, 403 ``FILE_HOST_OS``, ``FILE_PATH_REFUSED``,
+   ``FILE_DENIED``, ``FILE_NOT_ALLOWED``); and where the path came from
+   (``talon_file_collections.check_provenance``, 403 ``FILE_NOT_A_CANDIDATE``).
+   Everyone else: no command, script, quarantine or remediation artifact (403), then ``/collect``'s
+   own analyst policy as usual;
 4. in a fresh transaction, the host's ``agents`` rows locked and checked as for an approved Talon
    action (``talon_action_execution.lock_and_check_host``): exactly one row with the host name,
    carrying the body's client id, in the root org, no other row claiming that client (409);
@@ -33,7 +50,9 @@ startup state) on the alert's own host without an approval, as talon-analyst's C
    sent within 2 hours, from the alert pipeline or an analyst (never the customer portal or a
    replay), the host one of the alert's assets as they were when it was sent and of the alert's
    customer (403); then, in one transaction under the customer's policy row lock
-   (``talon_automation.reserve_start``, AP-2), the policy again (as it is now), the per-alert slot,
+   (``talon_automation.reserve_start``, AP-2), the policy again (as it is now; level 2's list too),
+   the per-alert cap (level 1's slot, or level 2's own; a file's are its own, with the customer's
+   files and bytes over a rolling day),
    the per-host and per-customer hourly caps (429 over one), and the start's
    ``talon_automation_start`` row with its ``talon_automation.start`` audit row, committed before
    the flow starts (500 ``CAP_UNRECORDED`` if it can't be). Everyone else's ``alert_id`` and
@@ -46,9 +65,16 @@ startup state) on the alert's own host without an approval, as talon-analyst's C
    with the caller as the actor (bound to an alert, its ``new_value`` also names the alert, the job id
    as sent, and the trigger: its id, source and user), and EA-1's parameterized start with the resource limits
    (``collect_start_limits``) as ``collect_client`` arguments. No wait, no MinIO upload, no rows.
+   A single file starts through ``routes.artifacts.start_file_collection_as`` instead (the host
+   checks, the spec built literally and parsed back to the one path, the pins
+   ``talon_file_collections.file_pins`` for the host's OS), and ``talon_file_collections``' finisher
+   takes it from there: the file reaches MinIO only if what Velociraptor matched and read is the request.
 
 ``POST /api/talon/v2/automation/dry-run`` (``dry_run``) runs the same checks for the service account
-on the same body, with the level on ``shadow`` or ``auto``, records the verdict and starts nothing.
+on the same body, with the level on ``shadow`` or ``auto`` (and ``propose`` at levels 2-4, SPEC D105 d,
+for a talon-analyst that records dry runs there rather than AP-5's cards), records the verdict and
+starts nothing. An investigation's card (AP-5) never comes here: CoPilot reads it when the job ends
+(``talon_job_cards``) and runs it only once a person approves it.
 
 The answer is ``{success, message, flow_id, client_id, artifact}``; ``flow_id`` only in
 talon-analyst's ``F.[A-Za-z0-9]{1,64}`` form. Every refusal is a fixed text with its status (never
@@ -57,7 +83,12 @@ start the collection". Only validated values are logged; never a parameter value
 
 **The setting** is an admin's (by ``role_id``), on the Talon connector's ``talon_connector_settings``
 row beside the "Talon v2" switch: ``GET``/``PUT /api/talon/v2/settings/collections``, audited
-``connector.update``. The route itself is behind "Talon v2" (D54): 404 while it is off.
+``connector.update``: level 1's allowlist and its pins, and level 2's approved artifacts and their
+pins (``level_2_artifacts``, only when sent; SPEC D105 c), each list's pins its own; and level 2's
+single files (``file_collection_approved``, only when sent; AP-6f): approving pins
+``Generic.Collectors.File``'s definitions as Velociraptor has them then, once their shape is the one
+the pins and the finisher rely on (``talon_file_collections.definition_violation``). The route itself
+is behind "Talon v2" (D54): 404 while it is off.
 """
 from typing import Any
 from typing import Dict
@@ -85,6 +116,9 @@ from app.connectors.talon.schema.talon_collections import (
 )
 from app.connectors.talon.services import talon_action_execution as execution
 from app.connectors.talon.services import talon_automation as automation
+from app.connectors.talon.services import talon_automation_gate as gate
+from app.connectors.talon.services import talon_file_collections as files
+from app.connectors.talon.services import talon_file_paths as paths
 from app.connectors.talon.services import talon_triggers
 from app.connectors.talon.services.talon_service_account import DEFAULT_SERVICE_USERNAME
 from app.connectors.talon.services.talon_service_account import effective_username
@@ -101,9 +135,12 @@ from app.connectors.velociraptor.services.collection_policy import built_in_viol
 from app.connectors.velociraptor.services.collection_policy import definition_hashes
 from app.connectors.velociraptor.services.collection_policy import response_artifacts
 from app.connectors.velociraptor.services.collection_policy import structure_violation
+from app.connectors.velociraptor.services.talon_catalogue import LEVEL_2_ARTIFACTS
 from app.connectors.velociraptor.services.talon_catalogue import TALON_AUTO_RUN
+from app.connectors.velociraptor.services.talon_catalogue import TALON_CATALOGUE
 from app.connectors.velociraptor.services.talon_catalogue import auto_run_violation
 from app.connectors.velociraptor.services.talon_catalogue import is_response_artifact
+from app.connectors.velociraptor.services.talon_catalogue import level_2_violation
 from app.connectors.velociraptor.utils.universal import _positive_int_from_env
 from app.connectors.velociraptor.utils.validation import validate_artifact_name
 from app.connectors.velociraptor.utils.validation import validate_hostname
@@ -139,10 +176,37 @@ DEFINITION_CHANGED = (
     "The Talon service account may not start this collection: its Velociraptor definition changed since the setting was saved; "
     "an admin must review it and save the Talon collection setting again"
 )
+LEVEL_2_NOT_APPROVED = (
+    "The Talon service account may not start this collection: the artifact isn't approved for automation level 2 in CoPilot "
+    "(Talon v2 settings, collections)"
+)
+LEVEL_2_DEFINITION_CHANGED = (
+    "The Talon service account may not start this collection: its Velociraptor definition changed since it was approved for "
+    "automation level 2; an admin must review it and save the level-2 approval again"
+)
 DRY_RUN_SERVICE_ONLY = "Only the Talon service account may ask CoPilot for a dry run"
 WOULD_START_TEXT = "would start: every check passed; nothing was started (dry run)"
 DEFINITIONS_UNREADABLE = "Velociraptor's artifact definitions could not be read, so the Talon collection setting was not saved"
 DEFINITION_REFUSED = "allowed_artifacts names an artifact whose definition in Velociraptor's root org can't be pinned (not found, not built in, or not read-only)"
+LEVEL_2_DEFINITION_REFUSED = (
+    "level_2_artifacts names an artifact whose definition in Velociraptor's root org can't be pinned (not found, not built in, "
+    "or not read-only)"
+)
+BAD_LEVEL_2 = "level_2_artifacts may only name level-2 artifacts: Talon catalogue artifacts outside the auto-run subset"
+#: Level 2's single files (talon-analyst plan AP-6f, D107).
+FILE_SERVICE_ONLY = "file_path is for the Talon service account's automated collections only"
+FILE_BODY = "not started: a file_path request names the artifact Generic.Collectors.File and no parameters"
+FILE_DEFINITION_CHANGED = (
+    "The Talon service account may not collect files: Generic.Collectors.File's Velociraptor definition changed since it was "
+    "approved; an admin must review it and approve it again"
+)
+FILE_DEFINITION_REFUSED = (
+    "file_collection_approved: Generic.Collectors.File's definition in Velociraptor's root org can't be pinned (not found, not "
+    "built in, not read-only, or without the parameters and sources CoPilot relies on)"
+)
+#: A file_path longer than this is refused as a malformed request before anything else (the path
+#: rules refuse anything over ``talon_file_paths.MAX_PATH`` anyway, with a recorded verdict).
+FILE_PATH_BODY_MAX = 8 * 1024
 #: The org the service account collects in: ``lock_and_check_host`` refuses any other.
 ROOT_ORG = "root"
 FIXED_BY_STATUS = {400: NOT_APPLICABLE, 403: POLICY_REFUSED, 404: NOT_FOUND}
@@ -152,11 +216,16 @@ automation.register_codes(
         ("UNSET", UNSET),
         ("SERVICE_REFUSED", SERVICE_REFUSED),
         ("DEFINITION_CHANGED", DEFINITION_CHANGED),
+        ("DEFINITION_CHANGED", LEVEL_2_DEFINITION_CHANGED),
+        ("LEVEL_2_NOT_APPROVED", LEVEL_2_NOT_APPROVED),
         ("BAD_REQUEST", BAD_REQUEST),
         ("NOT_APPLICABLE", NOT_APPLICABLE),
         ("NOT_FOUND", NOT_FOUND),
         ("POLICY_REFUSED", POLICY_REFUSED),
         ("START_FAILED", START_FAILED),
+        ("FILE_SERVICE_ONLY", FILE_SERVICE_ONLY),
+        ("FILE_BODY", FILE_BODY),
+        ("FILE_DEFINITION_CHANGED", FILE_DEFINITION_CHANGED),
     ],
 )
 
@@ -212,9 +281,11 @@ async def current_hashes(artifact: str, fresh: bool = False) -> Dict[str, str]:
     return definition_hashes(await auto_run_definitions(artifact, ROOT_ORG, fresh=fresh))
 
 
-async def check_definition_pin(row: Optional[TalonConnectorSettings], artifact: str) -> None:
-    """403 unless the artifact's definitions are exactly the ones an admin saved the setting with."""
-    stored = ((row.collect_definition_hashes if row is not None else None) or {}).get(artifact)
+async def check_definition_pin(row: Optional[TalonConnectorSettings], artifact: str, level: int = 1) -> None:
+    """403 unless the artifact's definitions are exactly the ones an admin saved the setting with:
+    level 1's allowlist pins, or level 2's approval pins."""
+    pins = (row.collect_definition_hashes if level == 1 else row.level_2_definition_hashes) if row is not None else None
+    stored = (pins or {}).get(artifact)
     try:
         current = await current_hashes(artifact)
     except HTTPException as e:
@@ -222,10 +293,24 @@ async def check_definition_pin(row: Optional[TalonConnectorSettings], artifact: 
         raise HTTPException(status_code=e.status_code if e.status_code >= 500 else 502, detail=START_FAILED) from None
     if not stored or current != stored:
         logger.warning(f"Refused a collection start of {artifact} by the Talon service account: its definitions differ from the saved pin")
-        raise HTTPException(status_code=403, detail=DEFINITION_CHANGED)
+        raise HTTPException(status_code=403, detail=DEFINITION_CHANGED if level == 1 else LEVEL_2_DEFINITION_CHANGED)
 
 
-async def pin_definitions(artifacts: Optional[List[str]]) -> Optional[Dict[str, Dict[str, str]]]:
+async def check_file_definition_pin(row: Optional[TalonConnectorSettings]) -> None:
+    """403 ``FILE_DEFINITION_CHANGED`` unless ``Generic.Collectors.File``'s definitions are exactly the
+    ones an admin approved (``file_definition_hash``)."""
+    stored = row.file_definition_hash if row is not None else None
+    try:
+        current = await current_hashes(files.FILE_ARTIFACT)
+    except HTTPException as e:
+        logger.error(f"Collection start: the definitions of {files.FILE_ARTIFACT} could not be read (HTTP {e.status_code})")
+        raise HTTPException(status_code=e.status_code if e.status_code >= 500 else 502, detail=START_FAILED) from None
+    if not stored or current != stored:
+        logger.warning(f"Refused a file start by the Talon service account: {files.FILE_ARTIFACT}'s definitions differ from the approval")
+        raise HTTPException(status_code=403, detail=FILE_DEFINITION_CHANGED)
+
+
+async def pin_definitions(artifacts: Optional[List[str]], refused: str = DEFINITION_REFUSED) -> Optional[Dict[str, Dict[str, str]]]:
     """Read each allowed artifact's definitions afresh and return their hashes; refuse to save one
     the start route would refuse (``enforce_auto_run_definitions``) or that can't be read."""
     if artifacts is None:
@@ -238,15 +323,22 @@ async def pin_definitions(artifacts: Optional[List[str]]) -> Optional[Dict[str, 
             logger.error(f"Talon collection setting: the definitions of {artifact} could not be read (HTTP {e.status_code})")
             raise HTTPException(status_code=502, detail=DEFINITIONS_UNREADABLE) from None
         reason = built_in_violation(artifact, definitions) or next(filter(None, (structure_violation(d) for d in definitions)), None)
+        if reason is None and artifact == files.FILE_ARTIFACT:
+            reason = files.definition_violation(definitions)
         if reason is not None:
             logger.warning(f"Talon collection setting: {artifact} can't be pinned: {reason}")
-            raise HTTPException(status_code=400, detail=DEFINITION_REFUSED)
+            raise HTTPException(status_code=400, detail=refused)
         pins[artifact] = definition_hashes(definitions)
     return pins
 
 
 def _shape(body: CollectStartBody) -> Tuple[Tuple[Tuple[str, str], ...], str, str, str]:
-    """Step 1: the parameters, the client id, the host and the artifact, validated (fixed 400s)."""
+    """Step 1: the parameters, the client id, the host and the artifact, validated (fixed 400s). A
+    ``file_path`` body names ``Generic.Collectors.File`` and no parameters (``FILE_BODY``)."""
+    if body.file_path is not None and (
+        body.artifact_name != files.FILE_ARTIFACT or body.parameters or len(body.file_path) > FILE_PATH_BODY_MAX
+    ):
+        raise HTTPException(status_code=400, detail=FILE_BODY)
     parameters = _parameters(body.parameters)
     client = execution.canonical_client_id(body.velociraptor_id)
     try:
@@ -275,16 +367,28 @@ async def _service_gate(
     parameters: Tuple[Tuple[str, str], ...],
     *,
     dry_run: bool,
+    file_path: Optional[str] = None,
+    client: Optional[str] = None,
+    alert_id: Optional[int] = None,
 ) -> Tuple[str, Optional[int]]:
     """Step 3 for the Talon service account, after ``ALERT_REQUIRED``: the automation policy
     (``talon_automation.check_policy``: the switch, the host's customer's row, the level CoPilot
-    classifies and its mode), then level 1's own checks (EA-4b's allowlist, the pins, the
-    definition pin). Returns the host's customer and the level; a fixed refusal otherwise."""
+    classifies and its mode), then the level's own checks: level 1's (EA-4b's allowlist, the pins,
+    the definition pin), level 2's (``_level_2_gate``) or a single file's (``_file_gate``). Returns
+    the host's customer and the level; a fixed refusal otherwise."""
     customer = await customer_code_for_hostname(session, hostname)
     if customer is None:
         raise HTTPException(status_code=404, detail=NOT_FOUND)
-    level = automation.classify(artifact)
-    automation.check_policy(row, await automation.policy_row(session, customer), level, dry_run=dry_run)
+    file = file_path is not None
+    level = automation.classify(artifact, file=file)
+    policy = await automation.policy_row(session, customer)
+    automation.check_policy(row, policy, level, dry_run=dry_run, file=file)
+    if file:
+        await _file_gate(row, policy, session, hostname, file_path, client=client, alert_id=alert_id, customer=customer)
+        return customer, level
+    if level == 2:
+        await _level_2_gate(user, row, policy, artifact, parameters)
+        return customer, level
     allowed = allowed_artifacts(row)
     if allowed is None:
         logger.warning(f"Refused a collection start by the Talon service account {user.username}: no allowlist is set")
@@ -298,20 +402,95 @@ async def _service_gate(
     return customer, level
 
 
+async def _level_2_gate(
+    user: User,
+    row: Optional[TalonConnectorSettings],
+    policy: Any,
+    artifact: str,
+    parameters: Tuple[Tuple[str, str], ...],
+) -> None:
+    """Level 2's checks (talon-analyst plan AP-6a, SPEC D105), each a fixed 403: the artifact on the
+    customer's ``level_2_artifacts``, approved for the deployment, sent by name only (the catalogue's
+    pins, no settable value), and its definitions the ones approved."""
+    automation.check_level_2_list(policy, 2, artifact)
+    approved = automation.level_2_approved(row)
+    if approved is None or artifact not in approved:
+        logger.warning(f"Refused a level-2 start of {artifact} by the Talon service account {user.username}: not approved for level 2")
+        raise HTTPException(status_code=403, detail=LEVEL_2_NOT_APPROVED)
+    refused = level_2_violation(artifact, parameters)
+    if refused is not None:
+        # The artifact name is validated, and a parameter name too (``_parameters``); never a value.
+        logger.warning(f"Refused a level-2 start of {artifact} by the Talon service account {user.username}: {refused}")
+        raise HTTPException(status_code=403, detail=SERVICE_REFUSED)
+    await check_definition_pin(row, artifact, level=2)
+
+
+async def _file_gate(
+    row: Optional[TalonConnectorSettings],
+    policy: Any,
+    session: AsyncSession,
+    hostname: str,
+    file_path: str,
+    *,
+    client: Optional[str],
+    alert_id: Optional[int],
+    customer: str,
+) -> str:
+    """A single file's checks (talon-analyst plan AP-6f, D107), each a fixed refusal, in order: the
+    deployment's approval and its definition pin, then the host's OS (its ``agents`` rows'), the path
+    rules, the deny list and the customer's globs for that OS (``check_file_policy``), then where the
+    path came from (``check_provenance``). Returns the canonical path."""
+    if row is None or not row.file_collection_approved:
+        raise HTTPException(status_code=403, detail=automation.FILE_NOT_APPROVED)
+    await check_file_definition_pin(row)
+    os_name = await files.host_os(session, hostname)
+    canonical = automation.check_file_policy(row, policy, os_name, file_path)
+    if client is None or alert_id is None:
+        raise HTTPException(status_code=403, detail=files.NOT_A_CANDIDATE)
+    await files.check_provenance(
+        session,
+        alert_id=alert_id,
+        customer_code=customer,
+        hostname=hostname,
+        client=client,
+        os_name=os_name,
+        canonical=canonical,
+    )
+    return canonical
+
+
 async def start(user: User, body: CollectStartBody, request: Optional[Request], session: AsyncSession) -> CollectStartResponse:
     """Start one collection and answer its flow id (module docstring)."""
     parameters, client, hostname, artifact = _shape(body)
     await _host_access(user, hostname, session)
     row = await settings_row(session)
     service = is_service_account(user, row)
+    file_path = body.file_path
     level = None
+    if file_path is not None and not service:
+        # Analysts collect files with the manual file route; this one is the service account's.
+        raise HTTPException(status_code=403, detail=FILE_SERVICE_ONLY)
     if service:
         # Every start by the service account is bound to an alert CoPilot sent (talon-analyst AP-2a):
         # without one, nothing to bind, so nothing starts.
         if body.alert_id is None:
             logger.warning(f"Refused a collection start by the Talon service account {user.username}: no alert_id")
             raise HTTPException(status_code=403, detail=talon_triggers.ALERT_REQUIRED)
-        _, level = await _service_gate(user, row, session, hostname, artifact, parameters, dry_run=False)
+        # The run's investigation model first (talon-analyst AP-2b, D104 g): a new one demotes every level
+        # 2-4 on auto before this start's own level is checked.
+        await gate.observe_model(body.model, required=gate.gated([automation.classify(artifact, file=file_path is not None)]))
+        _, level = await _service_gate(
+            user,
+            row,
+            session,
+            hostname,
+            artifact,
+            parameters,
+            dry_run=False,
+            file_path=file_path,
+            client=client,
+            alert_id=body.alert_id,
+        )
     elif is_response_artifact(artifact) or artifact in response_artifacts():
         raise HTTPException(status_code=403, detail=RESPONSE_ARTIFACT)
 
@@ -328,6 +507,8 @@ async def start(user: User, body: CollectStartBody, request: Optional[Request], 
         # after the host's lock), then the policy again and the caps, with the start's record and its
         # audit row, all committed before the flow (talon-analyst AP-2, ``talon_automation``).
         binding = None
+        # A single file: the OS of the agents row now locked, for the checks under the policy's lock.
+        os_name = files.file_os(agent.os) if file_path is not None else None
         if service:
             binding = await talon_triggers.check(session, body.alert_id, hostname, client, agent.customer_code)
             record_id = await automation.reserve_start(
@@ -341,6 +522,9 @@ async def start(user: User, body: CollectStartBody, request: Optional[Request], 
                 parameters=parameters,
                 job_id=body.job_id,
                 request=request,
+                model=body.model,
+                file_path=file_path,
+                os_name=os_name,
             )
         # Every value logged here is validated: the host is the agents row's, the client canonical,
         # the artifact a name, the alert an integer. Never the parameters: their names are logged by
@@ -352,20 +536,39 @@ async def start(user: User, body: CollectStartBody, request: Optional[Request], 
             artifact_name=artifact,
             parameters={"env": [ParameterKeyValue(key=key, value=value) for key, value in parameters]} if parameters else None,
         )
+        audit_values = {**binding.audit_values(body.job_id), "automation_start_id": record_id} if binding else None
         try:
-            started = await velociraptor_routes.start_collection_as(
-                user,
-                collect_body,
-                request,
-                session,
-                # The service account's values are its pins, sent as written (as for an approved
-                # Talon collection); other callers keep /collect's VQL unescaping.
-                literal_values=service,
-                require_built_in=service,
-                analyst_policy=not service,
-                limits=collect_start_limits(),
-                audit_values={**binding.audit_values(body.job_id), "automation_start_id": record_id} if binding else None,
-            )
+            if file_path is not None:
+                # The path as reserve_start checked it (canonical), built into the spec literally.
+                try:
+                    canonical = paths.canonical_path(os_name, file_path)
+                except paths.PathRefused:  # reserve_start refused it already: never here
+                    raise HTTPException(status_code=403, detail=automation.FILE_PATH_TEXTS[paths.FILE_PATH_REFUSED]) from None
+                started = await velociraptor_routes.start_file_collection_as(
+                    user,
+                    hostname,
+                    os_name,
+                    canonical,
+                    request,
+                    session,
+                    pins=files.file_pins(os_name),
+                    limits=files.file_limits(collect_start_limits()),
+                    audit_values=audit_values,
+                )
+            else:
+                started = await velociraptor_routes.start_collection_as(
+                    user,
+                    collect_body,
+                    request,
+                    session,
+                    # The service account's values are its pins (levels 1 and 2 alike), sent as written
+                    # (as for an approved Talon collection); other callers keep /collect's VQL unescaping.
+                    literal_values=service,
+                    require_built_in=service,
+                    analyst_policy=not service,
+                    limits=collect_start_limits(),
+                    audit_values=audit_values,
+                )
         except HTTPException as e:
             if e.status_code >= 500:
                 logger.error(f"Collection start of {artifact} on {client} failed in CoPilot (HTTP {e.status_code})")
@@ -382,7 +585,14 @@ async def start(user: User, body: CollectStartBody, request: Optional[Request], 
             await automation.finish_start(record_id, "unknown", code="NO_FLOW_ID")
         raise
     if record_id is not None:
-        await automation.finish_start(record_id, "started", flow_id=response.flow_id)
+        await automation.finish_start(
+            record_id,
+            "started",
+            flow_id=response.flow_id,
+            file_state="pending" if file_path is not None else None,
+        )
+        if file_path is not None:
+            files.finish_later(record_id)
     return response
 
 
@@ -404,15 +614,32 @@ async def dry_run(user: User, body: CollectStartBody, request: Optional[Request]
     customer = await customer_code_for_hostname(session, hostname)
     if customer is None:
         raise HTTPException(status_code=404, detail=NOT_FOUND)
-    level, binding, refusal = automation.classify(artifact), None, None
+    file_path = body.file_path
+    level, binding, refusal = automation.classify(artifact, file=file_path is not None), None, None
+    # A single file's OS: the host's agents rows' now, the locked row's once it is locked.
+    os_name = await files.host_os(session, hostname) if file_path is not None else None
+    await gate.observe_model(body.model, required=gate.gated([level]))
     try:
-        await _service_gate(user, row, session, hostname, artifact, parameters, dry_run=True)
+        await _service_gate(
+            user,
+            row,
+            session,
+            hostname,
+            artifact,
+            parameters,
+            dry_run=True,
+            file_path=file_path,
+            client=client,
+            alert_id=body.alert_id,
+        )
         await session.rollback()
         try:
             agent = await execution.lock_and_check_host(session, hostname, client)
         except execution.RecheckFailed as e:
             raise HTTPException(status_code=409, detail=f"not started: {e}") from None
         customer = agent.customer_code
+        if file_path is not None:
+            os_name = files.file_os(agent.os)
         binding = await talon_triggers.check(session, body.alert_id, hostname, client, agent.customer_code)
     except HTTPException as e:
         if e.status_code >= 500:
@@ -432,10 +659,16 @@ async def dry_run(user: User, body: CollectStartBody, request: Optional[Request]
         parameters=parameters,
         job_id=body.job_id,
         refusal=refusal,
+        model=body.model,
+        file_path=file_path,
+        os_name=os_name,
     )
     verdict = "refused" if refusal else "would_start"
     logger.info(f"Dry run: {artifact} on {hostname} ({client}) for alert {body.alert_id}: {verdict}{f' ({refusal[1]})' if refusal else ''}")
-    mode = policy.mode(level) if policy is not None and level is not None else None
+    if policy is None or level is None:
+        mode = None
+    else:
+        mode = policy.file_effective_mode() if file_path is not None else policy.mode(level)
     return TalonAutomationDryRunResponse(
         success=True,
         message=refusal[2] if refusal else WOULD_START_TEXT,
@@ -489,9 +722,25 @@ def _settings_response(
         recorded_service_user_id=row.collect_service_user_id if row is not None else None,
         allowed_artifacts=sorted(listed) if listed is not None else None,
         auto_run_catalogue={name: dict(entry.pinned) for name, entry in TALON_AUTO_RUN.items()},
+        level_2_artifacts=sorted(approved) if (approved := automation.level_2_approved(row)) is not None else None,
+        level_2_catalogue={name: dict(TALON_CATALOGUE[name].pinned) for name in sorted(LEVEL_2_ARTIFACTS)},
+        file_collection_approved=bool(row is not None and row.file_collection_approved),
+        file_pins={os_name: files.file_pins(os_name) for os_name in paths.OS_NAMES},
+        file_definition_hash=row.file_definition_hash if row is not None else None,
         updated_by_user_id=row.updated_by_user_id if row is not None else None,
         updated_at=row.updated_at if row is not None else None,
     )
+
+
+async def _matches(artifacts: Optional[List[str]], stored: Dict[str, Dict[str, str]]) -> Dict[str, Optional[bool]]:
+    """Per artifact, whether Velociraptor's definitions still have the stored hashes (None: unreadable)."""
+    matches: Dict[str, Optional[bool]] = {}
+    for artifact in artifacts or []:
+        try:
+            matches[artifact] = bool(stored.get(artifact)) and await current_hashes(artifact) == stored.get(artifact)
+        except HTTPException:
+            matches[artifact] = None  # Velociraptor couldn't be read
+    return matches
 
 
 async def _describe(session: AsyncSession, row: Optional[TalonConnectorSettings], message: str) -> TalonCollectionSettingsResponse:
@@ -499,13 +748,13 @@ async def _describe(session: AsyncSession, row: Optional[TalonConnectorSettings]
     response = _settings_response(row, message, user_id is not None, user_id)
     stored = (row.collect_definition_hashes if row is not None else None) or {}
     response.definition_hashes = stored
-    matches: Dict[str, Optional[bool]] = {}
-    for artifact in response.allowed_artifacts or []:
-        try:
-            matches[artifact] = bool(stored.get(artifact)) and await current_hashes(artifact) == stored.get(artifact)
-        except HTTPException:
-            matches[artifact] = None  # Velociraptor couldn't be read
-    response.definitions_match = matches
+    response.definitions_match = await _matches(response.allowed_artifacts, stored)
+    stored_2 = (row.level_2_definition_hashes if row is not None else None) or {}
+    response.level_2_definition_hashes = stored_2
+    response.level_2_definitions_match = await _matches(response.level_2_artifacts, stored_2)
+    if response.file_collection_approved:
+        stored_file = {files.FILE_ARTIFACT: response.file_definition_hash or {}}
+        response.file_definition_matches = (await _matches([files.FILE_ARTIFACT], stored_file))[files.FILE_ARTIFACT]
     return response
 
 
@@ -534,34 +783,66 @@ def _clean_artifacts(value: Optional[List[str]]) -> Optional[List[str]]:
     return sorted(set(value))
 
 
+def _clean_level_2(value: Optional[List[str]]) -> Optional[List[str]]:
+    if value is None:
+        return None
+    if any(name not in LEVEL_2_ARTIFACTS for name in value):
+        raise HTTPException(status_code=400, detail=BAD_LEVEL_2)
+    return sorted(set(value))
+
+
 async def update_settings(
     user: User,
     session: AsyncSession,
     service_username: Optional[str],
     artifacts: Optional[List[str]],
     request: Optional[Request] = None,
+    *,
+    level_2_artifacts: Optional[List[str]] = None,
+    level_2_given: bool = False,
+    file_collection_approved: Optional[bool] = None,
 ) -> TalonCollectionSettingsResponse:
-    """Set the service account's name and allowlist (admin only), audited with the old and new values."""
+    """Set the service account's name and allowlist and, when given, level 2's approved artifacts and
+    the approval of single files (admin only), audited with the old and new values. Each list is
+    pinned afresh when saved; approving files pins ``Generic.Collectors.File`` afresh (a shape the
+    pins and the finisher can't rely on is refused, ``FILE_DEFINITION_REFUSED``), and withdrawing the
+    approval drops its pin."""
     require_admin(user)
     username, listed = _clean_username(service_username), _clean_artifacts(artifacts)
+    listed_2 = _clean_level_2(level_2_artifacts) if level_2_given else None
     row = await settings_row(session)
     old = {
         "collect_service_username": row.collect_service_username if row is not None else None,
         "collect_service_user_id": row.collect_service_user_id if row is not None else None,
         "collect_allowed_artifacts": row.collect_allowed_artifacts if row is not None else None,
+        "level_2_allowed_artifacts": row.level_2_allowed_artifacts if row is not None else None,
+        "file_collection_approved": bool(row is not None and row.file_collection_approved),
+        "file_definition_hash": row.file_definition_hash if row is not None else None,
     }
     # The id of the one user with the name, recorded so a rename keeps it in the gate.
     service_user_id = await user_id_for(session, username or DEFAULT_SERVICE_USERNAME)
     # The definitions as Velociraptor has them now: what the admin is approving.
     pins = await pin_definitions(listed)
+    level_2 = (listed_2, await pin_definitions(listed_2, LEVEL_2_DEFINITION_REFUSED)) if level_2_given else None
+    file_approval = None
+    if file_collection_approved is True:
+        file_pins = await pin_definitions([files.FILE_ARTIFACT], FILE_DEFINITION_REFUSED)
+        file_approval = (True, file_pins[files.FILE_ARTIFACT])
+    elif file_collection_approved is False:
+        file_approval = (False, None)
     old["collect_definition_hashes"] = row.collect_definition_hashes if row is not None else None
+    old["level_2_definition_hashes"] = row.level_2_definition_hashes if row is not None else None
     new = {
         "collect_service_username": username,
         "collect_service_user_id": service_user_id,
         "collect_allowed_artifacts": listed,
         "collect_definition_hashes": pins,
+        "level_2_allowed_artifacts": level_2[0] if level_2 is not None else old["level_2_allowed_artifacts"],
+        "level_2_definition_hashes": level_2[1] if level_2 is not None else old["level_2_definition_hashes"],
+        "file_collection_approved": file_approval[0] if file_approval is not None else old["file_collection_approved"],
+        "file_definition_hash": file_approval[1] if file_approval is not None else old["file_definition_hash"],
     }
-    row = await _store(session, username, service_user_id, listed, pins, user.id)
+    row = await _store(session, username, service_user_id, listed, pins, user.id, level_2=level_2, file_approval=file_approval)
     await record_audit_event(
         action=AuditAction.CONNECTOR_UPDATE,
         actor_user_id=user.id,
@@ -583,9 +864,12 @@ async def _store(
     artifacts: Optional[List[str]],
     pins: Optional[Dict[str, Dict[str, str]]],
     user_id: int,
+    level_2: Optional[Tuple[Optional[List[str]], Optional[Dict[str, Dict[str, str]]]]] = None,
+    file_approval: Optional[Tuple[bool, Optional[Dict[str, str]]]] = None,
 ) -> TalonConnectorSettings:
     """Upsert the row (a new row leaves "Talon v2" off). Two admins creating it at once: the loser
-    updates the winner's row."""
+    updates the winner's row. ``level_2`` (the approved list and its pins) and ``file_approval`` (the
+    approval of single files and its pin) only when they were sent."""
     for attempt in range(2):
         row = await settings_row(session)
         if row is None:
@@ -595,6 +879,10 @@ async def _store(
         row.collect_service_user_id = service_user_id
         row.collect_allowed_artifacts = artifacts
         row.collect_definition_hashes = pins
+        if level_2 is not None:
+            row.level_2_allowed_artifacts, row.level_2_definition_hashes = level_2
+        if file_approval is not None:
+            row.file_collection_approved, row.file_definition_hash = file_approval
         row.updated_by_user_id = user_id
         row.updated_at = now_utc()
         try:

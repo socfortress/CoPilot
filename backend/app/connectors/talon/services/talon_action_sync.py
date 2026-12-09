@@ -16,13 +16,24 @@ read-back of the thread, or the model's text. The stream only tells CoPilot *whi
 What a sync may change: talon-analyst's own fields (status, decision, times) always; CoPilot's
 ``state`` only while it is ``pending`` (to ``expired``, ``withdrawn`` or ``denied`` as the record
 says; to ``refused`` for a decision this CoPilot didn't make). The proposal itself (customer,
-action, target, arguments, requester, thread) is written once: an answer that changes it is not
-believed, and a pending row whose record changed is ``refused`` (fail closed).
+action, target, arguments, requester, thread or job, a card's alert, level and model) is written
+once: an answer that changes it is not believed, and a pending row whose record changed is
+``refused`` (fail closed).
+
+**An investigation's card** (talon-analyst plan AP-5: bound to a job, not a thread) is mirrored only
+by its job's read (``services/talon_job_cards.py``), which checks it against CoPilot's own records
+of the job, its alert and the alert's trigger first (``store_body(..., bound=True)``). A read of a
+card that read never mirrored is the unknown id's 404 here; once mirrored, a card is read back like
+any proposal. A ``CARD_ONLY_ACTIONS`` action (a single file, talon-analyst AP-6b) is only ever a card's:
+a record of a chat thread that names one is not mirrored (``check_body``). The insert that first mirrors
+a card still pending queues its ``talon_card_waiting`` notification in the same transaction
+(talon-analyst AP-5-6, ``services/talon_card_notices.py``).
 
 Every database write here uses a short session of its own (``new_session``), opened after
 talon-analyst has answered, so no pooled connection waits on it.
 """
 import asyncio
+import re
 import uuid
 from dataclasses import dataclass
 from datetime import datetime
@@ -44,6 +55,7 @@ from app.auth.models.users import User
 from app.connectors.talon.models.talon_v2 import TalonActionRequest
 from app.connectors.talon.models.talon_v2 import TalonConnectorSettings
 from app.connectors.talon.schema.talon_actions import TalonActionBody
+from app.connectors.talon.services import talon_card_notices as notices
 from app.connectors.talon.services.identity import is_talon_customer_code
 from app.connectors.talon.services.identity import talon_identity_headers
 from app.connectors.talon.utils.v2_client import TALON_CONNECTOR
@@ -66,11 +78,18 @@ ACTION_CLASSES: Dict[str, str] = {
     # and doesn't wait (D84 a).
     "collect_artifact": "endpoint-action",
     "endpoint_command": "endpoint-action",
+    # talon-analyst's AP-6b proposal (SPEC D107): one file the alert named, as a Velociraptor
+    # collection. An automatic investigation's card only (``CARD_ONLY_ACTIONS``).
+    "collect_endpoint_file": "endpoint-action",
 }
+#: The actions only an automatic investigation's card may carry (talon-analyst
+#: ``talon.actions.INVESTIGATION_ACTIONS``, outside chat's ``ACTIONS``): CoPilot's checks of a file need
+#: the job's alert and the level's policy, which a chat proposal doesn't have.
+CARD_ONLY_ACTIONS = frozenset({"collect_endpoint_file"})
 ALERT_ACTIONS = frozenset({"set_alert_status", "assign_alert", "comment_on_alert"})
 QUARANTINE_ACTIONS = frozenset({"quarantine_host", "release_host"})
-#: The proposals CoPilot runs by starting a Velociraptor flow and reporting its id (EA-4).
-FLOW_ACTIONS = frozenset({"collect_artifact", "endpoint_command"})
+#: The proposals CoPilot runs by starting a Velociraptor flow and reporting its id (EA-4; AP-6b).
+FLOW_ACTIONS = frozenset({"collect_artifact", "endpoint_command", "collect_endpoint_file"})
 #: Every action whose target is a host: D47's ``enforce_hostname_access`` and the re-check under
 #: the ``agents`` lock (``lock_and_recheck_host``) apply to each of them.
 HOST_ACTIONS = QUARANTINE_ACTIONS | FLOW_ACTIONS
@@ -82,6 +101,10 @@ APPROVER_ROLES: Dict[str, frozenset] = {
 }
 #: talon-analyst's ids (lowercase UUIDs, ``talon.api.actions._ID``).
 ACTION_ID_LEN = 36
+#: An investigation's job id (talon-analyst ``talon.api.actions._JOB_ID``; ``CollectStartBody.job_id``).
+JOB_ID = re.compile(r"[A-Za-z0-9._:-]{1,64}")
+#: An investigation model's name (``CollectStartBody.model``, the run view's ``MODEL_NAME``).
+MODEL_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/-]{0,79}")
 
 #: talon-analyst status → CoPilot state, for a row nobody here has decided.
 _UNDECIDED = {"pending": "pending", "expired": "expired", "withdrawn": "withdrawn", "denied": "denied"}
@@ -114,41 +137,61 @@ class ProposalProblem(ValueError):
 
 
 def parse_body(raw: bytes, action_id: str) -> TalonActionBody:
-    """talon-analyst's answer for ``action_id``, checked: its own id, a known action of the class
-    CoPilot knows it by, a customer code talon-analyst's grammar accepts."""
+    """talon-analyst's answer for ``action_id``, checked (``check_body``)."""
     try:
         body = TalonActionBody.model_validate_json(raw)
     except ValidationError as e:
         raise ProposalProblem("the answer is not an action record") from e
     if body.id != action_id:
         raise ProposalProblem("the answer is another record")
+    return check_body(body)
+
+
+def parse_item(item: Any) -> TalonActionBody:
+    """One record of a list talon-analyst answered (a job's cards), checked (``check_body``)."""
+    try:
+        body = TalonActionBody.model_validate(item)
+    except ValidationError as e:
+        raise ProposalProblem("an item is not an action record") from e
+    if not is_action_id(body.id):
+        raise ProposalProblem("an item's id is not an action id")
+    return check_body(body)
+
+
+def check_body(body: TalonActionBody) -> TalonActionBody:
+    """A known action of the class CoPilot knows it by (a ``CARD_ONLY_ACTIONS`` one on a card only), a
+    customer code talon-analyst's grammar accepts, and for a card a job id and model in their forms."""
     side_effect = ACTION_CLASSES.get(body.action)
     if side_effect is None:
         raise ProposalProblem("an action CoPilot doesn't know")
     if body.side_effect is not None and body.side_effect != side_effect:
         raise ProposalProblem("the action's class disagrees with CoPilot's")
+    if body.action in CARD_ONLY_ACTIONS and body.job_id is None:
+        raise ProposalProblem("an action only an investigation's card may carry")
     if not is_talon_customer_code(body.customer_code):
         raise ProposalProblem("not a customer code")
+    if body.job_id is not None and not JOB_ID.fullmatch(body.job_id):
+        raise ProposalProblem("not a job id")
+    if body.model is not None and not MODEL_NAME.fullmatch(body.model):
+        raise ProposalProblem("not a model name")
     return body
 
 
 def proposal_of(body: Union[TalonActionBody, TalonActionRequest]) -> Dict[str, Any]:
     """The part of a record that never changes once proposed: what a decision is about."""
     if isinstance(body, TalonActionBody):
-        return {
-            "thread_id": body.thread_id,
-            "tool_call_id": body.tool_call_id,
-            "customer_code": body.customer_code,
-            "requester_user_id": body.user_id,
-            "action": body.action,
-            "target": body.target,
-            "args": body.args,
-        }
+        requester = body.user_id
+    else:
+        requester = body.requester_user_id
     return {
         "thread_id": body.thread_id,
+        "job_id": body.job_id,
+        "alert_id": body.alert_id,
+        "level": body.level,
+        "model": body.model,
         "tool_call_id": body.tool_call_id,
         "customer_code": body.customer_code,
-        "requester_user_id": body.requester_user_id,
+        "requester_user_id": requester,
         "action": body.action,
         "target": body.target,
         "args": body.args,
@@ -172,6 +215,10 @@ def _new_row(body: TalonActionBody, now: datetime) -> TalonActionRequest:
     return TalonActionRequest(
         id=body.id,
         thread_id=body.thread_id,
+        job_id=body.job_id,
+        alert_id=body.alert_id,
+        level=body.level,
+        model=body.model,
         tool_call_id=body.tool_call_id,
         customer_code=body.customer_code,
         requester_user_id=body.user_id,
@@ -193,15 +240,22 @@ def _new_row(body: TalonActionBody, now: datetime) -> TalonActionRequest:
     )
 
 
-async def store_body(body: TalonActionBody) -> TalonActionRequest:
-    """Insert or refresh the mirror row from talon-analyst's record (module docstring rules)."""
+async def store_body(body: TalonActionBody, *, bound: bool = False) -> Optional[TalonActionRequest]:
+    """Insert or refresh the mirror row from talon-analyst's record (module docstring rules). A card
+    is inserted only by its job's read, which checked it first (``bound``); None for one it didn't.
+    A card's insert queues its "waiting" notification in its own transaction, delivered after the
+    commit (``talon_card_notices``)."""
     for attempt in range(2):
         now = utcnow()
         async with new_session() as session:
             row = await session.get(TalonActionRequest, body.id, populate_existing=True)
             if row is None:
+                if body.is_card and not bound:
+                    return None
                 row = _new_row(body, now)
                 session.add(row)
+                # The card and its notification commit, or roll back, together (talon-analyst AP-5-6).
+                news = await notices.queue_waiting(session, row, now) if bound and body.is_card else None
                 try:
                     await session.commit()
                 except IntegrityError:  # another sync inserted it first: refresh that row instead
@@ -210,6 +264,7 @@ async def store_body(body: TalonActionBody) -> TalonActionRequest:
                         raise
                     continue
                 logger.info(f"Talon v2 action {body.id}: mirrored ({body.action}, {body.status})")
+                notices.deliver([news])
                 return row
             values: Dict[str, Any] = {**_talon_fields(body), "synced_at": now, "updated_at": now}
             await session.execute(update(TalonActionRequest).where(TalonActionRequest.id == body.id).values(**values))
@@ -275,7 +330,11 @@ async def sync_action(action_id: str, user: Union[User, Any], identity: Optional
     except ProposalProblem as e:
         logger.error(f"Talon v2 action {action_id}: not mirrored: {e}")
         return SyncResult(None)
-    return SyncResult(answer.status, body, await store_body(body))
+    row = await store_body(body)
+    if row is None:  # a card its job's read didn't mirror: unknown here
+        logger.warning(f"Talon v2 action {action_id}: an investigation's card CoPilot hasn't read with its job; not mirrored")
+        return SyncResult(404)
+    return SyncResult(answer.status, body, row)
 
 
 # ── detached syncs (the chat tap, the archive) ────────────────────────────────
@@ -360,17 +419,22 @@ __all__ = [
     "ACTION_CLASSES",
     "ALERT_ACTIONS",
     "APPROVER_ROLES",
+    "CARD_ONLY_ACTIONS",
     "FLOW_ACTIONS",
     "HOST_ACTIONS",
     "QUARANTINE_ACTIONS",
+    "JOB_ID",
+    "MODEL_NAME",
     "ProposalProblem",
     "SyncResult",
+    "check_body",
     "expired_locally",
     "identity_for",
     "is_action_id",
     "load_user",
     "new_session",
     "parse_body",
+    "parse_item",
     "proposal_of",
     "resync_thread_later",
     "spawn",

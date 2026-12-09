@@ -103,10 +103,12 @@ one instrumentation point.
 | `customer_knowledge.create/update/delete` | Customers → customer → Knowledge (talon-analyst D98) | `customer_knowledge_item` / id | old/new = {kind, value, note, expires_at} |
 | `connector.create/update/delete` | `app/connectors` services | `connector` / name | new/old = sanitized config (no secrets) |
 | `agent.delete` | `app/agents/routes/agents.py` delete | `agent` / agent_id | + customer_code |
-| `agent.criticality_change` | asset critical/non-critical toggle | `agent`/`asset` / id | old/new = {critical: bool} |
+| `agent.criticality_change` | `app/agents/asset_context/services/`: `criticality.py` (one agent), `bulk.py`, `criticality_rules.py` (#1434: the actor is the admin who changed a rule, else `criticality rules`) | `agent` / agent_id | old/new = {criticality, critical_asset}, + `rule` when a rule gave that level; new + {via}; + customer_code |
+| `criticality_rule.create/update/delete` | Endpoints → Criticality Rules (#1434), in the same transaction as the levels it changes | `criticality_rule` / id | old/new = the whole rule; details = its name and how many agents changed level |
+| `agent.velociraptor_id_change` | `app/agents/services/velociraptor_client.py`: the Velociraptor ID set by hand, or unpinned, when it changes | `agent` / agent_id | old/new = {velociraptor_id, velociraptor_id_pinned}; + customer_code; a refusal is a failure, its details naming the agents that have the client |
 | `response.quarantine` | `velociraptor/services/artifacts.py:quarantine_host` | `agent` / client_id | details = action (quarantine/remove) |
 | `response.command_execute` | `velociraptor/routes/artifacts.py:start_command_as` (`/command`, an approved Talon `endpoint_command`) | `agent` / client_id | details = artifact (NOT raw command) |
-| `artifact.collect` | `velociraptor/routes/artifacts.py:start_collection_as` (`/collect`, an approved Talon `collect_artifact`) | `agent` / client_id | new = {artifact_name} |
+| `artifact.collect` | `velociraptor/routes/artifacts.py:start_collection_as` (`/collect`, `/collect/start`, an approved Talon `collect_artifact`); `start_file_collection_as` (a Talon single file: `/collect/start`, an approved `collect_endpoint_file` card) | `agent` / hostname | new = {artifact_name, velociraptor_id}; a Talon single file + {file_path}; a start or card of an automatic investigation + {alert_id, job_id} and what allowed it (`automation_start_id`, `talon_action_id`) |
 | `case.create` | `app/incidents` case create | `case` / case_id | new = {case_name, customer_code} |
 | `datastore.file_create` | `app/data_store` upload | `file` / object_key | + bucket, customer_code |
 | `datastore.file_delete` | `app/data_store` delete | `file` / object_key | |

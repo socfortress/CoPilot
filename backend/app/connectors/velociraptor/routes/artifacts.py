@@ -1,22 +1,27 @@
 from dataclasses import dataclass
+from typing import Annotated
 from typing import Any
 from typing import Dict
 from typing import List
+from typing import Mapping
 from typing import Optional
 
 from fastapi import APIRouter
 from fastapi import Depends
 from fastapi import HTTPException
+from fastapi import Query
 from fastapi import Request
 from fastapi import Security
 from loguru import logger
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.future import select
 
+from app.agents.services.agent_lookup import require_agent
 from app.audit.models.audit import AuditAction
 from app.audit.services.audit import record_audit_event
 from app.auth.models.users import User
 from app.auth.utils import AuthHandler
+from app.connectors.talon.services import talon_file_paths
 from app.connectors.talon.services.talon_service_account import (
     refuse_talon_service_account,
 )
@@ -47,6 +52,7 @@ from app.connectors.velociraptor.services.artifacts import quarantine_host
 from app.connectors.velociraptor.services.artifacts import resolve_quarantine_artifact
 from app.connectors.velociraptor.services.artifacts import run_file_collection
 from app.connectors.velociraptor.services.artifacts import start_artifact_collection
+from app.connectors.velociraptor.services.artifacts import start_file_collection
 from app.connectors.velociraptor.services.artifacts import start_remote_command
 from app.connectors.velociraptor.services.artifacts import validate_artifact_parameters
 from app.connectors.velociraptor.services.collection_policy import (
@@ -62,8 +68,6 @@ from app.db.db_session import get_db
 from app.db.universal_models import Agents
 from app.middleware.customer_access import enforce_hostname_access
 from app.middleware.customer_access import enforce_owned_object_access
-from app.middleware.customer_access import verify_agent_id_access
-from app.middleware.customer_access import verify_hostname_access
 
 # App specific imports
 
@@ -357,6 +361,7 @@ async def start_collection_as(
     analyst_policy: bool = True,
     limits: Optional[FlowLimits] = None,
     audit_values: Optional[Dict[str, Any]] = None,
+    target: Optional[Agents] = None,
 ) -> StartedFlow:
     """``/collect``'s checks and its ``ARTIFACT_COLLECT`` audit event, once, then the collection
     started without waiting: the flow id back. The route waits for it and reads its results after
@@ -373,27 +378,32 @@ async def start_collection_as(
     host's org, whatever the caller's role.
 
     `analyst_policy=False` (only the Talon service account on ``/collect/start``, talon-analyst
-    EA-4b): the analyst allowlist is replaced by the stricter auto-run allowlist the caller has
-    already checked (``talon_catalogue.auto_run_violation``) and by
+    EA-4b and AP-6a): the analyst allowlist is replaced by the stricter checks the caller has already
+    made (level 1's auto-run allowlist, ``talon_catalogue.auto_run_violation``; level 2's approval
+    and the customer's list, ``talon_catalogue.level_2_violation``) and by
     ``enforce_auto_run_definitions``; pass `require_built_in` with it. With the analyst policy (every
     other caller: ``/collect``, an approved Talon collection) the Talon service account is refused,
     whatever its role, so its allowlist can't be stepped around (``talon_service_account``).
     `limits`: the flow's resource limits on the endpoint (``FlowLimits``). `audit_values`: more
     validated values for the audit event's ``new_value`` (a bound Talon start's alert and trigger,
-    ``talon_triggers.Binding``).
+    ``talon_triggers.Binding``). `target` (only ``/collect``): the agent the request named by its id,
+    which the caller may act on (``require_agent``): its host name needn't be the only one.
     """
     if not analyst_policy and not require_built_in:
         raise ValueError("the analyst artifact policy is only replaced together with require_built_in")
     if analyst_policy:
         await refuse_talon_service_account(current_user, session)
-    # The host is named in the body, so no path dependency can guard it: collecting an
-    # artifact runs code on someone's endpoint, which a scoped analyst must not reach.
-    await enforce_hostname_access(current_user, collect_artifact_body.hostname, session)
-    target = await resolve_target_host(session, current_user, collect_artifact_body.hostname)
-    result = await get_all_artifacts_for_hostname(
-        collect_artifact_body.hostname,
-        session,
-    )
+    if target is None:
+        # The host is named in the body, so no path dependency can guard it: collecting an
+        # artifact runs code on someone's endpoint, which a scoped analyst must not reach.
+        await enforce_hostname_access(current_user, collect_artifact_body.hostname, session)
+        target = await resolve_target_host(session, current_user, collect_artifact_body.hostname)
+        result = await get_all_artifacts_for_hostname(
+            collect_artifact_body.hostname,
+            session,
+        )
+    else:
+        result = await get_all_artifacts_for_agent(target)
     artifact_names = [artifact.name for artifact in result.artifacts]
 
     if collect_artifact_body.artifact_name not in artifact_names:
@@ -449,6 +459,77 @@ async def start_collection_as(
         org_id=collect_artifact_body.velociraptor_org,
         artifact=collect_artifact_body.artifact_name,
     )
+
+
+#: The one artifact ``start_file_collection_as`` starts.
+FILE_COLLECTOR = "Generic.Collectors.File"
+SPEC_REFUSED = "not started: CoPilot could not build a collection spec that is exactly the requested file"
+
+
+async def start_file_collection_as(
+    current_user: User,
+    hostname: str,
+    os_name: str,
+    canonical_path: str,
+    request: Optional[Request],
+    session: AsyncSession,
+    pins: Mapping[str, str],
+    limits: FlowLimits,
+    audit_values: Optional[Dict[str, Any]] = None,
+) -> StartedFlow:
+    """One file, collected with ``Generic.Collectors.File`` for Talon (talon-analyst plan AP-6f, SPEC
+    D107), started without waiting: the flow id back.
+
+    ``start_collection_as``'s host checks (the caller's access to every row of the host, the one
+    agent the name resolves to, its client and org), but not the host's artifact list or the
+    analyst policy: the caller has made level 2's file checks (``talon_collections``), and the
+    artifact's definitions are held to ``enforce_auto_run_definitions``. The spec and the root are
+    built **literally** from the canonical path (``talon_file_paths.collection_spec``) and parsed back
+    as Velociraptor will parse them: exactly one ``Glob`` row, which with the root is the path, else
+    nothing starts. The ``ARTIFACT_COLLECT`` audit event names the path; then the flow starts with
+    the pins (``FILE_PIN_VARIABLES``) and the limits.
+    """
+    await enforce_hostname_access(current_user, hostname, session)
+    target = await resolve_target_host(session, current_user, hostname)
+    client_id, org_id = velociraptor_target(target, hostname)
+    await enforce_auto_run_definitions(FILE_COLLECTOR, org_id)
+    try:
+        spec, root = talon_file_paths.collection_spec(os_name, canonical_path)
+        rows = talon_file_paths.spec_rows(spec)
+        built = talon_file_paths.spec_path(os_name, root, rows[0]) if len(rows) == 1 else None
+    except talon_file_paths.PathRefused:
+        built = None
+    if built != canonical_path:
+        logger.error(f"Refused a file collection on {client_id}: the spec isn't exactly the requested path")
+        raise HTTPException(status_code=400, detail=SPEC_REFUSED)
+    await record_audit_event(
+        action=AuditAction.ARTIFACT_COLLECT,
+        actor_user_id=current_user.id,
+        actor_username=current_user.username,
+        entity_type="agent",
+        entity_id=hostname,
+        new_value={
+            "artifact_name": FILE_COLLECTOR,
+            "velociraptor_id": client_id,
+            "file_path": canonical_path,
+            **(audit_values or {}),
+        },
+        request=request,
+    )
+    flow_id = await start_file_collection(
+        CollectFileBody(
+            hostname=hostname,
+            velociraptor_id=client_id,
+            velociraptor_org=org_id,
+            artifact_name=FILE_COLLECTOR,
+            file=spec,
+            root_disk=root,
+        ),
+        literal_values=True,
+        pins=dict(pins),
+        limits=limits,
+    )
+    return StartedFlow(flow_id=flow_id, client_id=client_id, org_id=org_id, artifact=FILE_COLLECTOR)
 
 
 async def start_command_as(
@@ -597,13 +678,13 @@ async def get_artifact_parameters_by_prefix(artifact_name: str, parameter_prefix
     "/hostname/{hostname}",
     response_model=ArtifactsResponse,
     description="Get all artifacts for a specific host's OS prefix",
-    dependencies=[
-        Security(AuthHandler().require_any_scope("admin", "analyst")),
-        Depends(verify_hostname_access),
-    ],
+    dependencies=[Security(AuthHandler().require_any_scope("admin", "analyst"))],
 )
-async def get_all_artifacts_for_hostname(
+async def get_host_artifacts_route(
     hostname: str,
+    agent_id: Optional[str] = Query(None, description="The host's agent, when several hosts have this name"),
+    customer_code: Optional[str] = Query(None, description="With agent_id: the agent's customer"),
+    current_user: User = Depends(AuthHandler().get_current_user),
     session: AsyncSession = Depends(get_db),
 ) -> ArtifactsResponse:
     """
@@ -611,11 +692,23 @@ async def get_all_artifacts_for_hostname(
 
     Args:
         hostname (str): The hostname of the host.
-        session (AsyncSession, optional): The database session. Defaults to Depends(get_db).
+        agent_id (str): The host's agent, when several hosts have this name.
+        customer_code (str): With agent_id, the agent's customer.
+        current_user (User): The authenticated user.
+        session (AsyncSession): The database session.
 
     Returns:
         ArtifactsResponse: The response containing the retrieved artifacts.
     """
+    if agent_id is not None:
+        agent = await require_agent(session, current_user, agent_id, customer_code=customer_code, hostname=hostname)
+        return await get_all_artifacts_for_agent(agent)
+    await enforce_hostname_access(current_user, hostname, session)
+    return await get_all_artifacts_for_hostname(hostname, session)
+
+
+async def get_all_artifacts_for_hostname(hostname: str, session: AsyncSession) -> ArtifactsResponse:
+    """The artifacts for the OS of the agent with this host name."""
     logger.info(f"Fetching all artifacts for hostname {hostname}")
 
     # Asynchronous query to find the agent
@@ -630,11 +723,16 @@ async def get_all_artifacts_for_hostname(
             detail=f"Agent with hostname {hostname} not found",
         )
 
+    return await get_all_artifacts_for_agent(agent)
+
+
+async def get_all_artifacts_for_agent(agent: Agents) -> ArtifactsResponse:
+    """The artifacts for the agent's OS."""
     os_prefix = get_os_prefix_from_os_name(os_name=agent.os.lower())
     if not os_prefix:
         raise HTTPException(
             status_code=404,
-            detail=f"OS prefix of {agent.os.lower()} for hostname {hostname} not found",
+            detail=f"OS prefix of {agent.os.lower()} for hostname {agent.hostname} not found",
         )
 
     # Assuming get_all_artifacts_for_os_prefix is an async function
@@ -642,7 +740,7 @@ async def get_all_artifacts_for_hostname(
 
     return ArtifactsResponse(
         success=True,
-        message=f"All available artifacts that can be ran for hostname {hostname} retrieved",
+        message=f"All available artifacts that can be ran for hostname {agent.hostname} retrieved",
         artifacts=result.artifacts,
     )
 
@@ -656,22 +754,39 @@ async def get_all_artifacts_for_hostname(
 async def collect_artifact(
     collect_artifact_body: CollectArtifactBody,
     request: Request,
+    agent_id: Annotated[Optional[str], Query(description="The host's agent, when several hosts have this name")] = None,
+    customer_code: Annotated[Optional[str], Query(description="With agent_id: the agent's customer")] = None,
     current_user: User = Depends(AuthHandler().get_current_user),
     session: AsyncSession = Depends(get_db),
 ) -> CollectArtifactResponse:
     """
     Collects an artifact for a given hostname.
 
+    A host name that several agents answer to is refused, unless ``agent_id`` (with ``customer_code``)
+    says which of them: the results are then filed under that agent.
+
     Args:
         collect_artifact_body (CollectArtifactBody): The request body containing the hostname and artifact name.
+        agent_id (str): The host's agent, when several hosts have this name.
+        customer_code (str): With agent_id, the agent's customer.
         session (AsyncSession, optional): The database session. Defaults to Depends(get_db).
 
     Returns:
         CollectArtifactResponse: The response containing the collected artifact.
     """
     logger.info(f"Received request to collect artifact {collect_artifact_body}")
-    started = await start_collection_as(current_user, collect_artifact_body, request, session)
-    return await finish_artifact_collection(collect_artifact_body, started.flow_id, session)
+    agent = None
+    if agent_id is not None:
+        await refuse_talon_service_account(current_user, session)
+        agent = await require_agent(
+            session,
+            current_user,
+            agent_id,
+            customer_code=customer_code,
+            hostname=collect_artifact_body.hostname,
+        )
+    started = await start_collection_as(current_user, collect_artifact_body, request, session, target=agent)
+    return await finish_artifact_collection(collect_artifact_body, started.flow_id, session, agent=agent)
 
 
 @velociraptor_artifacts_router.post(
@@ -780,20 +895,28 @@ async def quarantine(
     dependencies=[
         Security(AuthHandler().require_any_scope("admin", "analyst")),
         Depends(refuse_talon_service_account_dependency),
-        Depends(verify_agent_id_access),
     ],
 )
 async def collect_file_by_agent_id(
     agent_id: str,
     collect_file_body: FileCollectionBody,
+    customer_code: Optional[str] = Query(None, description="The agent's customer: an agent id is unique per Wazuh manager only"),
+    hostname: Optional[str] = Query(None, description="The agent's host name, when one customer has more than one agent with this id"),
+    current_user: User = Depends(AuthHandler().get_current_user),
     session: AsyncSession = Depends(get_db),
 ) -> CollectArtifactResponse:
     """
     Collects a file from an agent using the agent ID.
 
+    An agent ID is unique per Wazuh manager only: ``customer_code`` and ``hostname`` say which agent,
+    and an ID that more than one of the caller's agents still answers is a 409.
+
     Args:
         agent_id (str): The agent ID to collect the file from.
         collect_file_body (FileCollectionBody): The request body containing file path and root disk.
+        customer_code (str): The agent's customer.
+        hostname (str): The agent's host name.
+        current_user (User): The authenticated user.
         session (AsyncSession): The database session.
 
     Returns:
@@ -804,15 +927,7 @@ async def collect_file_by_agent_id(
     """
     logger.info(f"Received request to collect file for agent ID {agent_id}")
 
-    # Query the agent from the database using agent_id
-    result = await session.execute(select(Agents).filter(Agents.agent_id == agent_id))
-    agent = result.scalars().first()
-
-    if not agent:
-        raise HTTPException(
-            status_code=404,
-            detail=f"Agent with ID {agent_id} not found",
-        )
+    agent = await require_agent(session, current_user, agent_id, customer_code=customer_code, hostname=hostname)
 
     # Verify hostname exists
     if not agent.hostname:
@@ -858,4 +973,5 @@ async def collect_file_by_agent_id(
             root_disk=collect_file_body.root_disk,
         ),
         session,
+        agent=agent,
     )

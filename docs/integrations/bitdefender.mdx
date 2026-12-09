@@ -66,14 +66,25 @@ Example receiver config (for context; CoPilot provisioning typically generates t
 
 1) **Provision the customer** first (so the tenant wiring exists).
 2) In CoPilot, open the customer and add the **Bitdefender** integration.
-3) Enter the required configuration values.
-4) Deploy/start the Bitdefender connector container generated during provisioning.
+3) Enter the configuration values:
+   - `API_KEY`: a GravityZone API key with the **Event Push Service API** enabled.
+   - `WEBSERVER_HOSTNAME`: the public host name GravityZone pushes to, without `https://`, a port or a path.
+   - `WEBSERVER_PORT`: the port the connector listens on, on the CoPilot host.
+   - `GRAYLOG_PORT`: the Graylog input port the connector forwards events to, on the Graylog server.
+   - `BASIC_AUTH_USERNAME` / `BASIC_AUTH_PASSWORD`: the credentials GravityZone sends to the connector.
+4) **Deploy** the integration. The dialog that follows gives the command that starts the connector and the address GravityZone must reach.
+5) Start the connector container (below), and make that address reachable from GravityZone.
+6) Use **Send to GravityZone** on the integration. GravityZone saves the push settings only once it can reach the connector.
 
-Provisioning typically creates:
+Deploying creates:
 - Graylog CEF/syslog input
-- Graylog stream + index
+- Graylog stream (started) + index
 - Grafana datasource + dashboards
 - Bitdefender docker compose + config
+
+Deploying doesn't contact GravityZone. GravityZone checks the connector at the push URL before it saves the push settings, and the connector can only run once you start it from the files the deploy writes. That's why the push settings are a separate step, in the same order as Bitdefender's own guide.
+
+`WEBSERVER_PORT` and `GRAYLOG_PORT` may be the same number only when CoPilot and Graylog run on different hosts. On one host, the connector can't bind the port the Graylog input already listens on.
 
 ---
 
@@ -88,10 +99,31 @@ Start the connector:
 docker compose -f /opt/CoPilot/data/data/<CUSTOMER_NAME>/<CUSTOMER_NAME>_bitdefender_docker-compose.yml up -d
 ```
 
+Check that it answers on the CoPilot host. Any HTTP status means it's listening; `000` means it isn't.
+
+```bash
+curl -sk -o /dev/null -w '%{http_code}\n' https://localhost:<WEBSERVER_PORT>/api
+```
+
+Then forward `<WEBSERVER_HOSTNAME>:<WEBSERVER_PORT>` on your edge firewall to the CoPilot host. Allow GravityZone's IP addresses, which Bitdefender lists on its [setPushEventSettings](https://www.bitdefender.com/business/support/en/77209-135319-setpusheventsettings.html) page.
+
+---
+
+## Send the push settings to GravityZone
+
+**Send to GravityZone** (on a deployed Bitdefender integration) calls GravityZone's `setPushEventSettings`: every event type, as CEF, to `https://<WEBSERVER_HOSTNAME>:<WEBSERVER_PORT>/api`, with the connector's Basic credentials. It replaces any Event Push Service settings the GravityZone account already has, and sending again is safe. Every attempt is recorded in the Audit Log (`bitdefender.push_settings`).
+
+What a failure means:
+- **"The web server with this URL must support TLS 1.2, at least"** (from GravityZone): GravityZone couldn't reach the connector. Check that the container is running, that the port is forwarded to the CoPilot host, and that GravityZone's IP addresses are allowed.
+- **"GravityZone did not answer within 40 seconds"**: usually the same cause, with a firewall that drops the packets instead of refusing them. GravityZone may still save the settings once its own check ends.
+- **"GravityZone rejected the API key"** / **"refused the request (HTTP 403)"**: check `API_KEY`, and that the key has the Event Push Service API enabled.
+- **"could not verify GravityZone's TLS certificate"**: outbound HTTPS from CoPilot goes through a proxy that inspects TLS. The backend container must trust that proxy's CA.
+
 ---
 
 ## Success criteria
 
+- [ ] GravityZone accepted the push settings (**Send to GravityZone** succeeded)
 - [ ] Bitdefender events are arriving in Graylog
 - [ ] Events are routed to the customer’s index/stream
 - [ ] Dashboards show non-empty data (after a short delay)
@@ -104,3 +136,4 @@ docker compose -f /opt/CoPilot/data/data/<CUSTOMER_NAME>/<CUSTOMER_NAME>_bitdefe
 - Verify the receiver can reach Graylog syslog input (host/port).
 - Validate TLS cert/key configuration if `secure.enabled=true`.
 - Confirm auth string matches what Bitdefender expects.
+- Events in Graylog but not in the customer's index: check that the stream `<CUSTOMER_NAME> - BITDEFENDER LOGS AND EVENTS` is running. Deploying starts it, and the deploy dialog warns if Graylog refused.

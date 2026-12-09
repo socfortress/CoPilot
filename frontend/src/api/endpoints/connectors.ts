@@ -6,19 +6,18 @@ export default {
 	getAll(signal?: AbortSignal) {
 		return HttpClient.get<FlaskBaseResponse & { connectors: Connector[] }>("/connectors", { signal })
 	},
-	configure(connectorId: string | number, payload: ConnectorRequestPayload) {
-		return HttpClient.post<FlaskBaseResponse & { connectors: Connector[] }>(`/connectors/${connectorId}`, payload)
-	},
+	/** Saves the settings, then checks the connection: `connector` carries what the check left, `message` says it. */
 	update(connectorId: string | number, payload: ConnectorRequestPayload) {
-		return HttpClient.put<FlaskBaseResponse & { connectors: Connector[] }>(`/connectors/${connectorId}`, payload)
+		return HttpClient.put<FlaskBaseResponse & { connector: Connector }>(`/connectors/${connectorId}`, payload)
 	},
 	verify(connectorId: string | number) {
 		return HttpClient.post<FlaskBaseResponse & { connectionSuccessful: boolean }>(
 			`/connectors/verify/${connectorId}`
 		)
 	},
+	/** Saves the file (Velociraptor's API config), then checks the connection, like `update`. */
 	upload(connectorId: string | number, formData: FormData) {
-		return HttpClient.post<FlaskBaseResponse & { connectors: Connector[] }>(
+		return HttpClient.post<FlaskBaseResponse & { connector_verified?: boolean }>(
 			`/connectors/upload/${connectorId}`,
 			formData
 		)

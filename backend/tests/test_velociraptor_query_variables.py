@@ -19,6 +19,7 @@ import asyncio
 import base64
 import json
 import os
+import re
 import tempfile
 from types import SimpleNamespace
 
@@ -81,11 +82,17 @@ class _RecordingStub:
         self.requests = []
         self.hostname = hostname
         self.file_bytes = b""
+        self.files_left = {"Readable": 1, "Left": None}  # artifacts.VQL_FILES_LEFT's answer
+        self.failing = None  # a query containing this fails
 
     def Query(self, request, timeout=None):  # noqa: N802 - gRPC method name
         self.requests.append(request)
         vql = request.Query[0].VQL
-        if "collect_client(" in vql or "create_flow_download(" in vql:
+        if self.failing and self.failing in vql:
+            raise RuntimeError("the server went away")
+        if "AS Readable" in vql:
+            rows = [self.files_left]
+        elif "collect_client(" in vql or "create_flow_download(" in vql:
             rows = [{"Flow": {"flow_id": FLOW}}]
         elif "watch_monitoring(" in vql:
             rows = [{"FlowId": FLOW}]
@@ -250,7 +257,7 @@ ATOMIC_PARAMETERS = ["InstallART", "T1552.001 - 3", "Sidebar gadgets (Vista and 
 
 class _FakeSession:
     def __init__(self):
-        self.agent = SimpleNamespace(agent_id="001")
+        self.agent = SimpleNamespace(id=1, agent_id="001", customer_code="ACME")
 
     async def execute(self, statement):
         agent = self.agent
@@ -440,7 +447,16 @@ def test_file_glob_and_root_never_enter_the_query(collect_file, value):
     collect_file(value, root_disk=value)
 
     vql, env, org_id = collect_file.stub.call_with("collect_client(")
-    assert vql == artifacts.VQL_COLLECT_FILE
+    # The manual route's query is the one it always sent: its pin and limit slots (talon-analyst AP-6f)
+    # stay empty.
+    assert (
+        vql
+        == artifacts.VQL_COLLECT_FILE.format(pins="", limits="")
+        == (
+            "SELECT collect_client(org_id=OrgId, client_id=ClientId, artifacts=[ArtifactName], "
+            "env=dict(collectionSpec=CollectionSpec, Root=Root)) AS Flow FROM scope()"
+        )
+    )
     assert env == {
         "OrgId": ORG,
         "ClientId": CLIENT,
@@ -565,11 +581,45 @@ def test_filestore_download_uses_variables_for_the_endpoint_reported_hostname(st
         "SELECT create_flow_download(client_id=ClientId, flow_id=FlowId, wait=true, format=Format, "
         "expand_sparse=false, name=DownloadName) FROM scope()"
     )
-    safe_host = artifacts.safe_file_component(stub.hostname)
-    assert env == {"ClientId": CLIENT, "FlowId": FLOW, "Format": "json", "DownloadName": f"{safe_host}-{CLIENT}-{FLOW}"}
+    # The export has CoPilot's own name: the hostname never reaches Velociraptor.
+    name = env.pop("DownloadName")
+    assert re.fullmatch(rf"copilot-{re.escape(CLIENT)}-{FLOW}-[0-9a-f]{{8}}", name)
+    assert env == {"ClientId": CLIENT, "FlowId": FLOW, "Format": "json"}
     _, read_env, _ = stub.call_with("read_file(")
-    assert read_env == {"VfsPath": f"/downloads/{CLIENT}/{FLOW}/{safe_host}-{CLIENT}-{FLOW}.zip"}
+    assert read_env == {"VfsPath": f"/downloads/{CLIENT}/{FLOW}/{name}.zip"}
+    assert _export_deletions(stub, name)
     assert list(tmp_path.iterdir()) == []  # nothing written to the working directory
+
+
+def _export_deletions(stub, name):
+    """The export's record and zip deleted last, by name (``artifacts._delete_export``)."""
+    env = {"ClientId": CLIENT, "FlowId": FLOW, "ZipName": f"{name}.zip"}
+    return stub.calls()[-2:] == [(artifacts.VQL_DELETE_EXPORT_RECORD, env, ORG), (artifacts.VQL_DELETE_EXPORT, env, ORG)]
+
+
+@pytest.mark.parametrize("failing", [None, "file_store_delete(", "read_file(", "create_flow_download("])
+def test_a_fetch_never_leaves_its_export_on_the_server(stub, monkeypatch, failing):
+    """Whatever happened, the server's copy is deleted (talon-analyst AP-6f: retention's 30 days
+    didn't cover it), and a deletion that fails doesn't change the fetch's outcome."""
+    import app.data_store.data_store_operations as data_store
+
+    async def fake_upload(agent_id, flow_id, file_path, file_name):
+        return {"bucket_name": "b", "object_key": f"{agent_id}/{flow_id}/{file_name}", "file_name": file_name}
+
+    monkeypatch.setattr(data_store, "upload_agent_artifact_file", fake_upload)
+    stub.file_bytes = b"PK zip bytes"
+    stub.failing = failing
+    fetch = artifacts.fetch_file_from_filestore(client_id=CLIENT, flow_id=FLOW, org_id=ORG, agent_id="001", hostname="WIN-HOST")
+    if failing in (None, "file_store_delete("):
+        result = asyncio.run(fetch)
+        # The data store keeps the host's name; only the export on the server has CoPilot's.
+        assert result["success"] is True and result["file_name"] == f"WIN-HOST-{CLIENT}-{FLOW}.zip"
+    else:
+        with pytest.raises(HTTPException):
+            asyncio.run(fetch)
+    _, env, _ = stub.call_with("create_flow_download(")
+    if failing != "file_store_delete(":
+        assert _export_deletions(stub, env["DownloadName"])
 
 
 @pytest.mark.parametrize(
@@ -604,7 +654,7 @@ def test_filestore_download_keeps_a_hostile_hostname_inside_its_temp_dir(stub, m
     assert "/" not in name and "\\" not in name and ".." not in name and not name.startswith(".")
     assert os.path.dirname(os.path.realpath(uploaded["path"])).startswith(os.path.realpath(scratch))
     _, read_env, _ = stub.call_with("read_file(")
-    assert read_env["VfsPath"] == f"/downloads/{CLIENT}/{FLOW}/{name}"
+    assert read_env["VfsPath"].startswith(f"/downloads/{CLIENT}/{FLOW}/copilot-{CLIENT}-{FLOW}-")
     # The temp dir is gone afterwards, and nothing landed in the working directory.
     assert list(scratch.iterdir()) == [] and list(work.iterdir()) == []
 

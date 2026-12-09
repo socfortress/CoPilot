@@ -46,6 +46,78 @@
 				</n-button>
 			</n-input-group>
 
+			<n-input-group v-if="filter.type === 'criticality'">
+				<n-input-group-label size="small" class="flex! items-center gap-2">
+					<Icon :name="CriticalityIcon" />
+					{{ getFilterLabel(filter.type) }}
+				</n-input-group-label>
+				<n-select
+					v-model:value="filter.value"
+					size="small"
+					:options="CRITICALITY_FILTER_OPTIONS"
+					:render-label="renderCriticality"
+					placeholder="Select..."
+					multiple
+					clearable
+					:max-tag-count="2"
+					class="min-w-56!"
+					:consistent-menu-width="false"
+					data-testid="vulnerabilities-filter-criticality"
+				/>
+				<n-button size="small" secondary tabindex="-1" @click="delFilter(filter.type)">
+					<template #icon>
+						<Icon :name="DelIcon" />
+					</template>
+				</n-button>
+			</n-input-group>
+
+			<n-input-group v-if="filter.type === 'tags'">
+				<n-input-group-label size="small" class="flex! items-center gap-2">
+					<Icon :name="TagsIcon" />
+					{{ getFilterLabel(filter.type) }}
+				</n-input-group-label>
+				<n-select
+					v-model:value="filter.value"
+					size="small"
+					:options="limitTagFilter(tagOptions, filter.value as string[] | null)"
+					:loading="loadingTags"
+					placeholder="Select..."
+					multiple
+					filterable
+					clearable
+					:max-tag-count="2"
+					class="min-w-56!"
+					:consistent-menu-width="false"
+					data-testid="vulnerabilities-filter-tags"
+				/>
+				<n-button size="small" secondary tabindex="-1" @click="delFilter(filter.type)">
+					<template #icon>
+						<Icon :name="DelIcon" />
+					</template>
+				</n-button>
+			</n-input-group>
+
+			<n-input-group v-if="filter.type === 'epss_min'">
+				<n-input-group-label size="small" class="flex! items-center gap-2">
+					<Icon :name="EpssIcon" />
+					{{ getFilterLabel(filter.type) }}
+				</n-input-group-label>
+				<n-select
+					v-model:value="filter.value"
+					:options="EPSS_MIN_OPTIONS"
+					placeholder="Select..."
+					size="small"
+					class="w-30!"
+					:consistent-menu-width="false"
+					data-testid="vulnerabilities-filter-epss"
+				/>
+				<n-button size="small" secondary tabindex="-1" @click="delFilter(filter.type)">
+					<template #icon>
+						<Icon :name="DelIcon" />
+					</template>
+				</n-button>
+			</n-input-group>
+
 			<n-input-group v-if="filter.type === 'agent_name'">
 				<n-input-group-label size="small" class="flex! items-center gap-2">
 					<Icon :name="AgentsIcon" />
@@ -106,7 +178,7 @@
 			:options="availableFilters"
 			@select="addFilter"
 		>
-			<n-button size="small" dashed @click="load()">
+			<n-button size="small" dashed @click="loadOptions()">
 				<template #icon>
 					<Icon :name="AddIcon" />
 				</template>
@@ -124,7 +196,7 @@
 
 <script setup lang="ts">
 import type { VulnerabilitiesFilterTypes, VulnerabilitiesListFilter } from "./types.d"
-import type { Agent } from "@/types/agents"
+import type { Agent, AssetContextOptions } from "@/types/agents"
 import type { ApiError } from "@/types/common"
 import type { Customer } from "@/types/customers"
 import _cloneDeep from "lodash/cloneDeep"
@@ -132,10 +204,17 @@ import _isEqual from "lodash/isEqual"
 import { NButton, NDropdown, NInput, NInputGroup, NInputGroupLabel, NSelect, useMessage } from "naive-ui"
 import { computed, onBeforeMount, ref } from "vue"
 import Api from "@/api"
+import { allTagFilterOptions, limitTagFilter } from "@/components/agents/assetContext/assetContext"
+import { CRITICALITY_FILTER_OPTIONS } from "@/components/agents/assetContext/criticality"
+import { renderCriticality } from "@/components/agents/assetContext/renderCriticality"
 import Icon from "@/components/common/Icon.vue"
 import { useGlobalCustomerFilter } from "@/composables/useGlobalCustomerFilter"
 import { VulnerabilitySeverity } from "@/types/vulnerabilities"
 import { getApiErrorMessage } from "@/utils"
+import { EPSS_MIN_OPTIONS, FILTER_LABELS } from "./findings"
+
+/** Without EPSS scores there is nothing to filter by. */
+const { epssAvailable = true } = defineProps<{ epssAvailable?: boolean }>()
 
 const emit = defineEmits<{
 	(e: "submit", value: VulnerabilitiesListFilter[]): void
@@ -146,13 +225,20 @@ const AgentsIcon = "carbon:network-3"
 const PackageIcon = "carbon:package"
 const CustomersIcon = "carbon:user-multiple"
 const SeverityIcon = "carbon:warning"
+const CriticalityIcon = "carbon:bare-metal-server"
+const EpssIcon = "carbon:chart-line"
+const TagsIcon = "carbon:tag"
 
 const AddIcon = "carbon:add"
 const DelIcon = "carbon:delete"
 const message = useMessage()
 const loadingAgents = ref(false)
 const loadingCustomers = ref(false)
+const loadingTags = ref(false)
 const agentsList = ref<Agent[]>([])
+/** The tags in use on the agents the caller may see, added by a person or automatic (#1434). */
+const assetOptions = ref<AssetContextOptions | null>(null)
+const tagOptions = computed(() => allTagFilterOptions(assetOptions.value))
 const customersList = ref<Customer[]>([])
 const { globalCustomerCodes, onGlobalCustomerFilterChange } = useGlobalCustomerFilter()
 const customersOptions = computed(() =>
@@ -166,27 +252,19 @@ const severityOptions = Object.values(VulnerabilitySeverity).map(severity => ({
 	value: severity
 }))
 
-const typeOptions: { label: string; value: VulnerabilitiesFilterTypes }[] = [
-	{ label: "Customer", value: "customer_codes" },
-	{ label: "Severity", value: "severity" },
-	{ label: "CVE", value: "cve_id" },
-	{ label: "Agent", value: "agent_name" },
-	{ label: "Package", value: "package_name" }
-]
-
 const filters = ref<VulnerabilitiesListFilter[]>([])
 const lastFilters = ref<VulnerabilitiesListFilter[]>([])
 
 const availableFilters = computed(() =>
-	typeOptions
-		.filter(o => !filters.value.map(f => f.type).includes(o.value))
-		.map(t => ({ key: t.value, label: t.label }))
+	Object.entries(FILTER_LABELS)
+		.filter(([type]) => !filters.value.some(f => f.type === type) && (epssAvailable || type !== "epss_min"))
+		.map(([key, label]) => ({ key, label }))
 )
 
 const isDirty = computed(() => !_isEqual(filters.value, lastFilters.value))
 
 function getFilterLabel(type: VulnerabilitiesFilterTypes): string {
-	return typeOptions.find(o => o.value === type)?.label || type
+	return FILTER_LABELS[type]
 }
 
 function addFilter(key: VulnerabilitiesFilterTypes) {
@@ -245,6 +323,22 @@ function getAgents() {
 		})
 }
 
+async function getTagOptions() {
+	loadingTags.value = true
+	try {
+		const res = await Api.agents.getAssetContextOptions()
+		if (res.data.success) {
+			assetOptions.value = res.data
+		} else {
+			message.warning(res.data?.message || "Failed to load the tags.")
+		}
+	} catch (err) {
+		message.error(getApiErrorMessage(err as ApiError) || "Failed to load the tags.")
+	} finally {
+		loadingTags.value = false
+	}
+}
+
 function getCustomers() {
 	loadingCustomers.value = true
 
@@ -277,17 +371,18 @@ function applyGlobalCustomerCodeFilter() {
 	return true
 }
 
-function load() {
+/** What the pickers offer. */
+function loadOptions() {
 	getAgents()
-	getCustomers().then(() => {
-		applyGlobalCustomerCodeFilter()
-		submit()
-	})
+	getCustomers()
+	getTagOptions()
 }
 
+// Submitted before the list's first request, which would otherwise ask for every customer's.
 onBeforeMount(() => {
-	if (globalCustomerCodes.value.length) {
-		load()
+	if (applyGlobalCustomerCodeFilter()) {
+		submit()
+		loadOptions()
 	}
 })
 

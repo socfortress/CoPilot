@@ -186,6 +186,7 @@ from app.integrations.copilot_searches.services.mitre_coverage import get_covera
 from app.integrations.copilot_searches.services.mitre_coverage import mitre_matrix
 from app.integrations.copilot_searches.services.publish import publish_rule
 from app.integrations.copilot_searches.services.rule_linter import lint_result
+from app.middleware.customer_access import customer_access_handler
 from app.middleware.customer_access import verify_customer_code_access
 from app.middleware.customer_access import verify_optional_customer_code_access
 from app.middleware.document_access import customer_filter
@@ -195,6 +196,21 @@ from app.middleware.search_query import filter_and_limit
 from app.middleware.search_query import search_query
 
 copilot_searches_router = APIRouter()
+
+
+async def visible_rule_owners(
+    current_user: User = Depends(AuthHandler().get_current_user),
+    session: AsyncSession = Depends(get_db),
+) -> Optional[frozenset]:
+    """Whose custom rules the caller may see: None for every customer's (an admin), else its customers.
+
+    The rules cache holds every customer's custom rules (each customer's own repo) beside the
+    shared catalog. Every route that reads a rule, a list, a count or a coverage figure passes this
+    on (``rule_visible``), so another customer's custom rule reads as missing. A caller with no
+    customer still sees the catalog.
+    """
+    codes = await scoped_codes(current_user, session)
+    return None if codes is None else frozenset(codes)
 
 
 async def check_if_event_definition_exists(event_definition_title: str) -> bool:
@@ -273,6 +289,7 @@ async def list_rules(
     ),
     skip: int = Query(0, ge=0, description="Number of rules to skip"),
     limit: int = Query(100, ge=1, le=500, description="Maximum rules to return"),
+    owners: Optional[frozenset] = Depends(visible_rule_owners),
 ):
     """
     List all detection rules with optional filtering.
@@ -298,6 +315,7 @@ async def list_rules(
         provenance=provenance,
         skip=skip,
         limit=limit,
+        owners=owners,
     )
 
     return RuleListResponse(**result)
@@ -317,6 +335,7 @@ async def list_linux_rules(
     has_graylog: Optional[bool] = Query(None),
     skip: int = Query(0, ge=0),
     limit: int = Query(100, ge=1, le=500),
+    owners: Optional[frozenset] = Depends(visible_rule_owners),
 ):
     """List all Linux detection rules."""
     result = await get_rules_list(
@@ -328,6 +347,7 @@ async def list_linux_rules(
         has_graylog=has_graylog,
         skip=skip,
         limit=limit,
+        owners=owners,
     )
 
     return RuleListResponse(**result)
@@ -347,6 +367,7 @@ async def list_windows_rules(
     has_graylog: Optional[bool] = Query(None),
     skip: int = Query(0, ge=0),
     limit: int = Query(100, ge=1, le=500),
+    owners: Optional[frozenset] = Depends(visible_rule_owners),
 ):
     """List all Windows detection rules."""
     result = await get_rules_list(
@@ -358,6 +379,7 @@ async def list_windows_rules(
         has_graylog=has_graylog,
         skip=skip,
         limit=limit,
+        owners=owners,
     )
 
     return RuleListResponse(**result)
@@ -377,6 +399,7 @@ async def list_powershell_rules(
     has_graylog: Optional[bool] = Query(None),
     skip: int = Query(0, ge=0),
     limit: int = Query(100, ge=1, le=500),
+    owners: Optional[frozenset] = Depends(visible_rule_owners),
 ):
     """List all PowerShell detection rules."""
     result = await get_rules_list(
@@ -388,6 +411,7 @@ async def list_powershell_rules(
         has_graylog=has_graylog,
         skip=skip,
         limit=limit,
+        owners=owners,
     )
 
     return RuleListResponse(**result)
@@ -407,6 +431,7 @@ async def list_cve_rules(
     has_graylog: Optional[bool] = Query(None),
     skip: int = Query(0, ge=0),
     limit: int = Query(100, ge=1, le=500),
+    owners: Optional[frozenset] = Depends(visible_rule_owners),
 ):
     """List all detection rules that have CVE tags."""
     # Pull a generous slice unfiltered, then keep only CVE-tagged rules and
@@ -421,6 +446,7 @@ async def list_cve_rules(
         has_graylog=has_graylog,
         skip=0,
         limit=500,
+        owners=owners,
     )
 
     cve_only = [r for r in full["rules"] if r.cve]
@@ -440,9 +466,9 @@ async def list_cve_rules(
     description="Get statistics about loaded detection rules",
     dependencies=[Security(AuthHandler().require_any_scope("admin", "analyst", "customer_user"))],
 )
-async def get_rule_stats():
+async def get_rule_stats(owners: Optional[frozenset] = Depends(visible_rule_owners)):
     """Get statistics about loaded detection rules."""
-    result = await get_rules_stats()
+    result = await get_rules_stats(owners=owners)
 
     return RuleStatsResponse(**result)
 
@@ -453,7 +479,7 @@ async def get_rule_stats():
     description="List the detection categories (detections/ folders) available in the rules repo",
     dependencies=[Security(AuthHandler().require_any_scope("admin", "analyst", "customer_user"))],
 )
-async def list_rule_categories():
+async def list_rule_categories(owners: Optional[frozenset] = Depends(visible_rule_owners)):
     """
     List the detection categories that back the Data Source filter.
 
@@ -463,7 +489,7 @@ async def list_rule_categories():
     Each entry carries a display `label`, a presentation `group` and the `count`
     of cached rules in that folder.
     """
-    categories = await get_categories_list()
+    categories = await get_categories_list(owners=owners)
 
     return RuleCategoriesResponse(categories=[RuleCategory(**c) for c in categories])
 
@@ -474,13 +500,13 @@ async def list_rule_categories():
     description="Get full details of a specific rule by its ID",
     dependencies=[Security(AuthHandler().require_any_scope("admin", "analyst", "customer_user"))],
 )
-async def get_rule_by_id_endpoint(rule_id: str):
+async def get_rule_by_id_endpoint(rule_id: str, owners: Optional[frozenset] = Depends(visible_rule_owners)):
     """
     Get full details of a specific rule by its ID.
 
     Returns the complete rule including the search query, Graylog query, and raw YAML.
     """
-    rule = await get_rule_by_id(rule_id)
+    rule = await get_rule_by_id(rule_id, owners=owners)
 
     if rule is None:
         raise HTTPException(
@@ -497,7 +523,7 @@ async def get_rule_by_id_endpoint(rule_id: str):
     description="Get full details of a specific rule by its name",
     dependencies=[Security(AuthHandler().require_any_scope("admin", "analyst", "customer_user"))],
 )
-async def get_rule_by_name_endpoint(rule_name: str):
+async def get_rule_by_name_endpoint(rule_name: str, owners: Optional[frozenset] = Depends(visible_rule_owners)):
     """
     Get full details of a specific rule by its name.
 
@@ -508,7 +534,7 @@ async def get_rule_by_name_endpoint(rule_name: str):
     - `/name/linux_auditd_add_user`
     - `/name/linux-auditd-add-user`
     """
-    rule = await get_rule_by_name(rule_name)
+    rule = await get_rule_by_name(rule_name, owners=owners)
 
     if rule is None:
         raise HTTPException(
@@ -525,7 +551,7 @@ async def get_rule_by_name_endpoint(rule_name: str):
     description="Fetch many rule summaries by ID in a single request",
     dependencies=[Security(AuthHandler().require_any_scope("admin", "analyst", "customer_user"))],
 )
-async def get_rules_by_ids_endpoint(request: RulesByIdsRequest):
+async def get_rules_by_ids_endpoint(request: RulesByIdsRequest, owners: Optional[frozenset] = Depends(visible_rule_owners)):
     """
     Fetch multiple rule summaries by ID in one round-trip.
 
@@ -534,7 +560,7 @@ async def get_rules_by_ids_endpoint(request: RulesByIdsRequest):
     """
     if not request.ids:
         return RulesByIdsResponse(rules=[], missing=[])
-    found, missing = await get_rules_by_ids(request.ids)
+    found, missing = await get_rules_by_ids(request.ids, owners=owners)
     return RulesByIdsResponse(rules=found, missing=missing)
 
 
@@ -563,6 +589,7 @@ async def get_mitre_coverage(
         None,
         description="Substring match against rule name/description",
     ),
+    owners: Optional[frozenset] = Depends(visible_rule_owners),
 ):
     """
     Build the MITRE ATT&CK Enterprise matrix annotated with the CoPilot Search
@@ -580,6 +607,7 @@ async def get_mitre_coverage(
             status=status,
             has_graylog=has_graylog,
             search=search,
+            owners=owners,
         )
         return MitreCoverageResponse(**result)
     except Exception as e:
@@ -618,6 +646,7 @@ async def get_rules_by_mitre(
     technique_id: str,
     platform: PlatformFilter = Query(PlatformFilter.ALL),
     category: Optional[str] = Query(None),
+    owners: Optional[frozenset] = Depends(visible_rule_owners),
 ):
     """
     Get all rules that detect a specific MITRE ATT&CK technique.
@@ -631,6 +660,7 @@ async def get_rules_by_mitre(
         platform=platform,
         category=category,
         mitre_id=technique_id,
+        owners=owners,
     )
 
     return RuleListResponse(**result)
@@ -672,6 +702,7 @@ async def execute_search(
     request: ExecuteSearchRequest,
     current_user: User = Depends(AuthHandler().get_current_user),
     session: AsyncSession = Depends(get_db),
+    owners: Optional[frozenset] = Depends(visible_rule_owners),
 ):
     """
     Execute a detection rule search against the Wazuh indexer.
@@ -704,7 +735,7 @@ async def execute_search(
     """
     try:
         scope = await customer_filter(current_user, session, request.index_pattern)
-        result = await execute_rule_search(request, scope=scope)
+        result = await execute_rule_search(request, scope=scope, owners=owners)
         return result
     except ValueError as e:
         raise HTTPException(
@@ -724,7 +755,10 @@ async def execute_search(
     description="Generate a Graylog query from a rule with parameter substitution",
     dependencies=[Security(AuthHandler().require_any_scope("admin", "analyst"))],
 )
-async def generate_graylog_query_endpoint(request: ExecuteGraylogQueryRequest):
+async def generate_graylog_query_endpoint(
+    request: ExecuteGraylogQueryRequest,
+    owners: Optional[frozenset] = Depends(visible_rule_owners),
+):
     """
     Generate a Graylog query string from a rule with parameter substitution.
 
@@ -760,7 +794,7 @@ async def generate_graylog_query_endpoint(request: ExecuteGraylogQueryRequest):
     ```
     """
     try:
-        result = await generate_graylog_query(request)
+        result = await generate_graylog_query(request, owners=owners)
         return result
     except ValueError as e:
         raise HTTPException(
@@ -780,7 +814,10 @@ async def generate_graylog_query_endpoint(request: ExecuteGraylogQueryRequest):
     description="For a list of rule IDs, return which ones already have a matching Graylog event definition",
     dependencies=[Security(AuthHandler().require_any_scope("admin", "analyst", "customer_user"))],
 )
-async def check_graylog_provisioning_status(request: RulesByIdsRequest):
+async def check_graylog_provisioning_status(
+    request: RulesByIdsRequest,
+    owners: Optional[frozenset] = Depends(visible_rule_owners),
+):
     """
     For each requested rule, compute the alert title that bulk-provision would
     use and check whether Graylog already has an event definition with that
@@ -802,7 +839,7 @@ async def check_graylog_provisioning_status(request: RulesByIdsRequest):
     await rules_cache.ensure_loaded()
     provisioned: dict[str, bool] = {}
     for rule_id in request.ids:
-        rule = rules_cache.get_rule_by_id(rule_id)
+        rule = rules_cache.get_rule_by_id(rule_id, owners)
         if rule is None:
             continue
         if warning:
@@ -825,7 +862,10 @@ async def check_graylog_provisioning_status(request: RulesByIdsRequest):
     description="Provision multiple CoPilot Search rules as Graylog event definitions in a single call",
     dependencies=[Security(AuthHandler().require_any_scope("admin", "analyst"))],
 )
-async def bulk_provision_graylog_alerts(request: BulkProvisionGraylogAlertRequest):
+async def bulk_provision_graylog_alerts(
+    request: BulkProvisionGraylogAlertRequest,
+    owners: Optional[frozenset] = Depends(visible_rule_owners),
+):
     """
     Provision a batch of CoPilot Search rules as Graylog event definitions.
 
@@ -852,7 +892,7 @@ async def bulk_provision_graylog_alerts(request: BulkProvisionGraylogAlertReques
 
     for rule_id in request.rule_ids:
         try:
-            rule = await get_rule_by_id(rule_id)
+            rule = await get_rule_by_id(rule_id, owners=owners)
             if rule is None:
                 results.append(
                     BulkProvisionRuleResult(rule_id=rule_id, status="failed", reason="Rule not found"),
@@ -891,7 +931,7 @@ async def bulk_provision_graylog_alerts(request: BulkProvisionGraylogAlertReques
                 priority=request.priority,
                 event_limit=request.event_limit,
             )
-            await provision_graylog_alert_from_rule(single)
+            await provision_graylog_alert_from_rule(single, owners=owners)
             existing_titles.add(alert_title)  # avoid double-provisioning within the same batch
             results.append(
                 BulkProvisionRuleResult(
@@ -927,7 +967,10 @@ async def bulk_provision_graylog_alerts(request: BulkProvisionGraylogAlertReques
     description="Provision a Graylog event definition from a CoPilot Search rule",
     dependencies=[Security(AuthHandler().require_any_scope("admin", "analyst"))],
 )
-async def provision_graylog_alert(request: ProvisionGraylogAlertRequest):
+async def provision_graylog_alert(
+    request: ProvisionGraylogAlertRequest,
+    owners: Optional[frozenset] = Depends(visible_rule_owners),
+):
     """
     Provision a Graylog event definition from a CoPilot Search rule.
 
@@ -972,7 +1015,7 @@ async def provision_graylog_alert(request: ProvisionGraylogAlertRequest):
     """
     try:
         # Get the rule to determine the alert title for duplicate check
-        rule = await get_rule_by_id(request.rule_id)
+        rule = await get_rule_by_id(request.rule_id, owners=owners)
         if rule is None:
             raise HTTPException(
                 status_code=404,
@@ -993,7 +1036,7 @@ async def provision_graylog_alert(request: ProvisionGraylogAlertRequest):
         await check_if_event_definition_exists(alert_title)
 
         # Provision the alert
-        result = await provision_graylog_alert_from_rule(request)
+        result = await provision_graylog_alert_from_rule(request, owners=owners)
         return result
 
     except HTTPException:
@@ -1026,9 +1069,9 @@ async def provision_graylog_alert(request: ProvisionGraylogAlertRequest):
     description="Catalog overview counts (detections, stories, products, data sources, tactics).",
     dependencies=[Security(AuthHandler().require_any_scope("admin", "analyst", "customer_user"))],
 )
-async def get_catalog_stats_endpoint() -> CatalogStatsResponse:
+async def get_catalog_stats_endpoint(owners: Optional[frozenset] = Depends(visible_rule_owners)) -> CatalogStatsResponse:
     try:
-        stats = await get_catalog_stats()
+        stats = await get_catalog_stats(owners=owners)
         return CatalogStatsResponse(**stats, loading=catalog_is_loading())
     except Exception as e:
         raise HTTPException(status_code=503, detail=f"Failed to build catalog stats: {str(e)}")
@@ -1046,9 +1089,10 @@ async def get_catalog_stats_endpoint() -> CatalogStatsResponse:
 )
 async def list_catalog_stories_endpoint(
     search_params: SearchParams = Depends(search_query),
+    owners: Optional[frozenset] = Depends(visible_rule_owners),
 ) -> CatalogStoryListResponse:
     try:
-        stories = filter_and_limit(await list_stories(), search_params, key=lambda story: story.get("name", ""))
+        stories = filter_and_limit(await list_stories(owners=owners), search_params, key=lambda story: story.get("name", ""))
         return CatalogStoryListResponse(
             loading=catalog_is_loading(),
             success=True,
@@ -1070,9 +1114,12 @@ async def list_catalog_stories_endpoint(
     ),
     dependencies=[Security(AuthHandler().require_any_scope("admin", "analyst", "customer_user"))],
 )
-async def get_catalog_story_detail_endpoint(story_name: str) -> CatalogStoryDetailResponse:
+async def get_catalog_story_detail_endpoint(
+    story_name: str,
+    owners: Optional[frozenset] = Depends(visible_rule_owners),
+) -> CatalogStoryDetailResponse:
     try:
-        detail = await get_story_detail(story_name)
+        detail = await get_story_detail(story_name, owners=owners)
         if detail is None:
             raise HTTPException(
                 status_code=404,
@@ -1204,9 +1251,9 @@ async def get_catalog_wazuh_rule_endpoint(
     ),
     dependencies=[Security(AuthHandler().require_any_scope("admin", "analyst", "customer_user"))],
 )
-async def list_catalog_coverage_gaps_endpoint() -> CatalogCoverageGapsResponse:
+async def list_catalog_coverage_gaps_endpoint(owners: Optional[frozenset] = Depends(visible_rule_owners)) -> CatalogCoverageGapsResponse:
     try:
-        payload = await list_coverage_gaps()
+        payload = await list_coverage_gaps(owners=owners)
         return CatalogCoverageGapsResponse(
             success=True,
             message=f"{payload['gap_count']} gap(s) across {payload['total_techniques']} technique(s)",
@@ -1222,8 +1269,11 @@ async def list_catalog_coverage_gaps_endpoint() -> CatalogCoverageGapsResponse:
     description="Get a single MITRE coverage gap by technique ID.",
     dependencies=[Security(AuthHandler().require_any_scope("admin", "analyst", "customer_user"))],
 )
-async def get_catalog_coverage_gap_endpoint(technique_id: str) -> CatalogCoverageGapDetailResponse:
-    gap = await get_coverage_gap(technique_id)
+async def get_catalog_coverage_gap_endpoint(
+    technique_id: str,
+    owners: Optional[frozenset] = Depends(visible_rule_owners),
+) -> CatalogCoverageGapDetailResponse:
+    gap = await get_coverage_gap(technique_id, owners=owners)
     if gap is None:
         raise HTTPException(status_code=404, detail=f"Coverage gap {technique_id} not found")
     return CatalogCoverageGapDetailResponse(
@@ -1402,7 +1452,11 @@ async def validate_rule(request: ValidateRuleRequest) -> ValidateRuleResponse:
     description="Backtest a Graylog-only rule against a customer's real Graylog data",
     dependencies=[Security(AuthHandler().require_any_scope("admin", "analyst"))],
 )
-async def backtest_rule(request: BacktestRequest) -> BacktestResponse:
+async def backtest_rule(
+    request: BacktestRequest,
+    current_user: User = Depends(AuthHandler().get_current_user),
+    session: AsyncSession = Depends(get_db),
+) -> BacktestResponse:
     """Replay a rule's Graylog query over a tenant's stream and report what it would do.
 
     Graylog-only path — never touches OpenSearch and never reuses /execute (wrong
@@ -1411,6 +1465,8 @@ async def backtest_rule(request: BacktestRequest) -> BacktestResponse:
     breakdown, and — for aggregation rules — a local sliding-window threshold
     simulation (estimated alerts, top offenders, threshold sensitivity).
     """
+    # The customer is named in the body, and the answer carries sample events from its stream.
+    await customer_access_handler.enforce_customer_access(current_user, request.customer_code, session)
     result = await run_backtest(
         rule_yaml=request.yaml or "",
         customer_code=request.customer_code,
@@ -1428,12 +1484,14 @@ async def backtest_rule(request: BacktestRequest) -> BacktestResponse:
     description="List configured per-tenant custom rule repositories",
     dependencies=[Security(AuthHandler().require_any_scope("admin", "analyst"))],
 )
-async def list_custom_repos() -> CustomRepoListResponse:
+async def list_custom_repos(owners: Optional[frozenset] = Depends(visible_rule_owners)) -> CustomRepoListResponse:
     # Merge last-refresh fetch status so a broken repo/token is visible in the UI
     # instead of its rules just silently vanishing from the grid.
     status_by_owner = {s.get("owner"): s for s in rules_cache.source_status if s.get("provenance") == "custom"}
     repos = []
     for r in await custom_repos_svc.list_custom_repos():
+        if owners is not None and r.get("customer_code") not in owners:
+            continue
         record = custom_repos_svc.redact(r)
         s = status_by_owner.get(r.get("customer_code"))
         if s:
@@ -1503,9 +1561,16 @@ async def delete_custom_repo(customer_code: str) -> CustomRepoResponse:
     description="Dry-run a custom repo pull (reachability + detection YAML count)",
     dependencies=[Security(AuthHandler().require_any_scope("admin", "analyst"))],
 )
-async def test_custom_repo(request: TestCustomRepoRequest) -> TestCustomRepoResponse:
+async def test_custom_repo(
+    request: TestCustomRepoRequest,
+    current_user: User = Depends(AuthHandler().get_current_user),
+    session: AsyncSession = Depends(get_db),
+) -> TestCustomRepoResponse:
     if "/" not in (request.repo or ""):
         raise HTTPException(status_code=400, detail="repo must be in 'owner/name' form")
+    if request.customer_code:
+        # Testing with a customer's stored token sends that token to GitHub for the named repo.
+        await customer_access_handler.enforce_customer_access(current_user, request.customer_code, session)
     token = request.token
     if not token and request.customer_code:
         stored = await custom_repos_svc.get_custom_repo(request.customer_code)
@@ -1521,13 +1586,19 @@ async def test_custom_repo(request: TestCustomRepoRequest) -> TestCustomRepoResp
     description="Publish a detection rule to a customer's own GitHub repo (direct commit)",
     dependencies=[Security(AuthHandler().require_any_scope("admin", "analyst"))],
 )
-async def publish_rule_endpoint(request: PublishRuleRequest) -> PublishRuleResponse:
+async def publish_rule_endpoint(
+    request: PublishRuleRequest,
+    current_user: User = Depends(AuthHandler().get_current_user),
+    session: AsyncSession = Depends(get_db),
+) -> PublishRuleResponse:
     """Commit a validated rule to the customer's configured custom repo.
 
     Graylog-only, feature-local. Uses the per-tenant write token stored in MinIO
     (never exposed). Rejects invalid rules. New rules appear as Custom cards after
     the next cache refresh.
     """
+    # The customer is named in the body; the commit is made with its stored write token.
+    await customer_access_handler.enforce_customer_access(current_user, request.customer_code, session)
     result = await publish_rule(
         rule_yaml=request.yaml or "",
         customer_code=request.customer_code,

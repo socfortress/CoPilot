@@ -15,62 +15,10 @@ export function isAgentOnline(lastSeen: string) {
 	return lastSeenDate.isAfter(dayjs().subtract(1, "h"))
 }
 
-export interface ToggleAgentCriticalParams {
-	agentId: string
-	criticalStatus: boolean
-	cbBefore?: () => void
-	cbSuccess?: () => void
-	cbAfter?: () => void
-	cbError?: () => void
-	message: MessageApiInjection
-}
-
-export function toggleAgentCritical({
-	agentId,
-	criticalStatus,
-	cbBefore,
-	cbSuccess,
-	cbAfter,
-	cbError,
-	message
-}: ToggleAgentCriticalParams) {
-	if (cbBefore && typeof cbBefore === "function") {
-		cbBefore()
-	}
-	const method = criticalStatus ? Api.agents.markNonCritical(agentId) : Api.agents.markCritical(agentId)
-
-	method
-		.then(res => {
-			if (res.data.success) {
-				message.success("Agent Criticality Updated Successfully")
-
-				if (cbSuccess && typeof cbSuccess === "function") {
-					cbSuccess()
-				}
-			} else {
-				message.error(res.data?.message || "Failed to Update Agent Criticality.")
-
-				if (cbError && typeof cbError === "function") {
-					cbError()
-				}
-			}
-		})
-		.catch(err => {
-			if (err.response?.status === 401) {
-				message.error(getApiErrorMessage(err as ApiError) || "Agent Criticality Update returned Unauthorized.")
-			} else {
-				message.error(getApiErrorMessage(err as ApiError) || "Failed to Update Agent Criticality")
-			}
-
-			if (cbError && typeof cbError === "function") {
-				cbError()
-			}
-		})
-		.finally(() => {
-			if (cbAfter && typeof cbAfter === "function") {
-				cbAfter()
-			}
-		})
+/** Whether the agent answers to what was typed in the Agents page's search box. */
+export function matchesSearch(agent: Agent, search: string): boolean {
+	const { hostname, ip_address, agent_id, label, os } = agent
+	return [hostname, ip_address, agent_id, label, os].join("\n").toLowerCase().includes(search.toLowerCase())
 }
 
 export interface DeleteAgentParams {
@@ -94,10 +42,8 @@ export function handleDeleteAgent({
 }: DeleteAgentParams) {
 	dialog.warning({
 		title: "Confirm",
-		content: () =>
-			h("div", {
-				innerHTML: `Are you sure you want to delete the Agent:<br/><strong>${agent.hostname}</strong> ?`
-			}),
+		// The host name is what the endpoint reported: text, never markup.
+		content: () => h("div", ["Are you sure you want to delete the Agent:", h("br"), h("strong", agent.hostname), " ?"]),
 		positiveText: "Yes I'm sure",
 		negativeText: "Cancel",
 		onPositiveClick: () => {
@@ -115,7 +61,7 @@ export function deleteAgent({ agent, cbBefore, cbSuccess, cbAfter, cbError, mess
 	}
 
 	Api.agents
-		.deleteAgent(agent.agent_id)
+		.deleteAgent({ agent_id: agent.agent_id, customer_code: agent.customer_code, hostname: agent.hostname })
 		.then(res => {
 			if (res.data.success) {
 				message.success(res.data?.message || "Agent was successfully deleted.")

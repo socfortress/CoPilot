@@ -1,6 +1,6 @@
 import type { PortalSeed } from "../support/e2e"
 import { SCA_CHECKS, SCA_POLICIES, VULNERABILITIES } from "../support/agent-findings"
-import { compliance, cveDetail, CVES, POLICY_ID, policyAgents, vulnerabilitiesPage } from "../support/exposure"
+import { compliance, cveDetail, CVES, FIRST, POLICY_ID, policyAgents, vulnerabilitiesPage } from "../support/exposure"
 
 /**
  * The Exposure page (#1289): vulnerabilities and compliance across all the customer's
@@ -28,7 +28,7 @@ describe("exposure", () => {
 
 	function serveWazuh() {
 		cy.intercept({ method: "GET", pathname: "/api/customer_portal/exposure/vulnerabilities" }, req => {
-			req.reply(vulnerabilitiesPage(seed, req.query as Record<string, string>))
+			req.reply(vulnerabilitiesPage(seed, new URL(req.url).searchParams))
 		}).as("vulnerabilities")
 		cy.intercept(
 			{ method: "GET", pathname: `/api/customer_portal/exposure/vulnerabilities/cve/${CVES[0].cve_id}` },
@@ -85,6 +85,52 @@ describe("exposure", () => {
 		cy.get("[data-testid=exposure-search] input").should("have.value", "package-3")
 	})
 
+	it("sorts by EPSS or by agents, and filters by the agents' criticality, in the URL and in a CVE's drawer", () => {
+		serveWazuh()
+		const firstIs = (cveId: string) => cy.get("[data-testid=exposure-cve-row]").first().should("contain", cveId)
+		const pick = (testid: string, option: string) => {
+			cy.get(`[data-testid=${testid}]`).click()
+			cy.get(".n-base-select-option:visible").contains(option).click()
+		}
+		cy.visit("/exposure?page=2")
+		cy.get("[data-testid=exposure-cve-row]").should("have.length", 5)
+
+		pick("exposure-sort", "Highest EPSS first")
+		cy.location("search").should("eq", "?sort=epss")
+		firstIs(FIRST.epss.cve_id)
+		pick("exposure-sort", "Most agents first")
+		cy.location("search").should("eq", "?sort=hosts")
+		firstIs(FIRST.hosts.cve_id)
+
+		// The agents with no criticality are left out, and the page says so.
+		pick("exposure-criticality", "Critical")
+		cy.location("search").should("eq", "?criticality=Critical&sort=hosts")
+		cy.get("[data-testid=exposure-cve-row]").should("have.length", 2)
+		cy.get("[data-testid=exposure-severity-High] [data-testid=exposure-severity-count]").should("have.text", "0")
+		cy.get("[data-testid=exposure-unassessed]").should("contain", "2 agents have no criticality set")
+		cy.get("[data-testid=exposure-totals]").click()
+
+		cy.get(`[data-testid=exposure-cve-row][data-cve=${CVES[0].cve_id}]`).click()
+		cy.wait("@cve").then(({ request }) => {
+			expect(new URL(request.url).searchParams.getAll("criticality")).to.deep.eq(["Critical"])
+		})
+		cy.get("[data-testid=exposure-cve-filter]").should("contain", "Criticality filter: Critical")
+		cy.get("[data-testid=exposure-cve-agent]").should("have.length", 1).and("contain", "Critical")
+		cy.get("[data-testid=exposure-cve-drawer] .n-base-close").click()
+		cy.get("[data-testid=exposure-cve-drawer]").should("not.exist")
+
+		cy.get("[data-testid=exposure-unassessed]").contains("Include them").click()
+		cy.location("search").should("eq", "?criticality=not_set&criticality=Critical&sort=hosts")
+		cy.get("[data-testid=exposure-unassessed]").should("not.exist")
+		cy.get("[data-testid=exposure-cve-row]").should("have.length", 25)
+
+		// The order and the filter survive a reload.
+		cy.reload()
+		firstIs(FIRST.hosts.cve_id)
+		cy.get("[data-testid=exposure-sort]").should("contain", "Most agents first")
+		cy.get("[data-testid=exposure-criticality]").should("contain", "Not set")
+	})
+
 	it("a CVE opens with its agents, each a link to that agent's vulnerabilities searched for it", () => {
 		serveWazuh()
 		const agentPath = `/api/agents/${seed.agent_a0.agent_id}`
@@ -119,10 +165,14 @@ describe("exposure", () => {
 				body: "cve_id,severity\nCVE-2026-02000,Critical\n"
 			})
 		}).as("export")
-		cy.visit("/exposure?severity=Critical")
+		cy.visit("/exposure?severity=Critical&criticality=High&criticality=Critical")
 		cy.wait("@vulnerabilities")
 		cy.get("[data-testid=exposure-export]").click()
-		cy.wait("@export").its("request.query").should("include", { severity: "Critical" })
+		cy.wait("@export").then(({ request }) => {
+			const params = new URL(request.url).searchParams
+			expect(params.get("severity")).to.eq("Critical")
+			expect(params.getAll("criticality")).to.deep.eq(["High", "Critical"])
+		})
 		cy.contains("The CSV holds the first 100,000 findings").should("be.visible")
 	})
 
@@ -155,17 +205,20 @@ describe("exposure", () => {
 
 	it("fits a phone: no horizontal scroll on either tab", () => {
 		serveWazuh()
+		const fits = () =>
+			cy.document().its("documentElement").should(el => {
+				expect(el.scrollWidth).to.be.at.most(el.clientWidth)
+			})
 		cy.viewport(390, 844)
 		cy.visit("/exposure")
 		cy.get("[data-testid=exposure-cve-row]").should("have.length", 25)
-		cy.document().its("documentElement").should(el => {
-			expect(el.scrollWidth).to.be.at.most(el.clientWidth)
-		})
+		fits()
+		cy.visit("/exposure?criticality=High&criticality=Critical&sort=epss")
+		cy.get("[data-testid=exposure-unassessed]").should("be.visible")
+		fits()
 		cy.visit("/exposure?tab=compliance")
 		cy.get("[data-testid=exposure-policy]").should("have.length", 2)
-		cy.document().its("documentElement").should(el => {
-			expect(el.scrollWidth).to.be.at.most(el.clientWidth)
-		})
+		fits()
 	})
 
 	it("without a Wazuh, says it could not read it and offers a retry (real backend)", () => {

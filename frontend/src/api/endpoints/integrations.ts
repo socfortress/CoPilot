@@ -55,6 +55,20 @@ export interface AwsProvisionResult {
 	aws_config: AwsConfigNotice | null
 }
 
+/** What a Bitdefender deploy leaves to the operator: start the connector, then send the push settings. */
+export interface BitdefenderProvisionResult {
+	/** The connector's docker compose file on the CoPilot host. */
+	compose_file: string | null
+	/** Where GravityZone will push events: the connector, as GravityZone must reach it. */
+	receiver_url: string | null
+	warnings: string[]
+}
+
+export interface BitdefenderPushSettingsResult {
+	/** The URL GravityZone now pushes events to. */
+	receiver_url: string
+}
+
 export default {
 	// #region Integrations
 	getAvailableIntegrations(signal?: AbortSignal) {
@@ -159,11 +173,20 @@ export default {
 		})
 	},
 	bitdefenderProvision(customerCode: string, integrationName: string) {
-		return HttpClient.post<FlaskBaseResponse>(`/bitdefender/provision`, {
+		return HttpClient.post<FlaskBaseResponse & BitdefenderProvisionResult>(`/bitdefender/provision`, {
 			customer_code: customerCode,
 			integration_name: integrationName || "BitDefender",
 			hot_data_retention: 30,
 			index_replicas: 0
+		})
+	},
+	/**
+	 * Tells the customer's GravityZone to push events to its Bitdefender connector. GravityZone checks the
+	 * connector before it saves anything, so this runs once the connector is up, never during the deploy.
+	 */
+	bitdefenderPushSettings(customerCode: string) {
+		return HttpClient.post<FlaskBaseResponse & BitdefenderPushSettingsResult>(`/bitdefender/push-settings`, {
+			customer_code: customerCode
 		})
 	},
 	catoProvision(customerCode: string, integrationName: string) {

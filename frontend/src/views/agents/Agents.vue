@@ -5,6 +5,13 @@
 				<AgentToolbar
 					v-model="textFilter"
 					v-model:customer-codes="customerCodesFilter"
+					v-model:criticality="criticalityFilter"
+					v-model:role="roleFilter"
+					v-model:tags="tagsFilter"
+					v-model:sort-by="sortBy"
+					v-model:incomplete-only="incompleteOnly"
+					:asset-options
+					:incomplete
 					:syncing="loadingSync"
 					:agents-length="agents.length"
 					:agents-filtered-length="agentsFiltered.length"
@@ -13,10 +20,13 @@
 					hide-selection-switch
 					:selection-mode
 					:selected-count="selectedAgents.length"
+					:can-select-all
 					@run="runCommand($event)"
 					@click="routeAgent($event.agent_id).navigate()"
+					@bulk-edit="showBulkEditModal = true"
 					@bulk-delete="showBulkDeleteModal = true"
 					@update:selection-mode="selectionMode = $event"
+					@select-all="selectAll"
 					@clear-selection="clearSelection"
 				/>
 			</div>
@@ -27,10 +37,12 @@
 							<template v-if="agentsFiltered.length">
 								<AgentCard
 									v-for="agent in itemsPaginated"
-									:key="agent.agent_id"
+									:key="summaryKey(agent)"
 									:agent
 									:selectable="selectionMode"
-									:selected="isAgentSelected(agent)"
+									:selected="selection.has(summaryKey(agent))"
+									:asset-summary="summaries.get(summaryKey(agent))"
+									:show-inventory="incompleteOnly"
 									show-actions
 									hoverable
 									clickable
@@ -57,21 +69,30 @@
 			</div>
 		</div>
 
+		<BulkEditModal
+			v-model:show="showBulkEditModal"
+			:agents="selectedAgents"
+			@remove="removeFromSelection"
+			@updated="onBulkComplete"
+		/>
+
 		<!-- Bulk Delete Modal -->
 		<BulkDeleteModal
 			v-model:show="showBulkDeleteModal"
 			:selected-agents
 			:customers="uniqueCustomers"
 			@remove-selection="removeFromSelection"
-			@deleted="onBulkDeleteComplete"
+			@deleted="onBulkComplete"
 		/>
 	</div>
 </template>
 
 <script setup lang="ts">
-import type { Agent } from "@/types/agents"
+import type { AgentsSort, CriticalityFilterValue } from "@/components/agents/assetContext/criticality"
+import type { Agent, AssetContextOptions, AssetContextSummary } from "@/types/agents"
 import type { ApiError } from "@/types/common"
 import axios from "axios"
+import _countBy from "lodash/countBy"
 import _debounce from "lodash/debounce"
 import _split from "lodash/split"
 import { NEmpty, NPagination, NScrollbar, NSpin, useMessage } from "naive-ui"
@@ -79,7 +100,11 @@ import { computed, onBeforeUnmount, ref, watch } from "vue"
 import Api from "@/api"
 import AgentCard from "@/components/agents/AgentCard.vue"
 import AgentToolbar from "@/components/agents/AgentToolbar.vue"
+import { summariesByAgent, summaryKey } from "@/components/agents/assetContext/assetContext"
+import { sortAgents } from "@/components/agents/assetContext/criticality"
 import BulkDeleteModal from "@/components/agents/BulkDeleteModal.vue"
+import BulkEditModal from "@/components/agents/bulkEdit/BulkEditModal.vue"
+import { matchesSearch } from "@/components/agents/utils"
 import { useNavigation } from "@/composables/useNavigation"
 import { AgentStatus } from "@/types/agents"
 import { getApiErrorMessage } from "@/utils"
@@ -90,13 +115,26 @@ const loadingAgents = ref(false)
 const loadingSync = ref(false)
 const agents = ref<Agent[]>([])
 const customerCodesFilter = ref<string[]>([])
+// Asset context (#1410): criticality, role and tags filter on the server, the order is the page's.
+const criticalityFilter = ref<CriticalityFilterValue[]>([])
+const roleFilter = ref<string | null>(null)
+const tagsFilter = ref<string[]>([])
+const sortBy = ref<AgentsSort>("agent_id")
+const assetOptions = ref<AssetContextOptions | null>(null)
+const summaries = ref(new Map<string, AssetContextSummary>())
+// The agents of these customers that couldn't be fully checked for automatic tags (#1434), by the reason.
+const incomplete = computed(() => _countBy([...summaries.value.values()].flatMap(summary => summary.inventory ?? [])))
+const incompleteOnly = ref(false)
 const textFilter = ref("")
 const page = ref(1)
 const pageSize = ref(20)
 
-// Selection mode state
+// Selection mode state. An agent id is unique per Wazuh manager only (#1414): two customers' agents, or
+// a stale row beside a new one, can carry the same one, so an agent is its customer, id and host name.
 const selectionMode = ref(true)
-const selectedAgents = ref<Agent[]>([])
+const selection = ref(new Map<string, Agent>())
+const selectedAgents = computed(() => [...selection.value.values()])
+const showBulkEditModal = ref(false)
 const showBulkDeleteModal = ref(false)
 
 const textFilterDebounced = ref("")
@@ -110,21 +148,32 @@ watch(textFilter, val => {
 	update(val)
 })
 
-// Every filter change (text search and Customer select) restarts the list from the first page,
-// otherwise a narrower result set leaves the user on a page that no longer exists.
-watch([textFilterDebounced, customerCodesFilter], () => {
-	page.value = 1
+// Every filter change (text search, Customer select, asset context) and a new order restart the list
+// from the first page, otherwise a narrower result set leaves the user on a page that no longer exists.
+watch(
+	[textFilterDebounced, customerCodesFilter, criticalityFilter, roleFilter, tagsFilter, sortBy, incompleteOnly],
+	() => {
+		page.value = 1
+	}
+)
+
+// A tag filter leaves out the agents nobody could check, which are the ones to show here.
+watch(incompleteOnly, only => {
+	if (only && tagsFilter.value.length) tagsFilter.value = []
+})
+
+// None left: the toolbar no longer offers the switch back.
+watch(incomplete, counts => {
+	if (!Object.keys(counts).length) incompleteOnly.value = false
 })
 
 const agentsFiltered = computed(() => {
-	return agents.value
-		.filter(({ hostname, ip_address, agent_id, label }) =>
-			(hostname + ip_address + agent_id + label)
-				.toString()
-				.toLowerCase()
-				.includes(textFilterDebounced.value.toString().toLowerCase())
-		)
-		.sort((a, b) => Number.parseInt(a.agent_id) - Number.parseInt(b.agent_id))
+	const matching = agents.value.filter(
+		agent =>
+			matchesSearch(agent, textFilterDebounced.value) &&
+			(!incompleteOnly.value || summaries.value.get(summaryKey(agent))?.inventory)
+	)
+	return sortAgents(matching, sortBy.value)
 })
 
 const itemsPaginated = computed(() => {
@@ -135,7 +184,7 @@ const itemsPaginated = computed(() => {
 })
 
 const agentsCritical = computed(() => {
-	return agents.value.filter(({ critical_asset }) => critical_asset)
+	return agents.value.filter(({ criticality }) => criticality === "Critical")
 })
 
 const agentsOnline = computed(() => {
@@ -148,36 +197,35 @@ const uniqueCustomers = computed(() => {
 	return [...codes] as string[]
 })
 
-// Selection helpers
-function isAgentSelected(agent: Agent): boolean {
-	return selectedAgents.value.some(a => a.agent_id === agent.agent_id)
-}
+// While the list is read again, what it shows isn't what the filters match.
+const canSelectAll = computed(
+	() => !loadingAgents.value && agentsFiltered.value.some(agent => !selection.value.has(summaryKey(agent)))
+)
 
 function toggleAgentSelection(agent: Agent) {
-	const index = selectedAgents.value.findIndex(a => a.agent_id === agent.agent_id)
-	if (index === -1) {
-		selectedAgents.value.push(agent)
-	} else {
-		selectedAgents.value.splice(index, 1)
-	}
+	if (!selection.value.delete(summaryKey(agent))) selection.value.set(summaryKey(agent), agent)
+}
+
+/** Every agent the filters and the search match, on all pages, added to what is selected. */
+function selectAll() {
+	selection.value = new Map(
+		[...selectedAgents.value, ...agentsFiltered.value].map(agent => [summaryKey(agent), agent])
+	)
 }
 
 function removeFromSelection(agent: Agent) {
-	const index = selectedAgents.value.findIndex(a => a.agent_id === agent.agent_id)
-	if (index !== -1) {
-		selectedAgents.value.splice(index, 1)
-	}
+	selection.value.delete(summaryKey(agent))
 }
 
 function clearSelection() {
-	selectedAgents.value = []
+	selection.value.clear()
 }
 
 function handleAgentClick(agent: Agent) {
 	routeAgent(agent.agent_id).navigate()
 }
 
-function onBulkDeleteComplete() {
+function onBulkComplete() {
 	clearSelection()
 	getAgents()
 }
@@ -199,11 +247,17 @@ function getAgents() {
 	loadingAgents.value = true
 
 	abortController = new AbortController()
+	const signal = abortController.signal
 
 	Api.agents
 		.getAgents(
-			customerCodesFilter.value.length ? { customerCodes: customerCodesFilter.value } : {},
-			abortController.signal
+			{
+				customerCodes: customerCodesFilter.value,
+				criticality: criticalityFilter.value,
+				role: roleFilter.value ?? undefined,
+				tags: tagsFilter.value
+			},
+			signal
 		)
 		.then(res => {
 			if (res.data.success) {
@@ -219,6 +273,27 @@ function getAgents() {
 				loadingAgents.value = false
 			}
 		})
+
+	getAssetContext(signal)
+}
+
+/** The cards' roles and tags, and the filters' choices: only extras, so a failure leaves them out. */
+function getAssetContext(signal: AbortSignal) {
+	const codes = customerCodesFilter.value
+
+	Api.agents
+		.getAssetContextSummaries(codes, signal)
+		.then(res => {
+			summaries.value = summariesByAgent(res.data.summaries || [])
+		})
+		.catch(() => {})
+
+	Api.agents
+		.getAssetContextOptions(codes, signal)
+		.then(res => {
+			assetOptions.value = res.data
+		})
+		.catch(() => {})
 }
 
 function syncAgents() {
@@ -271,7 +346,7 @@ function syncVulnerabilities(customerCode: string) {
 		})
 }
 watch(
-	() => customerCodesFilter.value,
+	[customerCodesFilter, criticalityFilter, roleFilter, tagsFilter],
 	() => {
 		getAgents()
 	},

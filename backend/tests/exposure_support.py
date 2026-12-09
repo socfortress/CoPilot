@@ -1,16 +1,23 @@
-"""A stand-in for the Wazuh indexer and manager, for the Exposure page's tests (#1289). Not
+"""A stand-in for the Wazuh indexer and manager, for the tests of the Exposure page (#1289), of the
+vulnerability search and reports (#1424), and of the automatic tags (#1434: ``inventory_support``). Not
 collected by pytest.
 
-``FakeIndexer`` evaluates exactly the query DSL ``exposure_vulnerabilities`` builds — bool
-filters of term / terms / prefix / wildcard and the agent pair script, and terms, cardinality, max, min, filter and
-bucket_sort aggregations — over documents shaped like Wazuh's vulnerability states, and
-records every body it is asked, so a test can check both what the page shows and what Wazuh
-was told (never another customer's agents). ``FakeManager`` answers ``GET /sca/{agent}``.
+``FakeIndexer`` evaluates exactly the query DSL ``exposure_vulnerabilities``, ``findings`` and
+``inventory`` build — bool filters of term / terms / prefix / wildcard / regexp / exists and the agent
+pair script; sorts by field and by the scripts of ``findings``; collapse; and terms, cardinality, max,
+min, filter, composite, top_hits and bucket_sort aggregations — over documents shaped like Wazuh's, and
+records every body it is asked, so a test can check both what the page shows and what Wazuh was told
+(never another customer's agents). ``FakeIndexerClient`` is the same behind the Elasticsearch client's
+methods. ``FakeManager`` answers ``GET /sca/{agent}``. Three e2e scripts compare it with a real
+OpenSearch.
 """
 
 from __future__ import annotations
 
 import fnmatch
+import ipaddress
+import re
+import zlib
 from datetime import datetime
 from datetime import timezone
 from typing import Any
@@ -54,6 +61,10 @@ def vuln(
     }
 
 
+#: Mapped as ``ip``, so a network matches its addresses.
+IP_FIELDS = ("network.ip", "source.ip")
+
+
 def _get(doc: dict, dotted: str) -> Any:
     value: Any = doc
     for part in dotted.split("."):
@@ -68,16 +79,28 @@ def _matches(doc: dict, clause: dict) -> bool:
     if kind == "match_all":
         return True
     if kind == "bool":
-        return all(_matches(doc, inner) for inner in spec.get("filter", []))
+        should = spec.get("should", [])
+        return (
+            all(_matches(doc, inner) for inner in spec.get("filter", []))
+            and not any(_matches(doc, inner) for inner in spec.get("must_not", []))
+            and (not should or any(_matches(doc, inner) for inner in should))
+        )
     if kind == "script":
         script = spec["script"]
         assert "params.pairs.containsKey" in script["source"], "FakeIndexer knows only the agent pair script"
         key = f"{_get(doc, 'agent.id') or ''}|{_get(doc, 'agent.name') or ''}"
         return key in script["params"]["pairs"]
+    if kind == "exists":
+        return _get(doc, spec["field"]) is not None
     ((field, value),) = spec.items()
     actual = _get(doc, field)
+    if kind == "terms" and field in IP_FIELDS:
+        return actual is not None and any(ipaddress.ip_address(actual) in ipaddress.ip_network(wanted) for wanted in value)
     if kind == "terms":
         return actual in value
+    if kind == "regexp":
+        assert value["case_insensitive"] and value["flags"] == "NONE", "FakeIndexer knows only these options"
+        return isinstance(actual, str) and re.fullmatch(value["value"], actual, re.IGNORECASE | re.ASCII | re.DOTALL) is not None
     if kind == "term":
         return actual == value
     if kind == "prefix":
@@ -90,12 +113,30 @@ def _matches(doc: dict, clause: dict) -> bool:
     raise AssertionError(f"FakeIndexer does not know the {kind} query")
 
 
+def _script_value(script: dict, doc: dict) -> Any:
+    """What one of the scripts of ``findings`` returns for a document."""
+    from app.agents.vulnerabilities.services import findings
+
+    agent = f"{_get(doc, 'agent.id') or ''}|{_get(doc, 'agent.name') or ''}"
+    params = script["params"]
+    if script["source"] == findings.AGENT_SCRIPT:
+        return agent
+    if script["source"] == findings.CRITICALITY_SCRIPT:
+        return params["levels"].get(agent, 0)
+    assert script["source"] == findings.EPSS_SCRIPT, "FakeIndexer knows only the scripts of findings"
+    return params["epss"].get(_get(doc, "vulnerability.id"), -1)
+
+
+def _value_of(spec: dict, doc: dict) -> Any:
+    return _script_value(spec["script"], doc) if "script" in spec else _get(doc, spec["field"])
+
+
 def _millis(value: str) -> int:
     return int(datetime.fromisoformat(value.replace("Z", "+00:00")).timestamp() * 1000)
 
 
 def _metric(kind: str, spec: dict, docs: List[dict]) -> dict:
-    values = [_get(doc, spec["field"]) for doc in docs]
+    values = [_value_of(spec, doc) for doc in docs]
     values = [value for value in values if value is not None]
     if kind == "cardinality":
         return {"value": len(set(values))}
@@ -131,21 +172,36 @@ def _aggregate(aggs: dict, docs: List[dict]) -> dict:
         elif kind == "filter":
             inner = [doc for doc in docs if _matches(doc, body)]
             out[name] = {"doc_count": len(inner), **_aggregate(sub, inner)}
+        elif kind == "top_hits":
+            hits = _sorted_hits(docs, body["sort"])[: body["size"]]
+            out[name] = {"hits": {"total": {"value": len(docs)}, "hits": [{"_source": doc} for doc in hits]}}
+        elif kind == "composite":
+            fields = {source: rule["terms"]["field"] for item in body["sources"] for source, rule in item.items()}
+            keys = {tuple(_get(doc, field) for field in fields.values()) for doc in docs}
+            keys = sorted(key for key in keys if None not in key and key > tuple(body.get("after", {}).values()))[: body["size"]]
+            out[name] = {"buckets": [{"key": dict(zip(fields, key))} for key in keys]}
+            if keys:
+                out[name]["after_key"] = dict(zip(fields, keys[-1]))
         elif kind == "terms":
             groups: Dict[Any, List[dict]] = {}
+            part = body.get("include")
             for doc in docs:
-                key = _get(doc, body["field"])
+                key = _value_of(body, doc)
+                if part and zlib.crc32(str(key).encode()) % part["num_partitions"] != part["partition"]:
+                    continue
                 if key is not None:
-                    groups.setdefault(key, []).append(doc)
+                    groups.setdefault(str(float(key)) if "script" in body else key, []).append(doc)
             pipelines = {key: value for key, value in sub.items() if "bucket_sort" in value}
             metrics = {key: value for key, value in sub.items() if key not in pipelines}
             buckets = [{"key": key, "doc_count": len(group), **_aggregate(metrics, group)} for key, group in groups.items()]
             order = body.get("order")
-            if order:
-                ((metric, direction),) = order.items()
-                buckets.sort(key=lambda b: (_sort_value(b, metric, True), b["key"]), reverse=direction == "desc")
-            else:
-                buckets.sort(key=lambda b: (-b["doc_count"], b["key"]))
+            buckets.sort(key=lambda b: (-b["doc_count"], b["key"]))
+            for item in reversed(order if isinstance(order, list) else [order] if order else []):
+                ((metric, direction),) = item.items()
+                if isinstance(order, dict):
+                    buckets.sort(key=lambda b: b["key"], reverse=direction == "desc")
+                buckets.sort(key=lambda b: _sort_value(b, metric, True), reverse=direction == "desc")
+            others = sum(bucket["doc_count"] for bucket in buckets[body.get("size", 10) :])
             buckets = buckets[: body.get("size", 10)]
             for pipeline in pipelines.values():
                 rule = pipeline["bucket_sort"]
@@ -155,7 +211,7 @@ def _aggregate(aggs: dict, docs: List[dict]) -> dict:
                     buckets.sort(key=lambda b: _sort_value(b, metric, gap_zero), reverse=how["order"] == "desc")
                 start = rule.get("from", 0)
                 buckets = buckets[start : start + rule.get("size", len(buckets))]
-            out[name] = {"buckets": buckets}
+            out[name] = {"buckets": buckets, "sum_other_doc_count": others}
         else:
             raise AssertionError(f"FakeIndexer does not know the {kind} aggregation")
     return out
@@ -167,6 +223,9 @@ def _sorted_hits(docs: List[dict], sort: Iterable) -> List[dict]:
         if item == "_doc":
             continue
         ((field, how),) = item.items()
+        if field == "_script":
+            result.sort(key=lambda doc: _script_value(how["script"], doc), reverse=how["order"] == "desc")
+            continue
         present = [doc for doc in result if _get(doc, field) is not None]
         missing = [doc for doc in result if _get(doc, field) is None]
         present.sort(key=lambda doc: _get(doc, field), reverse=how.get("order") == "desc")
@@ -174,11 +233,19 @@ def _sorted_hits(docs: List[dict], sort: Iterable) -> List[dict]:
     return result
 
 
+def _collapsed(docs: List[dict], field: str) -> List[dict]:
+    """The first document of each value, in order."""
+    firsts: Dict[Any, dict] = {}
+    for doc in docs:
+        firsts.setdefault(_get(doc, field), doc)
+    return list(firsts.values())
+
+
 class FakeIndexer:
-    """The vulnerability states of a deployment, answering the Exposure page's queries."""
+    """The vulnerability states of a deployment, answering the queries of the pages that read them."""
 
     def __init__(self, docs: List[dict], fail: bool = False):
-        self.docs = docs
+        self.docs = [{"_id": f"{at:05d}", **doc} for at, doc in enumerate(docs)]
         self.fail = fail
         self.bodies: List[dict] = []
 
@@ -190,7 +257,12 @@ class FakeIndexer:
         if self.fail:
             raise ConnectionError("indexer at 10.0.0.9:9200 refused the connection")
         docs = self._select(body)
-        hits = _sorted_hits(docs, body.get("sort"))[: body.get("size", 10)]
+        ordered = _sorted_hits(docs, body.get("sort"))
+        if "collapse" in body:
+            ordered = _collapsed(ordered, body["collapse"]["field"])
+        start = body.get("from", 0)
+        assert start + body.get("size", 10) <= 10_000, "OpenSearch refuses a page past index.max_result_window"
+        hits = ordered[start : start + body.get("size", 10)]
         return {
             "hits": {"total": {"value": len(docs)}, "hits": [{"_source": doc} for doc in hits]},
             "aggregations": _aggregate(body.get("aggs", {}), docs),
@@ -212,6 +284,41 @@ class FakeIndexer:
             for clause in body.get("query", {}).get("bool", {}).get("filter", []):
                 asked.update(clause.get("terms", {}).get("agent.id", []))
         return asked
+
+
+class FakeIndexerClient:
+    """A ``FakeIndexer`` behind the Elasticsearch client's methods. ``scrolls`` batches after the first
+    are given before the indexer loses the scroll."""
+
+    def __init__(self, indexer: FakeIndexer, scrolls: int = 10**6):
+        self.indexer = indexer
+        self.scrolls = scrolls
+        self.open: Dict[str, List[List[dict]]] = {}
+        self.options: List[dict] = []
+        self.closed = False
+
+    async def search(self, index: str, body: dict, scroll: Optional[str] = None, **options: Any) -> dict:
+        self.options.append({"index": index, **options})
+        if not scroll:
+            return await self.indexer.search(body)
+        answer = await self.indexer.search({**body, "size": 10_000})
+        hits, size = answer["hits"]["hits"], body["size"]
+        batches = [hits[at : at + size] for at in range(0, len(hits), size)] or [[]]
+        answer["hits"]["hits"], self.open["scroll-1"] = batches[0], batches[1:]
+        return {"_scroll_id": "scroll-1", **answer}
+
+    async def scroll(self, scroll_id: str, scroll: str, **options: Any) -> dict:
+        if not self.scrolls:
+            raise LookupError(f"No search context found for id [{scroll_id}]")
+        self.scrolls -= 1
+        batches = self.open[scroll_id]
+        return {"_scroll_id": scroll_id, "hits": {"hits": batches.pop(0) if batches else []}}
+
+    async def clear_scroll(self, scroll_id: str) -> None:
+        self.open.pop(scroll_id)
+
+    async def close(self) -> None:
+        self.closed = True
 
 
 def sca(
@@ -249,4 +356,4 @@ class FakeManager:
         return WazuhAgentScaResponse(sca=self.policies.get(agent_id, []), success=True, message="ok")
 
 
-__all__ = ["FakeIndexer", "FakeManager", "sca", "vuln"]
+__all__ = ["FakeIndexer", "FakeIndexerClient", "FakeManager", "sca", "vuln"]

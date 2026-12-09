@@ -101,13 +101,14 @@ function updateAgent() {
 		const velociraptorIdPayload = velociraptorIdModel.value || ""
 
 		Api.agents
-			.updateAgent(agent.value.agent_id.toString(), { velociraptor_id: velociraptorIdPayload })
+			.updateAgent(agent.value, { velociraptor_id: velociraptorIdPayload })
 			.then(res => {
 				if (res.data.success) {
 					velociraptorId.value = velociraptorIdPayload
 					pinned.value = true
 					editing.value = false
 					message.success("Velociraptor ID updated successfully")
+					if (res.data.warning) message.warning(res.data.warning, { duration: 8000 })
 					emit("updated", velociraptorIdPayload)
 				} else {
 					message.warning(res.data?.message || "An error occurred. Please try again later.")
@@ -127,7 +128,7 @@ function unpin() {
 		loading.value = true
 
 		Api.agents
-			.unpinAgentVelociraptorId(agent.value.agent_id.toString())
+			.unpinAgentVelociraptorId(agent.value)
 			.then(res => {
 				if (res.data.success) {
 					pinned.value = false

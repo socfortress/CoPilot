@@ -1,7 +1,9 @@
 /**
  * The Approvals tab's list (M5-11b, decision b): the shared pending list (what the user may decide,
  * and their own that wait), "Mine" read when shown, each row opening the card; and the shared list's
- * poll (`useTalonApprovals`): only while watched and the page visible, stopped at logout.
+ * poll (`useTalonApprovals`): only while watched and the page visible, stopped at logout. An
+ * investigation's card (AP-5) is tagged with its level and links its alert without opening the row; a
+ * single file's (AP-6b) says it is a file, never its path.
  */
 import type { TalonAction } from "@/types/talonActions"
 import { enableAutoUnmount, flushPromises, mount } from "@vue/test-utils"
@@ -16,7 +18,7 @@ import {
 	watchApprovals
 } from "@/composables/useTalonApprovals"
 import TalonApprovalsList from "../TalonApprovalsList.vue"
-import { collectAction, commandAction, quarantineAction, talonAction } from "./fixtures"
+import { collectAction, commandAction, fileCard, investigationCard, quarantineAction, talonAction } from "./fixtures"
 
 const list = vi.fn()
 
@@ -29,6 +31,15 @@ const CardStub = defineComponent({
 	props: { approvalId: { type: String, required: true } },
 	emits: ["changed"],
 	setup: props => () => h("div", { "data-testid": "card-stub", "data-approval-id": props.approvalId })
+})
+/** RouterLink without a router: the target as data. */
+const RouterLinkStub = defineComponent({
+	name: "RouterLink",
+	props: { to: { type: Object, required: true } },
+	setup:
+		(props, { slots }) =>
+		() =>
+			h("a", { "data-to": JSON.stringify(props.to) }, slots.default?.())
 })
 const ModalStub = defineComponent({
 	name: "Modal",
@@ -54,7 +65,9 @@ function setVisibility(state: "visible" | "hidden") {
 
 function render() {
 	return mount(TalonApprovalsList, {
-		global: { stubs: { TalonApprovalCard: CardStub, NModal: ModalStub, Modal: ModalStub } }
+		global: {
+			stubs: { TalonApprovalCard: CardStub, NModal: ModalStub, Modal: ModalStub, RouterLink: RouterLinkStub }
+		}
 	})
 }
 
@@ -94,6 +107,34 @@ describe("talon approvals list", () => {
 		wrapper.getComponent(CardStub).vm.$emit("changed", MINE_PENDING)
 		await flushPromises()
 		expect(list.mock.calls.length).toBe(calls + 1)
+	})
+
+	it("an investigation's card: tagged with its level, its alert linked without opening the row", async () => {
+		const card = investigationCard({ id: "c-1" })
+		list.mockResolvedValue(answer([card, DECIDE]))
+		await refreshApprovals()
+		const wrapper = render()
+		await flushPromises()
+		const [row, chat] = wrapper.findAll('[data-testid="talon-approvals-row"]')
+		expect(row.get('[data-testid="talon-approvals-row-origin"]').text()).toBe("Investigation · level 2")
+		expect(row.get('[data-testid="talon-approvals-row-kind"]').text()).toContain("Windows.System.DNSCache")
+		expect(row.get('[data-testid="talon-approvals-row-target"]').text()).toBe("WIN-DC01")
+		const link = row.get('[data-testid="talon-approvals-row-alert"]')
+		expect(link.text()).toBe("alert #840")
+		expect(JSON.parse(link.attributes("data-to") as string)).toEqual({
+			name: "IncidentManagement-Alert",
+			params: { id: "840" }
+		})
+		expect(row.find('[data-testid="talon-approvals-row-mine"]').exists()).toBe(false)
+		expect(chat.find('[data-testid="talon-approvals-row-origin"]').exists()).toBe(false)
+		expect(chat.find('[data-testid="talon-approvals-row-alert"]').exists()).toBe(false)
+
+		// The link goes to the alert; it doesn't open the row's card.
+		await link.trigger("click")
+		await link.trigger("keydown", { key: "Enter" })
+		expect(wrapper.find('[data-testid="card-stub"]').exists()).toBe(false)
+		await row.trigger("click")
+		expect(wrapper.get('[data-testid="card-stub"]').attributes("data-approval-id")).toBe("c-1")
 	})
 
 	it("'Mine' reads every proposal of the user's when shown", async () => {
@@ -172,6 +213,22 @@ describe("talon approvals list", () => {
 		// A hidden character inside a collection's parameters flags the row.
 		expect(first.find('[data-testid="talon-approvals-row-hidden"]').exists()).toBe(false)
 		expect(fourth.find('[data-testid="talon-approvals-row-hidden"]').exists()).toBe(true)
+	})
+
+	it("a single file's card says it is a file, on its host, never its path", async () => {
+		list.mockResolvedValueOnce(answer([fileCard({ id: "a-7" }), fileCard({ id: "a-8" }, "C:\\a\u200Bb.exe")]))
+		await refreshApprovals()
+		const wrapper = render()
+		await flushPromises()
+		const [row, hidden] = wrapper.findAll('[data-testid="talon-approvals-row"]')
+		expect(row.get('[data-testid="talon-approvals-row-action"]').text()).toBe("Collect a file from the endpoint")
+		const kind = row.get('[data-testid="talon-approvals-row-kind"]')
+		expect([kind.attributes("data-kind"), kind.text()]).toEqual(["file", "File"])
+		expect(row.get('[data-testid="talon-approvals-row-origin"]').text()).toBe("Investigation · level 2")
+		expect(row.get('[data-testid="talon-approvals-row-target"]').text()).toBe("WIN-DC01")
+		expect(row.text()).not.toContain("invoice")
+		expect(row.find('[data-testid="talon-approvals-row-hidden"]').exists()).toBe(false)
+		expect(hidden.find('[data-testid="talon-approvals-row-hidden"]').exists()).toBe(true)
 	})
 
 	it("an empty list says so; a refused read shows its text", async () => {

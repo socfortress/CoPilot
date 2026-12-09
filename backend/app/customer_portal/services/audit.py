@@ -50,6 +50,7 @@ from app.audit.services.retention import get_retention_days
 from app.auth.models.users import RoleEnum
 from app.auth.models.users import User
 from app.auth.models.users import UserCustomerAccess
+from app.csv_utils import csv_cell
 from app.customer_portal.schema.audit import EXPORT_LIMIT
 from app.customer_portal.schema.audit import AuditCategory
 from app.customer_portal.schema.audit import PortalAuditActor
@@ -58,7 +59,6 @@ from app.customer_portal.schema.audit import PortalAuditEntry
 from app.customer_portal.schema.audit import PortalAuditMember
 from app.customer_portal.schema.audit import PortalAuditResponse
 from app.customer_portal.schema.audit import PortalAuditTarget
-from app.customer_portal.services.exposure_vulnerabilities import csv_cell
 from app.customer_portal.services.tenant_users import administered_customer_codes
 from app.customer_portal.services.tenant_users import customer_names
 from app.db.universal_models import CustomerPortalAuditSettings

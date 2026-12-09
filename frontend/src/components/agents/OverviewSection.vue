@@ -51,6 +51,8 @@ const propsSanitized = computed(() => {
 	for (const key in agent.value) {
 		// Shown as the pin badge inside the velociraptor_id card.
 		if (key === "velociraptor_id_pinned") continue
+		// The page header's criticality select shows both (#1410).
+		if (key === "criticality" || key === "critical_asset") continue
 
 		if (["wazuh_last_seen", "velociraptor_last_seen"].includes(key)) {
 			obj.push({ key, val: formatDate(Reflect.get(agent.value, key), dFormats.datetime) || "-" })

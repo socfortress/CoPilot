@@ -12,8 +12,7 @@
 			"agent": "Agent",
 			"ipAddress": "IP adresa",
 			"os": "Operační systém",
-			"lastSeen": "Naposledy viděn",
-			"criticalAsset": "Kritické aktivum"
+			"lastSeen": "Naposledy viděn"
 		},
 		"items": "položek",
 		"exported": "Exportováno {count} aktivum do CSV | Exportována {count} aktiva do CSV | Exportováno {count} aktiv do CSV",
@@ -26,10 +25,28 @@
 		"critical": "Kritická aktiva",
 		"reset": "Obnovit filtry"
 	},
-	"agentCriticalSelect": {
-		"critical": "Kritické",
-		"notCritical": "Nekritické",
-		"updated": "Kritičnost agenta změněna na {level}"
+	"criticality": {
+		"label": "Kritičnost",
+		"levels": {
+			"notSet": "Nenastaveno",
+			"Low": "Nízká",
+			"Medium": "Střední",
+			"High": "Vysoká",
+			"Critical": "Kritická"
+		},
+		"updated": "Kritičnost agenta změněna na {level}",
+		"cleared": "Kritičnost agenta odstraněna",
+		"setByRules": "Pravidla vašeho SOC nastavují kritičnost tohoto agenta: {level}"
+	},
+	"assetContext": {
+		"heading": "Kontext aktiva",
+		"bySoc": "Zaznamenáno vaším SOC",
+		"role": "Role",
+		"services": "Služby",
+		"owner": "Vlastník",
+		"businessUnit": "Obchodní jednotka",
+		"empty": "U tohoto aktiva není nic zaznamenáno",
+		"loadFailed": "Kontext aktiva se nepodařilo načíst."
 	},
 	"agentDetailsButton": {
 		"title": "Podrobnosti agenta"

@@ -2,9 +2,8 @@
 	<UbaSection title="Identity review">
 		<template #description>
 			Accounts UBA learned from events and the customer's directory users may be the same person. Merging moves
-			the account's findings, alerts, history and risk to the person it belongs to; it cannot be undone. UBA runs
-			a merge within a minute.
-			<template v-if="!isAdmin">Only admins can merge.</template>
+			the account's findings, alerts, history and risk to the selected identity. UBA runs a merge within a minute.
+			<template v-if="!isAdmin">Only admins can merge or correct account links.</template>
 		</template>
 
 		<UbaError v-if="error" :error />
@@ -65,7 +64,8 @@
 											Merge
 										</n-button>
 									</template>
-									Merge {{ label(c.identity) }} into {{ label(c.candidate) }}? This cannot be undone.
+									Merge {{ label(c.identity) }} into {{ label(c.candidate) }}? This moves its findings
+									and risk.
 								</n-popconfirm>
 							</div>
 						</header>
@@ -141,7 +141,7 @@
 											Merge
 										</n-button>
 									</template>
-									Merge {{ label(u) }} into the selected identity? This cannot be undone.
+									Merge {{ label(u) }} into the selected identity? This moves its findings and risk.
 								</n-popconfirm>
 							</div>
 						</div>
@@ -149,10 +149,13 @@
 				</div>
 
 				<!-- Merges already asked for: status, from → into, who and when, and why one failed. -->
-				<div v-if="review.merges.length" class="flex flex-col gap-2.5" data-testid="uba-review-merges">
+				<div
+					v-if="review.merges.length || changePage > 1"
+					class="flex flex-col gap-2.5"
+					data-testid="uba-review-merges"
+				>
 					<header class="flex items-baseline gap-2">
-						<span class="text-sm font-semibold">Recent merges</span>
-						<span class="count font-mono text-[11px] tabular-nums">{{ review.merges.length }}</span>
+						<span class="text-sm font-semibold">Recent identity changes</span>
 					</header>
 					<ul class="panel border-default @container m-0 list-none overflow-hidden rounded-lg border p-0">
 						<li
@@ -169,7 +172,7 @@
 								class="justify-self-start"
 							>
 								<template #icon><Icon :name="MERGE_STATUS[m.status].icon" :size="12" /></template>
-								{{ MERGE_STATUS[m.status].label }}
+								{{ changeStatus(m) }}
 							</n-tag>
 							<span class="flex min-w-0 items-center gap-2 text-sm">
 								<span
@@ -191,11 +194,54 @@
 							>
 								{{ requested(m) }}
 							</span>
+							<div v-if="isAdmin && m.operation" class="col-span-full flex justify-end">
+								<n-popconfirm
+									v-if="m.operation === 'merge' && m.status === 'done' && m.alias_ids != null"
+									@positive-click="undoMerge(m.id)"
+								>
+									<template #trigger>
+										<n-button size="tiny" quaternary :loading="busy === m.id">Undo merge</n-button>
+									</template>
+									Restore {{ m.from_name || m.from_identity }} and return the UBA records moved by
+									this merge? Later findings keep their recorded owner. If a conflicting edit prevents
+									undo, you can still move aliases.
+								</n-popconfirm>
+								<UbaUnlinkAliases
+									v-if="m.status === 'done'"
+									:customer-code
+									:owner-id="m.into_identity"
+									:owner-name="m.into_name"
+									:initial-ids="m.alias_ids"
+									label="Unlink or move"
+									@queued="load(true)"
+								/>
+								<n-button
+									v-if="m.status === 'queued'"
+									size="tiny"
+									quaternary
+									:loading="busy === m.id"
+									@click="cancelChange(m.id)"
+								>
+									Cancel change
+								</n-button>
+							</div>
 							<p v-if="m.error" class="text-error col-span-full m-0 text-xs @2xl:col-start-2">
 								{{ m.error }}
 							</p>
 						</li>
 					</ul>
+					<div v-if="changePage > 1 || review.has_older_changes" class="flex items-center justify-end gap-2">
+						<n-button size="tiny" :disabled="changePage === 1 || loading" @click="setPage(changePage - 1)">
+							Newer changes
+						</n-button>
+						<n-button
+							size="tiny"
+							:disabled="!review.has_older_changes || loading"
+							@click="setPage(changePage + 1)"
+						>
+							Older changes
+						</n-button>
+					</div>
 				</div>
 			</div>
 		</n-spin>
@@ -206,7 +252,7 @@
 import type { ApiError } from "@/types/common"
 import type { UbaIdentityMerge, UbaIdentityReview, UbaIdentitySummary, UbaMergeCandidate } from "@/types/uba"
 import { NButton, NPopconfirm, NSelect, NSpin, NTag, useMessage } from "naive-ui"
-import { computed, onBeforeMount, onBeforeUnmount, reactive, ref } from "vue"
+import { computed, onBeforeMount, onBeforeUnmount, reactive, ref, watch } from "vue"
 import Api from "@/api"
 import Icon from "@/components/common/Icon.vue"
 import { useAuthStore } from "@/stores/auth"
@@ -215,6 +261,7 @@ import { getApiErrorMessage } from "@/utils"
 import dayjs from "@/utils/dayjs"
 import { formatDate } from "@/utils/format"
 import UbaError from "./UbaError.vue"
+import UbaUnlinkAliases from "./UbaUnlinkAliases.vue"
 import IdentityCard from "./ui/IdentityCard.vue"
 import UbaSection from "./ui/UbaSection.vue"
 import { identityLabel, identitySourceLabel, splitAlias } from "./utils"
@@ -226,6 +273,8 @@ const message = useMessage()
 const dFormats = useSettingsStore().dateFormat
 const isAdmin = computed(() => useAuthStore().isAdmin)
 const review = ref<UbaIdentityReview | null>(null)
+const changePage = ref(1)
+let loadRequest = 0
 const loading = ref(false)
 const error = ref<ApiError | null>(null)
 const busy = ref<string | null>(null)
@@ -242,9 +291,27 @@ function linkOrigin(c: UbaMergeCandidate): string {
 	return c.first_seen ? `${source} · for ${dayjs(c.first_seen).fromNow(true)}` : source
 }
 
-/** Who asked for a merge and when: "admin1 · 2 hours ago". */
+async function undoMerge(id: string) {
+	busy.value = id
+	try {
+		await Api.uba.undoIdentityMerge(customerCode, id)
+		message.success("Undo queued.")
+		load(true)
+	} catch (err) {
+		message.error(getApiErrorMessage(err as ApiError) || "Could not queue undo.")
+	} finally {
+		busy.value = null
+	}
+}
+
 function requested(m: UbaIdentityMerge): string {
-	return [m.requested_by, m.requested_at ? dayjs(m.requested_at).fromNow() : null].filter(Boolean).join(" · ")
+	return [
+		m.requested_by,
+		m.cancelled_by ? `cancelled by ${m.cancelled_by}` : null,
+		m.requested_at ? dayjs(m.requested_at).fromNow() : null
+	]
+		.filter(Boolean)
+		.join(" · ")
 }
 
 /** How a merge's status reads: an icon and a word, always with the colour. */
@@ -254,15 +321,24 @@ const MERGE_STATUS: Record<
 > = {
 	queued: { icon: "carbon:time", label: "queued", type: "default" },
 	done: { icon: "carbon:checkmark-filled", label: "merged", type: "success" },
+	undone: { icon: "carbon:undo", label: "undone", type: "default" },
+	cancelled: { icon: "carbon:close", label: "cancelled", type: "default" },
 	error: { icon: "carbon:warning-filled", label: "failed", type: "error" }
 }
 
+function changeStatus(m: UbaIdentityMerge): string {
+	if (m.status !== "done") return MERGE_STATUS[m.status].label
+	return { merge: "merged", undo: "restored", unlink: "unlinked", reassign: "moved" }[m.operation || "merge"]
+}
+
 function load(quiet = false) {
+	const request = ++loadRequest
 	if (!quiet) loading.value = true
 	error.value = null
 	Api.uba
-		.getIdentityReview(customerCode)
+		.getIdentityReview(customerCode, false, undefined, changePage.value)
 		.then(res => {
+			if (request !== loadRequest) return
 			review.value = res.data
 			const queued = res.data.merges.some(m => m.status === "queued")
 			if (queued && !poll) poll = setInterval(load, POLL_MS, true)
@@ -272,11 +348,16 @@ function load(quiet = false) {
 			}
 		})
 		.catch((err: ApiError) => {
-			error.value = err
+			if (request === loadRequest) error.value = err
 		})
 		.finally(() => {
-			loading.value = false
+			if (request === loadRequest) loading.value = false
 		})
+}
+
+function setPage(page: number) {
+	changePage.value = page
+	load()
 }
 
 function search(identityId: string, q: string) {
@@ -292,6 +373,19 @@ function search(identityId: string, q: string) {
 		.finally(() => {
 			searching.value = null
 		})
+}
+
+async function cancelChange(id: string) {
+	busy.value = id
+	try {
+		await Api.uba.cancelIdentityChange(customerCode, id)
+		message.success("Change cancelled.")
+	} catch (err) {
+		message.error(getApiErrorMessage(err as ApiError) || "Could not cancel the change.")
+	} finally {
+		busy.value = null
+		load(true)
+	}
 }
 
 function merge(identityId: string, into: string) {
@@ -337,7 +431,15 @@ function keep(u: UbaIdentitySummary) {
 }
 
 onBeforeMount(() => load())
+watch(
+	() => customerCode,
+	() => {
+		review.value = null
+		setPage(1)
+	}
+)
 onBeforeUnmount(() => {
+	loadRequest++
 	if (poll) clearInterval(poll)
 })
 </script>

@@ -86,7 +86,7 @@ Use these thumbnail grids to jump straight to a video. Click the **thumbnail** t
   <img src="https://img.youtube.com/vi/FHjD9QBaLD4/hqdefault.jpg" alt="AI Agent for Open Source SIEM: Wazuh, Velociraptor + CoPilot!" />
 </a>
 [AI Agent for Open Source SIEM: Wazuh, Velociraptor + CoPilot!](#vid-FHjD9QBaLD4)
-<div class="sf-thumb-meta">Best for: Both</div>
+<div class="sf-thumb-meta">Best for: Both · Legacy: the chatbot no longer queries your stack</div>
 </div>
 
 <div class="sf-thumb-card" markdown>
@@ -190,7 +190,7 @@ Use these thumbnail grids to jump straight to a video. Click the **thumbnail** t
   <img src="https://img.youtube.com/vi/G3MDJSMvnRo/hqdefault.jpg" alt="Simplify Cloud Security: ScoutSuite and Copilot Tutorial" />
 </a>
 [Simplify Cloud Security: ScoutSuite and Copilot Tutorial](#vid-G3MDJSMvnRo)
-<div class="sf-thumb-meta">Best for: Both</div>
+<div class="sf-thumb-meta">Best for: Both · Legacy: CoPilot now uses Prowler</div>
 </div>
 
 <div class="sf-thumb-card" markdown>
@@ -324,7 +324,7 @@ Use these thumbnail grids to jump straight to a video. Click the **thumbnail** t
   <img src="https://img.youtube.com/vi/FHjD9QBaLD4/hqdefault.jpg" alt="AI Agent for Open Source SIEM: Wazuh, Velociraptor + CoPilot!" />
 </a>
 [AI Agent for Open Source SIEM: Wazuh, Velociraptor + CoPilot!](#vid-FHjD9QBaLD4)
-<div class="sf-thumb-meta">Best for: Both</div>
+<div class="sf-thumb-meta">Best for: Both · Legacy: the chatbot no longer queries your stack</div>
 </div>
 
 <div class="sf-thumb-card" markdown>
@@ -532,7 +532,7 @@ Use these thumbnail grids to jump straight to a video. Click the **thumbnail** t
   <img src="https://img.youtube.com/vi/G3MDJSMvnRo/hqdefault.jpg" alt="Simplify Cloud Security: ScoutSuite and Copilot Tutorial" />
 </a>
 [Simplify Cloud Security: ScoutSuite and Copilot Tutorial](#vid-G3MDJSMvnRo)
-<div class="sf-thumb-meta">Best for: Both</div>
+<div class="sf-thumb-meta">Best for: Both · Legacy: CoPilot now uses Prowler</div>
 </div>
 
 <div class="sf-thumb-card" markdown>
@@ -739,6 +739,7 @@ Alert triage, case work, investigations, and day-to-day SOC workflows.
 
 <a id="vid-FHjD9QBaLD4"></a>
 #### AI Agent for Open Source SIEM: Wazuh, Velociraptor + CoPilot!
+- **Legacy:** the AI Chatbot no longer queries Wazuh, Velociraptor or CoPilot's database: the copilot-mcp container that did was removed. Ask Talon's chat instead: see [AI Analyst (Talon)](/power-features/ai-analyst).
 - Link: https://www.youtube.com/watch?v=FHjD9QBaLD4
 - Best for: Both
 - What you learn:
@@ -937,6 +938,7 @@ Alert triage, case work, investigations, and day-to-day SOC workflows.
 
 <a id="vid-G3MDJSMvnRo"></a>
 #### Simplify Cloud Security: ScoutSuite and Copilot Tutorial
+- **Legacy:** CoPilot no longer uses ScoutSuite. Cloud scans now run with Prowler: see [Cloud security assessment](/power-features/cloud-security-assessment).
 - Link: https://www.youtube.com/watch?v=G3MDJSMvnRo
 - Best for: Both
 - What you learn:
@@ -1184,6 +1186,7 @@ Connecting sources, configuring integrations, tuning detections, reporting, and 
 
 <a id="vid-FHjD9QBaLD4"></a>
 #### AI Agent for Open Source SIEM: Wazuh, Velociraptor + CoPilot!
+- **Legacy:** the AI Chatbot no longer queries Wazuh, Velociraptor or CoPilot's database: the copilot-mcp container that did was removed. Ask Talon's chat instead: see [AI Analyst (Talon)](/power-features/ai-analyst).
 - Link: https://www.youtube.com/watch?v=FHjD9QBaLD4
 - Best for: Both
 - What you learn:
@@ -1575,6 +1578,7 @@ Connecting sources, configuring integrations, tuning detections, reporting, and 
 
 <a id="vid-G3MDJSMvnRo"></a>
 #### Simplify Cloud Security: ScoutSuite and Copilot Tutorial
+- **Legacy:** CoPilot no longer uses ScoutSuite. Cloud scans now run with Prowler: see [Cloud security assessment](/power-features/cloud-security-assessment).
 - Link: https://www.youtube.com/watch?v=G3MDJSMvnRo
 - Best for: Both
 - What you learn:
@@ -1722,7 +1726,7 @@ Connecting sources, configuring integrations, tuning detections, reporting, and 
 - [Open Source SIEM Response | Dynamic Endpoint Actions with SOCFortress CoPilot](https://www.youtube.com/watch?v=l9OLtgemYOQ) — *Best for: Both*
 - [Endpoint Investigation Made Easier: New Velociraptor Features in SOCFORTRESS CoPilot](https://www.youtube.com/watch?v=R_pG1Gx_7O8) — *Best for: Operator*
 - [AI Analyst for Wazuh Alerts: Revolutionize Your SOC with SOCFortress Copilot!](https://www.youtube.com/watch?v=-2srPC-Dw-0) — *Best for: Both*
-- [AI Agent for Open Source SIEM: Wazuh, Velociraptor + CoPilot!](https://www.youtube.com/watch?v=FHjD9QBaLD4) — *Best for: Both*
+- [AI Agent for Open Source SIEM: Wazuh, Velociraptor + CoPilot!](https://www.youtube.com/watch?v=FHjD9QBaLD4) — *Best for: Both* · *Legacy: the chatbot no longer queries your stack, see [AI Analyst (Talon)](/power-features/ai-analyst)*
 - [AI Chatbot Now With Threat Intel, Cyber News, Knowledge Base & Attack Surface!](https://www.youtube.com/watch?v=QaLrmSgEcLI) — *Best for: Both*
 - [Automate Your SOC: Triggering Alerts with Wazuh Rules via Copilot](https://www.youtube.com/watch?v=tguRiVgytso) — *Best for: Both*
 - [Wazuh Rule Writing With CoPilot AI Module - Handle Your Alert Flooding](https://www.youtube.com/watch?v=AH1g3p8s2_o) — *Best for: Both*
@@ -1748,7 +1752,7 @@ Connecting sources, configuring integrations, tuning detections, reporting, and 
 - [Supercharge Your Log Ingestion: Webhooks to SIEM Made Easy](https://www.youtube.com/watch?v=O5SaFwAMMtA) — *Best for: Admin-Engineer*
 - [Auto-Enrich Wazuh Events with Threat Intel Feeds!](https://www.youtube.com/watch?v=FJunzP2c_mQ) — *Best for: Both*
 - [Analyzing Processes in Wazuh Alerts with Advanced Risk Scoring from Global Data](https://www.youtube.com/watch?v=CVVj9HRtjOE) — *Best for: Both*
-- [Simplify Cloud Security: ScoutSuite and Copilot Tutorial](https://www.youtube.com/watch?v=G3MDJSMvnRo) — *Best for: Both*
+- [Simplify Cloud Security: ScoutSuite and Copilot Tutorial](https://www.youtube.com/watch?v=G3MDJSMvnRo) — *Best for: Both* · *Legacy: replaced by Prowler, see [Cloud security assessment](/power-features/cloud-security-assessment)*
 - [Integrate EPSS with Wazuh for Top-Notch Vulnerability Management!](https://www.youtube.com/watch?v=Qnm9SXVJGWw) — *Best for: Both*
 - [Enhancing Web App Security: Integrating Copilot with Nuclei for Vulnerability Scanning](https://www.youtube.com/watch?v=-SVHKuQUxlI) — *Best for: Both*
 - [Boost CoPilot: IoCs from Wazuh + VirusTotal Enrichment](https://www.youtube.com/watch?v=fNybop2FTRE) — *Best for: Both*

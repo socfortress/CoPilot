@@ -8,6 +8,11 @@ Mirrored from talon-analyst ``main`` at ``fb6991e``.
 A Talon collection (an approved ``collect_artifact``) names an artifact here, exactly as written,
 sets only its settable parameters, and sends every pinned parameter at its pinned value.
 
+``LEVEL_2_ARTIFACTS`` are the other catalogue entries: what automation level 2 may collect
+(talon-analyst plan AP-6a, SPEC D105), **by name only**, at the catalogue's pins and with nothing
+settable (``level_2_violation``), once an admin approved the artifact for the deployment and listed
+it in the customer's policy (``talon_collections``, ``talon_automation``).
+
 ``TALON_AUTO_RUN`` is the stricter **auto-run subset** (talon-analyst ``AUTO_RUN``, D77; plan EA-4b):
 what an investigation collects without an approval, as the Talon service account, through
 ``POST /api/artifacts/collect/start``. Each entry is a ``TALON_CATALOGUE`` entry with nothing
@@ -92,6 +97,11 @@ TALON_AUTO_RUN: Mapping[str, TalonArtifact] = MappingProxyType(
     },
 )
 
+#: Automation level 2's artifacts (talon-analyst plan AP-6a, SPEC D105 b): every catalogue entry outside
+#: the auto-run subset, ``Windows.Network.NetstatEnriched`` included (its ``DumpProcess`` and ``KillProcess``
+#: pinned off). CoPilot classifies these as level 2 (``talon_automation.classify``).
+LEVEL_2_ARTIFACTS: FrozenSet[str] = frozenset(name for name in TALON_CATALOGUE if name not in TALON_AUTO_RUN)
+
 #: Artifacts that take code, a script or a VQL query.
 SCRIPT_ARTIFACTS = frozenset(
     {"Windows.Execute.RemotePowerShellScript", "Linux.Execute.RemoteBashScript", "Generic.Client.VQL", "Windows.System.VBScript"},
@@ -132,6 +142,17 @@ def catalogue_violation(
     return None
 
 
+def level_2_violation(name: str, parameters: Sequence[Tuple[str, str]]) -> Optional[str]:
+    """Why the Talon service account may not start ``name`` with ``parameters`` at automation level 2,
+    or None (talon-analyst SPEC D105 a): a catalogue artifact outside the auto-run subset, sent with
+    exactly its pins and nothing else. Its settable parameters stay a person's: chat's approved
+    collections set them, level 2 never does."""
+    entry = TALON_CATALOGUE.get(name)
+    if entry is None or name not in LEVEL_2_ARTIFACTS:
+        return "not a level-2 artifact in Talon's catalogue"
+    return catalogue_violation(name, parameters, {name: TalonArtifact(frozenset(), entry.pinned)}, "level-2")
+
+
 def auto_run_violation(name: str, parameters: Sequence[Tuple[str, str]], allowed: Collection[str]) -> Optional[str]:
     """Why the Talon service account may not start ``name`` with ``parameters`` on the start route,
     or None: it must be on the admin's allowlist (``allowed``, auto-run names only), an auto-run
@@ -142,6 +163,7 @@ def auto_run_violation(name: str, parameters: Sequence[Tuple[str, str]], allowed
 
 
 __all__ = [
+    "LEVEL_2_ARTIFACTS",
     "OFF",
     "SCRIPT_ARTIFACTS",
     "TALON_AUTO_RUN",
@@ -150,4 +172,5 @@ __all__ = [
     "auto_run_violation",
     "catalogue_violation",
     "is_response_artifact",
+    "level_2_violation",
 ]

@@ -1,14 +1,29 @@
 import type { FlaskBaseResponse } from "@/types/flask"
 import type {
+	VulnerabilityFilters,
 	VulnerabilityReportDeleteResponse,
 	VulnerabilityReportGenerateBackgroundResponse,
 	VulnerabilityReportGenerateRequest,
 	VulnerabilityReportGenerateResponse,
 	VulnerabilityReportListResponse,
 	VulnerabilitySearchQuery,
-	VulnerabilitySearchResponse
+	VulnerabilitySearchResponse,
+	VulnerabilitySummaryResponse
 } from "@/types/vulnerabilities"
 import { HttpClient } from "../http-client"
+
+function filterParams(filters: VulnerabilityFilters) {
+	return {
+		customer_codes: filters.customer_codes,
+		agent_name: filters.agent_name,
+		severity: filters.severity,
+		cve_id: filters.cve_id,
+		package_name: filters.package_name,
+		criticality: filters.criticality,
+		tag: filters.tags,
+		epss_min: filters.epss_min
+	}
+}
 
 export default {
 	/**
@@ -17,15 +32,24 @@ export default {
 	searchVulnerabilities(query: VulnerabilitySearchQuery, signal?: AbortSignal) {
 		return HttpClient.get<FlaskBaseResponse & VulnerabilitySearchResponse>(`/vulnerabilities/search`, {
 			params: {
-				customer_codes: query.customer_codes,
-				agent_name: query.agent_name,
-				severity: query.severity,
-				cve_id: query.cve_id,
-				package_name: query.package_name,
+				...filterParams(query),
+				sort_by: query.sort_by,
+				group_by: query.group_by,
 				page: query.page || 1,
 				page_size: query.page_size || 50,
 				include_epss: query.include_epss !== false
 			},
+			paramsSerializer: { indexes: null },
+			signal
+		})
+	},
+
+	/**
+	 * Count everything a search with these filters matches
+	 */
+	summarizeVulnerabilities(filters: VulnerabilityFilters, signal?: AbortSignal) {
+		return HttpClient.get<FlaskBaseResponse & VulnerabilitySummaryResponse>(`/vulnerabilities/search/summary`, {
+			params: filterParams(filters),
 			paramsSerializer: { indexes: null },
 			signal
 		})

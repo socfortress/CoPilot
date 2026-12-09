@@ -52,6 +52,8 @@ from sqlalchemy import text  # noqa: E402
 from sqlalchemy.ext.asyncio import AsyncSession  # noqa: E402
 
 from app.agents.services import deletion  # noqa: E402
+from app.agents.services.agent_rows import file_owner  # noqa: E402
+from app.agents.wazuh.services.agents import WazuhAgentCheck  # noqa: E402
 from app.audit.models.audit import AuditLog  # noqa: E402
 from app.auth.models.users import Role  # noqa: E402
 from app.auth.models.users import User  # noqa: E402
@@ -90,10 +92,14 @@ def check(name, passed, detail=""):
 
 
 class Recorder:
-    """Stands in for Wazuh and Velociraptor: records each deletion asked of it."""
+    """Stands in for Wazuh and Velociraptor: records each deletion asked of it. The manager names every
+    agent as the host CoPilot's row does (#1414's check passes)."""
 
     def __init__(self):
         self.wazuh, self.velociraptor = [], []
+
+    async def check_wazuh(self, agent_id, hostname):
+        return WazuhAgentCheck.SAME_HOST
 
     async def delete_wazuh(self, agent_id):
         self.wazuh.append(agent_id)
@@ -185,9 +191,10 @@ async def seed() -> bool:
             ],
         )
         await s.commit()
+        gone = (await s.execute(select(Agents).where(Agents.agent_id == f"{PREFIX}gone"))).scalar_one()
         s.add(
             AgentDataStore(
-                agent_id=f"{PREFIX}gone",
+                **file_owner(gone),
                 velociraptor_id=f"C.{PREFIX}gone",
                 artifact_name="Generic.Client.Info",
                 flow_id="F.e2ehd",
@@ -266,7 +273,11 @@ async def main():
     a_ids = [f"{PREFIX}{name}" for name in ("gone", "wzgone", "fresh", "novelo", "future")]
 
     try:
-        with patch.object(deletion, "delete_agent_wazuh", recorder.delete_wazuh), patch.object(
+        with patch.object(deletion, "check_wazuh_agent", recorder.check_wazuh), patch.object(
+            deletion,
+            "delete_agent_wazuh",
+            recorder.delete_wazuh,
+        ), patch.object(
             deletion,
             "delete_agent_velociraptor",
             recorder.delete_velociraptor,
@@ -452,10 +463,10 @@ async def check_database_failure(client, t_admin):
     locked, after = f"{PREFIX}locked", f"{PREFIX}after-lock"
     real = deletion.delete_agent_from_database
 
-    async def short_wait(db, agent_id):
+    async def short_wait(db, agent):
         await db.execute(text("SET SESSION innodb_lock_wait_timeout = 1"))
         try:
-            return await real(db=db, agent_id=agent_id)
+            return await real(db=db, agent=agent)
         finally:
             await db.execute(text("SET SESSION innodb_lock_wait_timeout = @@GLOBAL.innodb_lock_wait_timeout"))
 
@@ -477,8 +488,8 @@ async def check_database_failure(client, t_admin):
     check("the locked agent is still there", await remaining(locked, after) == [locked])
     failure = await audit_rows(locked)
     check(
-        "its audit row is a failure naming the database",
-        len(failure) == 1 and failure[0].result == "failure" and "database" in (failure[0].details or ""),
+        "its audit row is a failure with the database's words",
+        len(failure) == 1 and failure[0].result == "failure" and "Lock wait timeout" in (failure[0].details or ""),
         str([(r.result, r.details) for r in failure]),
     )
     check("no database text in the response", "Lock wait timeout" not in response.text and "database" not in response.text)

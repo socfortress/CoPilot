@@ -79,4 +79,13 @@ async def put_collection_settings(
     session: AsyncSession = Depends(get_db),
 ) -> TalonCollectionSettingsResponse:
     response.headers.update(NO_STORE)
-    return await service.update_settings(current_user, session, body.service_username, body.allowed_artifacts, request)
+    return await service.update_settings(
+        current_user,
+        session,
+        body.service_username,
+        body.allowed_artifacts,
+        request,
+        level_2_artifacts=body.level_2_artifacts,
+        level_2_given="level_2_artifacts" in body.model_fields_set,
+        file_collection_approved=body.file_collection_approved,
+    )

@@ -1,4 +1,5 @@
 from datetime import datetime
+from typing import Optional
 
 from fastapi import APIRouter
 from fastapi import Depends
@@ -10,7 +11,7 @@ from fastapi import UploadFile
 from loguru import logger
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.agents.services.status import get_agent_os_by_id
+from app.agents.asset_context.services.agent_match import alert_agents
 from app.auth.models.users import User
 from app.auth.utils import AuthHandler
 from app.connectors.velociraptor.services.artifacts import get_artifacts
@@ -532,11 +533,15 @@ async def ai_wazuh_exclusion_rule_socfortress(
     return socfortress_lookup
 
 
-async def fetch_agent_os(agent_id: str, session: AsyncSession) -> str:
+async def fetch_agent_os(alert_id: Optional[int], agent_id: Optional[str], session: AsyncSession) -> str:
     """
-    Fetch the operating system of the agent.
+    Fetch the operating system of the alert's agent.
+
+    Only the agents the alert's assets are matched to count, which are its own customer's: an agent id
+    alone can name another customer's agent.
 
     Args:
+        alert_id (int): The ID of the alert.
         agent_id (str): The ID of the agent.
         session (AsyncSession): The database session.
 
@@ -544,10 +549,17 @@ async def fetch_agent_os(agent_id: str, session: AsyncSession) -> str:
         str: The normalized operating system name.
 
     Raises:
-        HTTPException: If the agent OS is not found or unsupported.
+        HTTPException: If no asset of the alert is this agent, or its OS is not found or unsupported.
     """
-    agent_os = await get_agent_os_by_id(agent_id=agent_id, session=session)
+    agents = await alert_agents(alert_id, session) if alert_id is not None else []
+    agent = next((agent for agent in agents if agent.agent_id == agent_id), None)
+    if agent is None:
+        raise HTTPException(
+            status_code=404,
+            detail="None of this alert's assets is this agent.",
+        )
 
+    agent_os = agent.os
     if agent_os is None:
         raise HTTPException(
             status_code=404,
@@ -618,7 +630,7 @@ async def ai_velociraptor_artifact_recommendation_socfortress(
     # Fetch alert details
     alert_payload = await _alert_for_ai(request, current_user, session)
 
-    os = await fetch_agent_os(request.agent_id, session)
+    os = await fetch_agent_os(request.alert_id, request.agent_id, session)
 
     ai_request = VelociraptorArtifactRecommendationRequest(
         integration="SOCFORTRESS AI",

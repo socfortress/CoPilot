@@ -147,6 +147,17 @@ class Asset(SQLModel, table=True):
     customer_code: str = Field(max_length=50, nullable=False)
     index_name: str = Field(max_length=255, nullable=False)
     index_id: str = Field(max_length=255, nullable=False)
+    # The agent this asset is, among the alert's customer's agents (#1412). Written only by
+    # app.agents.asset_context.services.agent_match (store_match at creation, rematch_assets from the
+    # invoke_alert_asset_matching job); read by the alert's priority. agent_match says how it was found
+    # (agent_id, hostname, velociraptor_id) or why there is none (none, ambiguous); agent_matched_at
+    # NULL means not matched yet. The agent's deletion sets agent_row_id NULL.
+    agent_row_id: Optional[int] = Field(
+        default=None,
+        sa_column=Column(Integer, ForeignKey("agents.id", ondelete="SET NULL"), nullable=True, index=True),
+    )
+    agent_match: Optional[str] = Field(default=None, max_length=16)
+    agent_matched_at: Optional[datetime] = Field(default=None, index=True)
 
     alert: Alert = Relationship(back_populates="assets")
     alert_context: AlertContext = Relationship(back_populates="assets")

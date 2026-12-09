@@ -11,6 +11,11 @@ clients cannot be settled by looking at the hostname. What can settle it is that
 client belongs to at most one agent: once an agent holds a client through its
 pinned or stored id, that client drops out of every other agent's candidates.
 
+Nor does being the only one left make a client the agent's. A customer's `DC01` may not
+be in Velociraptor at all, and the one `DC01` there is another customer's. So with more
+than one customer a hostname alone gives an agent nothing: the client must have the
+agent's network cards too (`network_cards.py`).
+
 A wrong match is worse than no match. Collections, commands and quarantine all act
 on the stored id, so guessing hands an analyst another tenant's machine. Anything
 ambiguous is left unresolved and the agent keeps the id it already has.
@@ -19,12 +24,13 @@ Order of precedence:
 
 1. **Pinned** — an id set by hand (`velociraptor_id_pinned`) resolves by client id
    only, never by hostname. A pinned client that no longer exists is left alone.
-2. **Stored id** — an unpinned stored id is kept while its client exists and either
-   reports the agent's hostname or no client reports it at all (an agent renamed
-   in Wazuh). A stored client with a different hostname while another client does
-   carry the agent's hostname is treated as stale, which is how the #1120 mix-up
-   still self-corrects.
-3. **Hostname** — exactly one unclaimed client with the agent's hostname.
+2. **Stored id** — an unpinned stored id is kept while its client exists and reports the
+   agent's hostname, or has its network cards, or no client reports that hostname at
+   all (an agent renamed in Wazuh). A stored client with a different hostname while
+   another client does carry the agent's hostname is treated as stale, which is how
+   the #1120 mix-up still self-corrects.
+3. **Hostname** — exactly one unclaimed client with the agent's hostname and, with more
+   than one customer, its network cards.
 4. **Stored-id fallback** — the stored client, when every hostname candidate is
    already held by another agent.
 
@@ -35,11 +41,14 @@ from collections import defaultdict
 from dataclasses import dataclass
 from dataclasses import field
 from typing import Dict
+from typing import FrozenSet
 from typing import List
+from typing import Mapping
 from typing import Optional
 from typing import Sequence
 
 from app.agents.velociraptor.schema.agents import VelociraptorClient
+from app.agents.velociraptor.utils.network_cards import ClientCards
 
 RESOLVED_PINNED = "pinned"
 RESOLVED_STORED_ID = "stored_id"
@@ -48,6 +57,7 @@ RESOLVED_STORED_ID_FALLBACK = "stored_id_fallback"
 
 UNRESOLVED_PINNED_CLIENT_MISSING = "pinned_client_missing"
 UNRESOLVED_AMBIGUOUS = "ambiguous"
+UNRESOLVED_UNCONFIRMED = "unconfirmed"
 UNRESOLVED_CONTESTED = "contested"
 UNRESOLVED_NO_MATCH = "no_match"
 
@@ -77,6 +87,7 @@ class AgentRef:
     velociraptor_id: Optional[str]
     pinned: bool = False
     customer_code: Optional[str] = None
+    agent_id: Optional[str] = None
 
 
 @dataclass
@@ -95,8 +106,18 @@ class Resolution:
 def resolve_velociraptor_clients(
     agents: Sequence[AgentRef],
     clients: Sequence[OrgClient],
+    cards: Optional[Mapping[int, FrozenSet[str]]] = None,
 ) -> Dict[int, Resolution]:
-    """Return a `Resolution` for every agent, keyed by `AgentRef.key`."""
+    """Return a `Resolution` for every agent, keyed by `AgentRef.key`.
+
+    `cards` is None while CoPilot has one customer. With several it holds the network cards of
+    the agents they are known for, by the same key: an agent without any gets no new client.
+    """
+    client_cards = None if cards is None else ClientCards(org_client.client for org_client in clients)
+
+    def has_cards_of(agent: AgentRef, org_client: OrgClient) -> bool:
+        return client_cards is not None and client_cards.same_machine(cards.get(agent.key, frozenset()), org_client.client)
+
     by_id: Dict[str, OrgClient] = {}
     by_hostname: Dict[str, List[OrgClient]] = defaultdict(list)
     for org_client in clients:
@@ -136,7 +157,7 @@ def resolve_velociraptor_clients(
         stored = by_id.get(agent.velociraptor_id)
         if stored is None or stored.client_id in claimed:
             continue
-        if stored.hostname == agent.hostname or not by_hostname.get(agent.hostname):
+        if stored.hostname == agent.hostname or not by_hostname.get(agent.hostname) or has_cards_of(agent, stored):
             stored_claims[stored.client_id].append(agent)
     settle(stored_claims, RESOLVED_STORED_ID)
 
@@ -146,14 +167,15 @@ def resolve_velociraptor_clients(
     for agent in agents:
         if agent.key in results:
             continue
-        candidates = [c for c in by_hostname.get(agent.hostname, []) if c.client_id not in claimed]
+        named = [c for c in by_hostname.get(agent.hostname, []) if c.client_id not in claimed]
+        candidates = named if cards is None else [c for c in named if has_cards_of(agent, c)]
         if len(candidates) == 1:
             picks[candidates[0].client_id].append(agent)
             pick_reasons[agent.key] = RESOLVED_HOSTNAME
-        elif len(candidates) > 1:
+        elif named:
             results[agent.key] = Resolution(
-                reason=UNRESOLVED_AMBIGUOUS,
-                candidates=[f"{c.client_id} (org {c.org_id})" for c in candidates],
+                reason=UNRESOLVED_AMBIGUOUS if len(named) > 1 else UNRESOLVED_UNCONFIRMED,
+                candidates=[f"{c.client_id} (org {c.org_id})" for c in named],
             )
         else:
             stored = by_id.get(agent.velociraptor_id) if agent.velociraptor_id else None

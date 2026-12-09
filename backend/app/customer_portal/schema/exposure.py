@@ -14,6 +14,8 @@ from pydantic import Field
 
 Severity = Literal["Critical", "High", "Medium", "Low"]
 SEVERITIES: List[str] = ["Critical", "High", "Medium", "Low"]
+#: The order of the CVEs: the highest CVSS, the highest EPSS score or the most agents first (#1424).
+CveSort = Literal["cvss", "epss", "hosts"]
 
 
 # ── the switch ────────────────────────────────────────────────────────────────
@@ -73,10 +75,12 @@ class CveRow(BaseModel):
 class VulnerabilitiesResponse(BaseModel):
     enabled: bool = Field(..., description="False when no customer in the caller's scope has the page on: nothing is read")
     customer_codes: List[str] = Field(default_factory=list)
-    agents_in_scope: int = 0
+    agents_in_scope: int = Field(0, description="The customers' agents, whatever `criticality` asks for")
+    agents_without_criticality: int = Field(0, description="Agents the criticality filter left out because nobody has set theirs")
     severities: List[SeverityCount] = Field(default_factory=list, description="Every level, most severe first; not narrowed by `severity`")
     totals: ExposureTotals = Field(default_factory=ExposureTotals, description="For the filter in force")
-    cves: List[CveRow] = Field(default_factory=list, description="One page, the highest CVSS first, then the most hosts")
+    cves: List[CveRow] = Field(default_factory=list, description="One page, in the order of `sorted_by`")
+    sorted_by: CveSort = Field("cvss", description="`sort_by`, or cvss when EPSS was asked for and CoPilot has no scores")
     total_cves: int = Field(0, description="Distinct CVEs matching the filter")
     page: int = 1
     page_size: int = 25
@@ -90,6 +94,7 @@ class CveAgent(BaseModel):
     agent_id: str
     hostname: str
     customer_code: str
+    criticality: Optional[str] = Field(None, description="Low, Medium, High or Critical; null for Not set")
     package: Optional[str] = None
     version: Optional[str] = None
     detected: Optional[str] = None
@@ -103,7 +108,10 @@ class CveDetailResponse(BaseModel):
     description: Optional[str] = None
     references: List[str] = Field(default_factory=list)
     published: Optional[str] = None
-    agents: List[CveAgent] = Field(default_factory=list, description="The caller's agents it affects, one row per package")
+    agents: List[CveAgent] = Field(
+        default_factory=list,
+        description="The caller's agents it affects, the most critical first, one row per package",
+    )
     truncated: bool = False
     error: Optional[str] = None
     success: bool = True

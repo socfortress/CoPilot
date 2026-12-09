@@ -751,6 +751,12 @@ def test_the_setting_is_an_admins_and_audited():
         "collect_service_user_id": None,
         "collect_allowed_artifacts": None,
         "collect_definition_hashes": None,
+        # Level 2's approval (AP-6a) and its single files' (AP-6f): not sent, so unchanged, and
+        # audited as they stand.
+        "level_2_allowed_artifacts": None,
+        "level_2_definition_hashes": None,
+        "file_collection_approved": False,
+        "file_definition_hash": None,
     }
     pins = {
         a: collection_policy.definition_hashes([{"name": a, "compiled_in": True}]) for a in ["Linux.Sys.Pslist", "Windows.System.Pslist"]
@@ -760,6 +766,10 @@ def test_the_setting_is_an_admins_and_audited():
         "collect_service_user_id": 21,
         "collect_allowed_artifacts": ["Linux.Sys.Pslist", "Windows.System.Pslist"],
         "collect_definition_hashes": pins,
+        "level_2_allowed_artifacts": None,
+        "level_2_definition_hashes": None,
+        "file_collection_approved": False,
+        "file_definition_hash": None,
     }
     assert after.json()["definition_hashes"] == pins
     assert after.json()["definitions_match"] == {"Linux.Sys.Pslist": True, "Windows.System.Pslist": True}
@@ -839,8 +849,8 @@ FILE = ("/artifacts/collect/file/agent/021", {"file": "C:\\Windows\\Temp\\x.txt"
 
 @pytest.mark.parametrize("name", [SERVICE, "svc"])
 def test_the_service_account_is_refused_on_collect_and_file_collection(name):
-    # `svc` is the configured name; `talon-analyst` is held either way.
-    for path, payload in [("/artifacts/collect", COLLECT), FILE]:
+    # `svc` is the configured name; `talon-analyst` is held either way. An agent it names isn't looked up first.
+    for path, payload in [("/artifacts/collect", COLLECT), ("/artifacts/collect?agent_id=999", COLLECT), FILE]:
         response, vr, waited, ctx = full_call(manual_scenario(name, path, payload, username="svc"))
         assert response.status_code == 403 and response.json()["message"] == talon_service_account.REFUSED, path
         assert vr.starts == [] and waited == [] and collect_audits(ctx) == []
@@ -916,6 +926,9 @@ REFUSING_ROUTES = [
     ("app.agents.routes.agents", "agents_router", "/bulk/delete", "POST"),
     ("app.agents.routes.agents", "agents_router", "/bulk/delete/filter", "POST"),
     ("app.customers.routes.customers", "customers_router", "/{customer_code}/agents/healthcheck/{source}/delete", "POST"),
+    # These start nothing themselves: they choose the machine an agent's work goes to.
+    ("app.agents.routes.agents", "agents_router", "/{agent_id}/update", "PUT"),
+    ("app.agents.routes.agents", "agents_router", "/{agent_id}/velociraptor/unpin", "PUT"),
     ("app.integrations.copilot_mcp.routes.copilot_mcp", "copilot_mcp_router", "/query", "POST"),
     ("app.integrations.copilot_action.routes.copilot_action", "copilot_action_router", "/invoke", "POST"),
 ]

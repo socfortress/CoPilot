@@ -8,6 +8,7 @@
   ``agents`` rows of those customers. The vulnerability index is then filtered by both the
   agents' Wazuh ids *and* their names (an id is unique per manager only), and SCA is asked
   agent by agent. Every other part of the page builds on ``ExposureScope``.
+* **A criticality filter is the same scope with fewer agents** (#1424, ``ExposureScope.at``).
 """
 
 from __future__ import annotations
@@ -17,12 +18,15 @@ from dataclasses import field
 from typing import Dict
 from typing import List
 from typing import Optional
+from typing import Sequence
 from typing import Tuple
 
 from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.agents.asset_context.utils.criticality import NOT_SET
+from app.agents.asset_context.utils.criticality import normalize_criticality
 from app.auth.models.users import User
 from app.db.universal_models import Agents
 from app.db.universal_models import CustomerPortalExposureSettings
@@ -35,6 +39,8 @@ class ScopedAgent:
     agent_id: str
     hostname: str
     customer_code: str
+    #: Low to Critical; None for Not set (#1410).
+    criticality: Optional[str] = None
 
 
 @dataclass
@@ -48,14 +54,6 @@ class ExposureScope:
     def enabled(self) -> bool:
         return bool(self.customer_codes)
 
-    @property
-    def agent_ids(self) -> List[str]:
-        return sorted({agent.agent_id for agent in self.agents})
-
-    @property
-    def hostnames(self) -> List[str]:
-        return sorted({agent.hostname for agent in self.agents})
-
     def by_agent(self) -> Dict[Tuple[str, str], ScopedAgent]:
         """Agents keyed by (Wazuh id, name): what a Wazuh document names."""
         return {(agent.agent_id, agent.hostname): agent for agent in self.agents}
@@ -63,6 +61,12 @@ class ExposureScope:
     def owner(self, agent_id: Optional[str], hostname: Optional[str]) -> Optional[ScopedAgent]:
         """The scope's agent a Wazuh document names, or None when it is not one of them."""
         return self.by_agent().get((agent_id or "", hostname or ""))
+
+    def at(self, criticality: Sequence[str]) -> "ExposureScope":
+        """Only the agents of these criticalities (``requested_levels``); every agent when none is asked for."""
+        if not criticality:
+            return self
+        return ExposureScope(self.customer_codes, [agent for agent in self.agents if (agent.criticality or NOT_SET) in criticality])
 
 
 # ── the switch ───────────────────────────────────────────────────────────────
@@ -121,11 +125,11 @@ async def resolve_scope(user: User, session: AsyncSession, requested: Optional[L
     if not codes:
         return ExposureScope()
     rows = await session.execute(
-        select(Agents.agent_id, Agents.hostname, Agents.customer_code).where(Agents.customer_code.in_(codes)),
+        select(Agents.agent_id, Agents.hostname, Agents.customer_code, Agents.criticality).where(Agents.customer_code.in_(codes)),
     )
     agents = [
-        ScopedAgent(agent_id=str(agent_id), hostname=hostname, customer_code=code)
-        for agent_id, hostname, code in rows.all()
+        ScopedAgent(str(agent_id), hostname, code, normalize_criticality(criticality))
+        for agent_id, hostname, code, criticality in rows.all()
         if agent_id and hostname
     ]
     return ExposureScope(customer_codes=codes, agents=agents)

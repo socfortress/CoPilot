@@ -1,7 +1,9 @@
 import type { LocationQuery, LocationQueryRaw, LocationQueryValue, RouteLocationRaw } from "vue-router"
 import type { FilterStripOption } from "@/components/agents/AgentDetails/FilterStrip.vue"
-import type { ExposureSeverity, SeverityCount } from "@/types/exposure"
+import type { CriticalityChoice } from "@/components/agents/criticality"
+import type { CveSort, ExposureSeverity, SeverityCount } from "@/types/exposure"
 import { severityDot } from "@/components/agents/AgentDetails/agentFindings"
+import { criticalityFilter } from "@/components/agents/criticality"
 import { severityText } from "@/components/sla/sla"
 import { i18nGlobal } from "@/lang"
 
@@ -10,13 +12,15 @@ import { i18nGlobal } from "@/lang"
  * read, and where a click takes the user. Kept out of the components so it is testable.
  *
  * In the URL: `?tab=vulnerabilities|compliance` (the first left out), and for the
- * vulnerabilities `?severity=High&q=openssl&page=2`. Every change replaces the entry, like
- * every filter in the portal.
+ * vulnerabilities `?severity=High&q=openssl&criticality=High&criticality=Critical&sort=epss&page=2`.
+ * Every change replaces the entry, like every filter in the portal.
  */
 
 export type ExposureTab = "vulnerabilities" | "compliance"
 export const EXPOSURE_TABS: ExposureTab[] = ["vulnerabilities", "compliance"]
 export const SEVERITIES: ExposureSeverity[] = ["Critical", "High", "Medium", "Low"]
+export const DEFAULT_SORT: CveSort = "cvss"
+const SORTS: CveSort[] = [DEFAULT_SORT, "epss", "hosts"]
 export const PAGE_SIZE = 25
 
 type QueryValue = LocationQueryValue | LocationQueryValue[] | undefined
@@ -34,15 +38,21 @@ export function tabFromQuery(query: LocationQuery): ExposureTab {
 export interface VulnerabilityState {
 	severity: ExposureSeverity | null
 	search: string
+	/** Only on agents of these criticalities (#1410), `not_set` for those with none. Empty: every agent. */
+	criticality: CriticalityChoice[]
+	sort: CveSort
 	page: number
 }
 
 export function vulnerabilityStateFromQuery(query: LocationQuery): VulnerabilityState {
 	const severity = single(query.severity)
+	const sort = single(query.sort)
 	const page = Number.parseInt(single(query.page) ?? "", 10)
 	return {
 		severity: SEVERITIES.includes(severity as ExposureSeverity) ? (severity as ExposureSeverity) : null,
 		search: (single(query.q) ?? "").slice(0, 100),
+		criticality: criticalityFilter([query.criticality].flat()),
+		sort: SORTS.find(known => known === sort) ?? DEFAULT_SORT,
 		page: Number.isInteger(page) && page >= 1 ? page : 1
 	}
 }
@@ -61,11 +71,11 @@ export function withExposureQuery(
 	const next: LocationQueryRaw = { ...rest }
 	if (tab !== "vulnerabilities") next.tab = tab
 	if (state) {
-		delete next.severity
-		delete next.q
-		delete next.page
+		for (const key of ["severity", "q", "criticality", "sort", "page"]) delete next[key]
 		if (state.severity) next.severity = state.severity
 		if (state.search.trim()) next.q = state.search.trim()
+		if (state.criticality.length) next.criticality = criticalityFilter(state.criticality)
+		if (state.sort !== DEFAULT_SORT) next.sort = state.sort
 		if (state.page > 1) next.page = String(state.page)
 	}
 	return next
@@ -87,6 +97,11 @@ export function severityOptions(
 			dot: severityDot(level)
 		}))
 	]
+}
+
+/** The options of the order select. Call it where the language can change. */
+export function sortOptions(): { label: string; value: CveSort }[] {
+	return SORTS.map(value => ({ label: i18nGlobal.t(`exposure.vulnerabilities.sort.${value}`), value }))
 }
 
 /** EPSS as people read it: the probability of exploitation in the next 30 days, in percent. */
@@ -131,12 +146,16 @@ export function isWebLink(reference: string): boolean {
 }
 
 /** A file name for the CSV: what it is, the filter, and when. */
-export function exportFilename(state: { severity: ExposureSeverity | null; search: string }, now = new Date()): string {
+export function exportFilename(
+	state: Pick<VulnerabilityState, "severity" | "search" | "criticality">,
+	now = new Date()
+): string {
 	const stamp = now.toISOString().slice(0, 19).replace(/[:T]/g, "-")
 	const parts = [
 		"vulnerabilities",
 		state.severity?.toLowerCase(),
-		state.search.trim().replace(/[^\w.-]+/g, "_") || null
+		state.search.trim().replace(/[^\w.-]+/g, "_") || null,
+		state.criticality.length ? `agents_${state.criticality.join("_").toLowerCase()}` : null
 	]
 	return `${parts.filter(Boolean).join("-")}-${stamp}.csv`
 }

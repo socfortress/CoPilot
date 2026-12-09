@@ -185,7 +185,7 @@ class ScaPackageRegistryItem(BaseModel):
     key: str
     display_name: str
     sca_application: str
-    package_patterns: List[str]
+    tags: List[str] = Field(description="The automatic tags of the agents running it, e.g. web-server=NGINX")
 
 
 class ScaPackageRegistryResponse(BaseModel):
@@ -197,24 +197,25 @@ class ScaPackageRegistryResponse(BaseModel):
     message: str
 
 
-class AgentPackageMatch(BaseModel):
-    """An agent that was found running a tracked SCA package."""
+class AgentSoftwareMatch(BaseModel):
+    """An agent that was found running the software."""
 
-    agent_id: Optional[str] = None
-    agent_name: Optional[str] = None
-    package_name: Optional[str] = None
-    package_version: Optional[str] = None
-    package_architecture: Optional[str] = None
+    agent_id: str
+    agent_name: str
+    customer_code: Optional[str] = None
+    software: str = Field(description="Which software, where an entry covers several (MySQL / MariaDB)")
+    evidence: str = Field(description="What it was found by. Names in it come from the endpoint: text, never markup")
 
 
 class ScaPackageAgentsResponse(BaseModel):
-    """Response listing agents that have a particular SCA-relevant package installed."""
+    """Response listing the agents running a particular SCA-relevant application."""
 
     registry_key: str
     display_name: str
     sca_application: str
-    matched_agents: List[AgentPackageMatch] = []
+    matched_agents: List[AgentSoftwareMatch] = []
     total: int = 0
+    not_fully_checked: int = Field(0, description="Agents that couldn't be fully checked, so they may run it too")
     applicable_policies: List[ScaPolicyItem] = []
     success: bool
     message: str

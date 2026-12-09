@@ -1,5 +1,6 @@
 """The "Talon v2" setting (talon-analyst SPEC §5.3, D54; plan M5-5a, decision a), the mirror of
-talon-analyst's action proposals (``talon_action_request``, plan M5-11a), and CoPilot's own record of
+talon-analyst's action proposals (``talon_action_request``, plan M5-11a; its investigations' cards,
+plan AP-5, read once per job: ``talon_job_card_read``), and CoPilot's own record of
 every alert it sends to Talon (``talon_investigation_trigger``, talon-analyst plan AP-2a), and the
 per-customer automation policy with its start records (``talon_automation_policy``,
 ``talon_automation_start``, talon-analyst plan AP-2).
@@ -58,6 +59,25 @@ class TalonConnectorSettings(SQLModel, table=True):
     # start and dry run by the Talon service account is refused, whatever the per-customer
     # ``talon_automation_policy`` rows say (``services/talon_automation.py``). Off by default.
     automation_enabled: bool = Field(default=False, sa_column=Column(Boolean, nullable=False, server_default=false()))
+    # Automation level 2's artifacts an admin approved for the whole deployment (talon-analyst plan AP-6a,
+    # SPEC D105 c; ``services/talon_collections.py``): names from ``talon_catalogue.LEVEL_2_ARTIFACTS``,
+    # null means none. A customer's policy lists a subset (``talon_automation_policy.level_2_artifacts``),
+    # and a level-2 start needs both. Their definition pins are kept apart from level 1's, so saving one
+    # list never replaces the other's pins.
+    level_2_allowed_artifacts: Optional[List[str]] = Field(default=None, sa_column=Column(JSON, nullable=True))
+    level_2_definition_hashes: Optional[Dict[str, Dict[str, str]]] = Field(default=None, sa_column=Column(JSON, nullable=True))
+    # The investigation model CoPilot last saw on an automated start or dry run (talon-analyst plan
+    # AP-2b, SPEC D104 g; ``services/talon_automation_gate.py``), and since when: the evidence epoch.
+    # Only judgments of runs on this model count, and a start on another model demotes every level 2-4
+    # on ``auto``. talon-analyst sends it, so it guards against honest regressions, not a hostile Talon.
+    automation_model: Optional[str] = Field(default=None, max_length=80, nullable=True)
+    automation_model_since: Optional[datetime] = Field(default=None, nullable=True)
+    # Level 2's single files (talon-analyst plan AP-6f, SPEC D107; ``services/talon_file_collections.py``):
+    # an admin's deployment-wide approval of ``Generic.Collectors.File``, and the SHA-256 of its and its
+    # dependencies' definitions when approved (``{definition name: SHA-256}``). Not approved, or a
+    # definition changed since, and no file is collected for any customer.
+    file_collection_approved: bool = Field(default=False, sa_column=Column(Boolean, nullable=False, server_default=false()))
+    file_definition_hash: Optional[Dict[str, str]] = Field(default=None, sa_column=Column(JSON, nullable=True))
     updated_by_user_id: Optional[int] = Field(default=None, nullable=True)
     updated_at: datetime = Field(default_factory=now_utc, nullable=False)
 
@@ -93,13 +113,29 @@ class TalonActionRequest(SQLModel, table=True):
     text. ``customer_code`` is the record's, not a foreign key: like ``audit_log``, this is the
     INV-ACT-1 record of who approved what, and it outlives the customer. ``reason``, ``args`` and a
     comment are stored exactly as talon-analyst sent them and are never interpreted as markup here.
+
+    A row is bound to exactly one of a chat thread (``thread_id``) or an automatic investigation's
+    job (``job_id``: a **card**, talon-analyst plan AP-5, SPEC D85 e, D106). A card is first mirrored
+    from talon-analyst's ``GET /v2/jobs/{job_id}/actions``, read when the job ends and checked against
+    CoPilot's own records of the job, its alert and the alert's trigger
+    (``services/talon_job_cards.py``); after that it is read back like any proposal.
     """
 
     __tablename__ = "talon_action_request"
 
     #: talon-analyst's ``action_request`` id (the stream card's ``approvalId``), a UUID.
     id: str = Field(primary_key=True, max_length=36)
-    thread_id: str = Field(max_length=36, index=True)
+    #: The chat thread of a chat proposal; null for a card.
+    thread_id: Optional[str] = Field(default=None, max_length=36, index=True)
+    #: The investigation job of a card (``ai_analyst_job.id``); null for a chat proposal.
+    job_id: Optional[str] = Field(default=None, max_length=64, index=True)
+    #: A card's alert (its job's, CoPilot's own row); null for a chat proposal.
+    alert_id: Optional[int] = Field(default=None, index=True)
+    #: A card's automation level as talon-analyst sent it; CoPilot's own classification must agree.
+    level: Optional[int] = Field(default=None, nullable=True)
+    #: A card's investigation model as talon-analyst sent it: the evidence epoch its decision counts
+    #: in (talon-analyst SPEC D104 g), as for an automated start.
+    model: Optional[str] = Field(default=None, max_length=80, nullable=True)
     tool_call_id: str = Field(max_length=255)
     customer_code: str = Field(max_length=64, index=True)
     #: talon-analyst's ``user_id``: ``str(user.id)`` of the CoPilot user who chatted (X-Talon-User).
@@ -131,6 +167,14 @@ class TalonActionRequest(SQLModel, table=True):
     approver_user_id: Optional[int] = Field(default=None, index=True)
     approver_username: Optional[str] = Field(default=None, max_length=256)
     decided_at: Optional[datetime] = Field(default=None)
+    #: Why the decider denied it (``talon_automation_gate.JUDGMENT_REASONS``): required to deny a card,
+    #: whose denial is the agreement gate's evidence; optional for a chat proposal.
+    deny_reason: Optional[str] = Field(default=None, max_length=32, nullable=True)
+    #: When CoPilot queued a card's ``talon_card_expiring`` notification, or found it needs none (the
+    #: card was mirrored already in the last quarter of its lifetime, so its "waiting" said when it
+    #: expires); null until then, and for a chat proposal (talon-analyst AP-5-6,
+    #: ``services/talon_card_notices.py``).
+    reminded_at: Optional[datetime] = Field(default=None, nullable=True)
     #: CoPilot's reference for its claim (``POST /v2/actions/{id}/outcome``), unique.
     copilot_ref: Optional[str] = Field(default=None, max_length=255, unique=True)
     #: Why the state is what it is, in CoPilot's or talon-analyst's fixed words.
@@ -151,6 +195,38 @@ class TalonActionRequest(SQLModel, table=True):
     synced_at: datetime = Field(default_factory=now_utc, nullable=False)
     created_at: datetime = Field(default_factory=now_utc, nullable=False)
     updated_at: datetime = Field(default_factory=now_utc, nullable=False)
+
+
+#: ``talon_job_card_read.state``: ``reading`` (one reader has it), ``done`` (talon-analyst answered;
+#: every card mirrored or refused), ``failed`` (no usable answer: tried again from
+#: ``next_attempt_at``), ``abandoned`` (still failing when the cards would have expired).
+JOB_CARD_READ_STATES = ("reading", "done", "failed", "abandoned")
+
+
+class TalonJobCardRead(SQLModel, table=True):
+    """One read of an ended investigation job's cards (talon-analyst plan AP-5;
+    ``services/talon_job_cards.py``): CoPilot asks talon-analyst for the job's cards once, when
+    talon-analyst marks the job completed or failed, and the catch-up job retries a read that got no
+    usable answer and reads a job whose end it missed. The row is what makes each job read once."""
+
+    __tablename__ = "talon_job_card_read"
+
+    #: ``ai_analyst_job.id``.
+    job_id: str = Field(primary_key=True, max_length=64)
+    #: One of ``JOB_CARD_READ_STATES``.
+    state: str = Field(max_length=16, nullable=False, index=True)
+    attempts: int = Field(default=0, nullable=False)
+    #: When a ``failed`` read is tried again (naive UTC).
+    next_attempt_at: Optional[datetime] = Field(default=None, nullable=True, index=True)
+    #: Why the last attempt failed, in CoPilot's fixed words.
+    last_error: Optional[str] = Field(default=None, max_length=255, nullable=True)
+    #: The cards mirrored, and the cards refused by the binding (never mirrored), at the last read.
+    cards: int = Field(default=0, nullable=False)
+    refused: int = Field(default=0, nullable=False)
+    #: Naive UTC, as the ``DATETIME`` columns hold.
+    created_at: datetime = Field(nullable=False)
+    updated_at: datetime = Field(nullable=False)
+    read_at: Optional[datetime] = Field(default=None, nullable=True)
 
 
 # ── what CoPilot sent to Talon (talon-analyst plan AP-2a; SPEC D85 (l), D86 (j)) ──────────────────
@@ -215,6 +291,9 @@ AUTOMATION_MODES = ("off", "shadow", "propose", "auto")
 #: The levels (D85): 1 auto-run catalogue collections, 2 admin-chosen collections and files,
 #: 3 read-only commands, 4 free-form commands. Level 0 is every level ``off``.
 AUTOMATION_LEVELS = (1, 2, 3, 4)
+#: The levels whose ``auto`` is earned from people's decisions or set with an admin's recorded
+#: override (talon-analyst plan AP-2b, SPEC D104). Level 1 is set directly, as D85 (b) says.
+GATED_LEVELS = (2, 3, 4)
 
 
 class TalonAutomationPolicy(SQLModel, table=True):
@@ -222,7 +301,13 @@ class TalonAutomationPolicy(SQLModel, table=True):
     automatic investigations may run on the customer's endpoints, level by level. Set by one admin
     (``PUT /api/talon/v2/automation/{customer_code}``), enforced by CoPilot on every automated start
     as the Talon service account. **No row means every level off** (fail closed). ``customer_code``
-    is not a foreign key: the policy row is the record of what was allowed, as ``audit_log`` is."""
+    is not a foreign key: the policy row is the record of what was allowed, as ``audit_log`` is.
+
+    ``level_N_mode`` is the **effective** mode: what CoPilot enforces and talon-analyst reads. At
+    levels 2-4 the admin's choice is ``level_N_target_mode`` (D104): a target of ``auto`` runs as
+    ``propose`` until the level is earned and an admin promotes it, or an admin overrides with a
+    recorded acknowledgement, and CoPilot lowers it back to ``propose`` by itself
+    (``services/talon_automation_gate.py``)."""
 
     __tablename__ = "talon_automation_policy"
 
@@ -231,11 +316,25 @@ class TalonAutomationPolicy(SQLModel, table=True):
     level_2_mode: str = Field(default="off", max_length=16, nullable=False)
     level_3_mode: str = Field(default="off", max_length=16, nullable=False)
     level_4_mode: str = Field(default="off", max_length=16, nullable=False)
+    #: The admin's chosen mode at levels 2-4 (D104). Equal to ``level_N_mode`` except while a target of
+    #: ``auto`` runs as ``propose`` (unearned, earned but not yet promoted, or demoted).
+    level_2_target_mode: str = Field(default="off", max_length=16, sa_column_kwargs={"server_default": "off"}, nullable=False)
+    level_3_target_mode: str = Field(default="off", max_length=16, sa_column_kwargs={"server_default": "off"}, nullable=False)
+    level_4_target_mode: str = Field(default="off", max_length=16, sa_column_kwargs={"server_default": "off"}, nullable=False)
+    #: Per gated level (``{"2": {...}}``): ``override`` (``user_id``, ``username``, ``at``: the admin who
+    #: turned ``auto`` on without evidence) and ``demoted`` (``at``, ``code``, ``reason``, ``model``: why
+    #: CoPilot lowered it). Cleared when the level's target leaves ``auto`` or it is promoted again.
+    gate: Optional[Dict[str, Dict[str, Any]]] = Field(default=None, sa_column=Column(JSON, nullable=True))
     #: Level 2's admin-chosen artifacts (names from ``talon_catalogue.TALON_CATALOGUE``), stored for
     #: AP-6, which adds their definition pins and starts them; nothing reads them for a start yet.
     level_2_artifacts: Optional[List[str]] = Field(default=None, sa_column=Column(JSON, nullable=True))
-    #: Level 2's file allow globs per OS (``{"windows": [...], "linux": [...]}``), stored for AP-6.
+    #: Level 2's file allow globs per OS (``{"windows": [...], "linux": [...]}``): a file is collected
+    #: only on a path one of its host's OS's globs matches (talon-analyst plan AP-6f, SPEC D107;
+    #: ``services/talon_file_paths.py``).
     file_allow_globs: Optional[Dict[str, List[str]]] = Field(default=None, sa_column=Column(JSON, nullable=True))
+    #: Level 2's single files have a mode of their own (AP-6f, D107 d): a file runs in the stricter of
+    #: it and ``level_2_mode``, so files can stay ``off`` or in ``shadow`` while level 2's artifacts run.
+    file_mode: str = Field(default="off", max_length=16, sa_column_kwargs={"server_default": "off"}, nullable=False)
     #: Cap overrides by name (``talon_automation.CAP_DEFAULTS``), each at most its default.
     caps: Optional[Dict[str, int]] = Field(default=None, sa_column=Column(JSON, nullable=True))
     #: The admin who last acknowledged the honest-risk text to raise level 3 or 4 (Q7: one admin).
@@ -254,29 +353,53 @@ class TalonAutomationPolicy(SQLModel, table=True):
     created_at: datetime = Field(default_factory=now_utc, nullable=False)
 
     def mode(self, level: int) -> str:
+        """The effective mode: what CoPilot enforces."""
         value = getattr(self, f"level_{level}_mode", None)
         return value if value in AUTOMATION_MODES else "off"
+
+    def target_mode(self, level: int) -> str:
+        """The admin's chosen mode (levels 2-4, D104); level 1's is its mode."""
+        value = getattr(self, f"level_{level}_target_mode", None) if level in GATED_LEVELS else self.mode(level)
+        return value if value in AUTOMATION_MODES else "off"
+
+    def files_mode(self) -> str:
+        """The admin's mode for files (``file_mode``); anything unknown reads as ``off``."""
+        return self.file_mode if self.file_mode in AUTOMATION_MODES else "off"
+
+    def file_effective_mode(self) -> str:
+        """What a file start or dry run runs in: the stricter of level 2's effective mode and ``file_mode``."""
+        return min(self.mode(2), self.files_mode(), key=AUTOMATION_MODES.index)
 
 
 #: ``talon_automation_start.verdict``: an ``auto`` start is ``reserved`` (its caps' slots taken and
 #: committed before the flow starts), then ``started`` (with its flow id), ``failed`` (refused after
 #: the reservation, nothing started) or ``unknown`` (it may have started; no usable flow id). A dry
-#: run (``mode = shadow``) is ``would_start`` or ``refused``.
-START_VERDICTS = ("reserved", "started", "failed", "unknown", "would_start", "refused")
+#: run (``mode = shadow``) is ``would_start`` or ``refused``. A file a person approved on an
+#: investigation's card (``mode = propose``, talon-analyst plan AP-6b) goes as an ``auto`` start does,
+#: to ``card_started`` instead of ``started``.
+START_VERDICTS = ("reserved", "started", "failed", "unknown", "would_start", "refused", "card_started")
+#: ``talon_automation_start.file_state`` of a file start that started (AP-6f): ``pending`` (the flow
+#: runs), ``finishing`` (CoPilot fetches it), then ``collected``, ``not_found``, ``too_large``,
+#: ``mismatch`` (what Velociraptor matched wasn't the request: nothing kept, the flow deleted) or
+#: ``failed`` (``code`` ``FILE_STOPPED``: files, or a switch above them, were turned off first);
+#: ``deleted`` once retention removed it (30 days, D107 c).
+FILE_STATES = ("pending", "finishing", "collected", "not_found", "too_large", "mismatch", "failed", "deleted")
 
 
 class TalonAutomationStart(SQLModel, table=True):
     """One row per automated start the Talon service account was given a slot for, and per dry run
     (talon-analyst plan AP-2; ``services/talon_automation.py``). The caps count these rows (never the
     audit log, whose writes are best-effort); the dry-run rows (``mode = shadow``) are the
-    would-have-run list and don't count against the ``auto`` caps. Never row contents, never a
-    command's text (its SHA-256 and length, from AP-7)."""
+    would-have-run list and don't count against the ``auto`` caps. Also one per single file a person
+    approved on an investigation's card (``mode = propose``, AP-6b), which only the customer's daily
+    file caps count. Never row contents, never a command's text (its SHA-256 and length, from AP-7)."""
 
     __tablename__ = "talon_automation_start"
     __table_args__ = (
         Index("ix_talon_automation_start_customer_created", "customer_code", "created_at"),
         Index("ix_talon_automation_start_client_created", "velociraptor_id", "created_at"),
         Index("ix_talon_automation_start_alert_created", "alert_id", "created_at"),
+        Index("ix_talon_automation_start_file_state", "file_state"),
     )
 
     id: Optional[int] = Field(default=None, primary_key=True)
@@ -287,7 +410,7 @@ class TalonAutomationStart(SQLModel, table=True):
     velociraptor_id: str = Field(max_length=64, nullable=False)
     #: CoPilot's own classification of the request (D86 d); null when it isn't one of a level's.
     level: Optional[int] = Field(default=None, nullable=True)
-    #: ``auto`` (a start) or ``shadow`` (a dry run).
+    #: ``auto`` (a start), ``shadow`` (a dry run) or ``propose`` (an approved card's file, AP-6b).
     mode: str = Field(max_length=16, nullable=False)
     artifact: Optional[str] = Field(default=None, max_length=256, nullable=True)
     #: The request's parameters as validated, ``[[key, value], ...]``.
@@ -295,8 +418,16 @@ class TalonAutomationStart(SQLModel, table=True):
     #: Levels 3-4 (AP-7): the command's SHA-256 and length, never its text.
     command_sha256: Optional[str] = Field(default=None, max_length=64, nullable=True)
     command_length: Optional[int] = Field(default=None, nullable=True)
-    #: Level 2 files (AP-6): the bytes collected.
+    #: Level 2's single files (talon-analyst plan AP-6f, SPEC D107; ``services/talon_file_collections.py``):
+    #: the canonical path asked for (a path the rules refused: escaped for display), the collected file's
+    #: size (``Generic.Collectors.File``'s ``FileSize``, never the zip's) and SHA-256, where the collection
+    #: is (``FILE_STATES``; null on dry runs and on starts that never started) and when CoPilot last moved
+    #: it on. Never the file's contents.
+    file_path: Optional[str] = Field(default=None, sa_column=Column(Text, nullable=True))
     file_bytes: Optional[int] = Field(default=None, sa_column=Column(BigInteger, nullable=True))
+    file_sha256: Optional[str] = Field(default=None, max_length=64, nullable=True)
+    file_state: Optional[str] = Field(default=None, max_length=16, nullable=True)
+    file_checked_at: Optional[datetime] = Field(default=None, nullable=True)
     trigger_id: Optional[int] = Field(default=None, nullable=True)
     trigger_source: Optional[str] = Field(default=None, max_length=16, nullable=True)
     trigger_user_id: Optional[int] = Field(default=None, nullable=True)
@@ -310,9 +441,21 @@ class TalonAutomationStart(SQLModel, table=True):
     code: Optional[str] = Field(default=None, max_length=32, nullable=True)
     #: The policy row's ``version`` the start or dry run was checked against.
     policy_version: Optional[int] = Field(default=None, nullable=True)
-    #: The caller (the Talon service account).
+    #: The caller (the Talon service account); for ``mode = propose``, the card's approver.
     user_id: Optional[int] = Field(default=None, nullable=True)
     username: Optional[str] = Field(default=None, max_length=256, nullable=True)
     #: Naive UTC, as the ``DATETIME`` columns hold.
     created_at: datetime = Field(nullable=False)
     finished_at: Optional[datetime] = Field(default=None, nullable=True)
+    #: The requesting run's investigation model, as talon-analyst sent it (talon-analyst plan AP-2b,
+    #: D104 g): recorded, and the evidence epoch a judgment of this row counts in.
+    model: Optional[str] = Field(default=None, max_length=80, nullable=True)
+    #: A person's judgment of what Talon asked for (D104 a): ``agree`` ("would run" on a dry run,
+    #: "appropriate" on a start) or ``disagree`` ("would not run", "should not have run"), with a reason
+    #: from ``talon_automation_gate.JUDGMENT_REASONS`` for a ``disagree``. Only people D47 and D76 let
+    #: approve the action may judge; never the Talon service account.
+    judgment: Optional[str] = Field(default=None, max_length=16, nullable=True)
+    judgment_reason: Optional[str] = Field(default=None, max_length=32, nullable=True)
+    judged_by_user_id: Optional[int] = Field(default=None, nullable=True)
+    judged_by_username: Optional[str] = Field(default=None, max_length=256, nullable=True)
+    judged_at: Optional[datetime] = Field(default=None, nullable=True)

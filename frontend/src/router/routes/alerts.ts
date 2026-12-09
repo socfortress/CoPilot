@@ -11,6 +11,15 @@ export const alertsRoutes: RouteRecordRaw[] = [
 		},
 		children: [
 			{
+				// An alert's link in an older notification (`/alerts/<id>`, which no page served): the alert's
+				// page. Numeric only, so it can't shadow the pages below.
+				path: ":alertId(\\d+)",
+				redirect: to => ({
+					name: "IncidentManagement-Alert",
+					params: { id: to.params.alertId }
+				})
+			},
+			{
 				path: "siem/alert/:indexName/:alertId",
 				name: "Alerts-SIEM-Alert",
 				component: () => import("@/views/alerts/AlertsSiemAlert.vue"),

@@ -173,6 +173,33 @@ def ops_poller_identity() -> Dict[str, str]:
     }
 
 
+#: The ``X-Talon-User`` of CoPilot's read of an investigation's cards (talon-analyst plan AP-5). Not a
+#: CoPilot user id either.
+JOB_MIRROR_USER = "copilot-job-mirror"
+
+
+def job_mirror_identity(customer_code: str) -> Dict[str, str]:
+    """The identity CoPilot reads one ended investigation job's cards with (talon-analyst plan AP-5;
+    ``services/talon_job_cards.py``): ``GET /v2/jobs/{job_id}/actions`` and nothing else.
+
+    Like the ops poller's, it acts for nobody: the cards wait for whoever may decide them, so the read
+    must see all of them (talon-analyst lists only the cards the caller's role may decide). It is
+    narrower than the poller's: role ``admin`` (which may decide every card), the job's own customer
+    only (as CoPilot's job row names it, never talon-analyst's answer), and every tag (the job's alert
+    is CoPilot's own row). Who sees and decides each card afterwards is CoPilot's own rule (D47, with
+    the alert's customer and tags), checked per user; every claim and result goes with the deciding
+    user's own headers. No route takes this identity."""
+    if not is_talon_customer_code(customer_code):
+        raise ValueError("not a customer code talon-analyst accepts")
+    return {
+        USER_HEADER: JOB_MIRROR_USER,
+        ROLE_HEADER: "admin",
+        CUSTOMERS_HEADER: customer_code,
+        TAGS_HEADER: ALL,
+        UNTAGGED_HEADER: "true",
+    }
+
+
 # ── the portal identity (talon-analyst D97, FR-CHAT-9; plan PC-3) ─────────────
 
 

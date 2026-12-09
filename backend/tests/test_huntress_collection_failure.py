@@ -179,7 +179,7 @@ def test_job_returns_when_every_customer_collects(monkeypatch):
     async def _route(_request, _session):
         return InvokeHuntressResponse(success=True, message="ok")
 
-    monkeypatch.setattr(invoke_huntress_module, "collect_huntress_route", _route)
+    monkeypatch.setattr(invoke_huntress_module, "collect_huntress_for_customer", _route)
 
     result = asyncio.run(invoke_huntress_module.invoke_huntress_integration_collect())
 
@@ -194,7 +194,7 @@ def test_job_raises_when_the_route_reports_failure(monkeypatch):
     async def _route(_request, _session):
         return InvokeHuntressResponse(success=False, message="Name or service not known")
 
-    monkeypatch.setattr(invoke_huntress_module, "collect_huntress_route", _route)
+    monkeypatch.setattr(invoke_huntress_module, "collect_huntress_for_customer", _route)
 
     with pytest.raises(RuntimeError) as excinfo:
         asyncio.run(invoke_huntress_module.invoke_huntress_integration_collect())
@@ -212,7 +212,7 @@ def test_one_customers_failure_does_not_skip_the_others(monkeypatch):
             raise RuntimeError("module unreachable")
         return InvokeHuntressResponse(success=True, message="ok")
 
-    monkeypatch.setattr(invoke_huntress_module, "collect_huntress_route", _route)
+    monkeypatch.setattr(invoke_huntress_module, "collect_huntress_for_customer", _route)
 
     with pytest.raises(RuntimeError) as excinfo:
         asyncio.run(invoke_huntress_module.invoke_huntress_integration_collect())

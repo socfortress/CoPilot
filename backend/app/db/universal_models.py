@@ -1,3 +1,4 @@
+from datetime import date
 from datetime import datetime
 from typing import Any
 from typing import Dict
@@ -11,6 +12,7 @@ from sqlalchemy import Column
 from sqlalchemy import Float
 from sqlalchemy import ForeignKey
 from sqlalchemy import Index
+from sqlalchemy import Integer
 from sqlalchemy import LargeBinary
 from sqlalchemy import String
 from sqlalchemy import Text
@@ -112,7 +114,12 @@ class Agents(SQLModel, table=True):
     # (migration d5b11a2b3c4d): the Talon action re-check locks a host's rows by them (M5-11a).
     hostname: str = Field(max_length=256, index=True)
     label: str = Field(max_length=256)
+    # Always equal to criticality == "Critical": talon-analyst reads it over its read-only MySQL
+    # user, and older clients still send /critical and /noncritical (#1410).
     critical_asset: bool = Field(default=False)
+    # Low, Medium, High or Critical; None until someone assesses the asset, so Not set never reads as
+    # Low (#1410). Only `app.agents.asset_context.services.criticality` writes it and `critical_asset`.
+    criticality: Optional[str] = Field(default=None, max_length=16, index=True)
     wazuh_last_seen: datetime
     velociraptor_id: Optional[str] = Field(max_length=256)
     velociraptor_last_seen: Optional[datetime]
@@ -123,12 +130,18 @@ class Agents(SQLModel, table=True):
     quarantined: bool = Field(default=False)
     velociraptor_org: Optional[str] = Field(max_length=256)
     # Set when an analyst enters the id by hand: the sync then resolves the agent by this
-    # client id only and never re-matches it by hostname (#1195).
+    # client id only and never re-matches it by hostname (#1195). It goes with the id when
+    # another customer's machine takes the agent's name in Wazuh.
     velociraptor_id_pinned: bool = Field(default=False)
 
     customer: Optional[Customers] = Relationship(back_populates="agents")
-    vulnerabilities: Optional[list["AgentVulnerabilities"]] = Relationship(back_populates="agent")
-    data_store: list["AgentDataStore"] = Relationship(back_populates="agent")
+    # Read-only: `app.agents.services.agent_rows` keeps both tables' rows. The vulnerabilities are joined
+    # on agent_id, which is unique per Wazuh manager only: another row may carry the same id, and no
+    # foreign key backs it (#1414).
+    vulnerabilities: Optional[list["AgentVulnerabilities"]] = Relationship(
+        sa_relationship_kwargs={"primaryjoin": "Agents.agent_id == foreign(AgentVulnerabilities.agent_id)", "viewonly": True},
+    )
+    data_store: list["AgentDataStore"] = Relationship(sa_relationship_kwargs={"viewonly": True})
 
     @classmethod
     def create_from_model(cls, wazuh_agent, velociraptor_agent, customer_code):
@@ -247,26 +260,37 @@ class Agents(SQLModel, table=True):
 
 
 class AgentDataStore(SQLModel, table=True):
+    """A file collected from an agent: the bytes are in MinIO, this row says where and whose they are.
+
+    It keeps the agent and the customer it was collected for. An agent's row can become another machine's
+    (the next one to register with its host name in Wazuh), so being linked to the row isn't enough to
+    show a file: `app.agents.services.agent_rows` has the rules.
+    """
+
     __tablename__ = "agent_datastore"
 
     id: Optional[int] = Field(primary_key=True)
 
     # Agent information
-    # ON UPDATE CASCADE: Wazuh reassigns agent_id when an agent re-registers, and the sync
-    # updates it in place on the matching hostname. Without the cascade MySQL rejects that
-    # UPDATE (errno 1451) and the whole agent sync aborts. ON DELETE stays RESTRICT: each row
-    # points at a MinIO object that has to be removed explicitly, so a silent cascade would
-    # orphan the blobs.
+    # The agent's row; NULL once it is deleted, and where the migration couldn't tell whose the file is.
+    agent_row_id: Optional[int] = Field(
+        default=None,
+        sa_column=Column(Integer, ForeignKey("agents.id", ondelete="SET NULL"), nullable=True, index=True),
+    )
+    # The customer; NULL for an agent without one, and where the migration couldn't tell. Only an admin
+    # sees a file of no customer.
+    customer_code: Optional[str] = Field(default=None, max_length=50, nullable=True)
+    # The Wazuh agent id it was collected under, which object_key starts with. The agent may have another
+    # by now, and another agent the same: an id is unique per Wazuh manager only, so it is no foreign key
+    # (#1414).
     agent_id: str = Field(
         sa_column=Column(
             String(256),
-            ForeignKey("agents.agent_id", onupdate="CASCADE"),
             index=True,
             nullable=False,
         ),
     )
     velociraptor_id: str = Field(max_length=256, nullable=False)
-    # Removed customer_code - access via agent.customer_code relationship
 
     # Artifact collection details
     artifact_name: str = Field(max_length=255, nullable=False, index=True)
@@ -289,8 +313,159 @@ class AgentDataStore(SQLModel, table=True):
     status: str = Field(max_length=50, default="completed", index=True)  # completed, failed, processing
     error_message: Optional[str] = Field(sa_column=Column(Text, nullable=True))
 
-    # Relationship to Agents table
-    agent: Optional["Agents"] = Relationship(back_populates="data_store")
+    agent: Optional["Agents"] = Relationship(sa_relationship_kwargs={"viewonly": True})
+
+
+class AgentAssetContext(SQLModel, table=True):
+    """What the SOC records about one agent (#1410): its role, the services it hosts, its owner and
+    business unit, and notes. The criticality is a column of ``agents`` itself.
+
+    One row per agent, keyed by the agent's row id: the Wazuh sync updates an agent in place (by host
+    name), so the row survives a re-registration, and deleting the agent deletes it. No relationship
+    is declared on ``Agents`` (``back_populates`` under ``AsyncSession`` is a MissingGreenlet waiting to
+    happen); the services query it explicitly.
+
+    ``customer_code`` is the customer the context was written for. It is shown only while that is still
+    the agent's customer, so when the sync moves an agent to another customer, the new customer never
+    sees the old one's context, and the next save replaces it. ``version`` rises on every change, so two
+    edits can't undo each other.
+
+    SOC-side: the Customer Portal reads role, services, owner and business unit through its own narrower
+    route (``customer_portal/services/asset_context.py``); notes never reach it. Not a column of
+    ``agents`` for the same reason: the portal receives whole ``agents`` rows.
+    """
+
+    __tablename__ = "agent_asset_context"
+
+    agent_row_id: int = Field(
+        sa_column=Column(Integer, ForeignKey("agents.id", ondelete="CASCADE"), primary_key=True, autoincrement=False),
+    )
+    customer_code: str = Field(
+        sa_column=Column(String(50), ForeignKey("customers.customer_code", ondelete="CASCADE"), nullable=False, index=True),
+    )
+    role: Optional[str] = Field(default=None, max_length=64, nullable=True)
+    services: List[str] = Field(default_factory=list, sa_column=Column(JSON, nullable=False))
+    owner: Optional[str] = Field(default=None, max_length=128, nullable=True)
+    business_unit: Optional[str] = Field(default=None, max_length=128, nullable=True)
+    notes: Optional[str] = Field(default=None, sa_column=Column(Text, nullable=True))
+    version: int = Field(default=1, nullable=False)
+    created_at: datetime = Field(default_factory=now_utc, nullable=False)
+    updated_at: datetime = Field(default_factory=now_utc, nullable=False)
+    updated_by_user_id: Optional[int] = Field(default=None, nullable=True)
+    updated_by_username: Optional[str] = Field(default=None, max_length=256, nullable=True)
+
+
+class AgentAssetTag(SQLModel, table=True):
+    """A tag on an agent (#1410): a plain label (``tag_value`` is '') or a key and a value.
+
+    Like ``AgentAssetContext``, it carries the customer it was written for and is shown only while that
+    is still the agent's customer. SOC-only: the Customer Portal never reads it. Unique per agent; the
+    service compares case-insensitively first, so ``Env=prod`` and ``env=prod`` are one tag whatever the
+    database's collation.
+    """
+
+    __tablename__ = "agent_asset_tag"
+    __table_args__ = (
+        UniqueConstraint("agent_row_id", "tag_key", "tag_value", name="uq_agent_asset_tag"),
+        Index("ix_agent_asset_tag_customer_key_value", "customer_code", "tag_key", "tag_value"),
+    )
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    agent_row_id: int = Field(sa_column=Column(Integer, ForeignKey("agents.id", ondelete="CASCADE"), nullable=False))
+    customer_code: str = Field(
+        sa_column=Column(String(50), ForeignKey("customers.customer_code", ondelete="CASCADE"), nullable=False),
+    )
+    tag_key: str = Field(max_length=64, nullable=False)
+    tag_value: str = Field(default="", max_length=128, nullable=False)
+    created_at: datetime = Field(default_factory=now_utc, nullable=False)
+    created_by_username: Optional[str] = Field(default=None, max_length=256, nullable=True)
+
+
+class AgentAutomaticTag(SQLModel, table=True):
+    """A tag CoPilot put on an agent because of the software it found there (#1434), beside the ones
+    people add (``AgentAssetTag``). Only the job writes these (``asset_context/services/automatic_tags.py``).
+
+    Like people's tags, it carries the customer it was found for, is shown only while that is still the
+    agent's customer, and never reaches the Customer Portal.
+    """
+
+    __tablename__ = "agent_automatic_tag"
+    __table_args__ = (
+        UniqueConstraint("agent_row_id", "tag_key", "tag_value", name="uq_agent_automatic_tag"),
+        Index("ix_agent_automatic_tag_customer_key_value", "customer_code", "tag_key", "tag_value"),
+    )
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    agent_row_id: int = Field(sa_column=Column(Integer, ForeignKey("agents.id", ondelete="CASCADE"), nullable=False))
+    customer_code: str = Field(
+        sa_column=Column(String(50), ForeignKey("customers.customer_code", ondelete="CASCADE"), nullable=False),
+    )
+    tag_key: str = Field(max_length=64, nullable=False)
+    tag_value: str = Field(default="", max_length=128, nullable=False)
+    #: What it's based on (``utils/software.py:describe`` puts it into words).
+    evidence: Dict[str, Any] = Field(default_factory=dict, sa_column=Column(JSON, nullable=False))
+    #: Whether the software answers other machines. Stays true while none of its ports are seen.
+    listens_on_network: bool = Field(default=False, nullable=False)
+    found_at: datetime = Field(default_factory=now_utc, nullable=False)
+    #: The days the agent has reported without the software since it was last seen, and the last of them.
+    missing_days: int = Field(default=0, nullable=False)
+    missing_on: Optional[date] = Field(default=None, nullable=True)
+
+
+class AgentInventoryCheck(SQLModel, table=True):
+    """When an agent was last checked for automatic tags, and how far Wazuh's inventory allowed it
+    (``utils/software.py``'s states). Without it, an agent Wazuh says nothing about would look like one
+    that runs nothing. Not columns of ``agents``: the portal receives whole ``agents`` rows."""
+
+    __tablename__ = "agent_inventory_check"
+
+    agent_row_id: int = Field(
+        sa_column=Column(Integer, ForeignKey("agents.id", ondelete="CASCADE"), primary_key=True, autoincrement=False),
+    )
+    status: str = Field(max_length=16, nullable=False)
+    checked_at: datetime = Field(default_factory=now_utc, nullable=False)
+
+
+class CriticalityRule(SQLModel, table=True):
+    """Gives its level to every agent with one of its tags (#1434): ``asset_context/utils/criticality_rules.py``
+    says which agents match, and which rule counts when several do. One list for the whole deployment, an
+    admin's. Four come with CoPilot, switched off (migration c1434b0d2e3f)."""
+
+    __tablename__ = "criticality_rule"
+    __table_args__ = (UniqueConstraint("name", name="uq_criticality_rule_name"),)
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    name: str = Field(max_length=64, nullable=False)
+    level: str = Field(max_length=16, nullable=False)
+    #: ``[{"key": "database", "value": ""}]``: without a value, the tag counts whatever its value.
+    tags: List[Dict[str, str]] = Field(default_factory=list, sa_column=Column(JSON, nullable=False))
+    servers_only: bool = Field(default=False, nullable=False)
+    listening_only: bool = Field(default=False, nullable=False)
+    #: ``all``, or ``only`` or ``except`` the customers in ``customer_codes``.
+    customer_scope: str = Field(default="all", max_length=8, nullable=False)
+    customer_codes: List[str] = Field(default_factory=list, sa_column=Column(JSON, nullable=False))
+    enabled: bool = Field(default=False, nullable=False)
+    version: int = Field(default=1, nullable=False)
+    updated_at: datetime = Field(default_factory=now_utc, nullable=False)
+    updated_by_username: Optional[str] = Field(default=None, max_length=256, nullable=True)
+
+
+class AgentRuleLevel(SQLModel, table=True):
+    """The level a criticality rule gave an agent (#1434). An agent whose level has no row here, or a row
+    with another level, was set by hand, and the rules leave it alone: so does every level from before the
+    rules. Only ``asset_context/services/criticality.py`` writes these, with ``agents.criticality``.
+
+    ``rule_id`` has no ON DELETE: a rule deleted under its agents would leave their levels reading as set by
+    hand. Not columns of ``agents``: the portal receives whole ``agents`` rows."""
+
+    __tablename__ = "agent_rule_level"
+
+    agent_row_id: int = Field(
+        sa_column=Column(Integer, ForeignKey("agents.id", ondelete="CASCADE"), primary_key=True, autoincrement=False),
+    )
+    rule_id: int = Field(sa_column=Column(Integer, ForeignKey("criticality_rule.id"), nullable=False, index=True))
+    level: str = Field(max_length=16, nullable=False)
+    set_at: datetime = Field(default_factory=now_utc, nullable=False)
 
 
 class LogEntry(SQLModel, table=True):
@@ -350,22 +525,22 @@ class AgentVulnerabilities(SQLModel, table=True):
     epss_percentile: Optional[str] = Field(default=None, max_length=50)
     package_name: Optional[str] = Field(default=None, max_length=255)
 
-    # Foreign keys
-    # ON UPDATE CASCADE for the same re-registration reason as agent_datastore above.
-    # ON DELETE CASCADE is safe here where it is not there: vulnerabilities are derived data,
-    # regenerated from the Wazuh Indexer on the next scan, and hold no external blob.
+    # Not a foreign key (#1414): agents.agent_id is unique per Wazuh manager only, and InnoDB applied the
+    # key's actions to every customer's rows with the id. A row is the agent's by its customer_code when
+    # another agent carries the same id.
     agent_id: str = Field(
         sa_column=Column(
             String(256),
-            ForeignKey("agents.agent_id", onupdate="CASCADE", ondelete="CASCADE"),
             index=True,
             nullable=False,
         ),
     )
     customer_code: Optional[str] = Field(foreign_key="customers.customer_code", max_length=50, index=True)
 
-    # Relationship back to the Agents model
-    agent: Optional["Agents"] = Relationship(back_populates="vulnerabilities")
+    # Read-only: the agent with this id (the first one, when several share it).
+    agent: Optional["Agents"] = Relationship(
+        sa_relationship_kwargs={"primaryjoin": "foreign(AgentVulnerabilities.agent_id) == Agents.agent_id", "viewonly": True},
+    )
 
     def update_from_model(self, vulnerability_data):
         """Update vulnerability from external data source"""
@@ -1873,3 +2048,50 @@ class CustomerShuffleIntegration(SQLModel, table=True):
     # See note on CustomerNotificationRoute.dispatches — back_populates
     # removed for AsyncSession compatibility.
     routes: list["CustomerNotificationRoute"] = Relationship(sa_relationship_kwargs={"overlaps": "shuffle_integration"})
+
+
+class SysmonStatsCustomerSettings(SQLModel, table=True):
+    """Per-customer setting of the weekly Sysmon noise statistics sent to SOCFortress
+    (app/active_response/services/sysmon_stats/).
+
+    Sharing is **on by default**: a customer with no row here shares. An admin's opt-out writes
+    ``sharing_enabled = False`` (and CoPilot asks SOCFortress to delete what it already sent); the row
+    also holds two optional redaction hints. Nothing should write this table but
+    ``sysmon_stats/sharing.py``.
+    """
+
+    __tablename__ = "sysmon_stats_customer_settings"
+
+    id: Optional[int] = Field(primary_key=True)
+    # CASCADE: deleting a customer deletes only its row, and a plain FK would block it.
+    customer_code: str = Field(
+        sa_column=Column(
+            String(50),
+            ForeignKey("customers.customer_code", ondelete="CASCADE"),
+            nullable=False,
+            index=True,
+            unique=True,
+        ),
+    )
+    sharing_enabled: bool = Field(default=True, nullable=False)
+    # The customer's installer InstallDirName when it is not the customer code ([A-Za-z0-9._-]{1,64}):
+    # its \Program Files\<dir>\ paths are sent as __INSTALLDIRNAME__.
+    install_dir_name: Optional[str] = Field(default=None, max_length=64)
+    # The customer's own DNS domains (lowercase, at most 20): names under them are never sent.
+    own_domains: Optional[List[str]] = Field(default=None, sa_column=Column(JSON, nullable=True))
+    # The last withdraw SOCFortress confirmed: reports are sent again no sooner than 180 s after it.
+    withdrawn_at: Optional[datetime] = Field(default=None)
+    updated_at: datetime = Field(default_factory=now_utc)
+    updated_by: Optional[int] = Field(default=None)  # User ID who last updated
+
+
+class SysmonStatsIdentity(SQLModel, table=True):
+    """The one row (id 1) holding this CoPilot's report secret: 32 random bytes as hex, generated once. The
+    customer pseudonyms in the Sysmon noise reports are HMACs under it, so SOCFortress, which sees the license
+    key, cannot recompute them from customer codes. Never logged, returned or audited."""
+
+    __tablename__ = "sysmon_stats_identity"
+
+    id: int = Field(primary_key=True)
+    report_secret: str = Field(sa_column=Column(String(64), nullable=False))
+    created_at: datetime = Field(default_factory=now_utc)

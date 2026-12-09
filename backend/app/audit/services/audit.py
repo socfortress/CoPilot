@@ -27,11 +27,13 @@ Failure handling: best-effort. A failure to write the audit row is logged and sw
 auditing never breaks a working feature. (If a future compliance requirement demands
 fail-closed auditing, that becomes a deliberate policy change here.)
 """
+from datetime import datetime
 from typing import Optional
 from typing import Union
 
 from fastapi import Request
 from loguru import logger
+from sqlalchemy import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.audit.models.audit import AuditAction
@@ -99,6 +101,17 @@ async def record_audit_events(events: list[dict]) -> None:
         logger.error(f"Failed to record {len(events)} audit events: {e}")
 
 
+async def add_audit_events(session: AsyncSession, events: list[dict]) -> None:
+    """Write the rows in the caller's own transaction, so the change and its audit commit together or
+    not at all. For a change whose old values are kept nowhere else.
+
+    Takes `record_audit_events`' items, in one statement however many. A failure is raised: roll back.
+    """
+    if events:
+        now = datetime.utcnow()
+        await session.execute(insert(AuditLog.__table__), [{"timestamp": now, **_values(**event)} for event in events])
+
+
 async def _persist(entries: list[AuditLog]) -> None:
     """The one database write, in a session of its own (the unit tests replace it: tests/conftest.py)."""
     async with AsyncSession(async_engine) as session:
@@ -106,7 +119,11 @@ async def _persist(entries: list[AuditLog]) -> None:
         await session.commit()
 
 
-def _entry(
+def _entry(**event) -> AuditLog:
+    return AuditLog(**_values(**event))
+
+
+def _values(
     *,
     action: Union[AuditAction, str],
     actor_user_id: Optional[int] = None,
@@ -119,17 +136,17 @@ def _entry(
     new_value: Optional[dict] = None,
     source_ip: Optional[str] = None,
     details: Optional[str] = None,
-) -> AuditLog:
-    return AuditLog(
-        action=action.value if isinstance(action, AuditAction) else str(action),
-        actor_user_id=actor_user_id,
-        actor_username=actor_username,
-        customer_code=customer_code,
-        entity_type=entity_type,
-        entity_id=str(entity_id) if entity_id is not None else None,
-        result=result.value if isinstance(result, AuditResult) else str(result),
-        old_value=old_value,
-        new_value=new_value,
-        source_ip=source_ip,
-        details=details,
-    )
+) -> dict:
+    return {
+        "action": action.value if isinstance(action, AuditAction) else str(action),
+        "actor_user_id": actor_user_id,
+        "actor_username": actor_username,
+        "customer_code": customer_code,
+        "entity_type": entity_type,
+        "entity_id": str(entity_id) if entity_id is not None else None,
+        "result": result.value if isinstance(result, AuditResult) else str(result),
+        "old_value": old_value,
+        "new_value": new_value,
+        "source_ip": source_ip,
+        "details": details,
+    }

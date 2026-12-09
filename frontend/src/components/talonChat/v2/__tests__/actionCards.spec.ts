@@ -3,12 +3,16 @@
  * cost one list read per tick, not N reads, and a card is read only when its row changed, when it
  * isn't listed (every minute), or to heal (every five); the tick backs off while nothing changes; a
  * proposal CoPilot has settled but talon-analyst hasn't is read every minute; a final one isn't;
- * logout stops it all.
+ * logout stops it all. An investigation's card (AP-5) is polled through `pending` (no person asked
+ * for it), and its denial carries the reason; without one nothing is sent. An approved single file's
+ * card (AP-6b) is read every tick until its file is collected or isn't, without a list read.
  */
 import type { TalonAction } from "@/types/talonActions"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
 	cardsClock,
+	decideCard,
+	DENY_REASON_NEEDED,
 	knownAction,
 	registerCard,
 	resetTalonActions,
@@ -18,16 +22,18 @@ import {
 	TALON_CARDS_SLOW_MS,
 	unregisterCard
 } from "../actionCards"
-import { listOf, naiveUtc, response, talonAction } from "./fixtures"
+import { FILE_SHA256, investigationCard, listOf, naiveUtc, response, startedFileCard, talonAction } from "./fixtures"
 
 const get = vi.fn()
 const list = vi.fn()
+const deny = vi.fn()
 
 vi.mock("@/api", () => ({
 	default: {
 		talonActions: {
 			get: (...a: unknown[]) => get(...a),
-			list: (...a: unknown[]) => list(...a)
+			list: (...a: unknown[]) => list(...a),
+			deny: (...a: unknown[]) => deny(...a)
 		}
 	}
 }))
@@ -201,5 +207,93 @@ describe("the page's poll of its approval cards", () => {
 		await vi.advanceTimersByTimeAsync(TALON_CARDS_HEAL_MS * 2)
 		expect(list).not.toHaveBeenCalled()
 		expect(get).toHaveBeenCalledTimes(1)
+	})
+})
+
+describe("an investigation's card (AP-5) in the shared entries", () => {
+	beforeEach(() => {
+		vi.useFakeTimers()
+		resetTalonActions()
+		get.mockReset()
+		list.mockReset()
+		deny.mockReset()
+		setVisibility("visible")
+	})
+	afterEach(() => {
+		resetTalonActions()
+		vi.useRealTimers()
+	})
+
+	it("is polled through the pending list: no person asked for it", async () => {
+		const card = investigationCard({ id: "c1" })
+		get.mockImplementation(async () => response(card))
+		list.mockImplementation(async () => listOf([card]))
+		registerCard("c1")
+		await settle()
+		await vi.advanceTimersByTimeAsync(TALON_CARDS_FAST_MS)
+		expect(list).toHaveBeenCalledWith("pending", expect.any(AbortSignal))
+		expect(list).not.toHaveBeenCalledWith("mine", expect.any(AbortSignal))
+		unregisterCard("c1")
+	})
+
+	it("its denial sends the reason; without one nothing is sent, and the card says why", async () => {
+		const card = investigationCard({ id: "c1" })
+		get.mockImplementation(async () => response(card))
+		list.mockImplementation(async () => listOf([card]))
+		registerCard("c1")
+		await settle()
+
+		await decideCard("c1", "deny")
+		expect(deny).not.toHaveBeenCalled()
+		expect(knownAction("c1")?.decisionError).toBe(DENY_REASON_NEEDED)
+
+		deny.mockResolvedValueOnce(
+			response(investigationCard({ id: "c1", state: "denied", talon_status: "denied", deny_reason: "DUPLICATE" }))
+		)
+		await decideCard("c1", "deny", "DUPLICATE")
+		expect(deny).toHaveBeenCalledTimes(1)
+		expect(deny).toHaveBeenCalledWith("c1", "DUPLICATE")
+		expect(knownAction("c1")?.decisionError).toBeNull()
+		expect(knownAction("c1")?.action?.deny_reason).toBe("DUPLICATE")
+		unregisterCard("c1")
+	})
+
+	it("its file under way, it is read every tick, backing off, and no list; once collected, no more", async () => {
+		let card = startedFileCard({ start_id: 7, file_state: "pending", code: null }, { id: "c1" })
+		get.mockImplementation(async () => response(card))
+		registerCard("c1")
+		await settle()
+		expect(get).toHaveBeenCalledTimes(1)
+		await vi.advanceTimersByTimeAsync(TALON_CARDS_FAST_MS)
+		expect(get).toHaveBeenCalledTimes(2)
+		await vi.advanceTimersByTimeAsync(TALON_CARDS_FAST_MS * 2)
+		expect(get).toHaveBeenCalledTimes(3)
+		await vi.advanceTimersByTimeAsync(TALON_CARDS_MAX_MS)
+		expect(get).toHaveBeenCalledTimes(4)
+
+		card = startedFileCard(
+			{ start_id: 7, file_state: "collected", file_bytes: 1234, file_sha256: FILE_SHA256, code: null },
+			{ id: "c1" }
+		)
+		await vi.advanceTimersByTimeAsync(TALON_CARDS_MAX_MS)
+		expect(get).toHaveBeenCalledTimes(5)
+		expect(knownAction("c1")?.action?.file?.file_state).toBe("collected")
+		await vi.advanceTimersByTimeAsync(TALON_CARDS_HEAL_MS * 2)
+		expect(get).toHaveBeenCalledTimes(5)
+		expect(list).not.toHaveBeenCalled()
+		unregisterCard("c1")
+	})
+
+	it("a chat proposal's denial sends no reason, as before", async () => {
+		const chat = talonAction({ id: "t1", is_requester: false })
+		get.mockImplementation(async () => response(chat))
+		list.mockImplementation(async () => listOf([chat]))
+		registerCard("t1")
+		await settle()
+		deny.mockResolvedValueOnce(response(talonAction({ id: "t1", state: "denied", talon_status: "denied" })))
+		await decideCard("t1", "deny")
+		expect(deny).toHaveBeenCalledTimes(1)
+		expect(deny.mock.calls[0]).toEqual(["t1"])
+		unregisterCard("t1")
 	})
 })

@@ -59,6 +59,61 @@ def test_the_script_targets_what_docker_compose_yml_runs(bash):
     assert out[1:] == mysql["command"] == FLAGS
 
 
+def test_the_retired_services_are_gone_from_docker_compose_yml(bash):
+    retired = run(bash, 'printf "%s\\n" "${RETIRED_SERVICES[@]}"').split()
+    assert "copilot-mcp" in retired
+    assert not set(retired) & set(yaml.safe_load(CURRENT.read_text())["services"])
+    # A compose file from before the removal still has it: stopped and started like the backend.
+    assert "copilot-mcp" in yaml.safe_load(BEFORE.read_text())["services"]
+    assert "copilot-mcp" in run(bash, 'printf "%s\\n" "${DB_CLIENT_SERVICES[@]}"').split()
+
+
+# compose and docker stand in for Docker: the compose file defines only the backend, whose container
+# belongs to the project "copilot", and that project still has a copilot-mcp container.
+LEFTOVER_FAKES = (
+    'compose() { case "$*" in "config --services") echo copilot-backend ;; "ps -a -q copilot-backend") echo backend-id ;; esac; }; '
+    'docker() { case "$1" in '
+    'inspect) [ "$4" = backend-id ] && echo copilot ;; '
+    'ps) [ "$4 $6" = "label=com.docker.compose.project=copilot label=com.docker.compose.service=copilot-mcp" ] && echo mcp-id ;; '
+    "esac; return 0; }; "
+)
+
+
+def test_a_container_left_for_a_service_the_compose_file_dropped(bash):
+    snippet = LEFTOVER_FAKES + 'echo "[$(leftover_container copilot-mcp)] [$(leftover_container copilot-backend)]"'
+    assert run(bash, snippet).strip() == "[mcp-id] []"
+
+
+def test_no_leftover_without_a_backend_container(bash):
+    snippet = LEFTOVER_FAKES + 'compose() { [ "$*" = "config --services" ] && echo copilot-backend; return 0; }; '
+    snippet += 'echo "[$(leftover_container copilot-mcp)]"'
+    assert run(bash, snippet).strip() == "[]"
+
+
+def slow_compose(*lines: str) -> str:
+    """Compose writes line by line, and fails if its reader has gone. The wait gives a reader that stops
+    at the first line time to go, so a pipe into one always fails here, not once in a while."""
+    return "compose() { " + "sleep 0.3; ".join(f"echo {line}; " for line in lines) + "}; "
+
+
+def test_a_service_is_found_while_compose_is_still_writing(bash):
+    snippet = slow_compose("copilot-mysql", "copilot-prowler")
+    snippet += 'for s in copilot-mysql copilot-prowler copilot mysql; do service_defined "$s" && echo "$s"; done; true'
+    assert run(bash, snippet).split() == ["copilot-mysql", "copilot-prowler"]
+
+
+def test_the_script_stops_when_compose_cannot_list_the_services(bash):
+    # Read as "no MySQL service", it would upgrade CoPilot without a backup.
+    out = run(bash, "compose() { return 1; }; (service_defined copilot-mysql && echo FOUND || echo MISSED) 2>&1; true")
+    assert "Docker Compose can't list the services" in out
+    assert "FOUND" not in out and "MISSED" not in out
+
+
+def test_the_first_container_is_read_while_compose_is_still_writing(bash):
+    snippet = slow_compose("backend-id", "run-id") + 'id=$(service_container copilot-backend) && echo "[$id]"; true'
+    assert run(bash, snippet).strip() == "[backend-id]"
+
+
 def test_state_of_the_compose_files(bash, tmp_path):
     before = state(bash, BEFORE)
     assert before["found"] == "1"
@@ -183,6 +238,18 @@ def test_reading_the_effective_config(bash, tmp_path):
     assert out[0].strip() == "command:" and "image: mysql:8.4.13" in [line.strip() for line in out]
     assert "condition: service_started" not in "\n".join(out)
     assert out[-2:] == ["OK", "NOT-8.0"]
+    # Compose may still be writing once the service's block is over.
+    snippet = 'normalized_config="$1"; compose() { cat "$normalized_config"; sleep 0.3; echo; }; effective_mysql_block x >/dev/null && echo READ; true'
+    assert run(bash, snippet, path).strip() == "READ"
+
+
+def test_a_block_longer_than_a_pipe_holds(bash, tmp_path):
+    path = tmp_path / "block.yml"
+    path.write_text("    image: mysql:8.4.13\n" + "".join(f"      - {flag}\n" for flag in FLAGS) + "      A: b\n" * 10000)
+    snippet = (
+        'block=$(cat "$1"); effective_block_ok "$block" mysql:8.4.13 && echo OK; effective_block_ok "$block" mysql:8.4 || echo NOT-8.4'
+    )
+    assert run(bash, snippet, path).split() == ["OK", "NOT-8.4"]
 
 
 @pytest.mark.parametrize(

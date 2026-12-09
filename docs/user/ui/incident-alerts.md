@@ -26,6 +26,24 @@ Deep link tip: you can open/highlight an alert directly with:
 
 ---
 
+## Priority: what to act on first
+
+Every alert carries a priority, **P1** (act first) to **P5**. The list shows it before the severity on each row, and the alert's page shows it beside the title with the reason.
+
+It starts from the alert's severity: Critical is P1, High P2, Medium P3, Low P4 and Informational P5 (an alert whose source gives no severity counts as `DEFAULT_ALERT_SEVERITY`, **High** unless set). Then it looks at the agents the alert's assets are, among the alert's own customer's agents, and their [criticality](/user/ui/agents#record-what-an-asset-is-asset-context):
+
+- a **Critical** asset raises it one step (a High alert becomes P1; a P1 stays P1);
+- the alert is lowered one step (a High alert becomes P3; a P5 stays P5) only when **every** asset is an agent set to **Low**;
+- High, Medium, **Not set** and an asset with no agent leave it where its severity puts it. An asset nobody has assessed, or one CoPilot can't match to an agent, never makes an alert wait.
+
+The row's badge carries an up or down arrow when an asset's criticality moved it (hover the badge for the reason). The alert's page says why in a sentence, and its asset card marks the asset that decided it. Changing an agent's criticality re-prioritises its alerts at once, and an agent that moves to another customer stops counting at once.
+
+**Sort and filter by it:** the list stays newest first. Pick **Priority** in the sort menu beside the pager to list P1 first, newest first within each. **Add filter → Priority** keeps the priorities you pick; the filter stays in the page's address (`?priority=P1&priority=P2`), so a link opens the same queue. The count beside the pager counts the same alerts.
+
+> **Upgrading:** an alert's assets are matched to agents when the alert is created. The assets of alerts created before this release are matched by the **invoke_alert_asset_matching** job (every 10 minutes, newest first, a few thousand at a time). Until an asset is matched it doesn't count, so the alert keeps its severity's priority, and its asset card says the match is pending. The same job checks the assets of open alerts again, so an agent renamed, enrolled or deleted since counts as it is now within minutes.
+
+---
+
 ## Step 1 — Triage an alert (quick workflow)
 
 1) Open **Incidents → Alerts**
@@ -64,6 +82,7 @@ Available filters include:
 - **Status** (multi-select: Open / In progress / Waiting on customer / Closed; pick the first three for everything not closed)
 - **Severity** (multi-select: Critical / High / Medium / Low / Informational)
   - An alert whose source gives no severity (Office 365, CrowdStrike, Huntress, …) counts as the deployment default, `DEFAULT_ALERT_SEVERITY` (**High** unless set), exactly as it does for notifications and SLA targets
+- **Priority** (multi-select: P1 to P5; see [Priority](#priority-what-to-act-on-first))
 - **Opened** (date range: the days the alert reached the SOC, both included, in your local time)
   - This is when the alert was first opened, which later triggers never move; the date shown on an alert row is its latest trigger
 - **Assigned To** (dropdown; **Unassigned** lists the alerts nobody has picked up)
@@ -115,6 +134,15 @@ CoPilot also has **dedup/merge** behavior:
 
 Why this matters in triage:
 - The alert title may look “unchanged,” but the **asset list grows**, which is often your first signal that scope expanded.
+
+### The agent behind an asset
+
+On the **Assets** tab, click **View** on an asset. Above the tabs, the pop-up shows the agent the asset is and [what the SOC recorded about it](/user/ui/agents#record-what-an-asset-is-asset-context): criticality, role, tags, owner, business unit, hosted services and notes. Click the host name to open the agent's page.
+
+CoPilot looks for the agent among the alert's own customer's agents only. On a Wazuh alert, **Artifact Collection**, **File Collection** and **Data Store** work on that agent, even when another customer has a host with the same name.
+
+- **No agent of this customer matches this asset:** nothing can be collected from here. If the machine runs an agent, check that **Endpoints → Agents** lists it under this customer.
+- **Several of this customer's agents answer to this name:** CoPilot doesn't guess which one it is. Use the agent's own page, or delete the entry that is no longer in use.
 
 ---
 

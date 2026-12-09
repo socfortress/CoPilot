@@ -1,0 +1,1406 @@
+{
+ "default_ctx": {
+  "customer_code": "contoso",
+  "customer_name": "Contoso Pharma Ltd",
+  "install_dirs": [
+   "edrsvc"
+  ],
+  "own_domains": [
+   "contoso.com"
+  ],
+  "hostnames": [
+   "WS-0142",
+   "LAPTOP-7731.corp.contoso.com"
+  ],
+  "accounts": [
+   "CONTOSO\\jdoe",
+   "jane.roe@contoso.com",
+   "WS-0142$"
+  ]
+ },
+ "cases": [
+  {
+   "id": "doubled-path",
+   "field": "Image",
+   "raw": "C:\\\\Windows\\\\System32\\\\svchost.exe",
+   "expect": {
+    "value": "C:\\Windows\\System32\\svchost.exe"
+   }
+  },
+  {
+   "id": "raw-path-untouched",
+   "field": "Image",
+   "raw": "C:\\Windows\\System32\\svchost.exe",
+   "expect": {
+    "value": "C:\\Windows\\System32\\svchost.exe"
+   }
+  },
+  {
+   "id": "raw-unc-with-f-untouched-then-host",
+   "field": "TargetFilename",
+   "raw": "\\\\nas\\files\\x.txt",
+   "expect": {
+    "value": "\\\\<host>\\files\\<redacted>"
+   }
+  },
+  {
+   "id": "raw-unc-with-b-untouched-then-host",
+   "field": "TargetFilename",
+   "raw": "\\\\nas\\backup\\x.txt",
+   "expect": {
+    "value": "\\\\<host>\\backup\\<redacted>"
+   }
+  },
+  {
+   "id": "doubled-twice-dropped",
+   "field": "Image",
+   "raw": "C:\\\\\\\\Windows\\\\\\\\x.exe",
+   "expect": {
+    "drop": "value-rule-doubled-backslash"
+   }
+  },
+  {
+   "id": "profile-users",
+   "field": "TargetFilename",
+   "raw": "C:\\\\Users\\\\mmiller\\\\AppData\\\\Local\\\\Temp\\\\setup.tmp",
+   "expect": {
+    "value": "C:\\Users\\<user>\\AppData\\Local\\Temp\\setup.tmp"
+   }
+  },
+  {
+   "id": "profile-forward-slash",
+   "field": "TargetFilename",
+   "raw": "C:/Users/mmiller/AppData/Local/Temp/a.tmp",
+   "expect": {
+    "value": "C:/Users/<user>/AppData/Local/Temp/a.tmp"
+   }
+  },
+  {
+   "id": "profile-long-path",
+   "field": "TargetFilename",
+   "raw": "\\\\\\\\?\\\\C:\\\\Users\\\\mmiller\\\\AppData\\\\Local\\\\a.tmp",
+   "expect": {
+    "value": "\\\\?\\C:\\Users\\<user>\\AppData\\Local\\a.tmp"
+   }
+  },
+  {
+   "id": "profile-device",
+   "field": "TargetFilename",
+   "raw": "\\\\Device\\\\HarddiskVolume3\\\\Users\\\\mmiller\\\\AppData\\\\Roaming\\\\x.dat",
+   "expect": {
+    "value": "\\Device\\HarddiskVolume3\\Users\\<user>\\AppData\\Roaming\\x.dat"
+   }
+  },
+  {
+   "id": "profile-volume-guid",
+   "field": "TargetFilename",
+   "raw": "\\\\\\\\?\\\\Volume{0f1e2d3c-0000-1111-2222-333344445555}\\\\Users\\\\mmiller\\\\AppData\\\\x.dat",
+   "expect": {
+    "value": "\\\\?\\Volume{0f1e2d3c-0000-1111-2222-333344445555}\\Users\\<user>\\AppData\\x.dat"
+   }
+  },
+  {
+   "id": "profile-documents-and-settings",
+   "field": "TargetFilename",
+   "raw": "C:\\\\Documents and Settings\\\\mmiller\\\\AppData\\\\x.dat",
+   "expect": {
+    "value": "C:\\Documents and Settings\\<user>\\AppData\\x.dat"
+   }
+  },
+  {
+   "id": "profile-docume-8dot3",
+   "field": "TargetFilename",
+   "raw": "C:\\\\DOCUME~1\\\\mmiller\\\\AppData\\\\x.dat",
+   "expect": {
+    "value": "C:\\DOCUME~1\\<user>\\AppData\\x.dat"
+   }
+  },
+  {
+   "id": "profile-domain-suffix-whole-folder",
+   "field": "TargetFilename",
+   "raw": "C:\\\\Users\\\\mmiller.FABRIKAM\\\\AppData\\\\x.dat",
+   "expect": {
+    "value": "C:\\Users\\<user>\\AppData\\x.dat"
+   }
+  },
+  {
+   "id": "profile-already-numbered",
+   "field": "TargetFilename",
+   "raw": "C:\\\\Users\\\\<user>.000\\\\AppData\\\\x.dat",
+   "expect": {
+    "value": "C:\\Users\\<user>\\AppData\\x.dat"
+   }
+  },
+  {
+   "id": "profile-dotted-spelling-refused",
+   "field": "TargetFilename",
+   "raw": "C:\\\\Windows\\\\..\\\\Users\\\\mmiller\\\\x.dat",
+   "expect": {
+    "drop": "identity-unredacted"
+   }
+  },
+  {
+   "id": "profile-public-untouched",
+   "field": "TargetFilename",
+   "raw": "C:\\\\Users\\\\Public\\\\Documents\\\\x.dat",
+   "expect": {
+    "value": "C:\\Users\\Public\\Documents\\x.dat"
+   }
+  },
+  {
+   "id": "profile-default-untouched",
+   "field": "TargetFilename",
+   "raw": "C:\\\\Users\\\\Default\\\\AppData\\\\x.dat",
+   "expect": {
+    "value": "C:\\Users\\Default\\AppData\\x.dat"
+   }
+  },
+  {
+   "id": "profile-folder-only",
+   "field": "Image",
+   "raw": "C:\\\\Users\\\\mmiller",
+   "expect": {
+    "value": "C:\\Users\\<user>"
+   }
+  },
+  {
+   "id": "user-content-documents",
+   "field": "TargetFilename",
+   "raw": "C:\\\\Users\\\\mmiller\\\\Documents\\\\Board minutes.txt",
+   "expect": {
+    "value": "C:\\Users\\<user>\\Documents\\<redacted>"
+   }
+  },
+  {
+   "id": "user-content-desktop",
+   "field": "TargetFilename",
+   "raw": "C:\\\\Users\\\\mmiller\\\\Desktop\\\\notes",
+   "expect": {
+    "value": "C:\\Users\\<user>\\Desktop\\<redacted>"
+   }
+  },
+  {
+   "id": "user-content-downloads",
+   "field": "TargetFilename",
+   "raw": "C:\\\\Users\\\\mmiller\\\\Downloads\\\\tool.exe",
+   "expect": {
+    "value": "C:\\Users\\<user>\\Downloads\\<redacted>"
+   }
+  },
+  {
+   "id": "user-content-folder-itself",
+   "field": "TargetFilename",
+   "raw": "C:\\\\Users\\\\mmiller\\\\Downloads",
+   "expect": {
+    "value": "C:\\Users\\<user>\\Downloads"
+   }
+  },
+  {
+   "id": "user-content-saved-games",
+   "field": "TargetFilename",
+   "raw": "C:\\\\Users\\\\mmiller\\\\Saved Games\\\\x.sav",
+   "expect": {
+    "value": "C:\\Users\\<user>\\Saved Games\\<redacted>"
+   }
+  },
+  {
+   "id": "user-other-folder",
+   "field": "TargetFilename",
+   "raw": "C:\\\\Users\\\\mmiller\\\\Fabrikam Shared\\\\plan.txt",
+   "expect": {
+    "value": "C:\\Users\\<user>\\<redacted>"
+   }
+  },
+  {
+   "id": "user-root-file",
+   "field": "TargetFilename",
+   "raw": "C:\\\\Users\\\\mmiller\\\\notes.txt",
+   "expect": {
+    "value": "C:\\Users\\<user>\\<redacted>"
+   }
+  },
+  {
+   "id": "user-ntuser-kept",
+   "field": "TargetFilename",
+   "raw": "C:\\\\Users\\\\mmiller\\\\NTUSER.DAT.LOG1",
+   "expect": {
+    "value": "C:\\Users\\<user>\\NTUSER.DAT.LOG1"
+   }
+  },
+  {
+   "id": "user-dot-folder-kept",
+   "field": "TargetFilename",
+   "raw": "C:\\\\Users\\\\mmiller\\\\.vscode\\\\extensions\\\\x.json",
+   "expect": {
+    "value": "C:\\Users\\<user>\\.vscode\\extensions\\x.json"
+   }
+  },
+  {
+   "id": "appdata-kept",
+   "field": "TargetFilename",
+   "raw": "C:\\\\Users\\\\mmiller\\\\AppData\\\\Local\\\\Fabrikam\\\\Agent\\\\cache.db",
+   "expect": {
+    "value": "C:\\Users\\<user>\\AppData\\Local\\Fabrikam\\Agent\\cache.db"
+   }
+  },
+  {
+   "id": "appdata-recent-cut",
+   "field": "TargetFilename",
+   "raw": "C:\\\\Users\\\\mmiller\\\\AppData\\\\Roaming\\\\Microsoft\\\\Windows\\\\Recent\\\\Board minutes.lnk",
+   "expect": {
+    "value": "C:\\Users\\<user>\\AppData\\Roaming\\Microsoft\\Windows\\Recent\\<redacted>"
+   }
+  },
+  {
+   "id": "appdata-office-recent-cut",
+   "field": "TargetFilename",
+   "raw": "C:\\\\Users\\\\mmiller\\\\AppData\\\\Roaming\\\\Microsoft\\\\Office\\\\Recent\\\\x.LNK",
+   "expect": {
+    "value": "C:\\Users\\<user>\\AppData\\Roaming\\Microsoft\\Office\\Recent\\<redacted>"
+   }
+  },
+  {
+   "id": "appdata-outlook-attachments-cut",
+   "field": "TargetFilename",
+   "raw": "C:\\\\Users\\\\mmiller\\\\AppData\\\\Local\\\\Microsoft\\\\Windows\\\\INetCache\\\\Content.Outlook\\\\AB12CD34\\\\invoice.zip",
+   "expect": {
+    "value": "C:\\Users\\<user>\\AppData\\Local\\Microsoft\\Windows\\INetCache\\Content.Outlook\\<redacted>"
+   }
+  },
+  {
+   "id": "appdata-olk-attachments-cut",
+   "field": "TargetFilename",
+   "raw": "C:\\\\Users\\\\mmiller\\\\AppData\\\\Local\\\\Microsoft\\\\Olk\\\\Attachments\\\\x.bin",
+   "expect": {
+    "value": "C:\\Users\\<user>\\AppData\\Local\\Microsoft\\Olk\\Attachments\\<redacted>"
+   }
+  },
+  {
+   "id": "onedrive-personal-kept",
+   "field": "TargetFilename",
+   "raw": "C:\\\\Users\\\\mmiller\\\\OneDrive\\\\x.txt",
+   "expect": {
+    "value": "C:\\Users\\<user>\\OneDrive\\<redacted>"
+   }
+  },
+  {
+   "id": "onedrive-personal-explicit",
+   "field": "TargetFilename",
+   "raw": "C:\\\\Users\\\\mmiller\\\\OneDrive - Personal\\\\x.txt",
+   "expect": {
+    "value": "C:\\Users\\<user>\\OneDrive - Personal\\<redacted>"
+   }
+  },
+  {
+   "id": "onedrive-business-redacted",
+   "field": "TargetFilename",
+   "raw": "C:\\\\Users\\\\mmiller\\\\OneDrive - Fabrikam Inc\\\\x.txt",
+   "expect": {
+    "value": "C:\\Users\\<user>\\OneDrive - <redacted>\\<redacted>"
+   }
+  },
+  {
+   "id": "email-in-ost-name",
+   "field": "TargetFilename",
+   "raw": "C:\\\\Users\\\\mmiller\\\\AppData\\\\Local\\\\Microsoft\\\\Outlook\\\\m.miller@fabrikam-example.com.ost",
+   "expect": {
+    "value": "C:\\Users\\<user>\\AppData\\Local\\Microsoft\\Outlook\\<redacted>.ost"
+   }
+  },
+  {
+   "id": "email-outside-profile",
+   "field": "TargetFilename",
+   "raw": "D:\\\\Mail\\\\archive-m.miller@fabrikam-example.com",
+   "expect": {
+    "value": "D:\\Mail\\<redacted>"
+   }
+  },
+  {
+   "id": "image-scale-not-email",
+   "field": "TargetFilename",
+   "raw": "C:\\\\Program Files\\\\Fabrikam\\\\res\\\\icon@2x.png",
+   "expect": {
+    "value": "C:\\Program Files\\Fabrikam\\res\\icon@2x.png"
+   }
+  },
+  {
+   "id": "npm-version-not-email",
+   "field": "TargetFilename",
+   "raw": "C:\\\\Program Files\\\\Fabrikam\\\\node_modules\\\\.pnpm\\\\lodash@4.17.21\\\\x.js",
+   "expect": {
+    "value": "C:\\Program Files\\Fabrikam\\node_modules\\.pnpm\\lodash@4.17.21\\x.js"
+   }
+  },
+  {
+   "id": "sid-hive",
+   "field": "TargetObject",
+   "raw": "HKU\\\\S-1-5-21-1111111111-2222222222-3333333333-1001\\\\Software\\\\Fabrikam\\\\Run",
+   "expect": {
+    "value": "HKU\\<SID>\\Software\\Fabrikam\\Run"
+   }
+  },
+  {
+   "id": "sid-classes",
+   "field": "TargetObject",
+   "raw": "HKU\\\\S-1-5-21-1111111111-2222222222-3333333333-1001_Classes\\\\CLSID\\\\x",
+   "expect": {
+    "value": "HKU\\<SID>_Classes\\CLSID\\x"
+   }
+  },
+  {
+   "id": "sid-entra",
+   "field": "TargetObject",
+   "raw": "HKU\\\\S-1-12-1-1111111111-2222222222-3333333333-4444444444\\\\Software\\\\x",
+   "expect": {
+    "value": "HKU\\<SID>\\Software\\x"
+   }
+  },
+  {
+   "id": "sid-glued-google-update-task",
+   "field": "TargetFilename",
+   "raw": "C:\\\\Windows\\\\System32\\\\Tasks\\\\GoogleUpdateTaskUserS-1-5-21-1111111111-2222222222-3333333333-1001Core",
+   "expect": {
+    "value": "C:\\Windows\\System32\\Tasks\\GoogleUpdateTaskUser<SID>Core"
+   }
+  },
+  {
+   "id": "sid-glued-google-update-task-ua",
+   "field": "TargetFilename",
+   "raw": "C:\\\\Windows\\\\System32\\\\Tasks\\\\GoogleUpdateTaskUserS-1-5-21-1111111111-2222222222-3333333333-1001UA",
+   "expect": {
+    "value": "C:\\Windows\\System32\\Tasks\\GoogleUpdateTaskUser<SID>UA"
+   }
+  },
+  {
+   "id": "sid-glued-edge-taskcache",
+   "field": "TargetObject",
+   "raw": "HKLM\\\\SOFTWARE\\\\Microsoft\\\\Windows NT\\\\CurrentVersion\\\\Schedule\\\\TaskCache\\\\Tree\\\\MicrosoftEdgeUpdateTaskUserS-1-5-21-1111111111-2222222222-3333333333-1001UA",
+   "expect": {
+    "value": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\MicrosoftEdgeUpdateTaskUser<SID>UA"
+   }
+  },
+  {
+   "id": "sid-glued-underscore",
+   "field": "TargetFilename",
+   "raw": "C:\\\\ProgramData\\\\Fabrikam\\\\x_S-1-5-21-1111111111-2222222222-3333333333-1001\\\\state.dat",
+   "expect": {
+    "value": "C:\\ProgramData\\Fabrikam\\x_<SID>\\state.dat"
+   }
+  },
+  {
+   "id": "sid-glued-digit-entra",
+   "field": "TargetFilename",
+   "raw": "C:\\\\ProgramData\\\\Fabrikam\\\\1S-1-12-1-1111111111-2222222222-3333333333-4444444444\\\\state.dat",
+   "expect": {
+    "value": "C:\\ProgramData\\Fabrikam\\1<SID>\\state.dat"
+   }
+  },
+  {
+   "id": "sid-glued-lowercase",
+   "field": "TargetFilename",
+   "raw": "C:\\\\Windows\\\\System32\\\\Tasks\\\\taskusers-1-5-21-1111111111-2222222222-3333333333-1001core",
+   "expect": {
+    "value": "C:\\Windows\\System32\\Tasks\\taskuser<SID>core"
+   }
+  },
+  {
+   "id": "service-hive-kept",
+   "field": "TargetObject",
+   "raw": "HKU\\\\S-1-5-18\\\\Software\\\\Fabrikam\\\\x",
+   "expect": {
+    "value": "HKU\\S-1-5-18\\Software\\Fabrikam\\x"
+   }
+  },
+  {
+   "id": "default-hive-kept",
+   "field": "TargetObject",
+   "raw": "HKU\\\\.DEFAULT\\\\Software\\\\Fabrikam\\\\x",
+   "expect": {
+    "value": "HKU\\.DEFAULT\\Software\\Fabrikam\\x"
+   }
+  },
+  {
+   "id": "unc-plain",
+   "field": "TargetFilename",
+   "raw": "\\\\\\\\FS01\\\\share\\\\x.txt",
+   "expect": {
+    "value": "\\\\<host>\\share\\<redacted>"
+   }
+  },
+  {
+   "id": "unc-long",
+   "field": "TargetFilename",
+   "raw": "\\\\\\\\?\\\\UNC\\\\FS01\\\\share\\\\x.txt",
+   "expect": {
+    "value": "\\\\?\\UNC\\<host>\\share\\<redacted>"
+   }
+  },
+  {
+   "id": "unc-nt",
+   "field": "TargetFilename",
+   "raw": "\\\\??\\\\UNC\\\\FS01\\\\share\\\\x.txt",
+   "expect": {
+    "value": "\\??\\UNC\\<host>\\share\\<redacted>"
+   }
+  },
+  {
+   "id": "unc-mup",
+   "field": "TargetFilename",
+   "raw": "\\\\Device\\\\Mup\\\\FS01\\\\share\\\\x.txt",
+   "expect": {
+    "value": "\\Device\\Mup\\<host>\\share\\<redacted>"
+   }
+  },
+  {
+   "id": "unc-forward",
+   "field": "TargetFilename",
+   "raw": "//FS01/share/x.txt",
+   "expect": {
+    "value": "//<host>/share/<redacted>"
+   }
+  },
+  {
+   "id": "unc-ip-host",
+   "field": "TargetFilename",
+   "raw": "\\\\\\\\192.0.2.10\\\\share\\\\x.txt",
+   "expect": {
+    "value": "\\\\<host>\\share\\<redacted>"
+   }
+  },
+  {
+   "id": "unc-sysvol-private-domain",
+   "field": "TargetFilename",
+   "raw": "\\\\\\\\DC01\\\\SYSVOL\\\\fabrikam.local\\\\Policies\\\\x.pol",
+   "expect": {
+    "value": "\\\\<host>\\SYSVOL\\<redacted>\\Policies\\x.pol"
+   }
+  },
+  {
+   "id": "install-dir-code",
+   "field": "Image",
+   "raw": "C:\\\\Program Files\\\\contoso\\\\chainsaw\\\\chainsaw.exe",
+   "expect": {
+    "value": "C:\\Program Files\\__INSTALLDIRNAME__\\chainsaw\\chainsaw.exe"
+   }
+  },
+  {
+   "id": "install-dir-hint",
+   "field": "Image",
+   "raw": "C:\\\\Program Files\\\\edrsvc\\\\sysinternals\\\\Autoruns64.exe",
+   "expect": {
+    "value": "C:\\Program Files\\__INSTALLDIRNAME__\\sysinternals\\Autoruns64.exe"
+   }
+  },
+  {
+   "id": "install-dir-uppercase",
+   "field": "Image",
+   "raw": "C:\\\\PROGRAM FILES\\\\EDRSVC\\\\x.exe",
+   "expect": {
+    "value": "C:\\PROGRAM FILES\\__INSTALLDIRNAME__\\x.exe"
+   }
+  },
+  {
+   "id": "install-dir-discovered",
+   "field": "Image",
+   "raw": "C:\\\\Program Files\\\\northwind-edr\\\\chainsaw\\\\x.exe",
+   "ctx": {
+    "customer_code": "contoso",
+    "customer_name": "Contoso Pharma Ltd",
+    "install_dirs": [
+     "northwind-edr"
+    ],
+    "own_domains": [
+     "contoso.com"
+    ],
+    "hostnames": [
+     "WS-0142",
+     "LAPTOP-7731.corp.contoso.com"
+    ],
+    "accounts": [
+     "CONTOSO\\jdoe",
+     "jane.roe@contoso.com",
+     "WS-0142$"
+    ]
+   },
+   "expect": {
+    "value": "C:\\Program Files\\__INSTALLDIRNAME__\\chainsaw\\x.exe"
+   }
+  },
+  {
+   "id": "install-dir-x86-is-a-name",
+   "field": "Image",
+   "raw": "C:\\\\Program Files (x86)\\\\edrsvc\\\\x.exe",
+   "expect": {
+    "value": "C:\\Program Files (x86)\\<redacted>\\x.exe"
+   }
+  },
+  {
+   "id": "name-code",
+   "field": "TargetFilename",
+   "raw": "C:\\\\ProgramData\\\\Contoso\\\\agent\\\\x.log",
+   "expect": {
+    "value": "C:\\ProgramData\\<redacted>\\agent\\x.log"
+   }
+  },
+  {
+   "id": "name-token",
+   "field": "TargetFilename",
+   "raw": "C:\\\\ProgramData\\\\PharmaSuite\\\\x.log",
+   "expect": {
+    "value": "C:\\ProgramData\\PharmaSuite\\x.log"
+   }
+  },
+  {
+   "id": "name-token-whole-word",
+   "field": "TargetFilename",
+   "raw": "C:\\\\ProgramData\\\\Pharma\\\\x.log",
+   "expect": {
+    "value": "C:\\ProgramData\\<redacted>\\x.log"
+   }
+  },
+  {
+   "id": "name-stopword-kept",
+   "field": "TargetFilename",
+   "raw": "C:\\\\ProgramData\\\\Ltd\\\\x.log",
+   "expect": {
+    "value": "C:\\ProgramData\\Ltd\\x.log"
+   }
+  },
+  {
+   "id": "name-hostname",
+   "field": "TargetFilename",
+   "raw": "C:\\\\ProgramData\\\\Fabrikam\\\\WS-0142\\\\x.log",
+   "expect": {
+    "value": "C:\\ProgramData\\Fabrikam\\<redacted>\\x.log"
+   }
+  },
+  {
+   "id": "name-fqdn-first-label",
+   "field": "TargetFilename",
+   "raw": "C:\\\\ProgramData\\\\Fabrikam\\\\LAPTOP-7731.cache",
+   "expect": {
+    "value": "C:\\ProgramData\\Fabrikam\\<redacted>.cache"
+   }
+  },
+  {
+   "id": "name-learned-account",
+   "field": "TargetFilename",
+   "raw": "D:\\\\Exports\\\\jdoe-report.csv",
+   "expect": {
+    "value": "D:\\Exports\\<redacted>-report.csv"
+   }
+  },
+  {
+   "id": "name-learned-upn-account",
+   "field": "TargetFilename",
+   "raw": "D:\\\\Exports\\\\jane.roe\\\\x.csv",
+   "expect": {
+    "value": "D:\\Exports\\<redacted>\\x.csv"
+   }
+  },
+  {
+   "id": "name-learned-domain-segment",
+   "field": "TargetFilename",
+   "raw": "D:\\\\Sites\\\\contoso.com\\\\web.config",
+   "expect": {
+    "value": "D:\\Sites\\<redacted>\\web.config"
+   }
+  },
+  {
+   "id": "document-name-redacted",
+   "field": "TargetFilename",
+   "raw": "D:\\\\Finance\\\\Q3 forecast.xlsx",
+   "expect": {
+    "value": "D:\\Finance\\<redacted>.xlsx"
+   }
+  },
+  {
+   "id": "document-in-system-root-kept",
+   "field": "TargetFilename",
+   "raw": "C:\\\\Windows\\\\Help\\\\guide.pdf",
+   "expect": {
+    "value": "C:\\Windows\\Help\\guide.pdf"
+   }
+  },
+  {
+   "id": "document-in-program-files-kept",
+   "field": "TargetFilename",
+   "raw": "C:\\\\Program Files\\\\Fabrikam\\\\docs\\\\manual.pdf",
+   "expect": {
+    "value": "C:\\Program Files\\Fabrikam\\docs\\manual.pdf"
+   }
+  },
+  {
+   "id": "user-system",
+   "field": "User",
+   "raw": "NT AUTHORITY\\\\SYSTEM",
+   "expect": {
+    "value": "NT AUTHORITY\\SYSTEM"
+   }
+  },
+  {
+   "id": "user-network-service",
+   "field": "User",
+   "raw": "NT AUTHORITY\\\\NETWORK SERVICE",
+   "expect": {
+    "value": "NT AUTHORITY\\NETWORK SERVICE"
+   }
+  },
+  {
+   "id": "user-virtual-service",
+   "field": "User",
+   "raw": "NT SERVICE\\\\FabrikamSvc",
+   "expect": {
+    "value": "NT SERVICE\\FabrikamSvc"
+   }
+  },
+  {
+   "id": "user-virtual-service-with-name",
+   "field": "User",
+   "raw": "NT SERVICE\\\\ContosoSync",
+   "expect": {
+    "value": "NT SERVICE\\ContosoSync"
+   }
+  },
+  {
+   "id": "user-domain-account",
+   "field": "User",
+   "raw": "FABRIKAM\\\\mmiller",
+   "expect": {
+    "value": "<redacted>"
+   }
+  },
+  {
+   "id": "user-upn",
+   "field": "SourceUser",
+   "raw": "m.miller@fabrikam-example.com",
+   "expect": {
+    "value": "<redacted>"
+   }
+  },
+  {
+   "id": "user-dash",
+   "field": "TargetUser",
+   "raw": "-",
+   "expect": {
+    "value": "-"
+   }
+  },
+  {
+   "id": "dns-vendor-kept",
+   "field": "QueryName",
+   "raw": "telemetry.fabrikam-example.com",
+   "expect": {
+    "value": "telemetry.fabrikam-example.com"
+   }
+  },
+  {
+   "id": "dns-ip-literal",
+   "field": "QueryName",
+   "raw": "192.0.2.10",
+   "expect": {
+    "drop": "dns-ip-literal"
+   }
+  },
+  {
+   "id": "dns-ipv6-literal",
+   "field": "DestinationHostname",
+   "raw": "2001:db8::1",
+   "expect": {
+    "drop": "dns-ip-literal"
+   }
+  },
+  {
+   "id": "dns-single-label",
+   "field": "QueryName",
+   "raw": "wpad",
+   "expect": {
+    "drop": "dns-single-label"
+   }
+  },
+  {
+   "id": "dns-srv",
+   "field": "QueryName",
+   "raw": "_ldap._tcp.dc._msdcs.fabrikam-example.com",
+   "expect": {
+    "drop": "dns-service-record"
+   }
+  },
+  {
+   "id": "dns-reverse",
+   "field": "QueryName",
+   "raw": "10.2.0.192.in-addr.arpa",
+   "expect": {
+    "drop": "dns-reverse-lookup"
+   }
+  },
+  {
+   "id": "dns-reverse-named",
+   "field": "QueryName",
+   "raw": "x.ip6.arpa",
+   "expect": {
+    "drop": "dns-reverse-lookup"
+   }
+  },
+  {
+   "id": "dns-local",
+   "field": "QueryName",
+   "raw": "printer01.local",
+   "expect": {
+    "drop": "dns-private-suffix"
+   }
+  },
+  {
+   "id": "dns-home-arpa",
+   "field": "QueryName",
+   "raw": "nas.home.arpa",
+   "expect": {
+    "drop": "dns-private-suffix"
+   }
+  },
+  {
+   "id": "dns-corp",
+   "field": "QueryName",
+   "raw": "intranet.fabrikam.corp",
+   "expect": {
+    "drop": "dns-private-suffix"
+   }
+  },
+  {
+   "id": "dns-own-domain",
+   "field": "QueryName",
+   "raw": "vpn.contoso.com",
+   "expect": {
+    "drop": "dns-own-domain"
+   }
+  },
+  {
+   "id": "dns-identity-token",
+   "field": "QueryName",
+   "raw": "pharma-portal.example-cdn.net",
+   "expect": {
+    "drop": "dns-identity-token"
+   }
+  },
+  {
+   "id": "dns-hostname-label",
+   "field": "QueryName",
+   "raw": "ws-0142.dyn.example-dns.net",
+   "expect": {
+    "drop": "dns-identity-token"
+   }
+  },
+  {
+   "id": "dns-ip-label-dashes",
+   "field": "QueryName",
+   "raw": "ip-10-1-2-3.ec2.example-cloud.com",
+   "expect": {
+    "drop": "dns-ip-label"
+   }
+  },
+  {
+   "id": "dns-ip-label-dotted",
+   "field": "QueryName",
+   "raw": "203-0-113-5.static.example-isp.net",
+   "expect": {
+    "drop": "dns-ip-label"
+   }
+  },
+  {
+   "id": "dns-tenant-redacted",
+   "field": "QueryName",
+   "raw": "fabrikam-my.sharepoint.com",
+   "expect": {
+    "value": "<redacted>.sharepoint.com"
+   }
+  },
+  {
+   "id": "dns-tenant-blob",
+   "field": "DestinationHostname",
+   "raw": "fabrikamstore.blob.core.windows.net",
+   "expect": {
+    "value": "<redacted>.blob.core.windows.net"
+   }
+  },
+  {
+   "id": "dns-tenant-of-customer-dropped",
+   "field": "QueryName",
+   "raw": "contoso-my.sharepoint.com",
+   "expect": {
+    "drop": "dns-identity-token"
+   }
+  },
+  {
+   "id": "dns-non-ascii",
+   "field": "QueryName",
+   "raw": "xn--xample-9ua.com",
+   "expect": {
+    "value": "xn--xample-9ua.com"
+   }
+  },
+  {
+   "id": "dns-non-ascii-raw",
+   "field": "QueryName",
+   "raw": "éxample.com",
+   "expect": {
+    "drop": "value-rule-non-ascii-dns"
+   }
+  },
+  {
+   "id": "rule-wildcard",
+   "field": "TargetObject",
+   "raw": "HKLM\\\\SOFTWARE\\\\Classes\\\\*\\\\shell\\\\x",
+   "expect": {
+    "drop": "value-rule-wildcard"
+   }
+  },
+  {
+   "id": "rule-env-var",
+   "field": "TargetFilename",
+   "raw": "%TEMP%\\\\x.tmp",
+   "expect": {
+    "drop": "value-rule-env-var"
+   }
+  },
+  {
+   "id": "rule-not-nfc",
+   "field": "TargetFilename",
+   "raw": "C:\\\\ProgramData\\\\Fabrikam\\\\café.txt",
+   "expect": {
+    "drop": "value-rule-not-nfc"
+   }
+  },
+  {
+   "id": "rule-rlo",
+   "field": "TargetFilename",
+   "raw": "C:\\\\ProgramData\\\\Fabrikam\\\\x‮txt.exe",
+   "expect": {
+    "drop": "value-rule-bad-character"
+   }
+  },
+  {
+   "id": "rule-kelvin",
+   "field": "Image",
+   "raw": "C:\\\\Program Files\\\\Fabrikam\\\\Kagent.exe",
+   "expect": {
+    "drop": "value-rule-look-alike"
+   }
+  },
+  {
+   "id": "rule-unknown-placeholder",
+   "field": "PipeName",
+   "raw": "\\\\fabrikam-<foo>",
+   "expect": {
+    "drop": "value-rule-unknown-placeholder"
+   }
+  },
+  {
+   "id": "rule-unknown-token",
+   "field": "TargetFilename",
+   "raw": "C:\\\\Program Files\\\\__OTHERDIR__\\\\x.exe",
+   "expect": {
+    "drop": "value-rule-unknown-token"
+   }
+  },
+  {
+   "id": "rule-empty",
+   "field": "Image",
+   "raw": "",
+   "expect": {
+    "drop": "value-empty"
+   }
+  },
+  {
+   "id": "rule-too-long",
+   "field": "TargetFilename",
+   "raw": "C:\\\\ProgramData\\\\Fabrikam\\\\aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "expect": {
+    "drop": "value-too-long"
+   }
+  },
+  {
+   "id": "rule-way-too-long",
+   "field": "TargetFilename",
+   "raw": "C:\\\\aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "expect": {
+    "drop": "value-too-long"
+   }
+  },
+  {
+   "id": "anonymous-pipe-kept",
+   "field": "PipeName",
+   "raw": "<Anonymous Pipe>",
+   "expect": {
+    "value": "<Anonymous Pipe>"
+   }
+  },
+  {
+   "id": "pipe-kept",
+   "field": "PipeName",
+   "raw": "\\\\fabrikam-agent-ipc",
+   "expect": {
+    "value": "\\fabrikam-agent-ipc"
+   }
+  },
+  {
+   "id": "granted-access-kept",
+   "field": "GrantedAccess",
+   "raw": "0x1010",
+   "expect": {
+    "value": "0x1010"
+   }
+  },
+  {
+   "id": "signature-kept",
+   "field": "Signature",
+   "raw": "Fabrikam, Inc.",
+   "expect": {
+    "value": "Fabrikam, Inc."
+   }
+  },
+  {
+   "id": "ip-printer-port-key",
+   "field": "TargetObject",
+   "raw": "HKLM\\\\SYSTEM\\\\CurrentControlSet\\\\Control\\\\Print\\\\Monitors\\\\Standard TCP/IP Port\\\\Ports\\\\10.20.30.40\\\\HostName",
+   "expect": {
+    "value": "HKLM\\SYSTEM\\CurrentControlSet\\Control\\Print\\Monitors\\Standard TCP/IP Port\\Ports\\<redacted>\\HostName"
+   }
+  },
+  {
+   "id": "ip-printer-port-ip-prefix",
+   "field": "TargetObject",
+   "raw": "HKLM\\\\SYSTEM\\\\CurrentControlSet\\\\Control\\\\Print\\\\Monitors\\\\Standard TCP/IP Port\\\\Ports\\\\IP_10.20.30.40",
+   "expect": {
+    "value": "HKLM\\SYSTEM\\CurrentControlSet\\Control\\Print\\Monitors\\Standard TCP/IP Port\\Ports\\IP_<redacted>"
+   }
+  },
+  {
+   "id": "ip-in-file-name",
+   "field": "TargetFilename",
+   "raw": "C:\\\\Windows\\\\Temp\\\\IP_10.20.30.40.log",
+   "expect": {
+    "value": "C:\\Windows\\Temp\\IP_<redacted>.log"
+   }
+  },
+  {
+   "id": "ip-with-port",
+   "field": "TargetObject",
+   "raw": "HKLM\\\\SOFTWARE\\\\Fabrikam\\\\Agent\\\\Relays\\\\192.0.2.15:8443",
+   "expect": {
+    "value": "HKLM\\SOFTWARE\\Fabrikam\\Agent\\Relays\\<redacted>:8443"
+   }
+  },
+  {
+   "id": "ipv6-in-key",
+   "field": "TargetObject",
+   "raw": "HKLM\\\\SYSTEM\\\\CurrentControlSet\\\\Services\\\\Tcpip\\\\Parameters\\\\Interfaces\\\\{0A1B}\\\\fe80::1c2d:3e4f",
+   "expect": {
+    "value": "HKLM\\SYSTEM\\CurrentControlSet\\Services\\Tcpip\\Parameters\\Interfaces\\{0A1B}\\<redacted>"
+   }
+  },
+  {
+   "id": "ipv6-full-in-pipe",
+   "field": "PipeName",
+   "raw": "\\\\fabrikam\\\\2001:db8:0:0:0:0:0:1",
+   "expect": {
+    "value": "\\fabrikam\\<redacted>"
+   }
+  },
+  {
+   "id": "version-gac-kept",
+   "field": "ImageLoaded",
+   "raw": "C:\\\\Windows\\\\Microsoft.NET\\\\assembly\\\\GAC_MSIL\\\\System.Xml\\\\v4.0_4.0.0.0__b77a5c561934e089\\\\System.Xml.dll",
+   "expect": {
+    "value": "C:\\Windows\\Microsoft.NET\\assembly\\GAC_MSIL\\System.Xml\\v4.0_4.0.0.0__b77a5c561934e089\\System.Xml.dll"
+   }
+  },
+  {
+   "id": "version-appx-kept",
+   "field": "Image",
+   "raw": "C:\\\\Program Files\\\\WindowsApps\\\\Fabrikam.Notes_1.2.3.0_x64__8wekyb3d8bbwe\\\\Notes.exe",
+   "expect": {
+    "value": "C:\\Program Files\\WindowsApps\\Fabrikam.Notes_1.2.3.0_x64__8wekyb3d8bbwe\\Notes.exe"
+   }
+  },
+  {
+   "id": "version-five-parts-kept",
+   "field": "Image",
+   "raw": "C:\\\\Program Files\\\\Fabrikam\\\\1.2.3.4.5\\\\agent.exe",
+   "expect": {
+    "value": "C:\\Program Files\\Fabrikam\\1.2.3.4.5\\agent.exe"
+   }
+  },
+  {
+   "id": "version-folder-looks-like-an-address",
+   "field": "ImageLoaded",
+   "raw": "C:\\\\Program Files (x86)\\\\Fabrikam\\\\Update\\\\1.3.181.5\\\\update.dll",
+   "expect": {
+    "value": "C:\\Program Files (x86)\\Fabrikam\\Update\\<redacted>\\update.dll"
+   }
+  },
+  {
+   "id": "clock-time-kept",
+   "field": "TargetFilename",
+   "raw": "C:\\\\ProgramData\\\\Fabrikam\\\\logs\\\\12:34:56.txt",
+   "expect": {
+    "value": "C:\\ProgramData\\Fabrikam\\logs\\12:34:56.txt"
+   }
+  },
+  {
+   "id": "printer-connection",
+   "field": "TargetObject",
+   "raw": "HKLM\\\\SOFTWARE\\\\Microsoft\\\\Windows NT\\\\CurrentVersion\\\\Print\\\\Connections\\\\,,printsrv01,HP Floor2 Finance",
+   "expect": {
+    "value": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Print\\Connections\\,,<host>,<redacted>"
+   }
+  },
+  {
+   "id": "printer-connection-subkey",
+   "field": "TargetObject",
+   "raw": "HKLM\\\\SOFTWARE\\\\Microsoft\\\\Windows NT\\\\CurrentVersion\\\\Print\\\\Connections\\\\,,printsrv01,HP Floor2 Finance\\\\Server",
+   "expect": {
+    "value": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Print\\Connections\\,,<host>,<redacted>\\Server"
+   }
+  },
+  {
+   "id": "print-provider-server",
+   "field": "TargetObject",
+   "raw": "HKLM\\\\SYSTEM\\\\CurrentControlSet\\\\Control\\\\Print\\\\Providers\\\\Client Side Rendering Print Provider\\\\Servers\\\\PRINTSRV01\\\\Printers\\\\{0A1B2C3D-0000-1111-2222-333344445555}\\\\DsSpooler\\\\printerName",
+   "expect": {
+    "value": "HKLM\\SYSTEM\\CurrentControlSet\\Control\\Print\\Providers\\Client Side Rendering Print Provider\\Servers\\<host>\\Printers\\{0A1B2C3D-0000-1111-2222-333344445555}\\DsSpooler\\printerName"
+   }
+  },
+  {
+   "id": "print-services-server-and-share",
+   "field": "TargetObject",
+   "raw": "HKLM\\\\SYSTEM\\\\CurrentControlSet\\\\Control\\\\Print\\\\Providers\\\\LanMan Print Services\\\\Servers\\\\PRINTSRV01\\\\Printers\\\\HP Floor2 Finance\\\\DsSpooler",
+   "expect": {
+    "value": "HKLM\\SYSTEM\\CurrentControlSet\\Control\\Print\\Providers\\LanMan Print Services\\Servers\\<host>\\Printers\\<redacted>\\DsSpooler"
+   }
+  },
+  {
+   "id": "rdp-server-name",
+   "field": "TargetObject",
+   "raw": "HKLM\\\\SOFTWARE\\\\Microsoft\\\\Terminal Server Client\\\\Servers\\\\jumphost01\\\\UsernameHint",
+   "expect": {
+    "value": "HKLM\\SOFTWARE\\Microsoft\\Terminal Server Client\\Servers\\<host>\\UsernameHint"
+   }
+  },
+  {
+   "id": "rdp-server-address",
+   "field": "TargetObject",
+   "raw": "HKLM\\\\SOFTWARE\\\\Microsoft\\\\Terminal Server Client\\\\Servers\\\\10.1.1.5",
+   "expect": {
+    "value": "HKLM\\SOFTWARE\\Microsoft\\Terminal Server Client\\Servers\\<host>"
+   }
+  },
+  {
+   "id": "sysvol-unc-domain-folder",
+   "field": "Image",
+   "raw": "\\\\\\\\aw-corp-example.com\\\\SYSVOL\\\\aw-corp-example.com\\\\scripts\\\\deploy.exe",
+   "expect": {
+    "value": "\\\\<host>\\SYSVOL\\<redacted>\\scripts\\deploy.exe"
+   }
+  },
+  {
+   "id": "sysvol-gp-datastore-domain-folder",
+   "field": "TargetFilename",
+   "raw": "C:\\\\Windows\\\\System32\\\\GroupPolicy\\\\DataStore\\\\0\\\\sysvol\\\\aw-corp-example.com\\\\Policies\\\\{31B2F340-016D-11D2-945F-00C04FB984F9}\\\\Machine\\\\Registry.pol",
+   "expect": {
+    "value": "C:\\Windows\\System32\\GroupPolicy\\DataStore\\0\\sysvol\\<redacted>\\Policies\\{31B2F340-016D-11D2-945F-00C04FB984F9}\\Machine\\Registry.pol"
+   }
+  },
+  {
+   "id": "sysvol-on-a-dc",
+   "field": "TargetFilename",
+   "raw": "C:\\\\Windows\\\\SYSVOL\\\\sysvol\\\\aw-corp-example.com\\\\scripts\\\\logon.ps1",
+   "expect": {
+    "value": "C:\\Windows\\SYSVOL\\sysvol\\<redacted>\\scripts\\logon.ps1"
+   }
+  },
+  {
+   "id": "sysvol-domain-junction-kept",
+   "field": "TargetFilename",
+   "raw": "C:\\\\Windows\\\\SYSVOL\\\\domain\\\\Policies\\\\x.pol",
+   "expect": {
+    "value": "C:\\Windows\\SYSVOL\\domain\\Policies\\x.pol"
+   }
+  },
+  {
+   "id": "netlogon-kept",
+   "field": "Image",
+   "raw": "\\\\\\\\corpdc\\\\NETLOGON\\\\logon.bat",
+   "expect": {
+    "value": "\\\\<host>\\NETLOGON\\logon.bat"
+   }
+  },
+  {
+   "id": "profile-admin-share",
+   "field": "Image",
+   "raw": "\\\\\\\\WS-0002\\\\C$\\\\Users\\\\jsmith\\\\AppData\\\\Local\\\\Temp\\\\x.exe",
+   "expect": {
+    "value": "\\\\<host>\\C$\\Users\\<user>\\AppData\\Local\\Temp\\x.exe"
+   }
+  },
+  {
+   "id": "profile-admin-share-long-unc",
+   "field": "TargetFilename",
+   "raw": "\\\\\\\\?\\\\UNC\\\\WS-0002\\\\c$\\\\Users\\\\jsmith\\\\AppData\\\\Roaming\\\\x.dat",
+   "expect": {
+    "value": "\\\\?\\UNC\\<host>\\c$\\Users\\<user>\\AppData\\Roaming\\x.dat"
+   }
+  },
+  {
+   "id": "profile-admin-share-public-kept",
+   "field": "TargetFilename",
+   "raw": "\\\\\\\\WS-0002\\\\C$\\\\Users\\\\Public\\\\Desktop\\\\x.lnk",
+   "expect": {
+    "value": "\\\\<host>\\C$\\Users\\Public\\Desktop\\x.lnk"
+   }
+  },
+  {
+   "id": "profile-redirected-drive",
+   "field": "Image",
+   "raw": "\\\\\\\\tsclient\\\\C\\\\Users\\\\jsmith\\\\Desktop\\\\tool.exe",
+   "expect": {
+    "value": "\\\\<host>\\C\\Users\\<user>\\Desktop\\<redacted>"
+   }
+  },
+  {
+   "id": "profile-roaming-share",
+   "field": "TargetFilename",
+   "raw": "\\\\\\\\fs01\\\\Profiles$\\\\jsmith.V6\\\\AppData\\\\Roaming\\\\x.dat",
+   "expect": {
+    "value": "\\\\<host>\\Profiles$\\<redacted>\\AppData\\Roaming\\x.dat"
+   }
+  },
+  {
+   "id": "profile-home-share",
+   "field": "TargetFilename",
+   "raw": "\\\\\\\\fs01\\\\home$\\\\jsmith\\\\Documents\\\\Budget 2027.xlsx",
+   "expect": {
+    "value": "\\\\<host>\\home$\\<redacted>\\Documents\\<redacted>"
+   }
+  },
+  {
+   "id": "share-file-at-its-root-kept",
+   "field": "Image",
+   "raw": "\\\\\\\\fs01\\\\deploy$\\\\setup.exe",
+   "expect": {
+    "value": "\\\\<host>\\deploy$\\setup.exe"
+   }
+  },
+  {
+   "id": "share-home-folder-last",
+   "field": "TargetFilename",
+   "raw": "\\\\\\\\fs01\\\\home$\\\\jsmith",
+   "expect": {
+    "value": "\\\\<host>\\home$\\<redacted>"
+   }
+  },
+  {
+   "id": "share-homes-folder-last",
+   "field": "TargetFilename",
+   "raw": "\\\\\\\\fs01\\\\homes\\\\jsmith",
+   "expect": {
+    "value": "\\\\<host>\\homes\\<redacted>"
+   }
+  },
+  {
+   "id": "share-profiles-folder-last",
+   "field": "TargetFilename",
+   "raw": "\\\\\\\\fs01\\\\profiles$\\\\jsmith.V6",
+   "expect": {
+    "value": "\\\\<host>\\profiles$\\<redacted>"
+   }
+  },
+  {
+   "id": "share-users-folder-last",
+   "field": "TargetFilename",
+   "raw": "\\\\\\\\fs01\\\\users\\\\jsmith",
+   "expect": {
+    "value": "\\\\<host>\\users\\<redacted>"
+   }
+  },
+  {
+   "id": "share-redirect-desktop",
+   "field": "TargetFilename",
+   "raw": "\\\\\\\\fs01\\\\redirect$\\\\jsmith\\\\Desktop",
+   "expect": {
+    "value": "\\\\<host>\\redirect$\\<redacted>\\Desktop"
+   }
+  },
+  {
+   "id": "share-deploy-installer-kept",
+   "field": "TargetFilename",
+   "raw": "\\\\\\\\fs01\\\\deploy$\\\\agent.msi",
+   "expect": {
+    "value": "\\\\<host>\\deploy$\\agent.msi"
+   }
+  },
+  {
+   "id": "share-deploy-folder-redacted",
+   "field": "Image",
+   "raw": "\\\\\\\\fs01\\\\deploy$\\\\Contoso\\\\setup.exe",
+   "ctx": {
+    "customer_code": "northwind",
+    "customer_name": "Northwind Traders"
+   },
+   "expect": {
+    "value": "\\\\<host>\\deploy$\\<redacted>\\<redacted>"
+   }
+  },
+  {
+   "id": "share-per-user-program-redacted",
+   "field": "Image",
+   "raw": "\\\\\\\\fs01\\\\home$\\\\setup.exe",
+   "expect": {
+    "value": "\\\\<host>\\home$\\<redacted>"
+   }
+  },
+  {
+   "id": "share-root-document-redacted",
+   "field": "TargetFilename",
+   "raw": "\\\\\\\\fs01\\\\scans\\\\jsmith.pdf",
+   "expect": {
+    "value": "\\\\<host>\\scans\\<redacted>"
+   }
+  },
+  {
+   "id": "share-one-letter-not-a-drive",
+   "field": "TargetFilename",
+   "raw": "\\\\\\\\fs01\\\\H\\\\jsmith",
+   "expect": {
+    "value": "\\\\<host>\\H\\<redacted>"
+   }
+  },
+  {
+   "id": "share-doubled-forward-separator",
+   "field": "TargetFilename",
+   "raw": "//fs01/home$//jsmith/x.dat",
+   "expect": {
+    "value": "//<host>/home$//<redacted>/<redacted>"
+   }
+  },
+  {
+   "id": "share-only-kept",
+   "field": "TargetFilename",
+   "raw": "\\\\\\\\fs01\\\\home$",
+   "expect": {
+    "value": "\\\\<host>\\home$"
+   }
+  },
+  {
+   "id": "profile-admin-share-home-root",
+   "field": "TargetFilename",
+   "raw": "\\\\\\\\fs01\\\\D$\\\\Home\\\\jsmith\\\\x.dat",
+   "expect": {
+    "value": "\\\\<host>\\D$\\Home\\<user>\\<redacted>"
+   }
+  },
+  {
+   "id": "profile-redirected-drive-profiles-root",
+   "field": "TargetFilename",
+   "raw": "\\\\\\\\tsclient\\\\D\\\\Profiles\\\\jsmith.V6\\\\AppData\\\\Roaming\\\\x.dat",
+   "expect": {
+    "value": "\\\\<host>\\D\\Profiles\\<user>\\AppData\\Roaming\\x.dat"
+   }
+  },
+  {
+   "id": "profile-non-default-root",
+   "field": "Image",
+   "raw": "D:\\\\Profiles\\\\jsmith\\\\AppData\\\\Local\\\\Temp\\\\x.exe",
+   "expect": {
+    "value": "D:\\Profiles\\<user>\\AppData\\Local\\Temp\\x.exe"
+   }
+  },
+  {
+   "id": "profile-non-default-root-device",
+   "field": "TargetFilename",
+   "raw": "\\\\Device\\\\HarddiskVolume4\\\\UserProfiles\\\\jsmith\\\\AppData\\\\Roaming\\\\x.dat",
+   "expect": {
+    "value": "\\Device\\HarddiskVolume4\\UserProfiles\\<user>\\AppData\\Roaming\\x.dat"
+   }
+  },
+  {
+   "id": "name-written-as-one-word",
+   "field": "TargetFilename",
+   "raw": "C:\\\\ProgramData\\\\ContosoPharma\\\\agent\\\\cache.db",
+   "expect": {
+    "value": "C:\\ProgramData\\<redacted>\\agent\\cache.db"
+   }
+  },
+  {
+   "id": "name-written-as-one-word-inside-a-longer-one",
+   "field": "TargetObject",
+   "raw": "HKLM\\\\SOFTWARE\\\\ContosoPharmaIT\\\\Agent",
+   "expect": {
+    "value": "HKLM\\SOFTWARE\\<redacted>\\Agent"
+   }
+  },
+  {
+   "id": "name-hyphenated",
+   "field": "TargetFilename",
+   "raw": "C:\\\\ProgramData\\\\contoso-pharma\\\\x.db",
+   "expect": {
+    "value": "C:\\ProgramData\\<redacted>\\x.db"
+   }
+  },
+  {
+   "id": "dns-name-written-as-one-word",
+   "field": "QueryName",
+   "raw": "intranet.contosopharma.net",
+   "expect": {
+    "drop": "dns-identity-token"
+   }
+  },
+  {
+   "id": "dns-name-inside-a-longer-label",
+   "field": "QueryName",
+   "raw": "vpn.contosopharmagroup.net",
+   "expect": {
+    "drop": "dns-identity-token"
+   }
+  },
+  {
+   "id": "dns-code-inside-a-longer-label",
+   "field": "QueryName",
+   "raw": "mail.contosoinc.net",
+   "expect": {
+    "drop": "dns-identity-token"
+   }
+  },
+  {
+   "id": "dns-own-locator-autodiscover",
+   "field": "QueryName",
+   "raw": "autodiscover.northwind-traders-example.net",
+   "expect": {
+    "drop": "dns-own-locator"
+   }
+  },
+  {
+   "id": "dns-own-locator-device-registration",
+   "field": "QueryName",
+   "raw": "enterpriseregistration.northwind-traders-example.net",
+   "expect": {
+    "drop": "dns-own-locator"
+   }
+  },
+  {
+   "id": "dns-own-locator-wpad",
+   "field": "QueryName",
+   "raw": "wpad.aw-corp-example.com",
+   "expect": {
+    "drop": "dns-own-locator"
+   }
+  },
+  {
+   "id": "dns-provider-autodiscover-kept",
+   "field": "QueryName",
+   "raw": "autodiscover.outlook.com",
+   "expect": {
+    "value": "autodiscover.outlook.com"
+   }
+  }
+ ]
+}

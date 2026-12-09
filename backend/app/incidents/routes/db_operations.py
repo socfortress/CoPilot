@@ -18,6 +18,8 @@ from loguru import logger
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.agents.asset_context.schema.asset_context import AlertAssetContextResponse
+from app.agents.asset_context.services.alert_assets import alert_asset_context
 from app.audit.models.audit import AuditAction
 from app.audit.services.audit import record_audit_event
 from app.auth.models.users import RoleEnum
@@ -25,6 +27,9 @@ from app.auth.models.users import User
 from app.auth.services.read_only import ensure_may_write
 from app.auth.services.universal import select_all_users
 from app.auth.utils import AuthHandler
+from app.connectors.talon.services.talon_service_account import (
+    refuse_talon_service_account_files_dependency,
+)
 from app.connectors.wazuh_indexer.utils.universal import (
     get_available_indices_via_source,
 )
@@ -56,7 +61,9 @@ from app.incidents.schema.db_operations import AlertIoCCreate
 from app.incidents.schema.db_operations import AlertIoCDelete
 from app.incidents.schema.db_operations import AlertIoCResponse
 from app.incidents.schema.db_operations import AlertOutResponse
+from app.incidents.schema.db_operations import AlertPriority
 from app.incidents.schema.db_operations import AlertResponse
+from app.incidents.schema.db_operations import AlertSortBy
 from app.incidents.schema.db_operations import AlertStatus
 from app.incidents.schema.db_operations import AlertTagCreate
 from app.incidents.schema.db_operations import AlertTagDelete
@@ -127,6 +134,7 @@ from app.incidents.schema.db_operations import VerdictStatsResponse
 from app.incidents.schema.db_operations import VerdictTrendPoint
 from app.incidents.schema.incident_alert import CreatedAlertPayload
 from app.incidents.schema.incident_alert import CreatedCaseNotificationPayload
+from app.incidents.services.alert_priority import priority_numbers
 from app.incidents.services.alert_severity import severity_of
 from app.incidents.services.audit_trail import record_incident_event
 from app.incidents.services.audit_trail import record_status_changes
@@ -1936,6 +1944,22 @@ async def get_alert_comment_authors_endpoint(
     return CommentAuthorsResponse(authors=authors, success=True, message="Comment authors retrieved successfully")
 
 
+@incidents_db_operations_router.get(
+    "/alert/{alert_id}/asset-context",
+    response_model=AlertAssetContextResponse,
+    dependencies=[Security(AuthHandler().require_any_scope("admin", "analyst"))],
+)
+async def get_alert_asset_context_endpoint(
+    alert_id: int,
+    current_user: User = Depends(AuthHandler().get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Each of the alert's assets with its agent's criticality and asset context (#1410), the agent
+    found among the alert's own customer's agents only."""
+    assets = await alert_asset_context(alert_id, current_user, db)
+    return AlertAssetContextResponse(assets=assets, success=True, message="Asset context retrieved")
+
+
 @incidents_db_operations_router.delete(
     "/alert/{alert_id}",
     dependencies=[Security(AuthHandler().require_any_scope("admin", "analyst"))],
@@ -2423,6 +2447,17 @@ async def list_alerts_multiple_filters_endpoint(
         description="Alerts that reached the SOC at or after this time: their SLA clock's opened_at, which ingest never moves",
     ),
     opened_before: Optional[datetime] = Query(None, description="Alerts that reached the SOC before this time (exclusive)"),
+    priority: Optional[List[AlertPriority]] = Query(
+        None,
+        description=(
+            "Any of these priorities (repeat the parameter): P1 (act first) to P5, from the alert's severity "
+            "and the criticality of the agents its assets are"
+        ),
+    ),
+    sort_by: AlertSortBy = Query(
+        AlertSortBy.ID,
+        description="id: by alert id (order says which way); priority: P1 first, newest first within each",
+    ),
     page: int = Query(1, ge=1),
     page_size: int = Query(25, ge=1),
     order: str = Query("desc", pattern="^(asc|desc)$"),
@@ -2440,6 +2475,7 @@ async def list_alerts_multiple_filters_endpoint(
 
     severity_levels = [level.value for level in severity] if severity else None
     statuses = [value.value for value in status] if status else None
+    priorities = priority_numbers([value.value for value in priority] if priority else None)
     date_from, date_to = to_naive_utc(date_from), to_naive_utc(date_to)
     if date_from and date_to and date_from > date_to:
         raise HTTPException(status_code=422, detail="date_from must not be after date_to")
@@ -2479,6 +2515,8 @@ async def list_alerts_multiple_filters_endpoint(
         alert_name=alert_name,
         opened_from=opened_from,
         opened_before=opened_before,
+        priority=priorities,
+        sort_by=sort_by.value,
         db=db,
         page=page,
         page_size=page_size,
@@ -2508,6 +2546,7 @@ async def list_alerts_multiple_filters_endpoint(
         alert_name=alert_name,
         opened_from=opened_from,
         opened_before=opened_before,
+        priority=priorities,
         visibility=visibility,
         db=db,
     )
@@ -3110,7 +3149,10 @@ async def list_cases_by_customer_code_endpoint(
 @incidents_db_operations_router.get(
     "/case/data-store",
     response_model=ListCaseDataStoreResponse,
-    dependencies=[Security(AuthHandler().require_any_scope("admin", "analyst"))],
+    dependencies=[
+        Security(AuthHandler().require_any_scope("admin", "analyst")),
+        Depends(refuse_talon_service_account_files_dependency),
+    ],
 )
 async def list_all_case_data_store_files_endpoint(db: AsyncSession = Depends(get_db)):
     logger.info("Listing all files in the data store")
@@ -3120,7 +3162,10 @@ async def list_all_case_data_store_files_endpoint(db: AsyncSession = Depends(get
 @incidents_db_operations_router.get(
     "/case/data-store/{case_id}",
     response_model=ListCaseDataStoreResponse,
-    dependencies=[Security(AuthHandler().require_any_scope("admin", "analyst", "customer_user"))],
+    dependencies=[
+        Security(AuthHandler().require_any_scope("admin", "analyst", "customer_user")),
+        Depends(refuse_talon_service_account_files_dependency),
+    ],
 )
 async def list_case_data_store_files_endpoint(
     case_id: int,
@@ -3146,7 +3191,10 @@ async def list_case_data_store_files_endpoint(
 
 @incidents_db_operations_router.get(
     "/case/data-store/download/{case_id}/{file_name}",
-    dependencies=[Security(AuthHandler().require_any_scope("admin", "analyst", "customer_user"))],
+    dependencies=[
+        Security(AuthHandler().require_any_scope("admin", "analyst", "customer_user")),
+        Depends(refuse_talon_service_account_files_dependency),
+    ],
 )
 async def download_case_data_store_file_endpoint(
     case_id: int,
@@ -3175,7 +3223,10 @@ async def download_case_data_store_file_endpoint(
 @incidents_db_operations_router.post(
     "/case/data-store/upload",
     response_model=CaseDataStoreResponse,
-    dependencies=[Security(AuthHandler().require_any_scope("admin", "analyst", "customer_user"))],
+    dependencies=[
+        Security(AuthHandler().require_any_scope("admin", "analyst", "customer_user")),
+        Depends(refuse_talon_service_account_files_dependency),
+    ],
 )
 async def upload_case_data_store_endpoint(
     case_id: int,
@@ -3220,7 +3271,10 @@ async def upload_case_data_store_endpoint(
 
 @incidents_db_operations_router.delete(
     "/case/data-store/{case_id}/{file_name}",
-    dependencies=[Security(AuthHandler().require_any_scope("admin", "analyst"))],
+    dependencies=[
+        Security(AuthHandler().require_any_scope("admin", "analyst")),
+        Depends(refuse_talon_service_account_files_dependency),
+    ],
 )
 async def delete_case_data_store_file_endpoint(
     case_id: int,
@@ -3372,7 +3426,10 @@ async def create_case_notification_endpoint(
 @incidents_db_operations_router.get(
     "/case-report-template",
     response_model=CaseReportTemplateDataStoreListResponse,
-    dependencies=[Security(AuthHandler().require_any_scope("admin", "analyst"))],
+    dependencies=[
+        Security(AuthHandler().require_any_scope("admin", "analyst")),
+        Depends(refuse_talon_service_account_files_dependency),
+    ],
 )
 async def list_case_report_template_data_store_files_endpoint(db: AsyncSession = Depends(get_db)):
     logger.info("Listing all files in the data store")
@@ -3385,7 +3442,10 @@ async def list_case_report_template_data_store_files_endpoint(db: AsyncSession =
 
 @incidents_db_operations_router.get(
     "/case-report-template/do-default-template-exists",
-    dependencies=[Security(AuthHandler().require_any_scope("admin", "analyst"))],
+    dependencies=[
+        Security(AuthHandler().require_any_scope("admin", "analyst")),
+        Depends(refuse_talon_service_account_files_dependency),
+    ],
 )
 async def check_default_case_report_template_exists_endpoint(db: AsyncSession = Depends(get_db)):
     """
@@ -3408,7 +3468,10 @@ async def check_default_case_report_template_exists_endpoint(db: AsyncSession = 
 @incidents_db_operations_router.post(
     "/case-report-template/default-template",
     response_model=CaseReportTemplateDataStoreListResponse,
-    dependencies=[Security(AuthHandler().require_any_scope("admin", "analyst"))],
+    dependencies=[
+        Security(AuthHandler().require_any_scope("admin", "analyst")),
+        Depends(refuse_talon_service_account_files_dependency),
+    ],
 )
 async def create_default_case_report_template_endpoint(db: AsyncSession = Depends(get_db)):
     """
@@ -3430,7 +3493,10 @@ async def create_default_case_report_template_endpoint(db: AsyncSession = Depend
 
 @incidents_db_operations_router.get(
     "/case-report-template/download/{file_name}",
-    dependencies=[Security(AuthHandler().require_any_scope("admin", "analyst"))],
+    dependencies=[
+        Security(AuthHandler().require_any_scope("admin", "analyst")),
+        Depends(refuse_talon_service_account_files_dependency),
+    ],
 )
 async def download_case_report_template_endpoint(file_name: str, db: AsyncSession = Depends(get_db)) -> StreamingResponse:
     file_bytes, file_content_type = await download_report_template(file_name, db)
@@ -3444,7 +3510,10 @@ async def download_case_report_template_endpoint(file_name: str, db: AsyncSessio
 @incidents_db_operations_router.post(
     "/case-report-template/upload",
     response_model=CaseReportTemplateDataStoreResponse,
-    dependencies=[Security(AuthHandler().require_any_scope("admin", "analyst"))],
+    dependencies=[
+        Security(AuthHandler().require_any_scope("admin", "analyst")),
+        Depends(refuse_talon_service_account_files_dependency),
+    ],
 )
 async def upload_case_report_template_endpoint(
     file: UploadFile = File(...),
@@ -3490,7 +3559,10 @@ async def upload_case_report_template_endpoint(
 
 @incidents_db_operations_router.delete(
     "/case-report-template/{file_name}",
-    dependencies=[Security(AuthHandler().require_any_scope("admin", "analyst"))],
+    dependencies=[
+        Security(AuthHandler().require_any_scope("admin", "analyst")),
+        Depends(refuse_talon_service_account_files_dependency),
+    ],
 )
 async def delete_case_report_template_endpoint(file_name: str, db: AsyncSession = Depends(get_db)):
     await delete_report_template(file_name, db)

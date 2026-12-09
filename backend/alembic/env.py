@@ -11,6 +11,10 @@ from app.audit.models.audit import AuditLog
 from app.auth.models.passkey import UserPasskey
 from app.auth.models.passkey import WebAuthnChallenge
 from app.auth.models.users import User
+from app.cloud_assessment.models.cloud_assessment import CloudAssessmentAccount
+from app.cloud_assessment.models.cloud_assessment import CloudAssessmentCheckResult
+from app.cloud_assessment.models.cloud_assessment import CloudAssessmentFinding
+from app.cloud_assessment.models.cloud_assessment import CloudAssessmentScan
 from app.connectors.models import Connectors
 from app.connectors.talon.models.talon_v2 import TalonActionRequest
 from app.connectors.talon.models.talon_v2 import TalonConnectorSettings
@@ -140,8 +144,8 @@ def run_migrations_online() -> None:
         poolclass=pool.NullPool,
     )
     # MySQL 8.4 refuses foreign keys to non-unique keys, and ALTERs on the tables they point at,
-    # unless the session allows them; CoPilot's keys to customers.customer_code and agents.agent_id
-    # are such keys (app/db/mysql_compat.py).
+    # unless the session allows them; CoPilot's earlier migrations make such keys to
+    # customers.customer_code and agents.agent_id (app/db/mysql_compat.py).
     install_fk_relaxation(connectable)
 
     with connectable.connect() as connection:

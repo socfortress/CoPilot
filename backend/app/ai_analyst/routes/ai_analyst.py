@@ -192,7 +192,15 @@ async def update_job_route(
     session: AsyncSession = Depends(get_db),
 ) -> UpdateJobResponse:
     logger.info(f"Updating AI analyst job {job_id}")
-    return await update_job(job_id, request, session)
+    answer = await update_job(job_id, request, session)
+    if request.status.value in ("completed", "failed"):
+        # talon-analyst is done with the job: CoPilot reads its investigation cards (talon-analyst
+        # AP-5), detached, never failing this request. Imported here: the Talon connector's services
+        # import much of CoPilot.
+        from app.connectors.talon.services import talon_job_cards
+
+        talon_job_cards.read_later(answer.job.id if answer.job is not None else job_id)
+    return answer
 
 
 @ai_analyst_router.get(

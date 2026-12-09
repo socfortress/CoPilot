@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import json
 from datetime import datetime
+from datetime import timedelta
 from typing import Any
 from typing import Dict
 from typing import List
@@ -426,6 +427,16 @@ def sample_event(trigger: str, customer_code: Optional[str]) -> NotificationEven
             link_url="https://copilot.example.com/ai-analyst?tab=ops&finding=1207",
             context=ops_sample_context(),
         )
+    elif parsed.value in ("talon_automation_earned", "talon_automation_demoted"):
+        # A customer's automation policy, not an alert (talon-analyst AP-2b): built by the same code as a real one.
+        from app.notifications.services.event_builders import talon_automation_event
+
+        return talon_automation_event(**_automation_sample_fields(parsed.value)).model_copy(update={"dedupe_key": "preview"})
+    elif parsed.value in ("talon_card_waiting", "talon_card_expiring"):
+        # An investigation's card (talon-analyst AP-5-6): built by the same code as a real one.
+        from app.notifications.services.event_builders import talon_card_event
+
+        return talon_card_event(**_card_sample_fields(parsed.value)).model_copy(update={"dedupe_key": "preview"})
 
     return NotificationEvent(
         customer_code=customer_code or "ACME",
@@ -439,7 +450,7 @@ def sample_event(trigger: str, customer_code: Optional[str]) -> NotificationEven
         entity_type=entity_type,
         entity_id=4821,
         dedupe_key="preview",
-        link_url="https://copilot.example.com/alerts/4821",
+        link_url="https://copilot.example.com/incident-management/alerts/4821",
         assignee_username="jdoe",
         actor_username="asmith",
         context={
@@ -495,6 +506,70 @@ def ops_sample_context() -> Dict[str, Any]:
 
     block = sample_ops_finding_v1()
     return {"title": block["title"], "ops_finding": block, "ops_finding_json": ops_finding_v1_json(block)}
+
+
+def _automation_sample_fields(trigger: str) -> Dict[str, Any]:
+    """Made-up values for a Talon automation event (talon-analyst AP-2b, D104)."""
+    earned = trigger == "talon_automation_earned"
+    return {
+        "earned": earned,
+        "customer_code": "ACME",
+        "level": 2,
+        "entity_id": 87 if earned else 6,
+        "reason": "12 of 12 decisions agreed with Talon" if earned else "2 'should not have run' marks in the last 30 days",
+        "code": None if earned else "SHOULD_NOT_HAVE_RUN",
+        "agreed": 12 if earned else 18,
+        "decided": 12 if earned else 22,
+        # The gate's one-sided 95% Wilson bounds for those counts.
+        "lower_bound": 0.816 if earned else 0.651,
+        "upper_bound": 1.0 if earned else 0.9156,
+        "floor": 0.8,
+        "model": "claude-sonnet-5-5",
+        "policy_version": 5 if earned else 6,
+        "target_mode": "auto",
+        "effective_mode": "propose",
+    }
+
+
+def automation_sample_context(trigger: str) -> Dict[str, Any]:
+    """What a Talon automation event carries in ``context`` (``event_builders.talon_automation_event``),
+    with made-up values, so a template written against ``context.automation`` previews and test-sends
+    as it will send for real."""
+    from app.notifications.services.event_builders import talon_automation_event
+
+    return talon_automation_event(**_automation_sample_fields(trigger)).context
+
+
+def _card_sample_fields(trigger: str) -> Dict[str, Any]:
+    """Made-up values for a Talon card event (talon-analyst AP-5-6): a level-2 collection proposed at
+    09:00 UTC, expiring 24 h later; the reminder at 03:00 UTC, 6 h before it."""
+    expiring = trigger == "talon_card_expiring"
+    proposed = datetime(2026, 12, 3, 9, 0)
+    expires = proposed + timedelta(hours=24)
+    return {
+        "expiring": expiring,
+        "card_id": "3f2b8c1e-5a7d-4e2f-9b6c-0d1e2f3a4b5c",
+        "customer_code": "ACME",
+        "alert_id": 4821,
+        "job_id": "copilot-inv-4821-1796290000000",
+        "level": 2,
+        "artifact": "Windows.System.DNSCache",
+        "hostname": "WKSTN-014",
+        "model": "claude-sonnet-5-5",
+        "downgrade": None,
+        "proposed_at": proposed,
+        "expires_at": expires,
+        "now": expires - timedelta(hours=6) if expiring else proposed + timedelta(minutes=4),
+    }
+
+
+def card_sample_context(trigger: str) -> Dict[str, Any]:
+    """What a Talon card event carries in ``context`` (``event_builders.talon_card_event``), with
+    made-up values, so a template written against ``context.talon_card`` previews and test-sends as
+    it will send for real."""
+    from app.notifications.services.event_builders import talon_card_event
+
+    return talon_card_event(**_card_sample_fields(trigger)).context
 
 
 async def preview(payload: Any, session: AsyncSession) -> Dict[str, Any]:

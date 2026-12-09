@@ -49,6 +49,18 @@
 					>
 						<TalonJobCostRun :key="report.job_id" :job-id="report.job_id" class="pt-2" />
 					</n-tab-pane>
+					<!-- What automation proposed, ran, or would have run on this alert, and people's decisions on it (talon-analyst AP-5 and AP-2b, D106, D104), only with "Talon v2" on. -->
+					<n-tab-pane
+						v-if="talonV2Available && job?.customer_code"
+						name="automation"
+						tab="Automated actions"
+						display-directive="show:lazy"
+					>
+						<div class="flex flex-col gap-6 pt-2">
+							<TalonInvestigationCards :alert-id />
+							<TalonAutomationStarts :customer-code="job.customer_code" :alert-id />
+						</div>
+					</n-tab-pane>
 				</n-tabs>
 			</div>
 		</div>
@@ -92,6 +104,12 @@ const reports = computed(() => {
 // Loaded only with the "Talon v2" setting on: off, this panel is as before. Availability is asked
 // for only once there is a report to show it for, and only for a role v2 serves.
 const TalonJobCostRun = defineAsyncComponent(() => import("@/components/aiAnalyst/usage/TalonJobCostRun.vue"))
+const TalonAutomationStarts = defineAsyncComponent(
+	() => import("@/components/customers/talonAutomation/TalonAutomationStarts.vue")
+)
+const TalonInvestigationCards = defineAsyncComponent(
+	() => import("@/components/talonChat/v2/TalonInvestigationCards.vue")
+)
 const { available: talonV2Available } = useTalonV2AvailabilityWhen(() => reports.value.length > 0)
 
 const reportOptions = computed(() =>

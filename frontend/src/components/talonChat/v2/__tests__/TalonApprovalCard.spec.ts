@@ -12,13 +12,23 @@
  * nodes, whole, its counts shown and its tabs and trailing spaces marked, never markup, Markdown or
  * links; its shell, shape and risk labels; a collection's parameters as a table; the new provenance
  * banners; the confirm names the host and the command's first line.
+ *
+ * A single file's card (talon-analyst AP-6b, D107): its path whole, in the command's renderer, on the
+ * card and in the confirm, with what it holds that could mislead; what named it; and where the file is
+ * once approved.
  */
 import type { TalonAction } from "@/types/talonActions"
 import { enableAutoUnmount, flushPromises, mount } from "@vue/test-utils"
+import { NSelect } from "naive-ui"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { defineComponent, h } from "vue"
+import { defineComponent, h, nextTick } from "vue"
 import { DECISION_LOST, knownAction, resetTalonActions, TALON_CARDS_FAST_MS } from "../actionCards"
 import {
+	CARD_PROVENANCE_INJECTION,
+	CARD_PROVENANCE_UNTRUSTED,
+	DOWNGRADE_FLAGGED,
+	DOWNGRADE_OTHER,
+	DOWNGRADE_POLICY,
 	HIDDEN_CHARS_WARNING,
 	PROVENANCE_COPIED,
 	PROVENANCE_ENDPOINT_OUTPUT,
@@ -33,9 +43,15 @@ import {
 	axiosError,
 	collectAction,
 	commandAction,
+	FILE_PATH,
+	FILE_SHA256,
+	fileCard,
+	investigationCard,
+	JOB_ID,
 	listOf,
 	quarantineAction,
 	response,
+	startedFileCard,
 	talonAction
 } from "./fixtures"
 
@@ -81,18 +97,18 @@ const ModalStub = defineComponent({
 const RLO = "\u202E"
 const HOSTILE_REASON = `<a href="https://evil.invalid">click</a> <img src=x onerror="alert(1)"> **bold** [x](https://evil.invalid/y) ![x](https://evil.invalid/pixel.png)`
 
-function render() {
+function render(props: { alertPage?: boolean } = {}) {
 	return mount(TalonApprovalCard, {
-		props: { approvalId: APPROVAL_ID },
+		props: { approvalId: APPROVAL_ID, ...props },
 		global: { stubs: { Icon: true, RouterLink: RouterLinkStub, NModal: ModalStub, Modal: ModalStub } }
 	})
 }
 
 type Wrapper = ReturnType<typeof render>
 
-async function mounted(action: TalonAction) {
+async function mounted(action: TalonAction, props: { alertPage?: boolean } = {}) {
 	get.mockResolvedValueOnce(response(action))
-	const wrapper = render()
+	const wrapper = render(props)
 	await flushPromises()
 	return wrapper
 }
@@ -1236,5 +1252,410 @@ describe("talon approval card: endpoint collections and commands", () => {
 		const rows = tabbed.findAll('[data-testid="talon-command-row"]')
 		expect(rows).toHaveLength(2)
 		expect(rows[1].findAll("span")[0]?.attributes("data-testid")).toBe("talon-command-tab")
+	})
+})
+
+/** An element's text with its runs of whitespace as one space, as a browser shows it. */
+function textOf(wrapper: Wrapper, id: string) {
+	return find(wrapper, id).text().replace(/\s+/g, " ").trim()
+}
+
+function denySelect(wrapper: Wrapper) {
+	const select = wrapper
+		.findAllComponents(NSelect)
+		.find(s => s.attributes("data-testid") === "talon-approval-deny-reason-select")
+	if (!select) throw new Error("no deny reason select")
+	return select
+}
+
+describe("talon approval card: an investigation's card (AP-5)", () => {
+	beforeEach(() => {
+		resetTalonActions()
+		for (const fn of [get, list, approve, deny, withdraw]) fn.mockReset()
+		list.mockResolvedValue(listOf([]))
+	})
+
+	it("on its alert's page: proposed by this alert's investigation, its level, job and model, the reason", async () => {
+		const wrapper = await mounted(investigationCard(), { alertPage: true })
+		expect(wrapper.get('[data-testid="talon-approval-card"]').attributes("data-origin")).toBe("investigation")
+		expect(find(wrapper, "title").text()).toBe("Collect a Velociraptor artifact")
+		expect(textOf(wrapper, "origin")).toBe("proposed by this alert's investigation, decided in CoPilot")
+		expect(find(wrapper, "card-alert-link").exists()).toBe(false)
+		expect(find(wrapper, "level").text()).toBe("Level 2")
+		expect(textOf(wrapper, "job")).toBe(`Investigation job ${JOB_ID}`)
+		expect(textOf(wrapper, "model")).toBe("Model claude-sonnet-5-5")
+		// No person asked for it: no "Requested by" line, never `talon-investigation` as a user.
+		expect(find(wrapper, "requester").exists()).toBe(false)
+		expect(wrapper.text()).not.toContain("talon-investigation")
+		expect(find(wrapper, "reason-text").text()).toBe(
+			"The alert names a lookup of a rare domain; the DNS cache shows whether the host resolved it."
+		)
+		expect(find(wrapper, "hostname").text()).toBe("WIN-DC01")
+		expect(find(wrapper, "artifact").text()).toBe("Windows.System.DNSCache")
+		expect(find(wrapper, "downgrade").exists()).toBe(false)
+		expect(find(wrapper, "provenance").exists()).toBe(false)
+	})
+
+	it("elsewhere (the Approvals tab): proposed by the investigation of its alert, linked", async () => {
+		const wrapper = await mounted(investigationCard())
+		expect(textOf(wrapper, "origin")).toBe("proposed by the investigation of Alert #840, decided in CoPilot")
+		const link = find(wrapper, "card-alert-link")
+		expect(JSON.parse(link.attributes("data-to") as string)).toEqual({
+			name: "IncidentManagement-Alert",
+			params: { id: "840" }
+		})
+	})
+
+	it("a chat proposal keeps its own words, no level and its requester", async () => {
+		const wrapper = await mounted(collectAction(), { alertPage: true })
+		expect(wrapper.get('[data-testid="talon-approval-card"]').attributes("data-origin")).toBe("chat")
+		expect(textOf(wrapper, "origin")).toBe("proposed by Talon, decided in CoPilot")
+		expect(find(wrapper, "level").exists()).toBe(false)
+		expect(find(wrapper, "job").exists()).toBe(false)
+		expect(find(wrapper, "requester").text()).toBe("Requested by you")
+	})
+
+	it.each<[unknown, string]>([
+		["flagged", DOWNGRADE_FLAGGED],
+		["policy", DOWNGRADE_POLICY]
+	])("a collection proposed instead of run on Auto (%s) says which rule fired", async (rule, text) => {
+		const card = investigationCard()
+		const wrapper = await mounted(
+			investigationCard({ provenance: { ...card.provenance, downgraded_from: "auto", downgrade: rule } })
+		)
+		const banner = find(wrapper, "downgrade")
+		expect(banner.text()).toBe(text)
+		expect(banner.attributes("data-rule")).toBe(rule)
+	})
+
+	it("a rule this page doesn't know is shown as the record's text", async () => {
+		const card = investigationCard()
+		const wrapper = await mounted(
+			investigationCard({
+				provenance: { ...card.provenance, downgraded_from: "auto", downgrade: "new\u202Erule" }
+			})
+		)
+		const banner = find(wrapper, "downgrade")
+		expect(banner.text()).toContain(DOWNGRADE_OTHER)
+		expect(banner.text()).toContain("Rule: new⟨U+202E⟩rule")
+		expect(find(wrapper, "hidden-chars").exists()).toBe(true)
+	})
+
+	it("the run's flags, in an investigation's words: the defender's flag says it all", async () => {
+		const card = investigationCard()
+		const flagged = await mounted(
+			investigationCard({
+				provenance: { ...card.provenance, injection_detected: true, untrusted_seen: true, unscanned_chars: 1204 }
+			})
+		)
+		const banners = flagged.findAll('[data-testid="talon-approval-provenance"]')
+		expect(banners.map(b => b.attributes("data-flag"))).toEqual(["injection_detected", "unscanned"])
+		expect(banners[0].text()).toBe(CARD_PROVENANCE_INJECTION)
+		expect(banners[1].text()).toBe("1,204 characters this investigation read weren't scanned for injection.")
+		flagged.unmount()
+
+		resetTalonActions()
+		const untrusted = await mounted(
+			investigationCard({ provenance: { ...card.provenance, untrusted_seen: true } })
+		)
+		const only = untrusted.findAll('[data-testid="talon-approval-provenance"]')
+		expect(only.map(b => b.attributes("data-flag"))).toEqual(["untrusted_seen"])
+		expect(only[0].text()).toBe(CARD_PROVENANCE_UNTRUSTED)
+	})
+
+	it("approve and a Deny that takes a reason; never Withdraw, whatever the record says", async () => {
+		const wrapper = await mounted(investigationCard({ is_requester: true }))
+		expect(find(wrapper, "approve").exists()).toBe(true)
+		expect(find(wrapper, "deny").text()).toBe("Deny…")
+		expect(find(wrapper, "withdraw").exists()).toBe(false)
+		expect(find(wrapper, "evidence").text()).toBe(
+			"Your decision is evidence for level 2's automation for this customer: approving agrees with Talon, and a denial disagrees unless its reason counts neither way."
+		)
+	})
+
+	it("deny opens the gate's reasons; nothing is sent until one is picked; the denial shows it", async () => {
+		const wrapper = await mounted(investigationCard())
+		await find(wrapper, "deny").trigger("click")
+		expect(deny).not.toHaveBeenCalled()
+		expect(find(wrapper, "deny-form").exists()).toBe(true)
+		expect(find(wrapper, "deny-confirm").attributes("disabled")).toBeDefined()
+		const select = denySelect(wrapper)
+		const groups = select.props("options") as { label: string; children: { value: string }[] }[]
+		expect(groups.map(group => group.label)).toEqual(["Counts against Talon", "Counts neither way"])
+		expect(groups.flatMap(group => group.children.map(option => option.value))).toEqual([
+			"NOT_NEEDED",
+			"WRONG_TARGET",
+			"TOO_INTRUSIVE",
+			"UNSAFE",
+			"OTHER",
+			"DUPLICATE",
+			"HOST_UNAVAILABLE",
+			"ALREADY_COLLECTED"
+		])
+
+		select.vm.$emit("update:value", "NOT_NEEDED")
+		await nextTick()
+		deny.mockResolvedValueOnce(
+			response(
+				investigationCard({
+					state: "denied",
+					talon_status: "denied",
+					decision: "deny",
+					deny_reason: "NOT_NEEDED",
+					approver_username: "rita",
+					decided_at: "2026-12-02T10:00:00",
+					can_decide: false
+				}),
+				true,
+				"Action denied"
+			)
+		)
+		await find(wrapper, "deny-confirm").trigger("click")
+		await flushPromises()
+		expect(deny).toHaveBeenCalledTimes(1)
+		expect(deny).toHaveBeenCalledWith(APPROVAL_ID, "NOT_NEEDED")
+		expect(find(wrapper, "status").text()).toBe("Denied")
+		expect(textOf(wrapper, "decision")).toMatch(/^Denied by rita on /)
+		expect(textOf(wrapper, "deny-reason")).toBe("Reason: Not needed")
+		expect(find(wrapper, "deny-form").exists()).toBe(false)
+		expect(find(wrapper, "actions").exists()).toBe(false)
+	})
+
+	it("a neutral reason says it counts neither way; Cancel sends nothing", async () => {
+		const neutral = await mounted(
+			investigationCard({
+				state: "denied",
+				talon_status: "denied",
+				decision: "deny",
+				deny_reason: "ALREADY_COLLECTED",
+				approver_username: "rita",
+				can_decide: false
+			})
+		)
+		expect(textOf(neutral, "deny-reason")).toBe("Reason: Already collected (counts neither way)")
+		neutral.unmount()
+
+		resetTalonActions()
+		const wrapper = await mounted(investigationCard())
+		await find(wrapper, "deny").trigger("click")
+		denySelect(wrapper).vm.$emit("update:value", "DUPLICATE")
+		await nextTick()
+		await find(wrapper, "deny-cancel").trigger("click")
+		expect(find(wrapper, "deny-form").exists()).toBe(false)
+		// Opened again, it starts empty.
+		await find(wrapper, "deny").trigger("click")
+		expect(denySelect(wrapper).props("value")).toBeNull()
+		expect(deny).not.toHaveBeenCalled()
+	})
+
+	it("coPilot's refusal of a denial is shown as its text", async () => {
+		const wrapper = await mounted(investigationCard())
+		await find(wrapper, "deny").trigger("click")
+		denySelect(wrapper).vm.$emit("update:value", "UNSAFE")
+		await nextTick()
+		deny.mockRejectedValueOnce(
+			axiosError(400, { detail: "Denying an investigation's proposal needs a reason from the list" })
+		)
+		get.mockResolvedValueOnce(response(investigationCard()))
+		await find(wrapper, "deny-confirm").trigger("click")
+		await flushPromises()
+		expect(find(wrapper, "error").text()).toBe("Denying an investigation's proposal needs a reason from the list")
+	})
+
+	it("approving confirms first, and says the results don't go back into the finished investigation", async () => {
+		const wrapper = await mounted(investigationCard({ level: 1 }), { alertPage: true })
+		expect(find(wrapper, "evidence").text()).toBe(
+			"Level 1 has no agreement gate: your decision is recorded and counts for nothing else."
+		)
+		await find(wrapper, "approve").trigger("click")
+		expect(approve).not.toHaveBeenCalled()
+		const text = find(wrapper, "confirm-text").text().replace(/\s+/g, " ")
+		expect(text).toContain(
+			"Approve: collect Windows.System.DNSCache on WIN-DC01 (agent 001) for customer ACME"
+		)
+		expect(text).toContain(
+			"Velociraptor collects the artifact on the host. The investigation has already ended, so the results don't go into its report; Talon chat can read them on request."
+		)
+		expect(text).not.toContain("Talon reads the results")
+		expect(find(wrapper, "confirm-evidence").text()).toBe(
+			"Level 1 has no agreement gate: your decision is recorded and counts for nothing else."
+		)
+		approve.mockResolvedValueOnce(
+			response(
+				investigationCard({
+					level: 1,
+					state: "executed",
+					talon_status: "executed",
+					decision: "approve",
+					approver_username: "rita",
+					can_decide: false,
+					execution_result: { success: true, message: "Collection started", flow_id: "F.CARD1" },
+					outcome_reported: true
+				})
+			)
+		)
+		await find(wrapper, "confirm-run").trigger("click")
+		await flushPromises()
+		expect(approve).toHaveBeenCalledWith(APPROVAL_ID)
+		expect(find(wrapper, "status").text()).toBe("Executed")
+		expect(textOf(wrapper, "flow")).toBe("Velociraptor flow F.CARD1")
+		expect(find(wrapper, "reported").text()).toBe("Reported to Talon.")
+	})
+
+	it("hidden characters in the job or the model are escaped, with the warning", async () => {
+		const wrapper = await mounted(investigationCard({ model: "claude\u200Bsonnet" }))
+		expect(find(wrapper, "hidden-chars").text()).toBe(HIDDEN_CHARS_WARNING)
+		expect(textOf(wrapper, "model")).toBe("Model claude⟨U+200B⟩sonnet")
+	})
+})
+
+describe("talon approval card: a single file (AP-6b)", () => {
+	beforeEach(() => {
+		resetTalonActions()
+		for (const fn of [get, list, approve, deny, withdraw]) fn.mockReset()
+		list.mockResolvedValue(listOf([]))
+	})
+
+	it("shows the path on its own, what named it, and how the file is kept", async () => {
+		const wrapper = await mounted(fileCard(), { alertPage: true })
+		expect(find(wrapper, "title").text()).toBe("Collect a file from the endpoint")
+		expect(textOf(wrapper, "origin")).toBe("proposed by this alert's investigation, decided in CoPilot")
+		expect(find(wrapper, "hostname").text()).toBe("WIN-DC01")
+		expect(find(wrapper, "file-path").text()).toBe(FILE_PATH)
+		expect(textOf(wrapper, "arg-file_path")).toBe("shown below")
+		expect(textOf(wrapper, "file-source")).toBe(
+			"CoPilot checked that the alert's event, or a level-1 collection of its investigation, named this file. An attacker may have written either. Named by data_win_eventdata_image"
+		)
+		expect(textOf(wrapper, "file-kept")).toBe(
+			"At most 50 MB. CoPilot keeps it in the host's data store as a zip with the password “infected” and deletes it after 30 days."
+		)
+		expect(textOf(wrapper, "summary")).toBe("Approve: collect one file from WIN-DC01 (agent 001) for customer ACME")
+		expect(find(wrapper, "evidence").text()).toContain("evidence for level 2's automation")
+		for (const id of ["hidden-chars", "file-warning", "file-whitespace", "file-state", "collection", "command"]) {
+			expect(find(wrapper, id).exists(), id).toBe(false)
+		}
+	})
+
+	it("a path made to mislead shows what it holds, on the card and in the confirm", async () => {
+		// Spaces that push .exe away, a Cyrillic letter and a no-break space: all allowed in a path.
+		const path = `C:\\Users\\bob\\Downloads\\invoic\u0435\u00A0.pdf${" ".repeat(60)}.exe`
+		const wrapper = await mounted(fileCard({}, path))
+		const shown = "C:\\Users\\bob\\Downloads\\invoic\u0435⟨U+00A0⟩.pdf⟨␠×60⟩.exe"
+		expect(find(wrapper, "file-path").text()).toBe(shown)
+		expect(find(wrapper, "hidden-chars").text()).toBe(HIDDEN_CHARS_WARNING)
+		expect(
+			wrapper.findAll('[data-testid="talon-approval-file-warning"]').map(w => w.attributes("data-flag"))
+		).toEqual(["non_ascii", "mixed_scripts"])
+		expect(find(wrapper, "file-whitespace").text()).toBe("Whitespace: 1 run of 4 or more spaces, shown as ␠×N.")
+		await find(wrapper, "approve").trigger("click")
+		expect(find(wrapper, "confirm-file-path").text()).toBe(shown)
+		expect(
+			wrapper.findAll('[data-testid="talon-approval-confirm-file-warning"]').map(w => w.attributes("data-flag"))
+		).toEqual(["hidden", "non_ascii", "mixed_scripts", "whitespace"])
+	})
+
+	it("markup in a path and in its source is text; a source that isn't text is left out", async () => {
+		const path = "/tmp/<img src=x onerror=alert(1)>[x](https:evil.invalid).sh"
+		const source = "<b>field</b>\u202E"
+		const wrapper = await mounted(fileCard({ provenance: { file_source: source } }, path))
+		expect(find(wrapper, "file-path").text()).toBe(path)
+		expect(textOf(wrapper, "file-source")).toContain("Named by <b>field</b>⟨U+202E⟩")
+		expect(find(wrapper, "hidden-chars").exists()).toBe(true)
+		for (const tag of ["img", "b", "a"]) expect(find(wrapper, "file").find(tag).exists(), tag).toBe(false)
+
+		resetTalonActions()
+		const other = await mounted(fileCard({ provenance: { file_source: { x: 1 } } }))
+		expect(textOf(other, "file-source")).not.toContain("Named by")
+	})
+
+	it("a Linux path says it may lead to another file, on the card and in the confirm", async () => {
+		const warning = "On Linux, Velociraptor follows links, so this path may lead to another file."
+		const wrapper = await mounted(fileCard({}, "/home/bob/Downloads/invoice.sh"))
+		expect(find(wrapper, "file-warning").text()).toBe(warning)
+		await find(wrapper, "approve").trigger("click")
+		expect(find(wrapper, "confirm-file-warning").text()).toBe(warning)
+	})
+
+	it("says how the file is kept only while it can be, or is", async () => {
+		const decided = { talon_status: "denied", can_decide: false } as const
+		const started = (file_state: string) => startedFileCard({ start_id: 7, file_state, code: null })
+		const cases: [string, TalonAction, boolean][] = [
+			["denied", fileCard({ ...decided, state: "denied" }), false],
+			["expired", fileCard({ ...decided, talon_status: "expired", state: "expired" }), false],
+			["failed", fileCard({ ...decided, talon_status: "failed", state: "failed" }), false],
+			["being collected", started("pending"), true],
+			["collected", started("collected"), true],
+			["not found", started("not_found"), false],
+			["deleted", started("deleted"), false]
+		]
+		for (const [name, card, kept] of cases) {
+			resetTalonActions()
+			const wrapper = await mounted(card)
+			expect(find(wrapper, "file-kept").exists(), name).toBe(kept)
+		}
+	})
+
+	it("the longest path CoPilot takes shows whole, without scrolling", async () => {
+		const path = `C:\\${"a".repeat(1021)}`
+		const wrapper = await mounted(fileCard({}, path))
+		await find(wrapper, "approve").trigger("click")
+		for (const id of ["file-path", "confirm-file-path"]) {
+			expect(find(wrapper, id).text(), id).toBe(path)
+			expect(wrapper.find(`[data-testid="talon-approval-${id}-scroll-cue"]`).exists(), id).toBe(false)
+		}
+	})
+
+	it("approving confirms first, then follows the file until it is collected", async () => {
+		vi.useFakeTimers()
+		try {
+			get.mockResolvedValueOnce(response(fileCard()))
+			const wrapper = render({ alertPage: true })
+			await vi.advanceTimersByTimeAsync(0)
+			await find(wrapper, "approve").trigger("click")
+			expect(approve).not.toHaveBeenCalled()
+			const text = textOf(wrapper, "confirm-text")
+			expect(text).toContain("Approve: collect one file from WIN-DC01 (agent 001) for customer ACME")
+			expect(find(wrapper, "confirm-file-path").text()).toBe(FILE_PATH)
+			expect(text).toContain(
+				"Velociraptor collects this one file from the host. CoPilot keeps it in the host's data store as a zip with the password “infected” and deletes it after 30 days. The investigation has already ended, so nothing about the file goes into its report."
+			)
+			expect(find(wrapper, "confirm-run").text()).toBe("Collect the file")
+
+			approve.mockResolvedValueOnce(response(startedFileCard({ start_id: 7, file_state: "pending", code: null })))
+			await find(wrapper, "confirm-run").trigger("click")
+			await vi.advanceTimersByTimeAsync(0)
+			expect(approve).toHaveBeenCalledWith(APPROVAL_ID)
+			expect(textOf(wrapper, "flow")).toBe("Velociraptor flow F.FILE1")
+			expect(textOf(wrapper, "file-state")).toBe("The file: Being collected")
+
+			get.mockResolvedValueOnce(
+				response(
+					startedFileCard({
+						start_id: 7,
+						file_state: "collected",
+						file_bytes: 2048,
+						file_sha256: FILE_SHA256,
+						code: null
+					})
+				)
+			)
+			await vi.advanceTimersByTimeAsync(TALON_CARDS_FAST_MS)
+			const state = textOf(wrapper, "file-state")
+			expect(state).toContain("The file: Collected into the host's data store")
+			expect(state).toMatch(/2(?:\.0+)? ?KB/)
+			expect(state).toContain(`SHA-256 ${FILE_SHA256}`)
+		} finally {
+			vi.useRealTimers()
+		}
+	})
+
+	it("a file that wasn't collected says why", async () => {
+		const wrapper = await mounted(
+			startedFileCard({ start_id: 7, file_state: "mismatch", code: "FILE_PATH_MISMATCH" })
+		)
+		expect(textOf(wrapper, "file-state")).toBe(
+			"The file: Discarded: what Velociraptor collected wasn't exactly this file (FILE_PATH_MISMATCH)"
+		)
+		expect(find(wrapper, "actions").exists()).toBe(false)
 	})
 })

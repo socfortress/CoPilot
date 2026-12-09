@@ -19,7 +19,6 @@ from fastapi import HTTPException  # noqa: E402
 from fastapi.exceptions import RequestValidationError  # noqa: E402
 from fastapi.middleware.cors import CORSMiddleware  # noqa: E402
 from fastapi.middleware.gzip import GZipMiddleware  # noqa: E402
-from fastapi.staticfiles import StaticFiles  # noqa: E402
 from loguru import logger  # noqa: E402
 
 from app.auth.utils import AuthHandler  # noqa: E402
@@ -71,6 +70,7 @@ from app.routers import aws
 from app.routers import bitdefender
 from app.routers import carbonblack
 from app.routers import cato
+from app.routers import cloud_assessment
 from app.routers import connectors
 from app.routers import copilot_action
 from app.routers import copilot_mcp
@@ -110,7 +110,6 @@ from app.routers import performance
 from app.routers import portainer
 from app.routers import sap_siem
 from app.routers import scheduler
-from app.routers import scoutsuite
 from app.routers import shuffle
 from app.routers import siem
 from app.routers import soc_management
@@ -129,7 +128,9 @@ from app.routers import wazuh_indexer
 from app.routers import wazuh_manager
 from app.schedulers.scheduler import get_scheduler_instance
 from app.schedulers.scheduler import init_scheduler
+from app.schedulers.services.refresh_automatic_tags import refresh_automatic_tags
 from app.schedulers.services.refresh_catalog_caches import warm_catalog_caches
+from app.schedulers.services.refresh_epss_scores import refresh_epss_scores
 
 # from app.middleware.logger import log_requests
 
@@ -188,6 +189,13 @@ async def lifespan(_app: FastAPI):
     # whoever triggers one pays for it inside their request, so it must never be a
     # user. Detached on purpose: startup does not wait, and failures are logged.
     asyncio.create_task(warm_catalog_caches())
+
+    # The EPSS scores (#1424): read from MinIO, and from FIRST on the first start (about 2 minutes)
+    # or when a new day is out. The job runs hourly, but first an hour after startup. Never fatal.
+    asyncio.create_task(refresh_epss_scores())
+
+    # Automatic tags (#1434): the job runs every 30 minutes, but first 30 minutes after startup. Never fatal.
+    asyncio.create_task(refresh_automatic_tags())
 
     # Office 365 pipeline rules created by earlier CoPilot versions are created only when missing,
     # so their fixes never reached existing Graylogs: check them once per start, in the background.
@@ -328,7 +336,6 @@ api_router.include_router(network_connectors.router)
 api_router.include_router(crowdstrike.router)
 api_router.include_router(bitdefender.router)
 api_router.include_router(socfortress_mdr.router)
-api_router.include_router(scoutsuite.router)
 api_router.include_router(nuclei.router)
 api_router.include_router(duo.router)
 api_router.include_router(portainer.router)
@@ -347,17 +354,11 @@ api_router.include_router(correlation.router)
 api_router.include_router(playbooks.router)
 api_router.include_router(customer_waf.router)
 api_router.include_router(customer_knowledge.router)
+api_router.include_router(cloud_assessment.router)
 api_router.include_router(soc_management.router)
 
 # Include the APIRouter in the FastAPI app
 app.include_router(api_router)
-
-
-# Create `scoutsuite-report` directory if it doesnt exist
-if not os.path.exists("scoutsuite-report"):
-    os.makedirs("scoutsuite-report")
-
-app.mount("/scoutsuite-report", StaticFiles(directory="scoutsuite-report"), name="scoutsuite-report")
 
 
 @app.get("/")

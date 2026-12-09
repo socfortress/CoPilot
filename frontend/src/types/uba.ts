@@ -167,6 +167,7 @@ export interface UbaEntitySummary {
 }
 
 export interface UbaAlias {
+	id?: string | null
 	type: string
 	value: string
 	source: string | null
@@ -254,6 +255,14 @@ export interface UbaSuppression {
 	active: boolean
 }
 
+export interface UbaOpeningScore {
+	prior_risk: number
+	added_points: number
+	opening_risk: number
+	trigger_rule_id: string
+	top_contributors: { rule_id: string; points: number; evidence: string[] }[]
+}
+
 export interface UbaAlert {
 	id: string
 	tenant_id: string
@@ -272,6 +281,8 @@ export interface UbaAlert {
 	verdict_by: string | null
 	verdict_at: string | null
 	copilot_alert_id: number | null
+	/** Captured at the opening decision. Older openings have no snapshot. */
+	opening_score?: UbaOpeningScore | null
 }
 
 export interface UbaAlertUpdate {
@@ -324,6 +335,7 @@ export interface UbaEntityDetail {
 	identity: UbaIdentity | null
 	/** The computer, when the entity is a Wazuh agent (UBA 1.3+). */
 	host?: UbaHost | null
+	host_accounts?: (UbaAlias & { identity_id: string; display_name: string | null })[]
 	alerts: UbaAlert[]
 	suppressions: UbaSuppression[]
 }
@@ -389,6 +401,8 @@ export interface UbaEvidence {
 	missing: string[]
 	note: string | null
 }
+
+export type UbaOpeningEvidence = Omit<UbaEvidence, "signal_id"> & { alert_id: string }
 
 export type UbaRiskStep = "15m" | "1h" | "6h" | "1d"
 
@@ -572,7 +586,11 @@ export interface UbaIdentityMerge {
 	into_identity: string
 	from_name: string | null
 	into_name: string | null
-	status: "queued" | "done" | "error"
+	operation?: "merge" | "unlink" | "reassign" | "undo"
+	undo_of?: string | null
+	cancelled_by?: string | null
+	alias_ids?: string[] | null
+	status: "queued" | "done" | "error" | "cancelled" | "undone"
 	requested_by: string | null
 	requested_at: string | null
 	done_at: string | null
@@ -586,4 +604,5 @@ export interface UbaIdentityReview {
 	/** Accounts no directory user matched, with findings in the last 14 days. */
 	unmatched: UbaIdentitySummary[]
 	merges: UbaIdentityMerge[]
+	has_older_changes?: boolean
 }

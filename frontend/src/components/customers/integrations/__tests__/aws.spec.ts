@@ -31,9 +31,11 @@ describe("the AWS integration helpers", () => {
 		expect(isOptionalAuthKey("Office365", "API_TYPE")).toBe(false)
 	})
 
-	it("treats only the AWS secret as write-only", () => {
+	it("treats the AWS secret as write-only and its identifiers as readable", () => {
 		expect(isWriteOnlyAuthKey("SECRET_ACCESS_KEY")).toBe(true)
-		expect(isWriteOnlyAuthKey("CLIENT_SECRET")).toBe(false)
+		for (const key of ["ACCESS_KEY_ID", "AWS_ACCOUNT_ID", "BUCKET_NAME", "SERVICES"]) {
+			expect(isWriteOnlyAuthKey(key)).toBe(false)
+		}
 		expect(REDACTED_AUTH_VALUE).toBe("********")
 	})
 

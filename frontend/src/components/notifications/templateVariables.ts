@@ -1,5 +1,5 @@
 import type { NotificationTrigger } from "@/types/notifications"
-import { isPortalTrigger, OPS_TRIGGER, SLA_TRIGGERS } from "@/types/notifications"
+import { AUTOMATION_TRIGGERS, CARD_TRIGGERS, isPortalTrigger, OPS_TRIGGER, SLA_TRIGGERS } from "@/types/notifications"
 
 // The variables a notification template can reference, mirroring
 // `build_context` in app/notifications/services/rendering.py.
@@ -89,7 +89,11 @@ const SLA_VARIABLES: TemplateVariable[] = [
 // Set by the customer question trigger (#1305): a portal user asked the SOC about an
 // alert or a case. `actor` is who asked; there is no assignee.
 const QUESTION_VARIABLES: TemplateVariable[] = [
-	{ name: "context.question", description: "The question, cut at 500 characters.", example: "Is this sign-in our VPN?" },
+	{
+		name: "context.question",
+		description: "The question, cut at 500 characters.",
+		example: "Is this sign-in our VPN?"
+	},
 	{ name: "context.urgency", description: "What the customer picked: low, normal or high.", example: "high" },
 	{ name: "context.asked_by", description: "The portal user who asked.", example: "jane.doe" },
 	{ name: "context.title", description: "Name of the case or alert the question is about." },
@@ -137,6 +141,114 @@ const OPS_VARIABLES: TemplateVariable[] = [
 	},
 	{ name: "context.ops_finding.ops_url", description: "Link to the finding on the AI Analyst page's Ops tab." },
 	{ name: "context.ops_finding_json", description: "The whole block as compact JSON, for a webhook body." }
+]
+
+// Set by Talon automation's agreement gate (talon-analyst AP-2b, D104). Every value is CoPilot's own:
+// the gate's numbers and reason, the customer's code and the investigation model's name.
+const AUTOMATION_VARIABLES: TemplateVariable[] = [
+	{
+		name: "context.title",
+		description: "The event's title.",
+		example: "Talon automation: level 2 for ACME has earned auto"
+	},
+	{ name: "context.automation.customer_code", description: "The customer whose level changed.", example: "ACME" },
+	{ name: "context.automation.level", description: "The automation level, 2 to 4.", example: "2" },
+	{ name: "context.automation.state", description: "earned or demoted.", example: "earned" },
+	{
+		name: "context.automation.code",
+		description: "Why it was demoted: SHOULD_NOT_HAVE_RUN, AGREEMENT_FELL or MODEL_CHANGED; empty when earned.",
+		example: "SHOULD_NOT_HAVE_RUN"
+	},
+	{
+		name: "context.automation.reason",
+		description: "The reason in words.",
+		example: "2 'should not have run' marks in the last 30 days"
+	},
+	{
+		name: "context.automation.agreed",
+		description: "Decisions that agreed with Talon, in the 90-day window, on the current model.",
+		example: "12"
+	},
+	{ name: "context.automation.decided", description: "Decisions counted.", example: "12" },
+	{
+		name: "context.automation.lower_bound",
+		description: "The agreement's lower bound (one-sided 95% Wilson); earned at or above the floor.",
+		example: "0.816"
+	},
+	{ name: "context.automation.upper_bound", description: "The agreement's upper bound.", example: "1.0" },
+	{ name: "context.automation.floor", description: "The level's floor: 0.80, 0.85 or 0.90.", example: "0.8" },
+	{
+		name: "context.automation.target_mode",
+		description: "The mode an admin chose for the level.",
+		example: "auto"
+	},
+	{
+		name: "context.automation.effective_mode",
+		description: "The mode CoPilot enforces now.",
+		example: "propose"
+	},
+	{
+		name: "context.automation.model",
+		description: "The investigation model the evidence counts for; empty before Talon named one.",
+		example: "claude-sonnet-5-5"
+	},
+	{ name: "context.automation.policy_version", description: "The policy's version after the change.", example: "6" },
+	{
+		name: "context.automation.settings_url",
+		description: "Link to the customer's AI Automation section, when COPILOT_URL is set."
+	}
+]
+
+// Set by an automatic investigation's card (talon-analyst AP-5-6). Every value is CoPilot's mirror of
+// the card, checked against its own job, alert, agent and catalogue: never the model's reason.
+const CARD_VARIABLES: TemplateVariable[] = [
+	{
+		name: "context.title",
+		description: "The event's title.",
+		example: "Talon card waiting: Windows.System.DNSCache on WKSTN-014 (ACME, alert 4821)"
+	},
+	{ name: "context.talon_card.state", description: "waiting or expiring.", example: "waiting" },
+	{ name: "context.talon_card.customer_code", description: "The alert's customer.", example: "ACME" },
+	{ name: "context.talon_card.alert_id", description: "The alert the investigation ran for.", example: "4821" },
+	{
+		name: "context.talon_card.job_id",
+		description: "The investigation's job.",
+		example: "copilot-inv-4821-1796290000000"
+	},
+	{ name: "context.talon_card.card_id", description: "The card's id in Approvals." },
+	{ name: "context.talon_card.level", description: "The collection's automation level, 1 to 4.", example: "2" },
+	{
+		name: "context.talon_card.artifact",
+		description: "The Velociraptor artifact it would collect; Generic.Collectors.File for a single file.",
+		example: "Windows.System.DNSCache"
+	},
+	{ name: "context.talon_card.hostname", description: "The host it would collect from.", example: "WKSTN-014" },
+	{
+		name: "context.talon_card.model",
+		description: "The investigation model that proposed it.",
+		example: "claude-sonnet-5-5"
+	},
+	{
+		name: "context.talon_card.downgrade",
+		description:
+			"Why Talon proposed it instead of running it on Auto: flagged, policy or other; empty when it didn't.",
+		example: "flagged"
+	},
+	{
+		name: "context.talon_card.proposed_at",
+		description: "When Talon proposed it, UTC.",
+		example: "2026-12-03T09:00:00Z"
+	},
+	{
+		name: "context.talon_card.expires_at",
+		description: "When it expires, UTC; after that it never runs.",
+		example: "2026-12-04T09:00:00Z"
+	},
+	{ name: "context.talon_card.alert_url", description: "Link to the alert, when COPILOT_URL is set." },
+	{
+		name: "context.talon_card.approvals_url",
+		description: "Link to the AI Analyst page's Approvals tab, when COPILOT_URL is set."
+	}
 ]
 
 const ALERT_VARIABLES: TemplateVariable[] = [
@@ -298,11 +410,15 @@ export function variablesForTrigger(trigger: NotificationTrigger | null): Templa
 				? SLA_VARIABLES
 				: trigger === "customer_question"
 					? QUESTION_VARIABLES
-				: trigger === OPS_TRIGGER
-					? OPS_VARIABLES
-					: trigger === "ai_report_reviewed"
-						? [...REVIEW_VARIABLES, ...ALERT_VARIABLES, ...AI_REPORT_VARIABLES]
-						: [...ALERT_VARIABLES, ...AI_REPORT_VARIABLES]
+					: trigger === OPS_TRIGGER
+						? OPS_VARIABLES
+						: AUTOMATION_TRIGGERS.includes(trigger)
+							? AUTOMATION_VARIABLES
+							: CARD_TRIGGERS.includes(trigger)
+								? CARD_VARIABLES
+								: trigger === "ai_report_reviewed"
+									? [...REVIEW_VARIABLES, ...ALERT_VARIABLES, ...AI_REPORT_VARIABLES]
+									: [...ALERT_VARIABLES, ...AI_REPORT_VARIABLES]
 
 	// First mention wins: with no trigger picked, the assignment and SLA groups both
 	// list `assignee` and `context.title`, and the reference must show each once.

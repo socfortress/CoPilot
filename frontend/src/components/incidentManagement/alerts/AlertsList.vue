@@ -163,8 +163,9 @@
 					size="small"
 					:options="sortOptions"
 					:show-checkmark="false"
-					class="max-w-20"
+					class="max-w-24"
 					:disabled="loading"
+					data-testid="alerts-sort"
 				/>
 
 				<n-badge v-if="showFilters" :show="filtered" dot type="success" :offset="[-4, 0]">
@@ -384,7 +385,7 @@
 
 <script setup lang="ts">
 import type { AlertsListFilter } from "./types.d"
-import type { AlertsQuery } from "@/api/endpoints/incidentManagement/alerts"
+import type { AlertsQuery, AlertsSort } from "@/api/endpoints/incidentManagement/alerts"
 import type { ApiError } from "@/types/common"
 import type { Alert } from "@/types/incidentManagement/alerts"
 import type { Case } from "@/types/incidentManagement/cases"
@@ -477,10 +478,12 @@ const pageSizes = [10, 25, 50, 100]
 const pageSize = ref(pageSizes[1])
 const header = ref()
 const pageSlot = ref(8)
-const sort = defineModel<"asc" | "desc">("sort", { default: "desc" })
-const sortOptions = [
+const sort = defineModel<AlertsSort>("sort", { default: "desc" })
+// Priority: P1 first, newest first within each (#1412). Newest first stays the default.
+const sortOptions: { label: string; value: AlertsSort }[] = [
 	{ label: "Desc", value: "desc" },
-	{ label: "Asc", value: "asc" }
+	{ label: "Asc", value: "asc" },
+	{ label: "Priority", value: "priority" }
 ]
 
 const totalFiltered = ref(0)

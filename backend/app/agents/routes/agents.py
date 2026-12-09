@@ -23,8 +23,18 @@ from packaging import version
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.future import select
 
+from app.agents.asset_context.services.asset_context import attribute_filters
+from app.agents.asset_context.services.asset_context import (
+    refuse_talon_service_account_writes,
+)
+from app.agents.asset_context.services.asset_context import visible_agent
+from app.agents.asset_context.services.criticality import VIA_CRITICAL
+from app.agents.asset_context.services.criticality import clear_critical
+from app.agents.asset_context.services.criticality import set_criticality
+from app.agents.asset_context.utils.criticality import CRITICAL
 from app.agents.schema.agents import AgentModifyResponse
 from app.agents.schema.agents import AgentsResponse
+from app.agents.schema.agents import AgentVelociraptorIdResponse
 from app.agents.schema.agents import AgentWazuhUpgradeResponse
 from app.agents.schema.agents import BulkDeleteAgentRequest
 from app.agents.schema.agents import BulkDeleteAgentResult
@@ -33,20 +43,25 @@ from app.agents.schema.agents import BulkDeleteFilterRequest
 from app.agents.schema.agents import OutdatedVelociraptorAgentsResponse
 from app.agents.schema.agents import OutdatedWazuhAgentsResponse
 from app.agents.schema.agents import SyncedAgentsResponse
+from app.agents.services.agent_lookup import require_agent
+from app.agents.services.deletion import AMBIGUOUS
+from app.agents.services.deletion import DATABASE_FAILED
+from app.agents.services.deletion import LOOKUP_MESSAGES
 from app.agents.services.deletion import AgentRef
-from app.agents.services.deletion import delete_agent_from_database
+from app.agents.services.deletion import delete_agent_everywhere
 from app.agents.services.deletion import delete_single_agent
+from app.agents.services.deletion import find_agent_to_delete
 from app.agents.services.status import get_agents_by_customer_code
 from app.agents.services.status import get_outdated_agents_velociraptor
 from app.agents.services.status import get_outdated_agents_wazuh
 from app.agents.services.sync import sync_agents_velociraptor
 from app.agents.services.sync import sync_agents_wazuh
-from app.agents.velociraptor.services.agents import delete_agent_velociraptor
+from app.agents.services.velociraptor_client import set_velociraptor_client
+from app.agents.services.velociraptor_client import unpin_velociraptor_client
 from app.agents.wazuh.schema.agents import VulnSeverity
 from app.agents.wazuh.schema.agents import WazuhAgentScaPolicyResultsResponse
 from app.agents.wazuh.schema.agents import WazuhAgentScaResponse
 from app.agents.wazuh.schema.agents import WazuhAgentVulnerabilitiesResponse
-from app.agents.wazuh.services.agents import delete_agent_wazuh
 from app.agents.wazuh.services.agents import upgrade_wazuh_agent
 from app.agents.wazuh.services.sca import collect_agent_sca
 from app.agents.wazuh.services.sca import collect_agent_sca_policy_results
@@ -54,8 +69,7 @@ from app.agents.wazuh.services.vulnerabilities import collect_agent_vulnerabilit
 from app.agents.wazuh.services.vulnerabilities import collect_agent_vulnerabilities_new
 from app.agents.wazuh.services.vulnerabilities import collect_agent_vulnerability_by_cve
 from app.agents.wazuh.services.vulnerabilities import sync_agent_vulnerabilities
-from app.audit.models.audit import AuditAction
-from app.audit.services.audit import record_audit_event
+from app.auth.models.users import RoleEnum
 from app.auth.models.users import User
 
 # App specific imports
@@ -66,6 +80,7 @@ from app.connectors.talon.services.talon_service_account import (
 )
 from app.connectors.velociraptor.utils.validation import validate_client_id
 from app.connectors.wazuh_manager.utils.universal import send_get_request
+from app.csv_utils import csv_cell
 from app.db.db_session import get_db
 
 # App specific imports
@@ -122,36 +137,6 @@ async def check_wazuh_manager_version() -> bool:
 agents_router = APIRouter()
 
 
-async def fetch_velociraptor_id(db: AsyncSession, agent_id: str) -> str:
-    """
-    Fetches the velociraptor ID of an agent from the database.
-
-    Args:
-        db (AsyncSession): The database session.
-        agent_id (str): The ID of the agent.
-
-    Returns:
-        str: The velociraptor ID of the agent.
-
-    Raises:
-        HTTPException: If the agent is not found in the database.
-        HTTPException: If there is an error fetching the agent from the database.
-    """
-    try:
-        result = await db.execute(select(Agents).filter(Agents.agent_id == agent_id))
-        agent = result.scalars().first()
-        if agent:
-            return agent.velociraptor_id
-        else:
-            raise HTTPException(status_code=404, detail=f"Agent {agent_id} not found")
-    except Exception as e:
-        logger.error(f"Failed to fetch agent {agent_id} from database: {e}")
-        raise HTTPException(
-            status_code=500,
-            detail=f"Failed to fetch agent {agent_id} from database: {e}",
-        )
-
-
 @agents_router.get(
     "",
     response_model=AgentsResponse,
@@ -161,6 +146,15 @@ async def fetch_velociraptor_id(db: AsyncSession, agent_id: str) -> str:
 async def get_agents(
     customer_codes: Optional[List[str]] = Depends(customer_codes_query),
     search_params: SearchParams = Depends(search_query),
+    criticality: Optional[List[str]] = Query(
+        None,
+        description="Only these criticalities: Low, Medium, High, Critical, or not_set for none (repeatable)",
+    ),
+    role: Optional[str] = Query(None, description="Only agents whose asset context names this role (ignoring case)"),
+    tag: Optional[List[str]] = Query(
+        None,
+        description="Only agents with every tag given, automatic or added by a person: key, or key=value (repeatable)",
+    ),
     current_user: User = Depends(AuthHandler().get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> AgentsResponse:
@@ -172,6 +166,9 @@ async def get_agents(
     hostname, label, IP, or agent id contains the string and cap the count, so the
     global search palette never has to pull the whole agent fleet.
 
+    ``criticality``, ``role`` and ``tag`` narrow it by asset context (#1410); a context or
+    tag counts only while it is the agent's customer's.
+
     Returns:
         AgentsResponse: The response containing the list of agents, success status, and message.
 
@@ -179,9 +176,13 @@ async def get_agents(
         HTTPException: If there is an error while fetching the agents.
     """
     logger.info(f"Fetching agents (customer_codes={customer_codes or 'all'}, search={search_params.search or 'none'})")
+    if tag and current_user.role_id == RoleEnum.customer_user.value:  # tags are the SOC's
+        raise HTTPException(status_code=403, detail="Agents can't be filtered by tag here")
+    # Before the try: a bad filter is its 400, not a 500.
+    attribute_clauses = attribute_filters(criticality, role, tag)
     try:
         # Apply customer access filtering (optionally narrowed to a requested subset)
-        base_query = select(Agents)
+        base_query = select(Agents).where(*attribute_clauses)
         filtered_query = await customer_access_handler.filter_query_by_customer_access(
             current_user,
             db,
@@ -291,53 +292,52 @@ async def bulk_delete_agents(
     session: AsyncSession = Depends(get_db),
 ) -> BulkDeleteAgentsResponse:
     """
-    Delete multiple agents by their IDs.
-    User must have access to each agent's customer.
+    Delete multiple agents. User must have access to each agent's customer.
     If an agent fails to delete, the process continues with the remaining agents.
 
+    An agent id is unique per Wazuh manager only (#1414): each entry of ``agents`` names its customer
+    and host name too, and an entry that more than one of the caller's agents still answers is refused.
+
     Args:
-        request (BulkDeleteAgentRequest): The request containing agent IDs to delete.
+        request (BulkDeleteAgentRequest): The agents to delete: ``agent_ids`` and ``agents``.
         current_user (User): The authenticated user.
         session (AsyncSession): The database session.
 
     Returns:
         BulkDeleteAgentsResponse: The response containing results for each deletion attempt.
     """
-    logger.info(f"Bulk deleting {len(request.agent_ids)} agents")
+    targets = request.targets()
+    logger.info(f"Bulk deleting {len(targets)} agents")
 
     results: List[BulkDeleteAgentResult] = []
     successful_count = 0
     failed_count = 0
 
-    for agent_id in request.agent_ids:
-        # Check customer access for each agent
-        base_query = select(Agents).filter(Agents.agent_id == agent_id)
-        filtered_query = await customer_access_handler.filter_query_by_customer_access(
-            current_user,
+    for target in targets:
+        lookup = await find_agent_to_delete(
             session,
-            base_query,
-            Agents.customer_code,
+            current_user,
+            target.agent_id,
+            customer_code=target.customer_code,
+            hostname=target.hostname,
         )
-
-        result = await session.execute(filtered_query)
-        agent = result.scalars().first()
-
-        if not agent:
+        if lookup.agent is None:
             results.append(
                 BulkDeleteAgentResult(
-                    agent_id=agent_id,
+                    agent_id=target.agent_id,
+                    customer_code=target.customer_code,
+                    hostname=target.hostname,
                     success=False,
-                    message="Agent not found or access denied",
+                    message=LOOKUP_MESSAGES[lookup.problem],
                 ),
             )
             failed_count += 1
             continue
 
-        # Delete the agent
         delete_result = await delete_single_agent(
             db=session,
-            agent_id=agent_id,
-            agent=agent,
+            agent_id=target.agent_id,
+            agent=lookup.agent,
             actor=current_user,
             via="bulk_delete",
             request=http_request,
@@ -352,7 +352,7 @@ async def bulk_delete_agents(
     return BulkDeleteAgentsResponse(
         success=failed_count == 0,
         message=f"Bulk deletion completed: {successful_count} successful, {failed_count} failed",
-        total_requested=len(request.agent_ids),
+        total_requested=len(targets),
         successful_deletions=successful_count,
         failed_deletions=failed_count,
         results=results,
@@ -499,8 +499,9 @@ async def get_agent(
     """
     logger.info(f"Fetching agent with agent_id: {agent_id}")
     try:
-        # Apply customer access filtering
-        base_query = select(Agents).filter(Agents.agent_id == agent_id)
+        # Apply customer access filtering. An agent id is unique per Wazuh manager only: the lowest row
+        # id is the one this page shows, and the one its asset context is read for (#1410).
+        base_query = select(Agents).filter(Agents.agent_id == agent_id).order_by(Agents.id)
         filtered_query = await customer_access_handler.filter_query_by_customer_access(current_user, db, base_query, Agents.customer_code)
 
         result = await db.execute(filtered_query)
@@ -624,16 +625,20 @@ async def sync_all_agents() -> SyncedAgentsResponse:
 @agents_router.post(
     "/{agent_id}/critical",
     response_model=AgentModifyResponse,
-    description="Mark agent as critical",
-    dependencies=[Security(AuthHandler().require_any_scope("admin", "analyst", "customer_user"))],
+    description="Mark agent as critical: its criticality becomes Critical (older clients; PUT /{agent_id}/criticality sets any level)",
+    dependencies=[
+        Security(AuthHandler().require_any_scope("admin", "analyst", "customer_user")),
+        Depends(refuse_talon_service_account_writes),
+    ],
 )
 async def mark_agent_as_critical(
     agent_id: str,
+    request: Request,
     current_user: User = Depends(AuthHandler().get_current_user),
     session: AsyncSession = Depends(get_db),
 ) -> AgentModifyResponse:
     """
-    Marks the specified agent as critical.
+    Marks the specified agent as critical: its criticality becomes Critical (#1410).
     User must have access to the agent's customer.
 
     Args:
@@ -646,28 +651,10 @@ async def mark_agent_as_critical(
     """
     logger.info(f"Marking agent {agent_id} as critical")
     try:
-        # Check customer access - first find the agent
-        base_query = select(Agents).filter(Agents.agent_id == agent_id)
-        filtered_query = await customer_access_handler.filter_query_by_customer_access(
-            current_user,
-            session,
-            base_query,
-            Agents.customer_code,
-        )
-
-        result = await session.execute(filtered_query)
-        agent = result.scalars().first()
-
-        if not agent:
-            raise HTTPException(
-                status_code=404,
-                detail=f"Agent with agent_id {agent_id} not found or access denied",
-            )
-
+        agent = await visible_agent(agent_id, current_user, session)
         # Criticality is the customer's data: a portal user who may only read it is refused (#1312).
         await ensure_may_write(current_user, agent.customer_code, session)
-        agent.critical_asset = True
-        await session.commit()
+        await set_criticality(agent, CRITICAL, current_user, session, request, via=VIA_CRITICAL)
 
         return AgentModifyResponse(
             success=True,
@@ -679,25 +666,31 @@ async def mark_agent_as_critical(
         raise
     except Exception as e:
         await session.rollback()  # Roll back the session in case of error
-        raise HTTPException(
-            status_code=500,
-            detail=f"Failed to mark agent as critical: {str(e)}",
-        )
+        logger.error(f"Failed to mark agent {agent_id} as critical: {e}")
+        raise HTTPException(status_code=500, detail="Failed to mark agent as critical")
 
 
 @agents_router.post(
     "/{agent_id}/noncritical",
     response_model=AgentModifyResponse,
-    description="Mark agent as not critical",
-    dependencies=[Security(AuthHandler().require_any_scope("admin", "analyst", "customer_user"))],
+    description=(
+        "Mark agent as not critical: a Critical agent becomes Not set, any other level stays (older clients). "
+        "One that a criticality rule sets to Critical stays critical"
+    ),
+    dependencies=[
+        Security(AuthHandler().require_any_scope("admin", "analyst", "customer_user")),
+        Depends(refuse_talon_service_account_writes),
+    ],
 )
 async def mark_agent_as_not_critical(
     agent_id: str,
+    request: Request,
     current_user: User = Depends(AuthHandler().get_current_user),
     session: AsyncSession = Depends(get_db),
 ) -> AgentModifyResponse:
     """
-    Marks the specified agent as not critical.
+    Marks the specified agent as not critical (#1410): a Critical agent becomes Not set, and any
+    other level stays as it is (High stays High).
     User must have access to the agent's customer.
 
     Args:
@@ -713,32 +706,15 @@ async def mark_agent_as_not_critical(
     """
     logger.info(f"Marking agent {agent_id} as not critical")
     try:
-        # Check customer access - first find the agent
-        base_query = select(Agents).filter(Agents.agent_id == agent_id)
-        filtered_query = await customer_access_handler.filter_query_by_customer_access(
-            current_user,
-            session,
-            base_query,
-            Agents.customer_code,
-        )
-
-        result = await session.execute(filtered_query)
-        agent = result.scalars().first()
-
-        if not agent:
-            raise HTTPException(
-                status_code=404,
-                detail=f"Agent with agent_id {agent_id} not found or access denied",
-            )
-
+        agent = await visible_agent(agent_id, current_user, session)
         # Criticality is the customer's data: a portal user who may only read it is refused (#1312).
         await ensure_may_write(current_user, agent.customer_code, session)
-        agent.critical_asset = False
-        await session.commit()
+        await clear_critical(agent, current_user, session, request)
 
         return AgentModifyResponse(
             success=True,
-            message=f"Agent {agent_id} marked as not critical",
+            message=f"Agent {agent_id} "
+            + ("stays critical: a criticality rule sets its level" if agent.critical_asset else "marked as not critical"),
         )
     except HTTPException:
         # Not found, or read-only (#1312): its own status, not a 500.
@@ -746,10 +722,8 @@ async def mark_agent_as_not_critical(
         raise
     except Exception as e:
         await session.rollback()  # Roll back the session in case of error
-        raise HTTPException(
-            status_code=500,
-            detail=f"Failed to mark agent as not critical: {str(e)}",
-        )
+        logger.error(f"Failed to mark agent {agent_id} as not critical: {e}")
+        raise HTTPException(status_code=500, detail="Failed to mark agent as not critical")
 
 
 @agents_router.post(
@@ -964,17 +938,17 @@ async def get_agent_vulnerabilities_csv(
         writer.writerow(
             [
                 vulnerability.severity,
-                vulnerability.version,
-                vulnerability.type,
-                vulnerability.name,
-                ", ".join(vulnerability.external_references) if vulnerability.external_references else "",
+                csv_cell(vulnerability.version),
+                csv_cell(vulnerability.type),
+                csv_cell(vulnerability.name),
+                csv_cell(", ".join(vulnerability.external_references or [])),
                 vulnerability.detection_time,
                 vulnerability.cvss3_score,
                 vulnerability.published,
-                vulnerability.architecture,
+                csv_cell(vulnerability.architecture),
                 vulnerability.cve,
                 vulnerability.status,
-                vulnerability.title,
+                csv_cell(vulnerability.title),
                 epss_scores.get(vulnerability.cve or "", ""),
             ],
         )
@@ -1241,99 +1215,71 @@ async def get_outdated_velociraptor_agents(
 
 @agents_router.put(
     "/{agent_id}/update",
-    response_model=AgentModifyResponse,
+    response_model=AgentVelociraptorIdResponse,
     description="Update agent",
-    dependencies=[Security(AuthHandler().require_any_scope("admin", "analyst"))],
+    dependencies=[Security(AuthHandler().require_any_scope("admin", "analyst")), Depends(refuse_talon_service_account_dependency)],
 )
 async def update_agent(
     agent_id: str,
     velociraptor_id: str,
+    request: Request,
+    customer_code: Optional[str] = Query(None, description="The agent's customer: an agent id is unique per Wazuh manager only"),
+    hostname: Optional[str] = Query(None, description="The agent's host name, when one customer has more than one agent with this id"),
     current_user: User = Depends(AuthHandler().get_current_user),
     session: AsyncSession = Depends(get_db),
-) -> AgentModifyResponse:
+) -> AgentVelociraptorIdResponse:
     """
-    Updates an agent's velociraptor_id
-    User must have access to the agent's customer.
+    Sets an agent's velociraptor_id by hand, and pins it: the sync then resolves the agent by this client
+    id only, so a hostname shared with another tenant's client can no longer overwrite it (#1195).
+    User must have access to the agent's customer, and unless they are an admin CoPilot must be able to
+    tell that the client is that customer's (``app.agents.services.velociraptor_client``).
 
     Args:
         agent_id (str): The ID of the agent to be updated.
         velociraptor_id (str): The new velociraptor_id of the agent.
+        request (Request): The request, for the audit log's source IP.
+        customer_code (str): The agent's customer.
+        hostname (str): The agent's host name.
         current_user (User): The authenticated user.
         session (AsyncSession, optional): The database session. Defaults to Depends(get_db).
 
     Returns:
-        AgentModifyResponse: The response indicating the success or failure of the update.
+        AgentVelociraptorIdResponse: The outcome, with a warning when another agent has the client too.
     """
-    logger.info(f"Updating agent {agent_id} with Velociraptor ID: {velociraptor_id}")
     # Validate the velociraptor_id format BEFORE persisting. This value is later read back
     # into VQL client_id positions and executed on the Velociraptor server, so a crafted
     # value (containing a quote) was a stored VQL-injection -> RCE sink (GHSA-5542-j2fc-gqjm).
     validate_client_id(velociraptor_id)
-    try:
-        # Check customer access - first find the agent
-        base_query = select(Agents).filter(Agents.agent_id == agent_id)
-        filtered_query = await customer_access_handler.filter_query_by_customer_access(
-            current_user,
-            session,
-            base_query,
-            Agents.customer_code,
-        )
-
-        result = await session.execute(filtered_query)
-        agent = result.scalars().first()
-
-        if not agent:
-            raise HTTPException(status_code=404, detail=f"Agent with agent_id {agent_id} not found or access denied")
-
-        agent.velociraptor_id = velociraptor_id
-        # An id entered by hand is authoritative: the sync resolves a pinned agent by this
-        # client id only, so a hostname shared with another tenant's client can no longer
-        # overwrite it (#1195). Unpin through /{agent_id}/velociraptor/unpin.
-        agent.velociraptor_id_pinned = True
-        await session.commit()
-        logger.info(f"Agent {agent_id} updated with Velociraptor ID: {velociraptor_id}")
-        return AgentModifyResponse(
-            success=True,
-            message=f"Agent {agent_id} updated with Velociraptor ID: {velociraptor_id}",
-        )
-    except Exception as e:
-        logger.error(f"Failed to update agent {agent_id} with Velociraptor ID: {velociraptor_id}: {e}")
-        raise HTTPException(
-            status_code=500,
-            detail=f"Failed to update agent {agent_id} with Velociraptor ID: {velociraptor_id}: {e}",
-        )
+    agent = await require_agent(session, current_user, agent_id, customer_code=customer_code, hostname=hostname)
+    warning = await set_velociraptor_client(agent, velociraptor_id, current_user, session, request)
+    return AgentVelociraptorIdResponse(
+        success=True,
+        message=f"Agent {agent_id} updated with Velociraptor ID: {velociraptor_id}",
+        warning=warning,
+    )
 
 
 @agents_router.put(
     "/{agent_id}/velociraptor/unpin",
     response_model=AgentModifyResponse,
     description="Let the agent sync match the agent's Velociraptor client automatically again",
-    dependencies=[Security(AuthHandler().require_any_scope("admin", "analyst"))],
+    dependencies=[Security(AuthHandler().require_any_scope("admin", "analyst")), Depends(refuse_talon_service_account_dependency)],
 )
 async def unpin_agent_velociraptor_id(
     agent_id: str,
+    request: Request,
+    customer_code: Optional[str] = Query(None, description="The agent's customer: an agent id is unique per Wazuh manager only"),
+    hostname: Optional[str] = Query(None, description="The agent's host name, when one customer has more than one agent with this id"),
     current_user: User = Depends(AuthHandler().get_current_user),
     session: AsyncSession = Depends(get_db),
 ) -> AgentModifyResponse:
     """
-    Clears the pin set when an analyst entered the agent's velociraptor_id by hand.
-    The stored id is kept; the next sync may replace it by hostname matching.
-    User must have access to the agent's customer.
+    Clears the pin set when the agent's velociraptor_id was entered by hand.
+    The stored id is kept; the next sync may replace it by hostname matching, so while CoPilot has
+    other customers only an admin may. User must have access to the agent's customer.
     """
-    base_query = select(Agents).filter(Agents.agent_id == agent_id)
-    filtered_query = await customer_access_handler.filter_query_by_customer_access(
-        current_user,
-        session,
-        base_query,
-        Agents.customer_code,
-    )
-    agent = (await session.execute(filtered_query)).scalars().first()
-    if not agent:
-        raise HTTPException(status_code=404, detail=f"Agent with agent_id {agent_id} not found or access denied")
-
-    agent.velociraptor_id_pinned = False
-    await session.commit()
-    logger.info(f"Agent {agent_id} Velociraptor ID unpinned")
+    agent = await require_agent(session, current_user, agent_id, customer_code=customer_code, hostname=hostname)
+    await unpin_velociraptor_client(agent, current_user, session, request)
     return AgentModifyResponse(success=True, message=f"Agent {agent_id} Velociraptor ID unpinned")
 
 
@@ -1346,16 +1292,22 @@ async def unpin_agent_velociraptor_id(
 async def delete_agent(
     agent_id: str,
     request: Request,
+    customer_code: Optional[str] = Query(None, description="The agent's customer: an agent id is unique per Wazuh manager only"),
+    hostname: Optional[str] = Query(None, description="The agent's host name, when one customer has more than one agent with this id"),
     current_user: User = Depends(AuthHandler().get_current_user),
     session: AsyncSession = Depends(get_db),
 ) -> AgentModifyResponse:
     """
-    Delete an agent.
-    User must have access to the agent's customer.
+    Delete an agent from Wazuh, Velociraptor and CoPilot. User must have access to the agent's customer.
+
+    An agent id is unique per Wazuh manager only (#1414): ``customer_code`` and ``hostname`` say which
+    agent, and an id that more than one of the caller's agents still answers is a 409.
 
     Args:
         agent_id (str): The ID of the agent to be deleted.
         request (Request): The incoming request (used for audit source IP).
+        customer_code (str): The agent's customer.
+        hostname (str): The agent's host name.
         current_user (User): The authenticated user.
         session (AsyncSession, optional): The database session. Defaults to Depends(get_db).
 
@@ -1363,61 +1315,21 @@ async def delete_agent(
         AgentModifyResponse: The response indicating the success or failure of the deletion.
     """
     logger.info(f"Deleting agent {agent_id}")
-
-    # Check customer access - first find the agent to verify access
-    base_query = select(Agents).filter(Agents.agent_id == agent_id)
-    filtered_query = await customer_access_handler.filter_query_by_customer_access(current_user, session, base_query, Agents.customer_code)
-
-    result = await session.execute(filtered_query)
-    agent = result.scalars().first()
-
-    if not agent:
+    lookup = await find_agent_to_delete(session, current_user, agent_id, customer_code=customer_code, hostname=hostname)
+    if lookup.problem == AMBIGUOUS:
+        raise HTTPException(
+            status_code=409,
+            detail=f"More than one of your agents has the id {agent_id}: send its customer_code and hostname",
+        )
+    if lookup.agent is None:
         raise HTTPException(status_code=404, detail=f"Agent with agent_id {agent_id} not found or access denied")
 
-    # Snapshot the agent before deletion for the audit record.
-    agent_customer_code = agent.customer_code
-    agent_snapshot = {"hostname": agent.hostname, "customer_code": agent.customer_code, "velociraptor_id": agent.velociraptor_id}
-
-    upstream_errors: list[str] = []
-
-    try:
-        await delete_agent_wazuh(agent_id)
-    except Exception as e:
-        logger.error(f"Wazuh delete failed for agent {agent_id}: {e}")
-        upstream_errors.append(f"Wazuh: {e}")
-
-    try:
-        client_id = await fetch_velociraptor_id(db=session, agent_id=agent_id)
-        logger.info(f"Client ID: {client_id}")
-        if client_id != "Unknown":
-            await delete_agent_velociraptor(client_id)
-    except Exception as e:
-        logger.error(f"Velociraptor delete failed for agent {agent_id}: {e}")
-        upstream_errors.append(f"Velociraptor: {e}")
-
-    await delete_agent_from_database(db=session, agent_id=agent_id)
-
-    await record_audit_event(
-        action=AuditAction.AGENT_DELETE,
-        actor_user_id=current_user.id,
-        actor_username=current_user.username,
-        customer_code=agent_customer_code,
-        entity_type="agent",
-        entity_id=agent_id,
-        old_value=agent_snapshot,
-        details="; ".join(upstream_errors) if upstream_errors else None,
-        request=request,
-    )
-
-    if upstream_errors:
-        return AgentModifyResponse(
-            success=True,
-            message=f"Agent {agent_id} deleted from CoPilot; upstream services reported: {'; '.join(upstream_errors)}",
-        )
-    return AgentModifyResponse(
-        success=True,
-        message=f"Agent {agent_id} deleted successfully",
-    )
+    deletion = await delete_agent_everywhere(session, lookup.agent, actor=current_user, via="single", request=request)
+    if not deletion.deleted:
+        raise HTTPException(status_code=500, detail=DATABASE_FAILED)
+    if deletion.errors:
+        return AgentModifyResponse(success=True, message=f"Agent {agent_id} deleted from CoPilot; {'; '.join(deletion.errors)}")
+    return AgentModifyResponse(success=True, message=f"Agent {agent_id} deleted successfully")
 
 
 @agents_router.get(

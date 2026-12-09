@@ -104,7 +104,8 @@ class IntegrationAuthKeys(SQLModel, table=True):
         foreign_key="integration_subscriptions.id",
     )
     auth_key_name: str = Field(max_length=255)  # e.g., 'credentials', 'rate_limit'
-    auth_value: str = Field(max_length=1024)  # e.g., JSON/encrypted credentials
+    # e.g., JSON/encrypted credentials. Kept out of `repr`, so a row in a log line doesn't carry it.
+    auth_value: str = Field(max_length=1024, repr=False)
     # Relationships
     integration_subscription: "IntegrationSubscription" = Relationship(
         back_populates="integration_auth_keys",

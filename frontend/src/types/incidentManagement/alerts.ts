@@ -1,3 +1,4 @@
+import type { AssetCriticality } from "../agents"
 import type { Case, CaseSeverity } from "./cases"
 
 export type AlertsFilter =
@@ -13,6 +14,7 @@ export type AlertsFilter =
 	| { verdict: AlertVerdictFilter }
 	| { verdictReason: FalsePositiveReason }
 	| { severity: AlertSeverity[] }
+	| { priority: AlertPriority[] }
 	/** Two local calendar days (`YYYY-MM-DD`), both included. */
 	| { opened: string[] }
 	| { escalated: "true" | "false" }
@@ -35,6 +37,18 @@ export interface Alert {
 	iocs: AlertIOC[]
 	/** Effective severity: the source's, or the deployment default when it gave none (#1322). Absent from older servers. */
 	severity?: AlertSeverity | null
+	/**
+	 * P1 (act first) to P5, from the severity and the highest criticality of the agents its assets are (#1412):
+	 * a Critical asset raises it a step; it is lowered a step only when every asset is Low. Worked out when read.
+	 * Absent from older servers.
+	 */
+	priority?: AlertPriority | null
+	/** Whether an asset's criticality moved the priority a step from the severity's. */
+	priority_change?: AlertPriorityChange | null
+	/** The level of the agent that decided the priority; null for Not set or no agent. */
+	asset_criticality?: AssetCriticality | null
+	/** Why, in a sentence. It can name an asset as the source sent it: text, never markup. */
+	priority_reason?: string | null
 	/** Raised for priority handling (`PUT /alert/escalated`); filterable since #1331. */
 	escalated?: boolean
 	verdict: AlertVerdict | null
@@ -57,6 +71,11 @@ export type AlertStatus = "OPEN" | "CLOSED" | "IN_PROGRESS" | "PENDING_CUSTOMER"
 /** The severity vocabulary shared by alerts and cases (`alert_severity.SEVERITY_LEVELS`). */
 export type AlertSeverity = CaseSeverity
 
+/** An alert's priority (`alert_priority.PRIORITIES`), P1 first. */
+export type AlertPriority = "P1" | "P2" | "P3" | "P4" | "P5"
+
+export type AlertPriorityChange = "raised" | "lowered"
+
 /** An analyst's triage verdict. `null` on an alert means untriaged — a distinct, meaningful state. */
 export type AlertVerdict = "TRUE_POSITIVE" | "FALSE_POSITIVE"
 
@@ -68,14 +87,16 @@ export type FalsePositiveReason =
 
 export interface AlertAsset {
 	id: number
-	agent_id: string
+	/** The agent matched among the alert's own customer's agents, as it is now; null when none is. */
+	agent_id: string | null
 	alert_context_id: number
 	alert_linked: number
 	asset_name: string
 	customer_code: string
 	index_id: string
 	index_name: string
-	velociraptor_id: string
+	/** The matched agent's Velociraptor client. */
+	velociraptor_id: string | null
 }
 
 export interface AlertComment {

@@ -3,12 +3,14 @@ from fastapi import Depends
 from fastapi import Security
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.auth.models.users import User
 from app.auth.routes.auth import AuthHandler
 from app.db.db_session import get_db
 from app.integrations.huntress.schema.provision import ProvisionHuntressRequest
 from app.integrations.huntress.schema.provision import ProvisionHuntressResponse
 from app.integrations.huntress.services.provision import provision_huntress
 from app.integrations.utils.utils import get_customer_integration_response
+from app.middleware.customer_access import customer_access_handler
 from app.schedulers.models.scheduler import CreateSchedulerRequest
 from app.schedulers.scheduler import add_scheduler_jobs
 
@@ -23,6 +25,7 @@ integration_huntress_provision_scheduler_router = APIRouter()
 )
 async def provision_huntress_route(
     provision_huntress_request: ProvisionHuntressRequest,
+    current_user: User = Depends(AuthHandler().get_current_user),
     session: AsyncSession = Depends(get_db),
 ) -> ProvisionHuntressResponse:
     """
@@ -35,6 +38,8 @@ async def provision_huntress_route(
     Returns:
         ProvisionHuntressResponse: The response object indicating the success or failure of the provisioning process.
     """
+    # The customer is named in the body, where no route dependency can reach it.
+    await customer_access_handler.enforce_customer_access(current_user, provision_huntress_request.customer_code, session)
     # Check if the customer integration settings are available and can be provisioned
     await get_customer_integration_response(
         provision_huntress_request.customer_code,

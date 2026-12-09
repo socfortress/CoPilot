@@ -4,6 +4,7 @@ from fastapi import HTTPException
 from fastapi import Security
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.auth.models.users import User
 from app.auth.utils import AuthHandler
 from app.db.db_session import get_db
 from app.integrations.routes import find_customer_integration
@@ -20,6 +21,7 @@ from app.integrations.socfortress_mdr.services.provision import INTEGRATION_NAME
 from app.integrations.socfortress_mdr.services.provision import (
     provision_socfortress_mdr,
 )
+from app.middleware.customer_access import customer_access_handler
 
 integration_socfortress_mdr_router = APIRouter()
 
@@ -65,12 +67,16 @@ def extract_collector_uuid(customer_integration: CustomerIntegrations) -> str:
 )
 async def provision_socfortress_mdr_route(
     provision_request: ProvisionSOCFortressMDRRequest,
+    current_user: User = Depends(AuthHandler().get_current_user),
     session: AsyncSession = Depends(get_db),
 ) -> ProvisionSOCFortressMDRResponse:
     """
     Provision SOCFortress MDR for a customer: validate the COLLECTOR_UUID auth key
     is present, then mark the integration deployed (enabling alert forwarding).
     """
+    # The customer is named in the body, where no route dependency can reach it.
+    await customer_access_handler.enforce_customer_access(current_user, provision_request.customer_code, session)
+
     customer_integration_response = await get_customer_integration_response(
         provision_request.customer_code,
         session,

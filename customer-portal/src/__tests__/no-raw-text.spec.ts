@@ -48,7 +48,7 @@ const ALLOWED: Record<string, string[]> = {
 	// Product names, units, formats and codes read the same in every language.
 	"*": ["CoPilot", "CSV", "PDF", "JSON", "IP", "IoCs", "IoC", "CVE", "CVSS", "EPSS", "SCA", "SLA", "MITRE", "Wazuh", "UTC", "ID", "OK", "N/A", "—", "·"],
 	// The agent card names each field by its API key, like the rest of its raw fields.
-	"components/agents/AgentDetails/AgentOverview.vue": ["wazuh_agent_status", "critical_asset"],
+	"components/agents/AgentDetails/AgentOverview.vue": ["wazuh_agent_status", "criticality"],
 	// CVSS, upper-cased by CSS.
 	"components/agents/AgentDetails/AgentVulnerabilities.vue": ["cvss"],
 	// Example values in the invitation form's placeholders.

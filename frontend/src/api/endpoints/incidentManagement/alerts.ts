@@ -1,4 +1,5 @@
 import type { KeysOfUnion, UnionToIntersection } from "type-fest"
+import type { AlertAssetContext } from "@/types/agents"
 import type { FlaskBaseResponse } from "@/types/flask"
 import type {
 	Alert,
@@ -29,10 +30,13 @@ export interface BulkAlertUpdateResult {
 }
 export type AlertsFilterTypes = KeysOfUnion<AlertsFilter>
 
+/** Newest first, oldest first, or by priority (P1 first, newest first within each; #1412). */
+export type AlertsSort = "asc" | "desc" | "priority"
+
 export interface AlertsQuery {
 	page: number
 	pageSize: number
-	sort: "asc" | "desc"
+	sort: AlertsSort
 	customerCodes?: string[]
 	filter: Partial<UnionToIntersection<AlertsFilter>>
 	filters: {
@@ -80,20 +84,29 @@ export default {
 			url = `/incidents/db_operations/alerts/source/${encodeURIComponent(args.filter.source)}`
 		}
 
+		const byPriority = args.sort === "priority"
 		const params: {
 			page: number
 			page_size: number
 			order: "asc" | "desc"
+			sort_by?: "priority"
 			customer_codes?: string[]
 			[key: string]: unknown
 		} = {
 			page: args.page || 1,
 			page_size: args.pageSize || 25,
-			order: args.sort || "desc"
+			// By priority, newest first within each priority.
+			order: args.sort === "asc" ? "asc" : "desc"
 		}
 
 		if (args.customerCodes?.length && url === `/incidents/db_operations/alerts`) {
 			params.customer_codes = args.customerCodes
+		}
+
+		// Only the filter route sorts by priority; with no filter it lists every alert the caller may see.
+		if (byPriority && url === `/incidents/db_operations/alerts`) {
+			params.sort_by = "priority"
+			url = `/incidents/db_operations/alerts/filter`
 		}
 
 		if (args.filters?.length) {
@@ -137,6 +150,10 @@ export default {
 							// Repeated param: the alert matches any of the selected levels.
 							params.severity = _castArray(filter.value)
 							break
+						case "priority":
+							// Repeated param: any of the selected priorities.
+							params.priority = _castArray(filter.value)
+							break
 						case "opened": {
 							// Local calendar days, both included: from the first day's local midnight
 							// to the midnight after the last (exclusive), sent as UTC instants.
@@ -159,6 +176,7 @@ export default {
 			}
 
 			url = `/incidents/db_operations/alerts/filter`
+			if (byPriority) params.sort_by = "priority"
 		}
 
 		return HttpClient.get<
@@ -281,6 +299,13 @@ export default {
 	getAlertContext(alertContextId: number, signal?: AbortSignal) {
 		return HttpClient.get<FlaskBaseResponse & { alert_context: AlertContext }>(
 			`/incidents/db_operations/alert/context/${alertContextId}`,
+			{ signal }
+		)
+	},
+	/** The alert's assets with their agents' criticality and asset context (#1410). */
+	getAlertAssetContext(alertId: number, signal?: AbortSignal) {
+		return HttpClient.get<FlaskBaseResponse & { assets: AlertAssetContext[] }>(
+			`/incidents/db_operations/alert/${alertId}/asset-context`,
 			{ signal }
 		)
 	},

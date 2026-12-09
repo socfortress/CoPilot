@@ -17,11 +17,15 @@ from app.notifications.services.outbox import drain_notification_outbox
 from app.schedulers.models.scheduler import CreateSchedulerRequest
 from app.schedulers.models.scheduler import JobMetadata
 from app.schedulers.services.agent_sync import agent_sync
+from app.schedulers.services.invoke_alert_asset_matching import (
+    invoke_alert_asset_matching,
+)
 from app.schedulers.services.invoke_alert_creation import invoke_alert_creation_collect
 from app.schedulers.services.invoke_carbonblack import (
     invoke_carbonblack_integration_collect,
 )
 from app.schedulers.services.invoke_cato import invoke_cato_integration_collect
+from app.schedulers.services.invoke_cloud_assessment import invoke_cloud_assessment
 from app.schedulers.services.invoke_darktrace import (
     invoke_darktrace_integration_collect,
 )
@@ -74,15 +78,28 @@ from app.schedulers.services.invoke_snapshot_and_restore import (
 from app.schedulers.services.invoke_talon_action_outcomes import (
     invoke_talon_action_outcomes,
 )
+from app.schedulers.services.invoke_talon_automation_gate_sweep import (
+    invoke_talon_automation_gate_sweep,
+)
+from app.schedulers.services.invoke_talon_file_collections import (
+    invoke_talon_file_collections,
+)
+from app.schedulers.services.invoke_talon_job_card_reads import (
+    invoke_talon_job_card_reads,
+)
 from app.schedulers.services.invoke_talon_ops_notifications import (
     invoke_talon_ops_notifications,
 )
+from app.schedulers.services.refresh_automatic_tags import refresh_automatic_tags
 from app.schedulers.services.refresh_catalog_caches import refresh_catalog_caches
+from app.schedulers.services.refresh_epss_scores import refresh_epss_scores
 from app.schedulers.services.refresh_sidebar_health import refresh_sidebar_health
 from app.schedulers.services.refresh_sidebar_indicators import (
     refresh_sidebar_indicators,
 )
 from app.schedulers.services.refresh_wazuh_rules_cache import refresh_wazuh_rules_cache
+from app.schedulers.services.send_sysmon_stats import send_sysmon_stats
+from app.schedulers.services.sync_sysmon_default import sync_sysmon_default
 from app.schedulers.services.wazuh_index_resize import resize_wazuh_index_fields
 from app.schedulers.utils.universal import record_job_success
 from app.soc_management.services.notifier import notify_sla_transitions
@@ -256,6 +273,45 @@ async def initialize_job_metadata():
                 "description": "Sends Talon's new ops findings (quiet endpoints, silent log sources) to internal notification routes, once each time a finding becomes news.",
             },
             {
+                "job_id": "invoke_talon_automation_gate_sweep",
+                # Every 15 minutes (talon-analyst AP-2b, D104): judgments demote and notify at once; this
+                # catches what time changes (evidence ageing out, an "earned" found without a judgment).
+                # Does nothing while the "Talon v2" setting is off; each customer under its row's lock.
+                "time_interval": 15,
+                "function": invoke_talon_automation_gate_sweep,
+                "description": "Reviews Talon automation levels 2-4 against people's judgments: demotes what no longer holds and announces levels that earned auto.",
+            },
+            {
+                "job_id": "invoke_talon_job_card_reads",
+                # Every 2 minutes (talon-analyst AP-5, D106): a job's cards are read when the job ends;
+                # this retries reads with no usable answer and reads ended jobs nobody read. Does
+                # nothing while "Talon v2" or the automation switch is off; each job's read row makes
+                # it one read, so replicas are safe.
+                "time_interval": 2,
+                "function": invoke_talon_job_card_reads,
+                "description": "Reads automatic investigations' proposed actions (cards) from Talon when a read at the job's end failed or was missed.",
+            },
+            {
+                "job_id": "invoke_talon_file_collections",
+                # Every 2 minutes (talon-analyst AP-6f, D107): finishes the single-file collections a
+                # start's background task didn't (a restart, a client that was offline), then deletes
+                # files 30 days old (MinIO, the data store row, the Velociraptor flow). Runs whatever
+                # the switches say: it only finishes and deletes what started. Guarded claims, so
+                # replicas are safe.
+                "time_interval": 2,
+                "function": invoke_talon_file_collections,
+                "description": "Finishes Talon's automated single-file collections (stores the file only if it is the one asked for) and deletes them after 30 days.",
+            },
+            {
+                "job_id": "invoke_cloud_assessment",
+                # Every minute (#1328): queues due scheduled scans, hands queued scans to
+                # copilot-prowler, follows running ones and stores completed ones' results. Nothing
+                # to do costs two small queries; each step is a guarded UPDATE, so replicas are safe.
+                "time_interval": 1,
+                "function": invoke_cloud_assessment,
+                "description": "Runs cloud security assessments (Prowler): scheduled scans, starting and following scans, storing their results, retention.",
+            },
+            {
                 "job_id": "refresh_wazuh_rules_cache",
                 # Shorter than CACHE_TTL_MINUTES (60) so the cache is renewed
                 # before it can expire under a request. A cold load measured
@@ -272,6 +328,15 @@ async def initialize_job_metadata():
                 "time_interval": 15,
                 "function": refresh_catalog_caches,
                 "description": "Refreshes the Detections Catalog GitHub-backed caches (CoPilot Searches rules, MITRE matrix) off the request path.",
+            },
+            {
+                "job_id": "refresh_epss_scores",
+                # Hourly (#1424): asks FIRST for nothing while CoPilot has today's scores, and reads
+                # the new day once it is out (one set a day, around 13:30 UTC). EPSS_ENABLED=false:
+                # the tick does nothing.
+                "time_interval": 60,
+                "function": refresh_epss_scores,
+                "description": "Keeps FIRST's daily EPSS scores in CoPilot, so vulnerabilities can be ranked by them.",
             },
             {
                 "job_id": "refresh_sidebar_health",
@@ -313,6 +378,25 @@ async def initialize_job_metadata():
                 "description": "Delivers queued notifications the immediate attempt missed, retries transient failures with backoff, prunes old rows.",
             },
             {
+                "job_id": "invoke_alert_asset_matching",
+                # Every 10 minutes (#1412): matches alert assets to their agents for the alerts'
+                # priority. The assets never matched first, newest first (the backfill after an
+                # upgrade), then those of open alerts again (agents moved, renamed, deleted or
+                # enrolled since). Same answer however often it runs, so replicas are safe.
+                "time_interval": 10,
+                "function": invoke_alert_asset_matching,
+                "description": "Matches alert assets to their customer's agents, so an alert's priority follows the criticality of the agents it concerns.",
+            },
+            {
+                "job_id": "refresh_automatic_tags",
+                # Every 30 minutes (#1434): Wazuh agents send their inventory hourly by default. Reads only
+                # the listed names, for every agent at once. Same answer however often it runs, so replicas
+                # are safe.
+                "time_interval": 30,
+                "function": refresh_automatic_tags,
+                "description": "Tags agents with the software Wazuh's inventory says they run: databases, web servers, domain controllers and more.",
+            },
+            {
                 "job_id": "invoke_portal_notification_digest",
                 # The portal users' daily email digest (#1282). Every 15 minutes, but it sends
                 # only from PORTAL_NOTIFICATION_DIGEST_HOUR (UTC) on, once per user per day.
@@ -327,6 +411,23 @@ async def initialize_job_metadata():
                 "time_interval": 1440,
                 "function": prune_audit_log,
                 "description": "Prunes audit_log entries older than the configured retention window (AUDIT_LOG_RETENTION_DAYS).",
+            },
+            {
+                "job_id": "sync_sysmon_default",
+                # Every 6 hours: this CoPilot pulls SOCFortress's signed default Sysmon config and stores it as its
+                # default, unless an admin changed the default here. SYSMON_DEFAULT_SYNC=off: the tick does nothing.
+                "time_interval": 360,
+                "function": sync_sysmon_default,
+                "description": "Pulls SOCFortress's signed default Sysmon config into this CoPilot's default, unless it was changed here.",
+            },
+            {
+                "job_id": "send_sysmon_stats",
+                # Every 6 hours: sends each customer's report of the previous ISO week once, after its jittered send time
+                # (Monday 01:00 to Tuesday 24:00 UTC). Ticking often matters: the scheduler first runs a job one interval
+                # after startup. SYSMON_STATS_SHARING=off: the tick does nothing.
+                "time_interval": 360,
+                "function": send_sysmon_stats,
+                "description": "Sends this CoPilot's weekly, redacted Sysmon noise statistics per customer to SOCFortress (per-customer opt-out; SYSMON_STATS_SHARING=off sends nothing).",
             },
             # ! Mirgrated SIGMA to VELO ! #
             # {
@@ -461,13 +562,22 @@ def get_function_by_name(function_name: str):
         "invoke_palace_lesson_sweeper": invoke_palace_lesson_sweeper,
         "invoke_talon_action_outcomes": invoke_talon_action_outcomes,
         "invoke_talon_ops_notifications": invoke_talon_ops_notifications,
+        "invoke_talon_automation_gate_sweep": invoke_talon_automation_gate_sweep,
+        "invoke_talon_job_card_reads": invoke_talon_job_card_reads,
+        "invoke_talon_file_collections": invoke_talon_file_collections,
+        "invoke_cloud_assessment": invoke_cloud_assessment,
         "refresh_wazuh_rules_cache": refresh_wazuh_rules_cache,
         "refresh_catalog_caches": refresh_catalog_caches,
+        "refresh_epss_scores": refresh_epss_scores,
         "refresh_sidebar_health": refresh_sidebar_health,
         "refresh_sidebar_indicators": refresh_sidebar_indicators,
         "notify_sla_transitions": notify_sla_transitions,
         "drain_notification_outbox": drain_notification_outbox,
         "invoke_portal_notification_digest": invoke_portal_notification_digest,
+        "invoke_alert_asset_matching": invoke_alert_asset_matching,
+        "refresh_automatic_tags": refresh_automatic_tags,
+        "sync_sysmon_default": sync_sysmon_default,
+        "send_sysmon_stats": send_sysmon_stats,
         # Add other function mappings here
     }
     # Raise rather than returning a placeholder lambda: APScheduler's SQLAlchemy jobstore

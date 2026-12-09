@@ -187,8 +187,24 @@ async def get_next_run(job_id: str) -> JobsNextRunResponse:
 #: Jobs only an admin (by the database role) may add, run, start, pause, reschedule or delete. The
 #: Talon ops poller talks to talon-analyst with an admin, every-customer identity
 #: (``identity.ops_poller_identity``), which an analyst must not set off at will; and pausing,
-#: deleting or rescheduling it silently stops the SOC's ops notifications (review of OJ-5).
-ADMIN_ONLY_JOBS = frozenset({"invoke_talon_ops_notifications"})
+#: deleting or rescheduling it silently stops the SOC's ops notifications (review of OJ-5). The
+#: SOCFortress default Sysmon config sync writes this CoPilot's default, which only an admin may change.
+#: The Talon automation sweep (talon-analyst AP-2b) demotes automation levels: pausing or deleting it
+#: leaves a level on auto that the evidence no longer holds up. The Talon job card reads (AP-5) ask
+#: talon-analyst with an admin identity for the job's customer (``identity.job_mirror_identity``), and
+#: pausing them hides investigations' proposals from the people who decide them. The Talon file
+#: collections (AP-6f) store or delete endpoint files: pausing them leaves a file that isn't the one
+#: asked for on the Velociraptor server, or keeps files past their 30 days.
+ADMIN_ONLY_JOBS = frozenset(
+    {
+        "invoke_talon_ops_notifications",
+        "invoke_talon_automation_gate_sweep",
+        "invoke_talon_job_card_reads",
+        "invoke_talon_file_collections",
+        "sync_sysmon_default",
+        "send_sysmon_stats",
+    },
+)
 
 
 def _job_names(job: Any) -> set:

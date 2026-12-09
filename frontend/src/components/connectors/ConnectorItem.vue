@@ -1,88 +1,95 @@
 <template>
-	<div>
-		<CardEntity :loading>
+	<div class="connector-item h-full" :data-connector="connector.connector_name" :data-state="view.state">
+		<CardEntity :loading size="small" :highlighted class="h-full">
 			<template #default>
-				<div class="flex items-start gap-4">
-					<n-avatar
-						class="mt-0.5 shrink-0"
-						object-fit="contain"
-						round
-						:size="40"
-						:src="`/images/connectors/${
-							connector ? `${connector.connector_name.toLowerCase()}.svg` : 'default-logo.svg'
-						}`"
-						:alt="`${connector.connector_name} Logo`"
-						fallback-src="/images/img-not-found.svg"
-					/>
+				<div class="flex items-start gap-3">
+					<ConnectorLogo :src="view.logo" :size="40" />
 
-					<div class="flex flex-col gap-1">
-						<div>
+					<div class="flex min-w-0 flex-col gap-1">
+						<h3
+							class="truncate text-base font-semibold"
+							:title="connector.connector_name"
+							data-testid="connector-name"
+						>
 							{{ connector.connector_name }}
-						</div>
-						<div v-if="connector.connector_description">
-							{{ connector.connector_description }}
-						</div>
-						<p v-if="connector.connector_extra_data">
-							{{ connector.connector_extra_data }}
+						</h3>
+						<p
+							v-if="view.summary"
+							class="text-secondary line-clamp-2 text-sm"
+							:title="view.summary"
+							data-testid="connector-summary"
+						>
+							{{ view.summary }}
+						</p>
+						<p
+							v-if="view.setting"
+							class="text-secondary truncate text-xs"
+							:title="`${view.setting.label}: ${view.setting.value}`"
+							data-testid="connector-setting"
+						>
+							{{ view.setting.label }}:
+							<code>{{ view.setting.value }}</code>
 						</p>
 					</div>
 				</div>
 			</template>
 
 			<template #footerMain>
-				<div class="flex flex-wrap items-center gap-3">
-					<Badge :type="connector.connector_configured ? 'active' : 'muted'">
-						<template #iconRight>
-							<Icon :name="connector.connector_configured ? EnabledIcon : DisabledIcon" :size="14" />
-						</template>
-						<template #label>Configured</template>
-					</Badge>
-
-					<Badge :type="connector.connector_verified ? 'active' : 'muted'">
-						<template #iconRight>
-							<Icon :name="connector.connector_verified ? EnabledIcon : DisabledIcon" :size="14" />
-						</template>
-						<template #label>Verified</template>
-					</Badge>
-				</div>
+				<ConnectorStateTag :state="view.state" />
 			</template>
 			<template #footerExtra>
 				<div class="flex flex-wrap justify-end gap-2">
 					<n-button
-						v-if="!connector.connector_verified"
+						v-if="view.state === 'not-set-up'"
 						type="primary"
-						:loading="loadingVerify"
 						size="small"
-						@click="verify(connector)"
-					>
-						<template #icon>
-							<Icon :name="VerifyIcon" />
-						</template>
-						Verify
-					</n-button>
-
-					<n-button
-						:type="!connector.connector_configured ? 'primary' : undefined"
-						:loading="loadingConfiguration"
-						size="small"
+						:aria-label="`Set up ${connector.connector_name}`"
+						data-testid="connector-set-up"
 						@click="openConfigDialog()"
 					>
 						<template #icon>
-							<Icon :name="DetailsIcon" />
+							<Icon :name="SetUpIcon" />
 						</template>
-
-						{{ !connector.connector_configured ? "Configure" : "Update" }}
+						Set up
 					</n-button>
+					<template v-else>
+						<n-button
+							v-if="view.state === 'not-verified'"
+							type="primary"
+							size="small"
+							:loading="loadingVerify"
+							:aria-label="`Verify ${connector.connector_name}`"
+							data-testid="connector-verify"
+							@click="verify()"
+						>
+							<template #icon>
+								<Icon :name="VerifyIcon" />
+							</template>
+							Verify
+						</n-button>
+						<n-button
+							size="small"
+							:aria-label="`Edit ${connector.connector_name}`"
+							data-testid="connector-edit"
+							@click="openConfigDialog()"
+						>
+							<template #icon>
+								<Icon :name="EditIcon" />
+							</template>
+							Edit
+						</n-button>
+					</template>
 				</div>
 			</template>
 		</CardEntity>
 
+		<!-- No autofocus: the first focusable element is now a setup-notes link, which would open ringed. -->
 		<n-modal
 			v-model:show="showConfigDialog"
 			title="Connector configuration"
 			:mask-closable="false"
 			:close-on-esc="false"
-			width="600px"
+			:auto-focus="false"
 		>
 			<n-card class="w-[90vw] max-w-125!">
 				<ConfigForm
@@ -99,18 +106,22 @@
 <script setup lang="ts">
 import type { ApiError } from "@/types/common"
 import type { Connector } from "@/types/connectors"
-import { NAvatar, NButton, NCard, NModal, useMessage } from "naive-ui"
-import { computed, ref, toRefs } from "vue"
+import { NButton, NCard, NModal, useMessage } from "naive-ui"
+import { computed, ref } from "vue"
 import Api from "@/api"
-import Badge from "@/components/common/Badge.vue"
 import CardEntity from "@/components/common/cards/CardEntity.vue"
 import Icon from "@/components/common/Icon.vue"
 import { useOpenCTIAvailability } from "@/composables/useOpenCTIAvailability"
 import { getApiErrorMessage } from "@/utils"
+import { connectorView } from "./catalog"
 import ConfigForm from "./ConfigForm"
+import ConnectorLogo from "./ConnectorLogo.vue"
+import ConnectorStateTag from "./ConnectorStateTag.vue"
 
 const props = defineProps<{
 	connector: Connector
+	/** The card a deep link (`/connectors?connector=…`) points at. */
+	highlighted?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -118,12 +129,11 @@ const emit = defineEmits<{
 	(e: "updated"): void
 }>()
 
-const { connector } = toRefs(props)
-
-const DetailsIcon = "carbon:settings-adjust"
+const EditIcon = "carbon:settings-adjust"
 const VerifyIcon = "carbon:settings-check"
-const DisabledIcon = "carbon:subtract"
-const EnabledIcon = "ri:check-line"
+const SetUpIcon = "carbon:add-alt"
+
+const view = computed(() => connectorView(props.connector))
 
 const showConfigDialog = ref(false)
 const loadingConfiguration = ref(false)
@@ -136,18 +146,20 @@ const loading = computed(() => loadingVerify.value || loadingConfiguration.value
 function openConfigDialog() {
 	showConfigDialog.value = true
 }
+
 function closeConfigDialog(update: boolean) {
 	showConfigDialog.value = false
 	loadingConfiguration.value = false
 
 	if (update) {
 		emit("updated")
-		// The public URL for "Open in OpenCTI" links is part of the config, not of verification.
+		// "Open in OpenCTI" links read the public URL and show only for a verified connector; saving re-checks it.
 		if (props.connector.connector_name === "OpenCTI") refreshOpenCTIAvailability()
 	}
 }
 
-function verify(connector: Connector) {
+function verify() {
+	const connector = props.connector
 	loadingVerify.value = true
 
 	Api.connectors

@@ -93,7 +93,13 @@ import Api from "@/api"
 import CardKV from "@/components/common/cards/CardKV.vue"
 import Icon from "@/components/common/Icon.vue"
 import { getApiErrorMessage } from "@/utils"
-import { authKeyPlaceholder, handleDeleteIntegration, isOptionalAuthKey, isWriteOnlyAuthKey } from "./utils"
+import {
+	authKeyPlaceholder,
+	handleDeleteIntegration,
+	isOptionalAuthKey,
+	isWriteOnlyAuthKey,
+	REDACTED_AUTH_VALUE
+} from "./utils"
 
 const props = defineProps<{
 	integration: CustomerIntegration
@@ -170,7 +176,12 @@ function updateAuthKeys(integrationAuthKeys: IntegrationAuthKeyPairs[]) {
 	for (const subscriptions of integration.value.integration_subscriptions) {
 		for (const ak of subscriptions.integration_auth_keys) {
 			const ia = integrationAuthKeys.find(i => i.auth_key_name === ak.auth_key_name)
-			ak.auth_value = ia?.auth_value || ak.auth_value
+			if (isWriteOnlyAuthKey(ak.auth_key_name)) {
+				// A secret just sent stays masked, as the API would return it.
+				ak.auth_value = ia?.auth_value ? REDACTED_AUTH_VALUE : ak.auth_value
+			} else {
+				ak.auth_value = ia?.auth_value || ak.auth_value
+			}
 		}
 	}
 

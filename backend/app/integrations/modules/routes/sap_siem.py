@@ -4,6 +4,7 @@ from fastapi import Security
 from loguru import logger
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.auth.models.users import User
 from app.auth.routes.auth import AuthHandler
 from app.db.db_session import get_db
 from app.integrations.modules.schema.sap_siem import CollectSapSiemRequest
@@ -39,19 +40,19 @@ from app.integrations.modules.services.sap_siem.collect import (
 from app.integrations.routes import find_customer_integration
 from app.integrations.utils.utils import extract_auth_keys
 from app.integrations.utils.utils import get_customer_integration_response
+from app.middleware.customer_access import customer_access_handler
 from app.utils import get_customer_meta_attribute
 
 module_sap_siem_router = APIRouter()
 
 
-@module_sap_siem_router.post(
-    "",
-    response_model=InvokeSAPSiemResponse,
-    description="Pull down SAP SIEM Events.",
-    dependencies=[Security(AuthHandler().require_any_scope("admin", "analyst"))],
-)
-async def collect_sap_siem_route(sap_siem_request: InvokeSapSiemRequest, session: AsyncSession = Depends(get_db)):
-    """Pull down SAP SIEM Events."""
+async def collect_sap_siem_for_customer(sap_siem_request: InvokeSapSiemRequest, session: AsyncSession) -> InvokeSAPSiemResponse:
+    """
+    Pull down SAP SIEM Events.
+
+    No access check here: the scheduler calls this for every customer with the integration, and
+    the route below checks its caller first.
+    """
     customer_integration_response = await get_customer_integration_response(
         sap_siem_request.customer_code,
         session,
@@ -65,7 +66,8 @@ async def collect_sap_siem_route(sap_siem_request: InvokeSapSiemRequest, session
 
     sap_siem_auth_keys = extract_auth_keys(customer_integration, service_name="SAP SIEM")
 
-    logger.info(f"SAP SIEM Auth Keys: {sap_siem_auth_keys}")
+    # Key names only: the values are the customer's SAP credentials.
+    logger.info(f"SAP SIEM auth keys found: {sorted(sap_siem_auth_keys)}")
 
     auth_keys = SapSiemAuthKeys(**sap_siem_auth_keys)
     # if multiple apiKey values are present, make a loop to iterate through them
@@ -118,6 +120,24 @@ async def collect_sap_siem_route(sap_siem_request: InvokeSapSiemRequest, session
         )
 
     return InvokeSAPSiemResponse(success=True, message="SAP SIEM Events collected successfully.")
+
+
+@module_sap_siem_router.post(
+    "",
+    response_model=InvokeSAPSiemResponse,
+    description="Pull down SAP SIEM Events.",
+    dependencies=[Security(AuthHandler().require_any_scope("admin", "analyst"))],
+)
+async def collect_sap_siem_route(
+    sap_siem_request: InvokeSapSiemRequest,
+    current_user: User = Depends(AuthHandler().get_current_user),
+    session: AsyncSession = Depends(get_db),
+) -> InvokeSAPSiemResponse:
+    """Pull down SAP SIEM Events."""
+    # The customer is named in the body, where no route dependency can reach it: checked before the
+    # stored credentials are read.
+    await customer_access_handler.enforce_customer_access(current_user, sap_siem_request.customer_code, session)
+    return await collect_sap_siem_for_customer(sap_siem_request, session)
 
 
 @module_sap_siem_router.post(

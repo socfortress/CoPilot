@@ -234,7 +234,11 @@ Clicking an entity or an alert opens it in a drawer; **Open page** turns it into
 
 ### The alert view
 
-What the alert was made of (findings in the 24 h before it opened), updates while it was open, and the **verdict**:
+**Score at opening** shows the entity's prior risk, the points added by the opening event, the resulting risk and the rule that opened the alert. The top earlier rules are ranked by the points they still contributed at that time. Choose **Show events** to inspect a rule's recorded evidence. The breakdown appears for openings saved with this information.
+
+On a CoPilot incident containing several UBA openings, select a **Linked source document** to see that opening's score and follow its UBA alert link.
+
+The alert view also shows findings from the 24 hours before opening, subsequent updates, and the analyst verdict.
 
 - **True positive** — a real threat: the alert stands and the risk keeps counting.
 - **False positive** — expected activity: say why, and optionally **suppress the rules behind it for this entity for 30 days**.
@@ -286,11 +290,13 @@ Accounts UBA learned from events and the customer's directory users may be the s
 
 - **Probably the same person** — pairs that both claim the same alias. **Merge** or **Not the same**.
 - **Accounts not matched to the directory** — with findings in the last 14 days. Merge one into the person it belongs to, or **Keep as is** (a local or service account).
-- **Recent merges** and their status.
+- **Recent identity changes** shows who requested each change and its outcome. Admins can cancel a queued change here.
 
 <Warning>
-  A merge moves the account's findings, alerts, history and risk to the person it belongs to, and **cannot be undone**. UBA runs it within a minute.
+  A merge moves the account's findings, alerts and risk. **Undo merge** restores changes recorded by a compatible UBA worker. If later edits conflict or an older merge has no recorded history, use **Unlink or move** to correct future attribution.
 </Warning>
+
+On a user's identity, **Unlink or move** lets an admin separate selected aliases into their own account or move them to another user in the same customer. On a computer, **Correct link** opens the same control for a host-scoped Windows account or Linux UID. Existing evidence keeps its recorded attribution when aliases move.
 
 ---
 

@@ -3,12 +3,14 @@ import os
 from dotenv import load_dotenv
 from loguru import logger
 from sqlalchemy import and_
+from sqlalchemy import delete
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.future import select
 
 from app.auth.models.users import Role
 from app.auth.models.users import RoleEnum
 from app.connectors import cache as connector_cache
+from app.connectors.models import ConnectorHistory
 from app.connectors.models import Connectors
 from app.integrations.models.customer_integration_settings import AvailableIntegrations
 from app.integrations.models.customer_integration_settings import (
@@ -223,16 +225,22 @@ def get_connectors_list():
 
 def delete_connectors_list():
     """
-    Get a list of connectors with their respective versions and authentication methods.
+    The names of retired connectors, whose rows startup deletes from deployments that still have them.
+
+    ``add_connectors_if_not_exist`` only ever inserts, so a connector taken out of ``get_connectors_list``
+    keeps its row until it is named here: take it out of one and add it here in the same change.
+    Alert Creation Provisioning left the seed list in February 2024 (#149) and stayed on older
+    deployments' Connectors page until it was added here (#1392).
 
     Returns:
-        list: A list of connector data, where each item contains the connector name, version, and authentication method.
+        list: The retired connectors' names.
     """
     connectors = [
         "DFIR-IRIS",
         "AskSocfortress",
         "SocfortressThreatIntel",
         "Cortex",
+        "Alert Creation Provisioning",
     ]
 
     return connectors
@@ -279,7 +287,12 @@ async def add_connectors_if_not_exist(session: AsyncSession):
 
 async def delete_connectors_if_exist(session: AsyncSession):
     """
-    Deletes connectors from the database if they already exist.
+    Deletes the rows of retired connectors (``delete_connectors_list``) that a deployment still has.
+
+    Each row's ``connectorhistory`` rows go first: ``connector_id`` is NOT NULL with a plain foreign key, so
+    an ORM delete of the connector would try to null them and fail. Never fatal: this runs at every startup,
+    and a retired row left behind only shows under "Other" on the Connectors page, so a failure is logged
+    and everything is left as it was rather than stopping CoPilot from starting.
 
     Args:
         session (AsyncSession): The database session.
@@ -287,23 +300,26 @@ async def delete_connectors_if_exist(session: AsyncSession):
     Returns:
         None
     """
-    connector_list = delete_connectors_list()
-    logger.info("Checking for existence of connectors. This connector will be deleted.")
+    retired = delete_connectors_list()
+    logger.info("Checking for retired connectors to delete.")
 
-    for connector_data in connector_list:
-        logger.info(f"Checking for existence of connector {connector_data}")
-        query = select(Connectors).where(
-            Connectors.connector_name == connector_data,
+    try:
+        result = await session.execute(
+            select(Connectors.id, Connectors.connector_name).where(Connectors.connector_name.in_(retired)),
         )
-        result = await session.execute(query)
-        existing_connector = result.scalars().first()
+        found = result.all()
+        for connector_id, connector_name in found:
+            await session.execute(delete(ConnectorHistory).where(ConnectorHistory.connector_id == connector_id))
+            await session.execute(delete(Connectors).where(Connectors.id == connector_id))
+            logger.info(f"Deleted retired connector: {connector_name}")
+        await session.commit()
+    except Exception as e:
+        logger.warning(f"Could not delete the retired connectors; their rows stay until the next start: {e}")
+        await session.rollback()
+        return
 
-        if existing_connector is not None:
-            await session.delete(existing_connector)
-            logger.info(f"Deleted connector: {connector_data}")
-
-    await session.commit()
-    connector_cache.invalidate_all()
+    if found:
+        connector_cache.invalidate_all()
 
 
 async def add_roles_if_not_exist(session: AsyncSession) -> None:

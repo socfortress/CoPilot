@@ -14,7 +14,7 @@
 					<CodeSource :code="event.source" lang="json" :max-height="320" />
 				</div>
 				<p v-if="evidence.missing.length" class="text-tertiary text-xs">
-					{{ evidence.missing.length }} event(s) no longer in the indexer (index retention):
+					Source events unavailable in this tenant’s indices ({{ evidence.missing.length }})
 					<span class="font-mono">{{ evidence.missing.join(", ") }}</span>
 				</p>
 			</template>
@@ -23,9 +23,9 @@
 </template>
 
 <script setup lang="ts">
-// The source events behind one UBA finding, loaded from UBA (which reads the indexer) on first open.
+// Load the indexed source events only when the analyst opens them.
 import type { ApiError } from "@/types/common"
-import type { UbaEvidence } from "@/types/uba"
+import type { UbaEvidence, UbaOpeningEvidence } from "@/types/uba"
 import { NButton } from "naive-ui"
 import { ref } from "vue"
 import Api from "@/api"
@@ -34,21 +34,32 @@ import { useSettingsStore } from "@/stores/settings"
 import { formatDate } from "@/utils/format"
 import UbaError from "./UbaError.vue"
 
-const { customerCode, signalId, count = 0 } = defineProps<{ customerCode: string; signalId: string; count?: number }>()
+const {
+	customerCode,
+	target,
+	count = 0
+} = defineProps<{
+	customerCode: string
+	target: { signalId: string } | { alertId: string; ruleId: string }
+	count?: number
+}>()
 
 const dFormats = useSettingsStore().dateFormat
 const open = ref(false)
 const loading = ref(false)
 const error = ref<ApiError | null>(null)
-const evidence = ref<UbaEvidence | null>(null)
+const evidence = ref<UbaEvidence | UbaOpeningEvidence | null>(null)
 
 function toggle() {
 	open.value = !open.value
 	if (!open.value || evidence.value || loading.value) return
 	loading.value = true
 	error.value = null
-	Api.uba
-		.getSignalEvidence(customerCode, signalId)
+	const request =
+		"signalId" in target
+			? Api.uba.getSignalEvidence(customerCode, target.signalId)
+			: Api.uba.getOpeningEvidence(customerCode, target.alertId, target.ruleId)
+	request
 		.then(res => {
 			evidence.value = res.data
 		})

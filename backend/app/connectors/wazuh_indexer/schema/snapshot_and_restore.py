@@ -1,10 +1,25 @@
 from typing import Any
 from typing import Dict
 from typing import List
+from typing import Literal
 from typing import Optional
 
 from pydantic import BaseModel
 from pydantic import Field
+from pydantic import field_validator
+
+from app.connectors.wazuh_indexer.utils.index_patterns import checked_index_pattern
+
+INDEX_PATTERN_DESCRIPTION = (
+    "Indices to snapshot: comma-separated patterns, * as the wildcard; a part starting with - excludes "
+    "the indices it matches, wherever it stands (e.g., fortinet-*,wazuh-*,-wazuh-monitoring-*)"
+)
+RETENTION_DAYS_DESCRIPTION = (
+    "Delete this schedule's own snapshots once they are older than this many days, checked on each run "
+    "that matches indices (at most 50 deleted per run). None keeps them forever."
+)
+# 100 years: anything longer is "forever", and timedelta would overflow long before an int does.
+MAX_RETENTION_DAYS = 36500
 
 
 class SnapshotRepositorySettings(BaseModel):
@@ -245,8 +260,8 @@ class SnapshotScheduleCreate(BaseModel):
     name: str = Field(..., description="Friendly name for this schedule")
     index_pattern: str = Field(
         ...,
-        description="Index pattern to snapshot (e.g., wazuh_customer_*)",
-        examples=["wazuh_customer_*"],
+        description=INDEX_PATTERN_DESCRIPTION,
+        examples=["wazuh_customer_*", "fortinet-*,wazuh-*,-wazuh-monitoring-*"],
     )
     repository: str = Field(..., description="Repository to store snapshots")
     enabled: Optional[bool] = Field(True, description="Whether this schedule is active")
@@ -264,7 +279,9 @@ class SnapshotScheduleCreate(BaseModel):
     )
     retention_days: Optional[int] = Field(
         None,
-        description="Number of days to retain snapshots (None = forever)",
+        ge=1,
+        le=MAX_RETENTION_DAYS,
+        description=RETENTION_DAYS_DESCRIPTION,
     )
     scheduled_hour: Optional[int] = Field(
         None,
@@ -294,18 +311,28 @@ class SnapshotScheduleCreate(BaseModel):
         description="IANA timezone name used to evaluate scheduled_hour/minute (e.g., 'UTC', 'America/New_York').",
     )
 
+    @field_validator("index_pattern")
+    @classmethod
+    def _pattern_can_match(cls, value: str) -> str:
+        return checked_index_pattern(value)
+
 
 class SnapshotScheduleUpdate(BaseModel):
     """Request model for updating a snapshot schedule."""
 
     name: Optional[str] = Field(None, description="Friendly name for this schedule")
-    index_pattern: Optional[str] = Field(None, description="Index pattern to snapshot")
+    index_pattern: Optional[str] = Field(None, description=INDEX_PATTERN_DESCRIPTION)
     repository: Optional[str] = Field(None, description="Repository to store snapshots")
     enabled: Optional[bool] = Field(None, description="Whether this schedule is active")
     snapshot_prefix: Optional[str] = Field(None, description="Prefix for snapshot names")
     include_global_state: Optional[bool] = Field(None, description="Include global cluster state")
     skip_write_indices: Optional[bool] = Field(None, description="Skip indices currently being written to")
-    retention_days: Optional[int] = Field(None, description="Number of days to retain snapshots")
+    retention_days: Optional[int] = Field(
+        None,
+        ge=1,
+        le=MAX_RETENTION_DAYS,
+        description=f"{RETENTION_DAYS_DESCRIPTION} An explicit null clears it; leaving the field out keeps it.",
+    )
     scheduled_hour: Optional[int] = Field(
         None,
         ge=0,
@@ -334,6 +361,12 @@ class SnapshotScheduleUpdate(BaseModel):
         description="IANA timezone name used to evaluate scheduled_hour/minute.",
     )
 
+    @field_validator("index_pattern")
+    @classmethod
+    def _pattern_can_match(cls, value: Optional[str]) -> Optional[str]:
+        # None leaves the stored pattern as it is.
+        return None if value is None else checked_index_pattern(value)
+
 
 class SnapshotScheduleResponse(BaseModel):
     """Response model for a snapshot schedule."""
@@ -359,6 +392,31 @@ class SnapshotScheduleResponse(BaseModel):
     updated_at: str = Field(..., description="When this schedule was last updated")
 
 
+class IndexPatternPreviewRequest(BaseModel):
+    """A pattern typed in the schedule form, before the schedule is saved."""
+
+    # Beyond what a schedule can store (index_pattern_problem says so), only bounds the work.
+    index_pattern: str = Field(..., max_length=4096, description=INDEX_PATTERN_DESCRIPTION)
+
+
+class IndexPatternPreviewResponse(BaseModel):
+    """What a pattern selects on the cluster right now."""
+
+    index_pattern: str = Field(..., description="The pattern previewed, as sent")
+    problem: Optional[str] = Field(
+        None,
+        description="Why a schedule can't be saved with this pattern (saving it would be a 422); None when it can",
+    )
+    matching_index_count: Optional[int] = Field(None, description="How many indices the pattern matches right now; None with a problem")
+    matching_indices: List[str] = Field(
+        default_factory=list,
+        description="The matching index names in natural order, fortinet-acme_2 before fortinet-acme_10 (the first 200)",
+    )
+    truncated: bool = Field(False, description="More indices match than matching_indices lists")
+    success: bool = Field(..., description="Whether the operation was successful")
+    message: str = Field(..., description="Status message")
+
+
 class SnapshotScheduleListResponse(BaseModel):
     """Response model for listing snapshot schedules."""
 
@@ -376,6 +434,13 @@ class SnapshotScheduleOperationResponse(BaseModel):
     schedule: Optional[SnapshotScheduleResponse] = Field(
         None,
         description="The snapshot schedule",
+    )
+    matching_index_count: Optional[int] = Field(
+        None,
+        description=(
+            "How many indices the schedule's pattern matches right now. Set when a schedule is created "
+            "or an update sends index_pattern; None otherwise, or when the indexer could not be asked."
+        ),
     )
     success: bool = Field(..., description="Whether the operation was successful")
     message: str = Field(..., description="Status message")
@@ -395,3 +460,21 @@ class ScheduledSnapshotExecutionResponse(BaseModel):
     )
     success: bool = Field(..., description="Whether the execution was successful")
     message: str = Field(..., description="Status message")
+
+
+class ScheduleRunResponse(BaseModel):
+    """What running a schedule now did (POST /snapshots/schedules/{id}/run)."""
+
+    outcome: Literal["snapshot_started", "nothing_new", "no_match", "failed"] = Field(
+        ...,
+        description=(
+            "snapshot_started: a snapshot of the new indices was started; nothing_new: the pattern matched indices, "
+            "but each is still being written to or already in one of this schedule's snapshots; no_match: the "
+            "pattern matched no index; failed: the run failed (the indexer, the repository or the snapshot)"
+        ),
+    )
+    snapshot_name: Optional[str] = Field(None, description="The snapshot the run started")
+    indices_snapshotted: int = Field(0, description="How many indices that snapshot holds")
+    schedule: SnapshotScheduleResponse = Field(..., description="The schedule as the run left it")
+    success: bool = Field(..., description="True when a snapshot was started or there was nothing new to snapshot")
+    message: str = Field(..., description="What the run did, in a sentence")

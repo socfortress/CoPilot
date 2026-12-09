@@ -52,6 +52,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.db.universal_models import AiAnalystIoc
 from app.db.universal_models import AiAnalystReview
 from app.notifications.schema.events import NotificationEvent
+from app.notifications.schema.notifications import AUTOMATION_TRIGGERS
+from app.notifications.schema.notifications import CARD_TRIGGERS
 from app.notifications.schema.notifications import NotificationScope
 from app.notifications.schema.notifications import NotificationTrigger
 from app.notifications.services.ai_report_context import MAX_IOCS
@@ -78,8 +80,8 @@ MAX_LABEL_CHARS = 64
 MAX_ALERT_NAME_CHARS = 512
 MAX_ASSET_NAME_CHARS = 255
 MAX_JOB_ID_CHARS = 64
-#: A deep link is short (``COPILOT_URL`` plus ``/alerts/<id>``); the cap keeps an odd one, Talon's
-#: own ``report_url`` say, from eating the size bound.
+#: A deep link is short (``COPILOT_URL`` plus ``/incident-management/alerts/<id>``); the cap keeps
+#: an odd one, Talon's own ``report_url`` say, from eating the size bound.
 MAX_URL_CHARS = 512
 
 #: How far ``enforce_size`` shortens the summary and the recommended actions before it gives up
@@ -500,6 +502,14 @@ def v1_envelope(event: NotificationEvent, ai_report: Optional[Dict[str, Any]]) -
         # A Talon ops finding's own block (``services/ops_finding_v1.py``), never an AI report.
         envelope["ai_report"] = None
         envelope["ops_finding"] = (event.context or {}).get("ops_finding")
+    elif event.trigger.value in AUTOMATION_TRIGGERS:
+        # A customer's Talon automation policy (talon-analyst AP-2b): its own block, never an AI report.
+        envelope["ai_report"] = None
+        envelope["automation"] = (event.context or {}).get("automation")
+    elif event.trigger.value in CARD_TRIGGERS:
+        # An investigation's card (talon-analyst AP-5-6): its own block, never an AI report.
+        envelope["ai_report"] = None
+        envelope["talon_card"] = (event.context or {}).get("talon_card")
     return envelope
 
 
@@ -534,6 +544,6 @@ def sample_ai_report_v1() -> Dict[str, Any]:
         asset_name="WKSTN-014",
         reviewed=False,
         review_verdict=None,
-        report_url="https://copilot.example.com/alerts/4821",
+        report_url="https://copilot.example.com/incident-management/alerts/4821",
     )
     return project_for_scope(block, NotificationScope.CUSTOMER.value)

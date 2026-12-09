@@ -1,5 +1,6 @@
 import type { RouteLocationRaw } from "vue-router"
 import type { CustomerHealthcheckSource } from "@/types/customers"
+import type { VulnerabilitySearchItem } from "@/types/vulnerabilities"
 import { computed } from "vue"
 import { useRoute, useRouter } from "vue-router"
 
@@ -173,21 +174,19 @@ export function useNavigation() {
 		return routeAgent(agentId)
 	}
 
-	function routeVulnerabilityOverviewItem(
-		agentName?: string,
-		cve?: string,
-		packageName?: string | null,
-		packageVersion?: string | null
-	) {
-		if (agentName && cve) {
-			// package name + version disambiguate a CVE affecting several packages on one agent
+	function routeVulnerabilityOverviewItem(vulnerability?: VulnerabilitySearchItem) {
+		if (vulnerability) {
+			// package name + version disambiguate a CVE affecting several packages on one agent,
+			// customer + agent id two agents with the same name
 			const query: Record<string, string> = {}
-			if (packageName) query.package = packageName
-			if (packageVersion) query.version = packageVersion
+			if (vulnerability.package_name) query.package = vulnerability.package_name
+			if (vulnerability.package_version) query.version = vulnerability.package_version
+			if (vulnerability.customer_code) query.customer = vulnerability.customer_code
+			if (vulnerability.agent_id) query.agent = vulnerability.agent_id
 
 			return routerConstructor({
 				name: "VulnerabilityOverviewItem",
-				params: { agentName, cve },
+				params: { agentName: vulnerability.agent_name, cve: vulnerability.cve_id },
 				query
 			})
 		}
@@ -427,8 +426,9 @@ export function useNavigation() {
 		return routerConstructor({ name: "CopilotSearches" })
 	}
 
-	function routeConnectors() {
-		return routerConstructor({ name: "Connectors" })
+	/** With a name, the page scrolls to that connector's card and highlights it (#1392). */
+	function routeConnectors(connector?: string) {
+		return routerConstructor({ name: "Connectors", query: connector ? { connector } : undefined })
 	}
 
 	function routeGraylogPipelines(rule?: string) {

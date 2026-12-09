@@ -61,6 +61,10 @@ def run(coroutine):
     return asyncio.run(coroutine)
 
 
+# An admin reaches every customer, so the route's tenant check passes without a database.
+ADMIN = SimpleNamespace(id=1, username="admin", role_id=1)
+
+
 def request(**flags):
     return ProvisionSonicwallRequest(customer_code=CUSTOMER_CODE, hot_data_retention=30, index_replicas=1, **flags)
 
@@ -209,7 +213,7 @@ def test_the_route_deploys_udp_with_empty_tls_keys(monkeypatch):
     monkeypatch.setattr(sonicwall_routes, "find_customer_network_connector", find)
     monkeypatch.setattr(sonicwall_routes, "provision_sonicwall", provision)
 
-    run(sonicwall_routes.provision_sonicwall_route(request(udp_enabled=True), session=None))
+    run(sonicwall_routes.provision_sonicwall_route(request(udp_enabled=True), current_user=ADMIN, session=None))
 
     [(details, sent_keys)] = calls
     assert details.protocol_type is SonicwallProtocol.UDP
@@ -217,7 +221,7 @@ def test_the_route_deploys_udp_with_empty_tls_keys(monkeypatch):
     assert sent_keys.TLS_CERT_FILE == ""
 
     with pytest.raises(HTTPException) as refused:
-        run(sonicwall_routes.provision_sonicwall_route(request(), session=None))
+        run(sonicwall_routes.provision_sonicwall_route(request(), current_user=ADMIN, session=None))
     assert refused.value.status_code == 400
     assert len(calls) == 1, "a refused TLS deploy reaches nothing"
 

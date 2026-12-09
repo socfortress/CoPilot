@@ -3,7 +3,8 @@
  * without its result, the composer says "waiting for a decision" and is disabled. Once every open
  * card is final, the requester's open thread resumes with exactly one empty message, streamed like
  * any turn; a 400 stops it, nothing is sent twice (polls, re-renders, remounts), and a thread that
- * isn't open or whose proposals aren't the user's never resumes.
+ * isn't open or whose proposals aren't the user's never resumes. An investigation's card (AP-5,
+ * bound to a job, no thread) never holds or resumes a thread.
  */
 import type { TalonV2StreamHandlers } from "@/api/endpoints/talonV2"
 import type { TalonAction } from "@/types/talonActions"
@@ -14,7 +15,7 @@ import { defineComponent, h } from "vue"
 import { resetTalonActions, TALON_CARDS_FAST_MS, TALON_CARDS_SLOW_MS } from "../actionCards"
 import { NOTICE_PENDING } from "../notices"
 import TalonV2Conversation from "../TalonV2Conversation.vue"
-import { APPROVAL_ID, listOf, response, talonAction, THREAD_ID } from "./fixtures"
+import { APPROVAL_ID, investigationCard, listOf, response, talonAction, THREAD_ID } from "./fixtures"
 
 type StreamChat = (
 	threadId: string,
@@ -383,6 +384,19 @@ describe("talon v2 conversation with action proposals", () => {
 		getAction.mockResolvedValue(
 			response(talonAction({ ...EXECUTED, thread_id: "9e9e9e9e-0000-4000-8000-000000000000" }))
 		)
+		expect(streamChat).not.toHaveBeenCalled()
+	})
+
+	it("an investigation's card, even under a thread's card id, neither holds the thread nor resumes it", async () => {
+		getMessages.mockResolvedValueOnce(page(PROPOSED))
+		getAction.mockResolvedValue(response(investigationCard({ is_requester: true })))
+		const wrapper = render()
+		await flushPromises()
+		expect(composer(wrapper).disabled).toBe(false)
+		getAction.mockResolvedValue(response(investigationCard({ ...EXECUTED, is_requester: true })))
+		vi.useFakeTimers()
+		await vi.advanceTimersByTimeAsync(TALON_CARDS_SLOW_MS)
+		expect(composer(wrapper).disabled).toBe(false)
 		expect(streamChat).not.toHaveBeenCalled()
 	})
 

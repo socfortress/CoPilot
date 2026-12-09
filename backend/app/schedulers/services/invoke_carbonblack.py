@@ -7,7 +7,7 @@ from sqlalchemy import select
 from app.db.db_session import get_db_session
 from app.db.db_session import get_sync_db_session
 from app.integrations.models.customer_integration_settings import CustomerIntegrations
-from app.integrations.modules.routes.carbonblack import collect_carbonblack_route
+from app.integrations.modules.routes.carbonblack import collect_carbonblack_for_customer
 from app.integrations.modules.schema.carbonblack import InvokeCarbonBlackRequest
 from app.integrations.modules.schema.carbonblack import InvokeCarbonBlackResponse
 from app.schedulers.models.scheduler import JobMetadata
@@ -29,7 +29,7 @@ async def invoke_carbonblack_integration_collect() -> InvokeCarbonBlackResponse:
         customer_codes = [row.customer_code for row in result.scalars()]
         logger.info(f"customer_codes: {customer_codes}")
         for customer_code in customer_codes:
-            await collect_carbonblack_route(
+            await collect_carbonblack_for_customer(
                 InvokeCarbonBlackRequest(
                     customer_code=customer_code,
                     integration_name="CarbonBlack",

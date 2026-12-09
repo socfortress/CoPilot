@@ -28,6 +28,9 @@ CoPilot stays the database of record and the only UI. Talon reads your SIEM and 
   <Card title="Talon ops jobs" icon="stethoscope" href="/power-features/talon-ops">
     Scheduled checks for endpoints gone quiet and log sources gone silent, the Ops tab and its notifications.
   </Card>
+  <Card title="Investigation cards" icon="user-check" href="/power-features/talon-investigation-cards">
+    Collections an automatic investigation proposes instead of running them: where they wait, how to decide them, and their notifications.
+  </Card>
   <Card title="Analyst review workflow" icon="clipboard-check" href="/power-features/ai-analyst-review">
     Grade reports, correct IOCs, teach the agent, replay with another template.
   </Card>
@@ -168,11 +171,41 @@ Separately from chat, a customer can allow Talon's **automatic investigations** 
 | Level | What an investigation may run | Available |
 |---|---|---|
 | 1 | Read-only collections of process, network, service, scheduled-task and startup state, on the alert's own host | Yes |
-| 2 | Admin-chosen collections and file collection | Planned |
+| 2 | Catalogue collections an admin chooses for the customer, by name only; single files the alert named, under path rules | Collections: yes, with talon-analyst 0.1.16 or later. Files: yes, with talon-analyst 0.1.19 or later |
 | 3 | Read-only commands | Planned |
 | 4 | Free-form commands | Planned |
 
-Each level has a mode: **Off**, **Shadow** (records what it would have run, runs nothing) or **Auto**. A **Propose** mode is planned. Raising level 3 or 4 asks the admin to acknowledge the risk first.
+Each level has a mode: **Off**, **Shadow** (records what it would have run, runs nothing), **Propose** (proposes the collection as a [card](/power-features/talon-investigation-cards) that a person approves or denies) or **Auto**. Propose makes cards once Talon's `TALON_AUTOMATION_PROPOSE` switch is on; until then it records what would have run, as Shadow does. Either way, a level whose choice is Auto gathers the decisions that earn it. Raising level 3 or 4 asks the admin to acknowledge the risk first.
+
+**Level 2's artifacts.** Level 2 runs only Velociraptor artifacts from CoPilot's catalogue that an admin chose, by name only: Talon never sets a filter or any other value, and the values that switch something off (`DumpProcess`, `KillProcess` and `AlsoUpload` set to `N`) are always sent. An admin first approves artifacts once for the whole CoPilot, with `level_2_artifacts` on the Talon collection setting (`PUT /api/talon/v2/settings/collections`). The approval records each artifact's Velociraptor definition, and a changed definition stops that artifact until it is approved again. Then the level-2 card of each customer's AI Automation section lists every level-2 artifact: only an approved one can be ticked for the customer, and each row says what the artifact collects, what it is always sent with, and whether its definition changed since the approval. A name on a customer's list that isn't approved (any more) is marked, never runs, and can be unticked. Level 2 has its own cap: one level-2 collection per alert every 2 hours.
+
+**Level 2's files.** Level 2 can also collect one file that the alert itself named (a program, a script, a downloaded file) from the alert's own host, into CoPilot's MinIO. Files are off until an admin approves single-file collection once for the whole CoPilot, with `file_collection_approved` on the Talon collection setting (`PUT /api/talon/v2/settings/collections`), and sets the customer's file mode and globs under **Single files** on level 2's card in the AI Automation section. The approval records Velociraptor's `Generic.Collectors.File` definition, and a changed definition stops files until it is approved again. A file runs in the stricter of the file mode and level 2's mode; the section says so when level 2's is stricter. On **Propose**, a file becomes a [card](/power-features/talon-investigation-cards) that shows its whole path, and nothing is collected until a person approves it; while Talon's `TALON_AUTOMATION_PROPOSE` switch is off, it records what would have run, as shadow does. Files also need talon-analyst 0.1.19 or later with `TALON_AUTOMATION_FILES` on. CoPilot collects a file only when:
+
+- the alert's own context named its path for that host, or a level-1 collection CoPilot started for the alert found it there. The context holds only the fields the alert's source keeps, so check that your `wazuh` source has the [fields that name a file](/user/ui/incident-sources#fields-that-name-a-file): one created before CoPilot recommended them lacks most of them;
+- the path is an exact Windows or Linux file path (nothing CoPilot would have to resolve, and no wildcard) that matches one of the customer's globs for the host's OS. A glob is a full path, one per line and at most 32 per OS: `*` matches within a folder, `**` any number of folders and `?` one character, as in `C:\Users\*\Downloads\**`;
+- the file isn't on CoPilot's list of files it never collects automatically: credentials, keys and certificates, registry hives, memory, swap and crash dumps, browser stores, Wi-Fi and VPN profiles, setup answer files, NTFS metadata, and the agents' own configuration. The section shows the whole list.
+
+Files have their own caps: one per alert every 2 hours, and per customer 10 files and 500 MB over the last 24 hours, each file at most 50 MB. A file that is no longer on the host, or is over 50 MB, doesn't use up the alert's one file, so Talon can ask for another that the alert named. An alert gets at most 3 such collections, and each counts in the customer's 10. This needs CoPilot v0.2.06 or later and talon-analyst 0.1.21 or later. A file a person approves on a card is held only to the 50 MB, but counts in the customer's 24 hours. CoPilot keeps a file only if what Velociraptor collected is exactly the file asked for, and otherwise deletes the collection from Velociraptor. It stores the file in a password-protected zip (the password is `infected`, the malware-sample convention, so a downloaded sample isn't opened or quarantined by accident), where analysts download it from the host's data store, and deletes the zip and the Velociraptor collection after 30 days. Keep the globs narrow. On Windows, CoPilot reads files straight from the NTFS volume, which follows no link; a file on a drive with another file system, such as a FAT-formatted USB stick, can't be collected. On Linux, Velociraptor reads them through the operating system, so a symbolic link at an allowed path is read as the file it points to; CoPilot discards a collection whose stored size differs from the size listed for the file, which catches some links but not all. **Leave the Linux globs empty for now.**
+
+The **Decisions** list shows each file's whole path, with invisible and look-alike characters marked, and for a started collection where it is, with the file's size and SHA-256. A file approved on a card shows the same on its card instead.
+
+**Turning it off.** CoPilot checks its switches again at each start, so turning one off also stops an investigation that is already running:
+
+| Turned off | Refused from then on | A single file not in the data store yet | Other collections already started |
+|---|---|---|---|
+| **AI Analyst → Settings → AI Analyst automation** | Every automated start, for every customer | Cancelled, for every customer | Still finish |
+| A customer's level 2 | The customer's level-2 artifacts and files | Cancelled, for the customer | Still finish |
+| A customer's **Single files** mode | The customer's files | Cancelled, for the customer | Still finish |
+
+The **Talon v2** setting turned off does what the first row does. **Shadow** works like off here, and a file is also cancelled when single-file collection is no longer approved or the customer's globs no longer allow its path. Going from **Auto** to **Propose** cancels nothing. Cancelling takes seconds right after a start and at most about 4 minutes later on, when a collection usually waits for a host that is offline: CoPilot cancels it in Velociraptor, deletes what it left there, and shows the file as *Not collected: stopped, the settings no longer allowed it*. If Velociraptor doesn't answer, CoPilot keeps trying. This needs CoPilot v0.2.06 or later; with an older CoPilot, a file that waits for an offline host is still collected if the host is back within 24 hours. A file already in the data store stays until it is 30 days old, unless an admin deletes it there. An artifact collection that waits for an offline host still runs when the host is back: cancel it in Velociraptor if it must not.
+
+**At levels 2–4, auto is earned.** Choosing **Auto** there sets the level's target: CoPilot runs it as propose until the customer's own people's decisions on that level's actions agree with Talon often enough, and then an admin turns it on with **Turn on auto**. "Often enough" is the agreement's one-sided 95% lower bound, over the last 90 days and the current investigation model, reaching 0.80 at level 2, 0.85 at level 3 and 0.90 at level 4. An admin can also turn a level on without evidence, after acknowledging that there is none; it then shows as turned on without evidence. CoPilot moves a level back to propose by itself when agreement falls under the floor (from 5 decisions), when runs are marked "should not have run" (once at level 4, twice within 30 days at levels 2 and 3), or when the investigation model changes, and only an admin turns it on again. Each level's **Agreement gate** on the AI Automation section shows its state, the numbers and what earning it still needs.
+
+**Deciding.** An admin, or a responder assigned to the customer, says whether each automated start was **Appropriate** or **Should not have run**, and whether each dry run **Would run** or **Would not run**, with a reason for a disagreement (a duplicate, an unreachable host or something already collected counts neither way). They decide on the alert's **AI Analyst → Automated actions** tab, or in the AI Automation section's **Decisions** list; analysts can read both. Only these decisions count: an alert's verdict never does.
+
+**Investigation cards.** When an automatic investigation proposes a collection or a file instead of collecting it (its level is on Propose, with a Talon release that sends cards), the proposal is a **card**: it waits on the alert's page and on the **Approvals** tab until an admin, or a responder assigned to the customer, approves or denies it, and Talon expires it 24 hours after proposing it (by default). At levels 2–4 a card's decision counts for the level's agreement gate: an approval agrees with Talon, a denial for a quality reason disagrees, and an expired card counts neither way. Two internal notification triggers tell the SOC when a card is waiting and when nobody has decided one in the last quarter of its lifetime (6 hours of 24): see [Talon investigation cards](/user/notifications#talon-investigation-cards). How to read and decide a card, and how to turn cards on: [Investigation cards](/power-features/talon-investigation-cards).
+
+**Verdict context.** Above the levels, the AI Automation section also shows how Talon's severity compares with people's verdicts on the customer's alerts over the last 90 days. A true positive Talon rated High or Critical agrees, and so does a false positive it rated Low or Informational. Medium counts neither way, whichever the verdict, so it is left out of the comparison. Reports that suspected testing are left out, because Talon rates a simulation as if it were real. This is context only: it never earns or demotes a level.
 
 The guardrails hold at every level:
 
@@ -227,7 +260,7 @@ On **Customers → *customer***:
 | Tab | What it sets |
 |---|---|
 | **AI Triggers** | Whether new alerts are sent to Talon automatically |
-| **AI Automation** | The customer's automation levels (admins, Talon v2 on) |
+| **AI Automation** | The customer's automation levels, the artifacts and files level 2 may collect, each level 2–4's agreement gate and the decisions on automated actions (admins, Talon v2 on) |
 | **AI Report** | What the customer's portal users see and may request (below) |
 
 ### Customer Portal
@@ -250,6 +283,8 @@ This is independent of **AI Triggers**, which start investigations automatically
 
 The **AI Chatbot** button and the AI-drafted Wazuh exclusion rule on an alert are CoPilot features of their own, separate from Talon. They don't use Talon and keep working whether or not Talon is installed.
 
+The AI Chatbot answers from SOCFortress's cloud sources: threat intel, cyber news, the knowledge base and attack surface. They need a SOCFortress license with **SOCFORTRESS AI**. The chatbot used to query a deployment's own Wazuh indexer, Wazuh manager, CoPilot database and Velociraptor through the `copilot-mcp` container. That container was removed, with those four sources. Ask questions about your own data in **AI Analyst → Talon Chat** instead: each thread stays with one customer.
+
 ---
 
 ## Safety and guardrails
@@ -267,5 +302,5 @@ The **AI Chatbot** button and the AI-drafted Wazuh exclusion rule on an alert ar
 These videos show earlier versions of CoPilot's AI features; the UI has changed since.
 
 - AI analyst (alert context and exclusion-rule assistance): https://www.youtube.com/watch?v=-2srPC-Dw-0
-- AI chatbot and "chat with your stack": https://www.youtube.com/watch?v=FHjD9QBaLD4
+- AI chatbot and "chat with your stack" (legacy: the chatbot no longer queries your stack): https://www.youtube.com/watch?v=FHjD9QBaLD4
 - Expanded AI companion features: https://www.youtube.com/watch?v=QaLrmSgEcLI

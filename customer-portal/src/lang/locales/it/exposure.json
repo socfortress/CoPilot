@@ -19,8 +19,17 @@
 		"severityFilter": "Filtra per gravità",
 		"all": "Tutte",
 		"searchPlaceholder": "Cerca un ID CVE o un pacchetto",
+		"criticalityFilter": "Criticità dell'agent",
+		"sort": {
+			"cvss": "CVSS decrescente",
+			"epss": "EPSS decrescente",
+			"hosts": "Prima con più agent"
+		},
 		"totals": "{cves} su {agents} · {findings}",
 		"exportCsv": "Esporta CSV",
+		"noEpss": "L'ordinamento per EPSS non è disponibile al momento, quindi l'elenco è ordinato per CVSS.",
+		"unassessed": "{count} agent non ha una criticità impostata, quindi il filtro lo esclude. | {count} agent non hanno una criticità impostata, quindi il filtro li esclude.",
+		"includeUnassessed": "Includilo | Includili",
 		"columns": {
 			"vulnerability": "Vulnerabilità",
 			"agents": "Agent",
@@ -34,8 +43,8 @@
 		"noMatch": "Nessuna vulnerabilità corrisponde ai filtri",
 		"none": "Nessuna vulnerabilità trovata sui tuoi agent",
 		"range": "{start}–{end} di {total} CVE",
-		"truncated": "Sono classificate solo le 10.000 CVE con il punteggio più alto: restringi la ricerca o la gravità per vedere le altre.",
-		"exportTruncated": "Il CSV contiene le prime 100.000 rilevazioni: restringi la gravità o la ricerca per le altre.",
+		"truncated": "Sono elencate solo le prime 10.000 CVE: restringi i filtri per vedere le altre.",
+		"exportTruncated": "Il CSV contiene le prime 100.000 rilevazioni: restringi i filtri per le altre.",
 		"exportFailed": "Impossibile esportare le vulnerabilità.",
 		"loadFailed": "Impossibile caricare le vulnerabilità."
 	},
@@ -44,6 +53,7 @@
 		"published": "Pubblicata",
 		"epssTitle": "La probabilità di sfruttamento nei prossimi 30 giorni",
 		"agentsHeading": "I tuoi agent interessati · {count}",
+		"filter": "Filtro criticità: {levels}",
 		"none": "Nessuno dei tuoi agent ne è più interessato.",
 		"truncated": "Sono elencati solo i primi 1.000; l'esportazione CSV li contiene tutti.",
 		"references": "Riferimenti · {count}",

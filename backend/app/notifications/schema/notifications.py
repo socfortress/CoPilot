@@ -61,6 +61,16 @@ class NotificationTrigger(str, Enum):
     # talon-analyst's ops jobs (D96): a finding about the stack (an endpoint gone quiet, a log source
     # gone silent), polled by the `invoke_talon_ops_notifications` job. The SOC's, never a customer's.
     TALON_OPS_FINDING = "talon_ops_finding"
+    # talon-analyst's agreement gate (plan AP-2b, D104): a customer's automation level 2-4 has earned
+    # `auto` (an admin may now promote it), or CoPilot demoted it from `auto` to `propose`. The SOC's,
+    # never a customer's (`services/talon_automation_gate.py`).
+    TALON_AUTOMATION_EARNED = "talon_automation_earned"
+    TALON_AUTOMATION_DEMOTED = "talon_automation_demoted"
+    # An automatic investigation's card (talon-analyst plan AP-5-6; AP-5, D106): a collection it
+    # proposed waits for a person's decision, or nobody has decided one near its expiry. The SOC's,
+    # never a customer's (`connectors/talon/services/talon_card_notices.py`).
+    TALON_CARD_WAITING = "talon_card_waiting"
+    TALON_CARD_EXPIRING = "talon_card_expiring"
 
     # Not a dispatch trigger. #999 reuses `notification_template` as a second
     # event source: the admin-issued temporary-password email is authored in the
@@ -226,12 +236,27 @@ INTERNAL_TRIGGERS: frozenset = frozenset(
         # Talon's ops findings are about running the stack: SOC only (talon-analyst D96 decision 2),
         # never a customer route or the portal.
         "talon_ops_finding",
+        # The automation policy is an admin's (talon-analyst AP-2b, D104): SOC only.
+        "talon_automation_earned",
+        "talon_automation_demoted",
+        # An investigation's card is decided by the SOC (D47), never by the customer (talon-analyst
+        # AP-5-6): SOC only.
+        "talon_card_waiting",
+        "talon_card_expiring",
     },
 )
 
+#: The agreement gate's triggers (talon-analyst AP-2b, D104): an event about a customer's automation
+#: policy, never an alert, so no AI report ever rides it.
+AUTOMATION_TRIGGERS: frozenset = frozenset({"talon_automation_earned", "talon_automation_demoted"})
+
+#: An investigation's card triggers (talon-analyst AP-5-6): an event about a card, keyed to its alert,
+#: that carries no AI report (none of the model's text rides it).
+CARD_TRIGGERS: frozenset = frozenset({"talon_card_waiting", "talon_card_expiring"})
+
 #: Internal triggers a customer route may not be saved with: it would never fire (they resolve
 #: against internal routes only), and its content is the SOC's alone.
-INTERNAL_ONLY_ROUTE_TRIGGERS: frozenset = frozenset({"talon_ops_finding"})
+INTERNAL_ONLY_ROUTE_TRIGGERS: frozenset = frozenset({"talon_ops_finding"} | AUTOMATION_TRIGGERS | CARD_TRIGGERS)
 
 #: The SLA triggers, for the places that word or shape them differently from an
 #: assignment (default body, test send).

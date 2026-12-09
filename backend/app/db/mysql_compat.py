@@ -13,9 +13,11 @@ migrates. MySQL 8.0 and MariaDB have no such variable, and nothing is done there
 migrations' connections change: the application's own never run DDL.
 
 Migration 38c2e85a670a makes ``customers.customer_code`` unique, so its 44 keys are standard
-afterwards. The setting still matters to the migrations before it (a fresh install runs them all),
-to ``agents.agent_id``, which stays non-unique (a Wazuh agent id is unique per manager only), and
-where duplicate customer codes kept the old index.
+afterwards, and a1414a0b1c2d drops the 2 keys to ``agents.agent_id``, which stays non-unique (a Wazuh
+agent id is unique per manager only, and InnoDB applied those keys' actions to every row with the id,
+#1414). The setting still matters to the migrations before them (a fresh install runs them all), to
+a1414a0b1c2d's downgrade, which puts the 2 keys back, and where duplicate customer codes kept the old
+index.
 """
 
 from loguru import logger

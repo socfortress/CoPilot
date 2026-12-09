@@ -28,7 +28,7 @@
 							</template>
 						</Badge>
 
-						<Badge type="splitted">
+						<Badge v-if="asset.agent_id" type="splitted">
 							<template #label>Agent</template>
 							<template #value>
 								<div class="flex h-full items-center">

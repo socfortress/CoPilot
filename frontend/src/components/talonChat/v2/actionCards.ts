@@ -12,11 +12,18 @@
  *   heal (every `HEAL_MS`). The tick starts at `FAST_MS`, backs off to `MAX_MS` while nothing
  *   changes, and returns to `FAST_MS` on any change, decision or return to the page. Nothing is
  *   read while the page is hidden. A record whose CoPilot state is settled but talon-analyst's
- *   isn't (`refused`, `unreported`) is read every `SLOW_MS`, so the thread heals.
+ *   isn't (`refused`, `unreported`) is read every `SLOW_MS`, so the thread heals. An approved
+ *   card whose file is still being collected (talon-analyst AP-6b) is read every tick, and no list
+ *   for it: no list holds it any more.
  * - **The resume guard** (`claimResume`).
+ *
+ * An investigation's card (talon-analyst AP-5) is a proposal like any other here, read and polled
+ * the same way (`pending`: its requester is `talon-investigation`, never the user); denying one
+ * needs a reason from the agreement gate's list (`decideCard`'s `reason`).
  *
  * All of it is cleared at logout (`resetTalonActions`, `stores/auth.ts:setLogout`).
  */
+import type { TalonAutomationJudgmentReason } from "@/api/endpoints/talonAutomation"
 import type { TalonAction } from "@/types/talonActions"
 import axios from "axios"
 import { computed, getCurrentInstance, onBeforeUnmount, onMounted, reactive, ref } from "vue"
@@ -37,6 +44,9 @@ export const TALON_CARDS_HEAL_MS = 300_000
 
 /** Shown when a decision's answer never came: CoPilot may have decided it anyway. */
 export const DECISION_LOST = "The answer was lost; checking what happened."
+
+/** An investigation's card denied without a reason: nothing is sent (CoPilot would refuse it). */
+export const DENY_REASON_NEEDED = "Pick why you deny it: an investigation's proposal is denied with a reason."
 
 export type DecisionKind = "approve" | "deny" | "withdraw"
 
@@ -135,7 +145,8 @@ function signature(action: TalonAction): string {
 		action.decision ?? null,
 		action.approver_username ?? null,
 		action.state_reason ?? null,
-		action.result_due_by ?? null
+		action.result_due_by ?? null,
+		action.file?.file_state ?? null
 	])
 }
 
@@ -198,10 +209,21 @@ export async function loadCard(id: string): Promise<void> {
 	}
 }
 
-/** Approve, deny or withdraw. One at a time per proposal, whichever card asks. */
-export async function decideCard(id: string, kind: DecisionKind): Promise<void> {
+/**
+ * Approve, deny or withdraw. One at a time per proposal, whichever card asks. `reason` goes with a
+ * deny (the agreement gate's list): an investigation's card needs one, a chat proposal takes none.
+ */
+export async function decideCard(
+	id: string,
+	kind: DecisionKind,
+	reason?: TalonAutomationJudgmentReason | null
+): Promise<void> {
 	const entry = entryOf(id)
 	if (entry.busy || !entry.action) return
+	if (kind === "deny" && !reason && entry.action.job_id) {
+		entry.decisionError = DENY_REASON_NEEDED
+		return
+	}
 	const m = metaOf(id)
 	entry.busy = kind
 	entry.decisionError = null
@@ -213,13 +235,12 @@ export async function decideCard(id: string, kind: DecisionKind): Promise<void> 
 	const asked = generation
 	let reread = false
 	try {
-		const call =
+		const res =
 			kind === "approve"
-				? Api.talonActions.approve
+				? await Api.talonActions.approve(id)
 				: kind === "deny"
-					? Api.talonActions.deny
-					: Api.talonActions.withdraw
-		const res = await call(id)
+					? await (reason ? Api.talonActions.deny(id, reason) : Api.talonActions.deny(id))
+					: await Api.talonActions.withdraw(id)
 		if (asked !== generation) return
 		take(id, recordOf(res.data, id))
 		// CoPilot answers 200 with `success: false` when it decided but the run didn't succeed.
@@ -281,7 +302,9 @@ function shouldRead(
 	now: number
 ): boolean {
 	if (!action) return since >= TALON_CARDS_FAST_MS // a failed first read: try again
-	if (pollClass(action, now) === "slow") return since >= TALON_CARDS_SLOW_MS
+	const cls = pollClass(action, now)
+	if (cls === "file") return since >= TALON_CARDS_FAST_MS
+	if (cls === "slow") return since >= TALON_CARDS_SLOW_MS
 	if (moved) return true
 	if (!row || !listed) return since >= TALON_CARDS_SLOW_MS
 	return since >= TALON_CARDS_HEAL_MS
@@ -300,7 +323,7 @@ async function tick() {
 	const scopes = new Set<"mine" | "pending">()
 	for (const id of ids) {
 		const action = entries.get(id)?.action
-		if (action) scopes.add(action.is_requester ? "mine" : "pending")
+		if (action && pollClass(action, now) !== "file") scopes.add(action.is_requester ? "mine" : "pending")
 	}
 	const rows = new Map<string, TalonAction>()
 	let listed = scopes.size > 0
@@ -392,7 +415,7 @@ export function useActionCard(id: string) {
 	}
 	return {
 		entry: computed(() => entryOf(id)),
-		decide: (kind: DecisionKind) => decideCard(id, kind)
+		decide: (kind: DecisionKind, reason?: TalonAutomationJudgmentReason | null) => decideCard(id, kind, reason)
 	}
 }
 

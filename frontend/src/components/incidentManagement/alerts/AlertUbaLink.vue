@@ -1,10 +1,19 @@
 <template>
-	<CardKV v-if="ubaAlertId">
+	<CardKV v-if="ubaAlertId || contextOptions.length > 1">
 		<template #key>user behavior</template>
 		<template #value>
-			<div class="flex flex-col gap-1">
+			<div class="flex flex-col gap-3">
+				<label v-if="contextOptions.length > 1" class="flex flex-wrap items-center gap-2 text-xs">
+					Linked source document
+					<select v-model="contextId" class="bg-default border-default max-w-full rounded border p-1">
+						<option v-for="item in contextOptions" :key="item.value" :value="item.value">
+							{{ item.label }}
+						</option>
+					</select>
+				</label>
 				<a
-					:href="alertPage?.href()"
+					v-if="alertPage"
+					:href="alertPage.href()"
 					class="text-primary w-fit font-mono"
 					data-testid="alert-uba-alert-link"
 					@click="follow($event, alertPage)"
@@ -22,6 +31,12 @@
 					{{ entityName || entityKey }}
 					<Icon :name="LinkIcon" :size="13" class="relative top-0.5" />
 				</a>
+				<UbaOpeningScore
+					v-if="score && ubaAlertId"
+					:score
+					:alert-id="ubaAlertId"
+					:customer-code="alert.customer_code"
+				/>
 			</div>
 		</template>
 	</CardKV>
@@ -33,10 +48,12 @@
 // Real links: a middle-click or "open in new tab" works, a plain click navigates in the app.
 import type { EntityRoute } from "@/composables/useNavigation"
 import type { Alert, AlertContextDetails } from "@/types/incidentManagement/alerts"
+import type { UbaOpeningScore as OpeningScore } from "@/types/uba"
 import { computed, ref, watch } from "vue"
 import Api from "@/api"
 import CardKV from "@/components/common/cards/CardKV.vue"
 import Icon from "@/components/common/Icon.vue"
+import UbaOpeningScore from "@/components/uba/UbaOpeningScore.vue"
 import { useNavigation } from "@/composables/useNavigation"
 
 const { alert } = defineProps<{ alert: Alert }>()
@@ -45,6 +62,7 @@ const LinkIcon = "carbon:launch"
 
 const { routeUbaAlert, routeUbaEntity } = useNavigation()
 const context = ref<AlertContextDetails | null>(null)
+const score = ref<OpeningScore | null>(null)
 
 function text(key: string) {
 	const value = context.value?.[key]
@@ -64,26 +82,77 @@ function follow(event: MouseEvent, page: EntityRoute | null) {
 	page.navigate()
 }
 
-// Only UBA's alerts carry these fields, so other sources skip the extra request.
-const contextId = computed(() =>
-	alert.source?.toLowerCase() === "uba"
-		? alert.assets.find(a => a.alert_context_id != null)?.alert_context_id
-		: undefined
-)
+// A merged incident can have one source context per opening. Fetch only the selected one.
+const contextOptions = computed(() => {
+	const documents = new Map<number, string>()
+	if (alert.source?.toLowerCase() === "uba") {
+		for (const asset of alert.assets) {
+			if (asset.alert_context_id != null && !documents.has(asset.alert_context_id)) {
+				const sourceId = asset.index_id || `Context #${asset.alert_context_id}`
+				const documentLabel = asset.index_name ? `${asset.index_name}/${sourceId}` : sourceId
+				documents.set(asset.alert_context_id, asset.asset_name ? `${asset.asset_name} · ${documentLabel}` : documentLabel)
+			}
+		}
+	}
+	return Array.from(documents, ([value, label]) => ({ value, label }))
+})
+const selected = ref<number>()
+const contextId = computed({
+	get: () =>
+		contextOptions.value.find(item => item.value === selected.value)?.value ?? contextOptions.value[0]?.value,
+	set: value => (selected.value = value)
+})
+
+// GELF transports the snapshot as JSON text. Older source mappings can omit the field entirely.
+function readScore(raw: unknown): OpeningScore | null {
+	let score: Partial<OpeningScore> | null
+	try {
+		score = typeof raw === "string" ? JSON.parse(raw) : (raw as Partial<OpeningScore> | null)
+	} catch {
+		return null
+	}
+	return score &&
+		Number.isFinite(score.prior_risk) &&
+		Number.isFinite(score.added_points) &&
+		Number.isFinite(score.opening_risk) &&
+		typeof score.trigger_rule_id === "string" &&
+		Array.isArray(score.top_contributors) &&
+		score.top_contributors.every(
+			c =>
+				c &&
+				typeof c.rule_id === "string" &&
+				Number.isFinite(c.points) &&
+				Array.isArray(c.evidence) &&
+				c.evidence.every(id => typeof id === "string")
+		)
+		? (score as OpeningScore)
+		: null
+}
 
 watch(
-	contextId,
-	id => {
+	[() => alert.customer_code, () => alert.id, contextId],
+	async ([customer, , id], _, onCleanup) => {
 		context.value = null
+		score.value = null
 		if (id == null) return
-		Api.incidentManagement.alerts
-			.getAlertContext(id)
-			.then(res => {
-				if (res.data.success && contextId.value === id) context.value = res.data.alert_context?.context ?? null
-			})
-			.catch(() => {
-				// the link is a convenience: the alert page stays usable without it
-			})
+		const controller = new AbortController()
+		onCleanup(() => controller.abort())
+		try {
+			const { data } = await Api.incidentManagement.alerts.getAlertContext(id, controller.signal)
+			if (controller.signal.aborted || !data.success) return
+			context.value = data.alert_context?.context ?? null
+			const openingId = ubaAlertId.value
+			if (!openingId) return
+			score.value = readScore(context.value?.uba_opening_score)
+			if (score.value) return
+			const response = await Api.uba.getAlert(customer, openingId, controller.signal)
+			const detail = response.data.alert
+			if (!controller.signal.aborted && detail?.id === openingId && detail.tenant_id === customer) {
+				score.value = readScore(detail.opening_score)
+			}
+		} catch {
+			// Keep the incident and its UBA links usable when a source context or UBA itself is unavailable.
+		}
 	},
 	{ immediate: true }
 )

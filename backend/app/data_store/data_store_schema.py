@@ -57,7 +57,7 @@ class AgentDataStoreData(BaseModel):
     id: int
     agent_id: str
     velociraptor_id: str
-    customer_code: Optional[str] = None  # Made optional since it comes from relationship
+    customer_code: Optional[str] = None  # the customer it was collected for; None for no customer
     artifact_name: str
     flow_id: str
     bucket_name: str

@@ -11,7 +11,7 @@
 			</template>
 		</DetailPageHeader>
 
-		<CardEntity class="my-4" :highlighted="agent?.critical_asset" :loading="loadingAgent">
+		<CardEntity class="my-4" :highlighted="agent?.criticality === 'Critical'" :loading="loadingAgent">
 			<template #headerMain>
 				<div v-if="agent" class="text-default text-xl font-bold">
 					{{ agent.hostname }}
@@ -23,22 +23,14 @@
 						{{ isOnline ? "ONLINE" : "OFFLINE" }}
 					</n-tag>
 
-					<n-tooltip v-if="agent">
-						<span class="text-sm">Toggle Critical Assets</span>
-						<template #trigger>
-							<n-button
-								:type="agent.critical_asset ? 'error' : 'default'"
-								ghost
-								size="small"
-								@click.stop="toggleCritical(agent.agent_id, agent.critical_asset)"
-							>
-								<template #icon>
-									<Icon :name="agent.critical_asset ? 'carbon:warning-alt' : 'carbon:checkmark'" />
-								</template>
-								{{ agent.critical_asset ? "Critical Asset" : "Non-Critical Asset" }}
-							</n-button>
-						</template>
-					</n-tooltip>
+					<CriticalitySelect
+						v-if="agent"
+						:agent-id="agent.agent_id"
+						:customer-code="agent.customer_code"
+						:criticality="agent.criticality"
+						:rule="criticalityRule"
+						@updated="onCriticality"
+					/>
 
 					<n-tag v-if="agent?.quarantined" type="warning" round class="rounded-lg!" :bordered="false">
 						Quarantined
@@ -55,7 +47,10 @@
 			<n-spin :show="loadingAgent">
 				<n-tabs type="line" animated default-value="Overview" pane-wrapper-class="min-h-100">
 					<n-tab-pane name="Overview" tab="Overview" display-directive="show">
-						<OverviewSection v-if="agent" :agent @updated="getAgent()" />
+						<div v-if="agent" class="flex flex-col gap-4">
+							<AssetContextCard :agent :rule="criticalityRule" @criticality="onCriticality" />
+							<OverviewSection :agent @updated="getAgent()" />
+						</div>
 					</n-tab-pane>
 					<n-tab-pane name="Vulnerabilities" tab="Vulnerabilities" display-directive="show:lazy">
 						<VulnerabilitiesGrid v-if="agent" :agent />
@@ -85,6 +80,7 @@
 					<n-tab-pane name="collect" tab="Collect" display-directive="show:lazy">
 						<ArtifactsCollect
 							v-if="agent"
+							:agent
 							:hostname="agent.hostname"
 							:artifacts
 							hide-hostname-field
@@ -115,12 +111,12 @@
 					</n-tab-pane>
 					<n-tab-pane name="file-collection" tab="File Collection" display-directive="show:lazy">
 						<div class="section">
-							<FileCollectionForm v-if="agent" :agent-id="agent.agent_id" />
+							<FileCollectionForm v-if="agent" :agent />
 						</div>
 					</n-tab-pane>
 					<n-tab-pane name="data-store" tab="Data Store" display-directive="show:lazy">
 						<div class="section">
-							<AgentDataStore v-if="agent" :agent-id="agent.agent_id" />
+							<AgentDataStore v-if="agent" :agent />
 						</div>
 					</n-tab-pane>
 				</n-tabs>
@@ -130,14 +126,15 @@
 </template>
 
 <script setup lang="ts">
-import type { Agent } from "@/types/agents"
+import type { Agent, CriticalityResult } from "@/types/agents"
 import type { Artifact } from "@/types/artifacts"
 import type { ApiError } from "@/types/common"
-import { NButton, NCard, NSpin, NTabPane, NTabs, NTag, NTooltip, useDialog, useMessage } from "naive-ui"
+import { NButton, NCard, NSpin, NTabPane, NTabs, NTag, useDialog, useMessage } from "naive-ui"
 import { computed, defineAsyncComponent, nextTick, onBeforeMount, ref } from "vue"
 import { useRoute, useRouter } from "vue-router"
 import Api from "@/api"
-import { handleDeleteAgent, toggleAgentCritical } from "@/components/agents/utils"
+import CriticalitySelect from "@/components/agents/assetContext/CriticalitySelect.vue"
+import { handleDeleteAgent } from "@/components/agents/utils"
 import CardEntity from "@/components/common/cards/CardEntity.vue"
 import DetailPageHeader from "@/components/common/DetailPageHeader.vue"
 import Icon from "@/components/common/Icon.vue"
@@ -153,6 +150,7 @@ const ScaTable = defineAsyncComponent(() => import("@/components/agents/sca/ScaT
 // const AlertsList = defineAsyncComponent(() => import("@/components/alerts/AlertsList.vue"))
 const AlertsList = defineAsyncComponent(() => import("@/components/incidentManagement/alerts/AlertsList.vue"))
 const OverviewSection = defineAsyncComponent(() => import("@/components/agents/OverviewSection.vue"))
+const AssetContextCard = defineAsyncComponent(() => import("@/components/agents/assetContext/AssetContextCard.vue"))
 // const AgentCases = defineAsyncComponent(() => import("@/components/agents/AgentCases.vue"))
 const CasesList = defineAsyncComponent(() => import("@/components/incidentManagement/cases/CasesList.vue"))
 const AgentFlowList = defineAsyncComponent(() => import("@/components/agents/agentFlow/AgentFlowList.vue"))
@@ -178,6 +176,8 @@ const canRespond = computed(() => useAuthStore().canRespond)
 const upgradingAgent = ref(false)
 const agent = ref<Agent | null>(null)
 const agentId = ref<string | null>(null)
+/** The rule that gave the agent its criticality (#1434); null when someone set it by hand. */
+const criticalityRule = ref<string | null>(null)
 
 const artifacts = ref<Artifact[]>([])
 
@@ -231,23 +231,12 @@ function upgradeWazuhAgent() {
 	}
 }
 
-function toggleCritical(agentId: string, criticalStatus: boolean) {
-	toggleAgentCritical({
-		agentId,
-		criticalStatus,
-		message,
-		cbBefore: () => {
-			loadingAgent.value = true
-		},
-		cbSuccess: () => {
-			if (agent.value?.critical_asset !== undefined) {
-				agent.value.critical_asset = !criticalStatus
-			}
-		},
-		cbAfter: () => {
-			loadingAgent.value = false
-		}
-	})
+function onCriticality(result: CriticalityResult) {
+	if (agent.value) {
+		agent.value.criticality = result.criticality
+		agent.value.critical_asset = result.critical_asset
+	}
+	criticalityRule.value = result.criticality_rule
 }
 
 function handleDelete() {

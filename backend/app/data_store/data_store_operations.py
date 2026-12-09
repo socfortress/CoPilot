@@ -285,20 +285,28 @@ async def list_sysmon_configs() -> list:
 # for the customer. It stays in this CoPilot's MinIO: the config itself is never part of the (public) repo.
 SYSMON_CONFIG_DEFAULTS_BUCKET = "sysmon-config-defaults"
 SYSMON_CONFIG_DEFAULT_OBJECT = "sysmon_config.xml"
+# Beside it, the SOCFortress default sync's records (app/active_response/services/sysmon_default_sync.py): the release
+# the default was last synced to, and the outcome of the last check. Neither holds any of the config.
+SYSMON_DEFAULT_SYNC_OBJECT = "sync.json"
+SYSMON_DEFAULT_SYNC_STATUS_OBJECT = "sync-status.json"
+# The weekly Sysmon noise statistics (app/active_response/services/sysmon_stats/): the per-customer, per-week send state,
+# and one queued withdraw per customer pseudonym. Neither holds a value from a report, a payload or the license key.
+SYSMON_STATS_STATE_OBJECT = "stats-state.json"
+SYSMON_STATS_WITHDRAW_PREFIX = "stats-withdraw/"
 # MinIO's answers that mean "no default is set" (the bucket is created at startup, but may not exist yet)
 _NO_DEFAULT_CODES = frozenset({"NoSuchKey", "NoSuchBucket"})
 
 
-async def read_default_sysmon_config() -> Optional[bytes]:
+async def read_sysmon_defaults_object(object_name: str) -> Optional[bytes]:
     """
-    This CoPilot's default Sysmon config, or None when none is set.
+    One object of the sysmon-config-defaults bucket, or None when it does not exist.
 
-    Every other failure raises: an unreachable MinIO must not look like "no default". (download_data_store turns every
+    Every other failure raises: an unreachable MinIO must not look like "not set". (download_data_store turns every
     error into a 404, which is why it is not used here.)
     """
     async with await create_session() as client:
         try:
-            response = await client.get_object(SYSMON_CONFIG_DEFAULTS_BUCKET, SYSMON_CONFIG_DEFAULT_OBJECT)
+            response = await client.get_object(SYSMON_CONFIG_DEFAULTS_BUCKET, object_name)
         except S3Error as e:
             if e.code in _NO_DEFAULT_CODES:
                 return None
@@ -309,17 +317,50 @@ async def read_default_sysmon_config() -> Optional[bytes]:
             response.close()
 
 
-async def write_default_sysmon_config(content: bytes) -> None:
-    """Store this CoPilot's default Sysmon config, replacing the previous one. Raises when it could not be stored."""
+async def write_sysmon_defaults_object(object_name: str, content: bytes, content_type: str) -> None:
+    """Store one object of the sysmon-config-defaults bucket, replacing the previous one. Raises when it could not be stored."""
     await create_bucket_if_not_exists(SYSMON_CONFIG_DEFAULTS_BUCKET)
     async with await create_session() as client:
         await client.put_object(
             SYSMON_CONFIG_DEFAULTS_BUCKET,
-            SYSMON_CONFIG_DEFAULT_OBJECT,
+            object_name,
             io.BytesIO(content),
             length=len(content),
-            content_type="application/xml",
+            content_type=content_type,
         )
+
+
+async def list_sysmon_defaults_objects(prefix: str) -> list:
+    """The names of the sysmon-config-defaults bucket's objects under ``prefix``; [] when the bucket does not exist. Any
+    other failure raises."""
+    async with await create_session() as client:
+        if not await client.bucket_exists(SYSMON_CONFIG_DEFAULTS_BUCKET):
+            return []
+        names = []
+        async for obj in client.list_objects(SYSMON_CONFIG_DEFAULTS_BUCKET, prefix=prefix, recursive=True):
+            names.append(obj.object_name)
+        return names
+
+
+async def delete_sysmon_defaults_object(object_name: str) -> None:
+    """Delete one object of the sysmon-config-defaults bucket. A missing object is no error; any other failure raises."""
+    async with await create_session() as client:
+        try:
+            await client.remove_object(SYSMON_CONFIG_DEFAULTS_BUCKET, object_name)
+        except S3Error as e:
+            if e.code in _NO_DEFAULT_CODES:
+                return
+            raise
+
+
+async def read_default_sysmon_config() -> Optional[bytes]:
+    """This CoPilot's default Sysmon config, or None when none is set. Any other failure raises."""
+    return await read_sysmon_defaults_object(SYSMON_CONFIG_DEFAULT_OBJECT)
+
+
+async def write_default_sysmon_config(content: bytes) -> None:
+    """Store this CoPilot's default Sysmon config, replacing the previous one. Raises when it could not be stored."""
+    await write_sysmon_defaults_object(SYSMON_CONFIG_DEFAULT_OBJECT, content, "application/xml")
     logger.info(f"Stored this CoPilot's default Sysmon config ({len(content)} bytes)")
 
 
@@ -382,24 +423,6 @@ async def upload_agent_artifact_file(
     }
 
 
-async def download_agent_artifact_file(agent_id: str, flow_id: str, file_name: str) -> bytes:
-    """
-    Download a Velociraptor artifact file from MinIO.
-
-    Args:
-        agent_id: The agent ID
-        flow_id: The flow ID
-        file_name: Name of the file
-
-    Returns:
-        bytes: File content
-    """
-    bucket_name = "velociraptor-artifacts"
-    object_key = f"{agent_id}/{flow_id}/{file_name}"
-
-    return await download_data_store(bucket_name, object_key)
-
-
 async def list_agent_artifact_files(agent_id: str, flow_id: Optional[str] = None) -> list:
     """
     List all artifact files for an agent, optionally filtered by flow_id.
@@ -420,21 +443,6 @@ async def list_agent_artifact_files(agent_id: str, flow_id: Optional[str] = None
 
     objects = await client.list_objects(bucket_name, prefix=prefix, recursive=True)
     return [obj.object_name for obj in objects]
-
-
-async def delete_agent_artifact_file(agent_id: str, flow_id: str, file_name: str) -> None:
-    """
-    Delete a Velociraptor artifact file from MinIO.
-
-    Args:
-        agent_id: The agent ID
-        flow_id: The flow ID
-        file_name: Name of the file
-    """
-    bucket_name = "velociraptor-artifacts"
-    object_key = f"{agent_id}/{flow_id}/{file_name}"
-
-    await delete_file(bucket_name, object_key)
 
 
 async def store_file_in_minio(

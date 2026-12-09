@@ -15,11 +15,17 @@ import httpx
 from fastapi import HTTPException
 from loguru import logger
 from sqlalchemy import desc
+from sqlalchemy import func
 from sqlalchemy import select
+from sqlalchemy import tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.agents.sca.schema.sca import AgentPackageMatch
+from app.agents.asset_context.services.asset_context import automatic_tags
+from app.agents.asset_context.services.asset_context import not_fully_checked
+from app.agents.asset_context.services.asset_context import visible_agents
+from app.agents.sca.models.sca_package_registry import SCA_PACKAGE_REGISTRY
 from app.agents.sca.schema.sca import AgentScaOverviewItem
+from app.agents.sca.schema.sca import AgentSoftwareMatch
 from app.agents.sca.schema.sca import ScaOverviewResponse
 from app.agents.sca.schema.sca import ScaPackageAgentsResponse
 from app.agents.sca.schema.sca import ScaPackageRegistryItem
@@ -38,6 +44,7 @@ from app.auth.models.users import User
 from app.data_store.data_store_operations import delete_file_from_minio
 from app.data_store.data_store_operations import retrieve_file_from_minio
 from app.data_store.data_store_operations import store_file_in_minio
+from app.db.universal_models import AgentAutomaticTag
 from app.db.universal_models import Agents
 from app.db.universal_models import SCAReport
 from app.middleware.customer_access import customer_access_handler
@@ -1351,16 +1358,14 @@ async def fetch_sca_policy_content(policy_id: str) -> ScaPolicyContentResponse:
 async def list_sca_package_registry() -> ScaPackageRegistryResponse:
     """
     Return every entry in the SCA package registry so callers can see
-    which application packages are tracked for SCA applicability.
+    which applications are tracked for SCA applicability.
     """
-    from app.agents.sca.models.sca_package_registry import SCA_PACKAGE_REGISTRY
-
     entries = [
         ScaPackageRegistryItem(
             key=key,
             display_name=entry.display_name,
             sca_application=entry.sca_application,
-            package_patterns=list(entry.package_patterns),
+            tags=[f"{tag_key}={tag_value}" for tag_key, tag_value in entry.tags],
         )
         for key, entry in SCA_PACKAGE_REGISTRY.items()
     ]
@@ -1373,14 +1378,11 @@ async def list_sca_package_registry() -> ScaPackageRegistryResponse:
     )
 
 
-async def detect_agents_for_sca_package(registry_key: str) -> ScaPackageAgentsResponse:
+async def detect_agents_for_sca_package(registry_key: str, user: User, session: AsyncSession) -> ScaPackageAgentsResponse:
     """
-    Given a registry key (e.g. ``apache``, ``mysql``), search the Wazuh
-    Indexer for agents that have any of the associated packages installed,
-    then cross-reference with available SCA policies for that application.
+    Given a registry key (e.g. ``apache``, ``mysql``), list the agents the caller can see that run the
+    application, going by their automatic tags (#1434), then cross-reference with available SCA policies.
     """
-    from app.agents.sca.models.sca_package_registry import SCA_PACKAGE_REGISTRY
-
     entry = SCA_PACKAGE_REGISTRY.get(registry_key)
     if entry is None:
         raise HTTPException(
@@ -1388,56 +1390,23 @@ async def detect_agents_for_sca_package(registry_key: str) -> ScaPackageAgentsRe
             detail=(f"Registry key '{registry_key}' not found. " f"Valid keys: {', '.join(SCA_PACKAGE_REGISTRY.keys())}"),
         )
 
-    # Build an OR query across all package patterns for this application
-    should_clauses = [
-        {"wildcard": {"package.name": {"value": f"*{pattern}*", "case_insensitive": True}}} for pattern in entry.package_patterns
-    ]
-
-    query = {"query": {"bool": {"should": should_clauses, "minimum_should_match": 1}}}
-
-    from app.connectors.wazuh_indexer.utils.universal import (
-        create_wazuh_indexer_client_async,
-    )
-
-    es_client = await create_wazuh_indexer_client_async("Wazuh-Indexer")
-
-    try:
-        response = await es_client.search(
-            index="wazuh-states-inventory-packages-*",
-            body=query,
-            size=10000,
-        )
-
-        hits = response.get("hits", {}).get("hits", [])
-
-        # De-duplicate by (agent_id, package_name) to avoid repeated entries
-        seen = set()
-        matches: list[AgentPackageMatch] = []
-        for hit in hits:
-            src = hit.get("_source", {})
-            agent = src.get("agent", {})
-            pkg = src.get("package", {})
-            agent_id = agent.get("id")
-            if agent_id in seen:
-                continue
-            seen.add(agent_id)
-            matches.append(
-                AgentPackageMatch(
-                    agent_id=agent.get("id"),
-                    agent_name=agent.get("name"),
-                    package_name=pkg.get("name"),
-                    package_version=pkg.get("version"),
-                    package_architecture=pkg.get("architecture"),
-                ),
+    matches: List[AgentSoftwareMatch] = []
+    not_checked = 0
+    visible = await visible_agents(user, session)
+    if visible is not None:
+        wanted = tuple_(AgentAutomaticTag.tag_key, AgentAutomaticTag.tag_value).in_(entry.tags)
+        matches = [
+            AgentSoftwareMatch(
+                agent_id=agent.agent_id,
+                agent_name=agent.hostname,
+                customer_code=agent.customer_code,
+                software=tag.value,
+                evidence=tag.evidence,
             )
-    except Exception as e:
-        logger.error(f"Error detecting agents for SCA package '{registry_key}': {e}")
-        raise HTTPException(
-            status_code=500,
-            detail=f"Failed to search packages in Wazuh Indexer: {e}",
-        )
-    finally:
-        await es_client.close()
+            for agent, tag in await automatic_tags(session, wanted, *visible)
+        ]
+        incomplete = not_fully_checked().where(*visible).subquery()
+        not_checked = (await session.execute(select(func.count()).select_from(incomplete))).scalar_one()
 
     # Fetch applicable SCA policies for this application
     applicable_policies = []
@@ -1453,7 +1422,8 @@ async def detect_agents_for_sca_package(registry_key: str) -> ScaPackageAgentsRe
         sca_application=entry.sca_application,
         matched_agents=matches,
         total=len(matches),
+        not_fully_checked=not_checked,
         applicable_policies=applicable_policies,
         success=True,
-        message=f"Found {len(matches)} agent-package combinations for '{entry.display_name}'",
+        message=f"Found {len(matches)} agent(s) running {entry.display_name}",
     )
