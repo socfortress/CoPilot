@@ -35,7 +35,8 @@
 			"Critical": "Kritická"
 		},
 		"updated": "Kritičnost agenta změněna na {level}",
-		"cleared": "Kritičnost agenta odstraněna"
+		"cleared": "Kritičnost agenta odstraněna",
+		"setByRules": "Pravidla vašeho SOC nastavují kritičnost tohoto agenta: {level}"
 	},
 	"assetContext": {
 		"heading": "Kontext aktiva",

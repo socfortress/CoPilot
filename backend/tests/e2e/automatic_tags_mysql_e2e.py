@@ -71,15 +71,15 @@ def tables():
     return dict(query("SELECT NAME, TABLE_ID FROM information_schema.INNODB_TABLES WHERE NAME LIKE 'copilot/%%'", (), who=mysql.ROOT))
 
 
-def new_tables():
-    return {name.removeprefix("copilot/") for name in tables()} & NEW_TABLES
+def new_tables(names=NEW_TABLES):
+    return {name.removeprefix("copilot/") for name in tables()} & names
 
 
-def model_differences():
-    """Alembic's comparison of the two models with the database."""
+def model_differences(names=NEW_TABLES):
+    """Alembic's comparison of these models with the database."""
 
     def ours(obj, name, type_, reflected, compare_to):
-        return type_ != "table" or name in NEW_TABLES
+        return type_ != "table" or name in names
 
     engine = create_engine(mysql.URL)
     try:

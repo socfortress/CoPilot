@@ -31,6 +31,7 @@ const CONTEXT: AssetContext = {
 	customer_code: "ACME",
 	criticality: "Critical",
 	critical_asset: true,
+	criticality_rule: null,
 	role: "Domain controller",
 	services: ["AD DS", "DNS"],
 	owner: "IT Infrastructure",

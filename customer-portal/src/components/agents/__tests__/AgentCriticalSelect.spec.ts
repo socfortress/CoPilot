@@ -82,6 +82,19 @@ describe("the agent criticality select", () => {
 		expect(events.success).toEqual([{ agentId: "001", criticality: null, critical: false }])
 	})
 
+	it("says so when the SOC's rules give a cleared agent its level (#1434)", async () => {
+		api.setAgentCriticality.mockResolvedValue({
+			data: { success: true, message: "ok", agent_id: "001", criticality: "High", critical_asset: false }
+		})
+		const { pick, select, events } = render({ criticality: "Critical" })
+		pick("not_set")
+		await flushPromises()
+
+		expect(document.body.textContent).toContain("Your SOC's rules set this agent to High")
+		expect(select().props("value")).toBe("High")
+		expect(events.success).toEqual([{ agentId: "001", criticality: "High", critical: false }])
+	})
+
 	it("goes back to the level it had when the change is refused", async () => {
 		api.setAgentCriticality.mockRejectedValue({
 			response: { data: { message: "You can view this data but not change it." } }

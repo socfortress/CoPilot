@@ -35,7 +35,8 @@
 			"Critical": "Critique"
 		},
 		"updated": "Criticité de l'agent mise à jour : {level}",
-		"cleared": "Criticité de l'agent effacée"
+		"cleared": "Criticité de l'agent effacée",
+		"setByRules": "Les règles de votre SOC définissent la criticité de cet agent : {level}"
 	},
 	"assetContext": {
 		"heading": "Contexte de l'actif",

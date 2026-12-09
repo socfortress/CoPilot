@@ -31,6 +31,7 @@ from dataclasses import dataclass
 from dataclasses import field
 from typing import Any
 from typing import Dict
+from typing import Iterable
 from typing import List
 from typing import Optional
 from typing import Set
@@ -58,10 +59,14 @@ from app.agents.asset_context.schema.bulk import ItemReview
 from app.agents.asset_context.schema.bulk import LeftOutAgent
 from app.agents.asset_context.schema.bulk import LoweredAgent
 from app.agents.asset_context.schema.bulk import ReplacedValue
+from app.agents.asset_context.schema.bulk import RuleEffect
 from app.agents.asset_context.services.asset_context import STALE_DETAILS
 from app.agents.asset_context.services.asset_context import same_customer
 from app.agents.asset_context.services.criticality import VIA_BULK
+from app.agents.asset_context.services.criticality import rules_behind
 from app.agents.asset_context.services.criticality import set_criticality_of
+from app.agents.asset_context.services.criticality_rules import after_edit
+from app.agents.asset_context.services.criticality_rules import apply_now
 from app.agents.asset_context.utils.bulk import AMBIGUOUS
 from app.agents.asset_context.utils.bulk import CRITICALITY
 from app.agents.asset_context.utils.bulk import NOT_FOUND
@@ -76,6 +81,7 @@ from app.agents.asset_context.utils.bulk import tag_text
 from app.agents.asset_context.utils.criticality import criticality_rank
 from app.agents.asset_context.utils.criticality import is_critical
 from app.agents.asset_context.utils.criticality import normalize_criticality
+from app.agents.asset_context.utils.criticality_rules import Outcome
 from app.audit.models.audit import AuditAction
 from app.audit.services.audit import _client_ip
 from app.audit.services.audit import add_audit_events
@@ -176,6 +182,7 @@ async def _read(found: List[_Found], changes: Changes, session: AsyncSession, *,
     agents = (await session.execute(query.with_for_update() if lock else query)).all()
     if [_Found(*agent[:4]) for agent in agents] != found:
         raise HTTPException(status_code=409, detail=CHANGED)
+    rules = await rules_behind(row_ids, session) if CRITICALITY in changes.fields else {}
     tags: Dict[int, List[HeldTag]] = defaultdict(list)
     if changes.needs_customer:
         customers = {agent.id: agent.customer_code for agent in agents}
@@ -201,6 +208,7 @@ async def _read(found: List[_Found], changes: Changes, session: AsyncSession, *,
                 customer_code=agent.customer_code,
                 criticality=normalize_criticality(agent.criticality),
                 critical_asset=bool(agent.critical_asset),
+                rule=rules.get((agent.id, normalize_criticality(agent.criticality))),
                 role=context.role if context else None,
                 owner=context.owner if context else None,
                 business_unit=context.business_unit if context else None,
@@ -240,7 +248,8 @@ async def preview(body: BulkPreviewBody, user: User, session: AsyncSession) -> B
     plans = _planned(await _read(found, changes, session), changes)
     covered = [planned for planned in plans if planned.problem is None]
     customers = Counter(planned.held.customer_code for planned in covered)
-    lowered = _lowered(covered)
+    followed = await after_edit(covered, session)
+    lowered = _lowered(covered, followed)
     return BulkReview(
         agents=len(covered),
         changing=sum(planned.changes for planned in covered),
@@ -249,6 +258,7 @@ async def preview(body: BulkPreviewBody, user: User, session: AsyncSession) -> B
         items=_item_reviews(changes, covered),
         lowered=lowered[:LOWERED_SHOWN],
         lowered_total=len(lowered),
+        rules=_rule_effects(followed.values()),
         left_out=left_out + _unplanned(plans),
         review=review_token(changes, plans),
     )
@@ -263,7 +273,9 @@ def _field_review(name: str, value: Optional[str], plans: List[Plan]) -> FieldRe
     replaced: Counter = Counter()
     for planned in plans:
         current = getattr(planned.held, name)
-        if name in planned.fields:
+        if name == CRITICALITY and planned.held.rule and (value is None or (name in planned.fields and current == value)):
+            review.by_rule += 1
+        elif name in planned.fields:
             if current:
                 replaced[current] += 1
             else:
@@ -304,16 +316,20 @@ def _item_reviews(changes: Changes, plans: List[Plan]) -> List[ItemReview]:
     ]
 
 
-def _lowered(plans: List[Plan]) -> List[LoweredAgent]:
-    """The agents that leave Critical or High for a lower level or Not set: the most critical first, then
-    by host name."""
-    lowered = [
-        planned.held
-        for planned in plans
-        if CRITICALITY in planned.fields
-        and criticality_rank(planned.held.criticality) >= _HIGH
-        and criticality_rank(planned.fields[CRITICALITY]) < criticality_rank(planned.held.criticality)
-    ]
+def _rule_effects(outcomes: Iterable[Outcome]) -> List[RuleEffect]:
+    effects = Counter((outcome.level, outcome.rule.name if outcome.rule else None) for outcome in outcomes)
+    return [RuleEffect(criticality=level, rule=rule, agents=count) for (level, rule), count in effects.most_common()]
+
+
+def _lowered(plans: List[Plan], followed: Dict[int, Outcome]) -> List[LoweredAgent]:
+    """The agents that leave Critical or High for a lower level or Not set, once the criticality rules have
+    ``followed`` the edit: the most critical first, then by host name."""
+    lowered = []
+    for planned in plans:
+        held, outcome = planned.held, followed.get(planned.held.row_id)
+        level = outcome.level if outcome else planned.fields.get(CRITICALITY, held.criticality)
+        if criticality_rank(held.criticality) >= _HIGH and criticality_rank(level) < criticality_rank(held.criticality):
+            lowered.append(held)
     lowered.sort(key=lambda held: (-criticality_rank(held.criticality), (held.hostname or "").casefold()))
     return [
         LoweredAgent(agent_id=held.agent_id, hostname=held.hostname, customer_code=held.customer_code, criticality=held.criticality)
@@ -352,6 +368,9 @@ async def apply(body: BulkEditBody, user: User, session: AsyncSession, request: 
         raise
     if changing:
         logger.info(f"Bulk edit {edit_id} by {user.username}: {len(changing)} agent(s) changed")
+        followed = [planned.held.row_id for planned in changing if planned.rules_follow]
+        if followed:
+            await apply_now(followed, session)
     return BulkEditResponse(
         success=True,
         message=f"{len(changing)} agent(s) updated" if changing else "Nothing to change",
@@ -454,7 +473,7 @@ def _changes_of(planned: Plan) -> List[Tuple[AuditAction, Optional[Dict[str, Any
     rows: List[Tuple[AuditAction, Optional[Dict[str, Any]], Optional[Dict[str, Any]]]] = []
     if CRITICALITY in planned.fields:
         level = planned.fields[CRITICALITY]
-        old = {"criticality": held.criticality, "critical_asset": held.critical_asset}
+        old = {"criticality": held.criticality, "critical_asset": held.critical_asset, **({"rule": held.rule} if held.rule else {})}
         rows.append((AuditAction.AGENT_CRITICALITY_CHANGE, old, {"criticality": level, "critical_asset": is_critical(level)}))
     if planned.context_changes:
         new = {name: value for name, value in planned.fields.items() if name != CRITICALITY}

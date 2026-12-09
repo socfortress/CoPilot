@@ -82,6 +82,11 @@ class AuditAction(str, Enum):
     AGENT_ASSET_CONTEXT_DELETE = "agent.asset_context_delete"
     AGENT_ASSET_TAG_ADD = "agent.asset_tag_add"
     AGENT_ASSET_TAG_REMOVE = "agent.asset_tag_remove"
+    # The rules that give agents their criticality by tag (#1434). Each level one changes is an
+    # `agent.criticality_change` of its own, written in the same transaction.
+    CRITICALITY_RULE_CREATE = "criticality_rule.create"
+    CRITICALITY_RULE_UPDATE = "criticality_rule.update"
+    CRITICALITY_RULE_DELETE = "criticality_rule.delete"
 
     # Velociraptor response actions
     RESPONSE_QUARANTINE = "response.quarantine"

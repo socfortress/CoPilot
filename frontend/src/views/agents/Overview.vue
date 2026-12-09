@@ -28,7 +28,8 @@
 						:agent-id="agent.agent_id"
 						:customer-code="agent.customer_code"
 						:criticality="agent.criticality"
-						@updated="onCriticalityUpdated"
+						:rule="criticalityRule"
+						@updated="onCriticality"
 					/>
 
 					<n-tag v-if="agent?.quarantined" type="warning" round class="rounded-lg!" :bordered="false">
@@ -47,7 +48,7 @@
 				<n-tabs type="line" animated default-value="Overview" pane-wrapper-class="min-h-100">
 					<n-tab-pane name="Overview" tab="Overview" display-directive="show">
 						<div v-if="agent" class="flex flex-col gap-4">
-							<AssetContextCard :agent />
+							<AssetContextCard :agent :rule="criticalityRule" @criticality="onCriticality" />
 							<OverviewSection :agent @updated="getAgent()" />
 						</div>
 					</n-tab-pane>
@@ -175,6 +176,8 @@ const canRespond = computed(() => useAuthStore().canRespond)
 const upgradingAgent = ref(false)
 const agent = ref<Agent | null>(null)
 const agentId = ref<string | null>(null)
+/** The rule that gave the agent its criticality (#1434); null when someone set it by hand. */
+const criticalityRule = ref<string | null>(null)
 
 const artifacts = ref<Artifact[]>([])
 
@@ -228,11 +231,12 @@ function upgradeWazuhAgent() {
 	}
 }
 
-function onCriticalityUpdated(result: CriticalityResult) {
+function onCriticality(result: CriticalityResult) {
 	if (agent.value) {
 		agent.value.criticality = result.criticality
 		agent.value.critical_asset = result.critical_asset
 	}
+	criticalityRule.value = result.criticality_rule
 }
 
 function handleDelete() {

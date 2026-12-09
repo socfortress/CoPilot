@@ -18,7 +18,7 @@ The sidebar follows the order SOC work happens in:
 | **Respond** | Acting on an endpoint: active response, Velociraptor artifacts, CoPilot Actions |
 | **Detections** | What fires: the catalog, CoPilot Searches, Wazuh rules, MITRE, Atomic Red Team |
 | **Exposure** | Weaknesses to fix before they're exploited: vulnerabilities, Patch Tuesday, configuration assessment, cloud/web/GitHub assessments |
-| **Endpoints** | The fleet: agents, agent groups, Sysmon config |
+| **Endpoints** | The fleet: agents, agent groups, criticality rules, Sysmon config |
 | **Customers** | Tenants and everything configured per customer |
 | **Reports** | General, vulnerability and SCA reports |
 | **Platform** | Deployment configuration: connectors and integrations, notifications, log management, health, access, system |
@@ -148,6 +148,7 @@ From a lab environment, to help you recognise where you are:
 
 - **Endpoints → Agents** → `/agents`
 - **Endpoints → Agent Groups** → `/agents/groups`
+- **Endpoints → Criticality Rules** → `/agents/criticality-rules` *(admin only)*
 - **Endpoints → Sysmon Config** → `/agents/sysmon-config`
 
 ### Customers

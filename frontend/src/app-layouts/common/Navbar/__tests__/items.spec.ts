@@ -83,7 +83,7 @@ const PREVIOUS_DESTINATIONS = [
 ]
 
 /** Entries analysts could not use or see before, and still don't get. */
-const ADMIN_ONLY = ["InternalNotifications", "MessageTemplates", "SSOConfig", "Audit"]
+const ADMIN_ONLY = ["InternalNotifications", "MessageTemplates", "SSOConfig", "Audit", "CriticalityRules"]
 
 /** Response pages: admins and responders, not analysts (#1219) — the same as their routes. */
 const RESPONSE_ONLY = ["CopilotActions", "SysmonConfig"]

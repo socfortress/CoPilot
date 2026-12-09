@@ -86,6 +86,8 @@ TABLES = (
     "agent_vulnerabilities",
     "agent_automatic_tag",
     "agent_inventory_check",
+    "criticality_rule",
+    "agent_rule_level",
     "talon_connector_settings",
 )
 

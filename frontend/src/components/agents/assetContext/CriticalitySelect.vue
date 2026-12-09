@@ -27,7 +27,8 @@
 
 <script setup lang="ts">
 // Sets an agent's criticality (#1410), Not set included: the dot-and-word levels in a popselect, as a
-// case's severity is picked. Admins and analysts here; the portal has its own.
+// case's severity is picked. Not set hands the agent to the criticality rules (#1434), so the level that
+// comes back can be a rule's. Admins and analysts here; the portal has its own.
 import type { SelectOption } from "naive-ui"
 import type { AssetCriticality, CriticalityResult } from "@/types/agents"
 import type { ApiError } from "@/types/common"
@@ -43,6 +44,7 @@ const {
 	agentId,
 	customerCode,
 	criticality,
+	rule,
 	disabled,
 	size = "small"
 } = defineProps<{
@@ -50,6 +52,8 @@ const {
 	/** The agent's customer: picks it where two customers' agents share the id. */
 	customerCode?: string | null
 	criticality: AssetCriticality | null | undefined
+	/** The rule that gave it. Picking the same level then sets it by hand. */
+	rule?: string | null
 	disabled?: boolean
 	size?: "tiny" | "small"
 }>()
@@ -73,20 +77,29 @@ function renderLabel(option: SelectOption) {
 
 async function update(value: string) {
 	const level = value === NOT_SET ? null : normalizeCriticality(value)
-	if (level === normalizeCriticality(criticality)) return
+	const same = level === normalizeCriticality(criticality)
+	if (same && !(level && rule)) return
 
 	loading.value = true
 	try {
-		const res = await Api.agents.setCriticality(agentId, level, customerCode)
-		if (res.data.success) {
+		const { data } = await Api.agents.setCriticality(agentId, level, customerCode)
+		if (data.success) {
 			emit("updated", {
-				agent_id: res.data.agent_id,
-				criticality: res.data.criticality,
-				critical_asset: res.data.critical_asset
+				agent_id: data.agent_id,
+				criticality: data.criticality,
+				critical_asset: data.critical_asset,
+				criticality_rule: data.criticality_rule
 			})
-			message.success(level ? `Criticality set to ${level}` : "Criticality is Not set")
+			if (data.criticality !== level) {
+				const by = data.criticality_rule ? `The rule “${data.criticality_rule}”` : "A rule"
+				message.info(`${by} sets this agent to ${data.criticality}`, { duration: 6000 })
+			} else if (same) {
+				message.success(`${level} is now set by hand`)
+			} else {
+				message.success(level ? `Criticality set to ${level}` : "Criticality is Not set")
+			}
 		} else {
-			message.warning(res.data.message || "Couldn't change the criticality")
+			message.warning(data.message || "Couldn't change the criticality")
 		}
 	} catch (err) {
 		message.error(getApiErrorMessage(err as ApiError) || "Couldn't change the criticality")

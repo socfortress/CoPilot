@@ -84,12 +84,14 @@ async function installAgentsBackend(context: BrowserContext) {
 					replaced: replaced.length,
 					unchanged: covered.filter(a => a[field] === value).length,
 					kept: covered.filter(a => a[field] && a[field] !== value && !writes(body, a, field)).length,
+					by_rule: 0,
 					replaced_values: replaced.length ? [{ value: replaced[0]?.[field], agents: replaced.length }] : []
 				}
 			}),
 			items: [],
 			lowered,
 			lowered_total: lowered.length,
+			rules: [],
 			left_out: [],
 			review: `v${version}`
 		}

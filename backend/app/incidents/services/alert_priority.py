@@ -23,12 +23,15 @@ an agent's level re-prioritises its alerts at once. The priority is never stored
 the tests run both over the whole grid.
 """
 
+from collections import defaultdict
 from dataclasses import dataclass
 from typing import Dict
 from typing import Iterable
 from typing import List
 from typing import Optional
 from typing import Sequence
+from typing import Set
+from typing import Tuple
 
 from sqlalchemy import LargeBinary
 from sqlalchemy import and_
@@ -270,6 +273,39 @@ async def asset_facts(customers: Dict[int, str], session: AsyncSession) -> Dict[
                 ),
             )
     return facts
+
+
+async def count_moved(levels: Dict[int, Optional[str]], session: AsyncSession) -> Tuple[int, int]:
+    """How many alerts that aren't closed would move up, and how many down, if these agents (by
+    ``agents.id``) had these levels."""
+    agent_ids = sorted(levels)
+    alert_ids: Set[int] = set()
+    for index in range(0, len(agent_ids), _CHUNK):
+        linked = select(Asset.alert_linked).join(Alert, Alert.id == Asset.alert_linked)
+        linked = linked.where(Asset.agent_row_id.in_(agent_ids[index : index + _CHUNK]), Alert.status != "CLOSED")
+        alert_ids.update((await session.execute(linked.distinct())).scalars())
+    up = down = 0
+    ids = sorted(alert_ids)
+    for index in range(0, len(ids), _CHUNK):
+        query = (
+            select(Alert.id, Alert.severity, Alert.customer_code, Agents.id, Agents.customer_code, Agents.criticality)
+            .join(Asset, Asset.alert_linked == Alert.id)
+            .outerjoin(Agents, Agents.id == Asset.agent_row_id)
+            .where(Alert.id.in_(ids[index : index + _CHUNK]))
+        )
+        severities: Dict[int, Optional[str]] = {}
+        weights: Dict[int, List[Tuple[int, int]]] = defaultdict(list)
+        for alert_id, severity, customer, agent_id, agent_customer, criticality in (await session.execute(query)).all():
+            severities[alert_id] = severity
+            now = then = WEIGHT_NONE
+            if same_customer(agent_customer, customer):
+                now, then = criticality_weight(criticality), criticality_weight(levels.get(agent_id, criticality))
+            weights[alert_id].append((now, then))
+        for alert_id, severity in severities.items():
+            now, then = (priority_number(severity, max(side)) for side in zip(*weights[alert_id]))
+            up += then < now
+            down += then > now
+    return up, down
 
 
 async def attach_priority(alerts: List[AlertOut], session: AsyncSession) -> List[AlertOut]:

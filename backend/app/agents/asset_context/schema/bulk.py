@@ -188,7 +188,7 @@ class ReplacedValue(BaseModel):
 
 
 class FieldReview(BaseModel):
-    """What setting or clearing one field does. The four counts add up to the review's ``agents``."""
+    """What setting or clearing one field does. The five counts add up to the review's ``agents``."""
 
     field: Literal["criticality", "role", "owner", "business_unit"]
     value: Optional[str] = Field(None, description="What it is set to; null when it is cleared")
@@ -196,6 +196,13 @@ class FieldReview(BaseModel):
     replaced: int = Field(0, description="Agents whose value is replaced or cleared")
     unchanged: int = Field(0, description="Agents that already read that way")
     kept: int = Field(0, description="Agents that keep their own value (only_missing)")
+    by_rule: int = Field(
+        0,
+        description=(
+            "Agents whose criticality a rule gave (#1434). Set to the same level, they keep it as set by hand. Cleared, they keep it "
+            "as the rule's: Not set hands an agent to the rules"
+        ),
+    )
     replaced_values: List[ReplacedValue] = Field(default_factory=list, description="The values replaced, the most common first")
 
 
@@ -228,6 +235,15 @@ class LeftOutAgent(BaseModel):
     message: str
 
 
+class RuleEffect(BaseModel):
+    """What the criticality rules do right after the edit (#1434), to the agents whose tags it changes or that it
+    puts back to Not set."""
+
+    criticality: Optional[CriticalityLevel] = Field(None, description="The level they get; null when they go back to Not set")
+    rule: Optional[str] = Field(None, description="The rule that gives it")
+    agents: int
+
+
 class BulkReview(BaseModel):
     agents: int = Field(..., description="Agents the edit covers, the ones left out aside")
     changing: int = Field(..., description="How many of them change")
@@ -236,6 +252,7 @@ class BulkReview(BaseModel):
     items: List[ItemReview] = Field(default_factory=list)
     lowered: List[LoweredAgent] = Field(default_factory=list, description="The first 50, the most critical first")
     lowered_total: int = 0
+    rules: List[RuleEffect] = Field(default_factory=list)
     left_out: List[LeftOutAgent] = Field(default_factory=list)
     review: str = Field(..., description="Send it back to apply exactly this")
 

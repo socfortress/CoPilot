@@ -71,8 +71,9 @@ export default {
 		return HttpClient.get<FlaskBaseResponse & { agents: Agent[] }>(url, requestConfig)
 	},
 	/**
-	 * Low, Medium, High or Critical; null for Not set (#1410). `customerCode` picks one customer's agent
-	 * where two customers' agents share the id, as the agent list can show them side by side.
+	 * Low, Medium, High or Critical; null for Not set (#1410), which hands the agent to the criticality rules:
+	 * the answer is the level it has then. `customerCode` picks one customer's agent where two customers'
+	 * agents share the id, as the agent list can show them side by side.
 	 */
 	setCriticality(agentId: string, criticality: AssetCriticality | null, customerCode?: string | null) {
 		return HttpClient.put<FlaskBaseResponse & CriticalityResult>(
@@ -93,7 +94,7 @@ export default {
 			payload
 		)
 	},
-	/** Clears the role, services, owner, business unit, notes and tags; the criticality stays. */
+	/** Clears the role, services, owner, business unit, notes and tags. The criticality stays, unless a rule gave it for a tag. */
 	clearAssetContext(agentId: string) {
 		return HttpClient.delete<FlaskBaseResponse & { asset_context: AssetContext }>(
 			`/agents/${agentId}/asset-context`

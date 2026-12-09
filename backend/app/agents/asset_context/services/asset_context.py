@@ -13,7 +13,8 @@ Tenancy:
 - **Lists and options are narrowed** with ``scoped_customer_codes``, where ``[]`` sees nothing.
 
 Automatic tags (#1434) are read here beside the tags people add, by the same rules. Only the job writes them
-(``automatic_tags.py``).
+(``automatic_tags.py``). The criticality rules go by both kinds, so they are applied to an agent as soon as
+a person changes its tags.
 
 Every write is audited with the old and new values, straight after its commit, and a save that changes
 nothing writes nothing. ``version`` rises with every change of the context (not of its tags, which are
@@ -54,6 +55,8 @@ from app.agents.asset_context.schema.asset_context import AssetTagOut
 from app.agents.asset_context.schema.asset_context import AutomaticTag
 from app.agents.asset_context.schema.asset_context import KnowledgeRole
 from app.agents.asset_context.schema.asset_context import TagOption
+from app.agents.asset_context.services.criticality import follow_rules
+from app.agents.asset_context.services.criticality import rule_behind
 from app.agents.asset_context.utils import text
 from app.agents.asset_context.utils.criticality import BAD_CRITICALITY_FILTER
 from app.agents.asset_context.utils.criticality import NOT_SET
@@ -214,7 +217,7 @@ async def automatic_tags(session: AsyncSession, *where: Any) -> List[Tuple[Any, 
     for the customer the agent has now."""
     tag = AgentAutomaticTag
     query = select(*_AGENT, tag.tag_key, tag.tag_value, tag.evidence, tag.found_at, tag.missing_days)
-    query = query.join(tag, _tag_join(tag)).where(*where).order_by(Agents.id, tag.tag_key, tag.tag_value)
+    query = query.join(tag, tag_join(tag)).where(*where).order_by(Agents.id, tag.tag_key, tag.tag_value)
     return [
         (
             row,
@@ -266,6 +269,7 @@ async def context_out(agent: Agents, session: AsyncSession) -> AssetContextOut:
         customer_code=agent.customer_code,
         criticality=normalize_criticality(agent.criticality),
         critical_asset=bool(agent.critical_asset),
+        criticality_rule=await rule_behind(agent, session),
         role=row.role if row else None,
         services=list(row.services or []) if row else [],
         owner=row.owner if row else None,
@@ -295,8 +299,11 @@ async def _purge_stale(agent: Agents, code: str, session: AsyncSession) -> int:
     rows went: they were never shown, and are never kept."""
     gone = 0
     for model in (AgentAssetContext, AgentAssetTag):
-        result = await session.execute(delete(model).where(model.agent_row_id == agent.id, func.lower(model.customer_code) != code.lower()))
-        gone += result.rowcount or 0
+        stale = (model.agent_row_id == agent.id, func.lower(model.customer_code) != code.lower())
+        # Looked for first: on MySQL a DELETE that finds none locks the gap where the next agent's go, and two
+        # people adding a tag there at once would deadlock.
+        if (await session.execute(select(func.count()).select_from(model).where(*stale))).scalar():
+            gone += (await session.execute(delete(model).where(*stale))).rowcount or 0
     if gone:
         logger.info(f"Removed {gone} asset context row(s) of agent {agent.agent_id} written for a previous customer")
     return gone
@@ -389,8 +396,8 @@ async def save_context(
 
 
 async def delete_context(agent_id: str, user: User, session: AsyncSession, request: Optional[Request] = None) -> AssetContextOut:
-    """Clear the agent's role, services, owner, business unit, notes and tags. The criticality and the
-    automatic tags stay."""
+    """Clear the agent's role, services, owner, business unit, notes and tags. The automatic tags stay, and
+    so does the criticality, unless a rule gave it for one of the tags."""
     agent = await visible_agent(agent_id, user, session)
     row = await current_context(agent, session)
     tags = await current_tags(agent, session)
@@ -405,6 +412,8 @@ async def delete_context(agent_id: str, user: User, session: AsyncSession, reque
         logger.info(f"Asset context of agent {agent.agent_id} cleared by {user.username}")
     elif removed:
         logger.info(f"Removed {removed} asset context row(s) of agent {agent.agent_id} written for a previous customer")
+    if tags:
+        await follow_rules(agent, session)
     return await context_out(agent, session)
 
 
@@ -448,6 +457,7 @@ async def add_tag(
         {"key": key, "value": value},
         STALE_DETAILS if purged else None,
     )
+    await follow_rules(agent, session)
     return await context_out(agent, session)
 
 
@@ -461,6 +471,7 @@ async def remove_tag(agent_id: str, tag_id: int, user: User, session: AsyncSessi
     await session.delete(tag)
     await session.commit()
     await _audit(AuditAction.AGENT_ASSET_TAG_REMOVE, agent, user, request, old, None)
+    await follow_rules(agent, session)
     return await context_out(agent, session)
 
 
@@ -471,7 +482,7 @@ def _context_join():
     return and_(AgentAssetContext.agent_row_id == Agents.id, AgentAssetContext.customer_code == Agents.customer_code)
 
 
-def _tag_join(tag: Any = AgentAssetTag, agent: Any = Agents):
+def tag_join(tag: Any = AgentAssetTag, agent: Any = Agents):
     """``tag``: ``AgentAssetTag`` or ``AgentAutomaticTag``."""
     return and_(tag.agent_row_id == agent.id, tag.customer_code == agent.customer_code)
 
@@ -487,7 +498,7 @@ async def visible_agents(user: User, session: AsyncSession, customer_codes: Opti
 async def _context_rows(visible: list, session: AsyncSession) -> Tuple[list, list]:
     """The agents' contexts and the tags people added, each with its agent."""
     contexts = select(Agents, AgentAssetContext).join(AgentAssetContext, _context_join()).where(*visible).order_by(Agents.id)
-    tags = select(Agents, AgentAssetTag).join(AgentAssetTag, _tag_join()).where(*visible).order_by(AgentAssetTag.id)
+    tags = select(Agents, AgentAssetTag).join(AgentAssetTag, tag_join()).where(*visible).order_by(AgentAssetTag.id)
     return list((await session.execute(contexts)).all()), list((await session.execute(tags)).all())
 
 
@@ -551,7 +562,7 @@ async def options(user: User, session: AsyncSession, customer_codes: Optional[Li
     if visible is None:
         return {}
     contexts, tags = await _context_rows(visible, session)
-    automatic = select(AgentAutomaticTag.tag_key, AgentAutomaticTag.tag_value).join(Agents, _tag_join(AgentAutomaticTag))
+    automatic = select(AgentAutomaticTag.tag_key, AgentAutomaticTag.tag_value).join(Agents, tag_join(AgentAutomaticTag))
     return {
         "roles": _distinct(row.role for _agent, row in contexts),
         "services": _distinct(service for _agent, row in contexts for service in (row.services or [])),
@@ -606,7 +617,7 @@ def _tag_clause(raw: str):
 
     def agents_with(tag: Any):
         agent = aliased(Agents)
-        found = select(tag.agent_row_id).join(agent, _tag_join(tag, agent)).where(func.lower(tag.tag_key) == key.lower())
+        found = select(tag.agent_row_id).join(agent, tag_join(tag, agent)).where(func.lower(tag.tag_key) == key.lower())
         return found.where(func.lower(tag.tag_value) == value.lower()) if value else found
 
     # Not two EXISTS: just after many tags were added, MySQL went through all of them for each agent
