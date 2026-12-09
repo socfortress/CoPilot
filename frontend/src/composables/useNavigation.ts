@@ -609,6 +609,14 @@ export function useNavigation() {
 		return routerConstructor({ name: "EventSearch", query: routeQuery })
 	}
 
+	// The response-playbook builder, optionally pre-filled from an alert (its entities seed the run).
+	function routeResponseBuilder(alertId?: number) {
+		if (alertId != null) {
+			return routerConstructor({ name: "ResponseBuilder", query: { alert: alertId.toString() } })
+		}
+		return routerConstructor({ name: "ResponseBuilder" })
+	}
+
 	function routeEventSearchEvent(customerCode?: string, sourceName?: string, indexName?: string, eventId?: string) {
 		if (customerCode && sourceName && indexName && eventId) {
 			// vue-router percent-encodes params on resolve and decodes them on read — do not pre-encode
@@ -880,6 +888,7 @@ export function useNavigation() {
 		routeIncidentManagementSourceNew,
 		routeIncidentManagementSource,
 		routeEventSearch,
+		routeResponseBuilder,
 		routeEventSearchEvent,
 		routeSSOConfig,
 		routeAudit,

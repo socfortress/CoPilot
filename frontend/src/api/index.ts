@@ -35,6 +35,7 @@ import notifications from "./endpoints/notifications"
 import opencti from "./endpoints/opencti"
 import passkey from "./endpoints/passkey"
 import patchTuesday from "./endpoints/patch-tuesday"
+import playbooks from "./endpoints/playbooks"
 import portainer from "./endpoints/portainer"
 import reporting from "./endpoints/reporting"
 import sca from "./endpoints/sca"
@@ -119,6 +120,7 @@ export default {
 	wazuh,
 	patchTuesday,
 	portainer,
+	playbooks,
 	shuffle,
 	copilotMCP,
 	customerKnowledge,
