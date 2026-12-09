@@ -7,6 +7,8 @@ import { installMockBackend, signIn } from "./mock-backend"
  * order, a CVE without a score last. A card counts its agents by criticality and opens their findings, the
  * most critical first. The findings, the criticality order and the filter are a click away, and the page
  * says when the filter leaves out agents nobody has assessed. A CSV report takes the same filters and order.
+ * #1434: the tag filter offers the tags people added and the automatic ones, and finds the agents with every
+ * tag picked; a report takes it too.
  *
  * The backend here filters and ranks the way CoPilot does. How CoPilot does it, and that a scoped analyst
  * gets only their customers' agents, is `backend/tests/test_vulnerability_findings.py`'s.
@@ -47,12 +49,29 @@ const FINDINGS = [
 	finding("CVE-2026-0001", "0.944750000", "DC01", "ACME", "Critical")
 ]
 
+/** Each agent's tags, people's and automatic ones alike, by customer and host name. */
+const TAGS: Record<string, string[]> = {
+	"ACME|DC01": ["domain-controller", "pci"],
+	"ACME|kiosk-3": ["pci"],
+	"GLOBEX|DC01": ["domain-controller"]
+}
+
+/** Whether an agent has a tag a filter names: `key`, or `key=value`, whatever the case. */
+function hasTag(row: ReturnType<typeof finding>, wanted: string) {
+	const [key, value] = wanted.toLowerCase().split("=")
+	return (TAGS[`${row.customer_code}|${row.agent_name}`] ?? []).some(tag => {
+		const [tagKey, tagValue] = tag.toLowerCase().split("=")
+		return tagKey === key && (value === undefined || tagValue === value)
+	})
+}
+
 /** A page of findings, or of CVEs, as CoPilot answers it. */
 function search(query: URLSearchParams) {
 	const wanted = query.getAll("criticality")
 	const found = FINDINGS.filter(
 		row =>
 			(!wanted.length || wanted.includes(row.criticality ?? "not_set")) &&
+			query.getAll("tag").every(tag => hasTag(row, tag)) &&
 			(!query.has("cve_id") || row.cve_id === query.get("cve_id"))
 	)
 	const byScore = (a: (typeof found)[0], b: (typeof found)[0]) =>
@@ -121,6 +140,23 @@ async function installVulnerabilities(context: BrowserContext) {
 			return json(route, { success: true, message: "", reports: [], total_count: 0 })
 		}
 	)
+	await context.route(
+		url => url.pathname === "/api/agents/asset-context/options",
+		route =>
+			json(route, {
+				success: true,
+				message: "",
+				roles: [],
+				services: [],
+				owners: [],
+				business_units: [],
+				tags: [{ key: "pci", values: [] }],
+				automatic_tags: [
+					{ key: "domain-controller", values: [] },
+					{ key: "database", values: ["PostgreSQL"] }
+				]
+			})
+	)
 	return { searches, reports }
 }
 
@@ -184,6 +220,41 @@ test.describe("vulnerabilities by EPSS and asset criticality", () => {
 		await expect(left).toBeHidden()
 	})
 
+	test("the tag filter finds the agents with every tag picked, people's and automatic ones alike", async ({
+		context,
+		page
+	}) => {
+		await installMockBackend(context)
+		const { searches } = await installVulnerabilities(context)
+		await signIn(page)
+		await page.goto("/agents/vulnerability-overview")
+		const cves = page.getByTestId("vulnerability-cve-card")
+		await expect(cves).toHaveCount(3)
+
+		await page.getByTestId("vulnerabilities-filters").click()
+		await page.getByRole("button", { name: "Add filter" }).click()
+		await page.locator(".n-dropdown-option", { hasText: "Tags" }).click()
+		await page.getByTestId("vulnerabilities-filter-tags").click()
+		await expect(page.locator(".n-base-select-option:visible")).toHaveText([
+			"database",
+			"database=PostgreSQL",
+			"domain-controller",
+			"pci"
+		])
+		await page.locator(".n-base-select-option:visible", { hasText: "pci" }).click()
+		await page.locator(".n-base-select-option:visible", { hasText: /^domain-controller$/ }).click()
+		await page.getByRole("button", { name: "Submit" }).click()
+
+		await expect.poll(() => searches.at(-1)?.getAll("tag")).toEqual(["pci", "domain-controller"])
+		await expect(cves).toHaveCount(2)
+		await expect(cves).toContainText(["CVE-2026-0001", "CVE-2026-0002"])
+		// One agent each now: ACME's DC01, which has both tags (GLOBEX's DC01 has no pci tag).
+		await expect(cves.getByTestId("vulnerability-cve-top-host")).toHaveText([
+			/DC01\s*Critical\s*#ACME/,
+			/DC01\s*Critical\s*#ACME/
+		])
+	})
+
 	test("a CSV report takes the same filters and order", async ({ context, page }) => {
 		await installMockBackend(context)
 		const { reports } = await installVulnerabilities(context)
@@ -197,6 +268,9 @@ test.describe("vulnerabilities by EPSS and asset criticality", () => {
 		await choose(page, "vulnerability-report-criticality", "Critical", "High")
 		await page.keyboard.press("Escape") // closes the menu, not the form
 		await expect(form).toContainText("Agents with no criticality set are left out.")
+		await choose(page, "vulnerability-report-tags", "pci", /^domain-controller$/)
+		await page.keyboard.press("Escape")
+		await expect(form).toContainText("Only agents with every one of these tags.")
 		await choose(page, "vulnerability-report-epss", /^10%$/)
 		await form.getByRole("button", { name: "Generate Report" }).click()
 
@@ -206,9 +280,11 @@ test.describe("vulnerabilities by EPSS and asset criticality", () => {
 				{
 					customer_code: expect.any(String),
 					criticality: ["Critical", "High"],
+					tags: ["pci", "domain-controller"],
 					epss_min: 0.1,
 					sort_by: "epss",
-					include_epss: true
+					include_epss: true,
+					include_tags: true
 				}
 			])
 	})

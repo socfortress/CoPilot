@@ -14,6 +14,7 @@ from typing import Any
 from typing import Iterable
 from typing import List
 from typing import Optional
+from typing import Tuple
 
 ROLE_MAX = 64
 SERVICE_MAX = 64
@@ -36,6 +37,10 @@ NOT_TEXT = "must be text"
 EQUALS_IN_KEY = "a tag's key can't hold '=': write key=value as a key and a value"
 EMPTY_KEY = "a tag needs a key"
 TOO_MANY_SERVICES = f"at most {SERVICES_MAX} services"
+#: The most tag filters one request takes: the Agents page's and the vulnerabilities' (#1434).
+MAX_TAG_FILTERS = 10
+BAD_TAG_FILTER = f"a tag filter is key or key=value, a key of at most {TAG_KEY_MAX} characters and a value of at most {TAG_VALUE_MAX}"
+TOO_MANY_TAG_FILTERS = f"at most {MAX_TAG_FILTERS} tag filters"
 
 
 class TextProblem(ValueError):
@@ -112,3 +117,22 @@ def tag_key(value: Any) -> str:
 def tag_value(value: Any) -> str:
     """'' for a plain label."""
     return one_line(value, TAG_VALUE_MAX) or ""
+
+
+def tag_filter(raw: Any) -> Tuple[str, str]:
+    """A tag filter's key and value ('' for a key alone), trimmed. The value is what follows the first
+    ``=``. Raises ``ValueError`` with ``BAD_TAG_FILTER``."""
+    key, _, value = str(raw).partition("=")
+    key, value = key.strip(), value.strip()
+    if not key or len(key) > TAG_KEY_MAX or len(value) > TAG_VALUE_MAX:
+        raise ValueError(BAD_TAG_FILTER)
+    return key, value
+
+
+def tag_filters(requested: Optional[Iterable[Any]]) -> List[str]:
+    """The tag filters asked for, each ``key`` or ``key=value`` trimmed, the blank ones left out. Raises
+    ``ValueError`` with a fixed text."""
+    wanted = [raw for raw in requested or [] if str(raw).strip()]
+    if len(wanted) > MAX_TAG_FILTERS:
+        raise ValueError(TOO_MANY_TAG_FILTERS)
+    return [f"{key}={value}" if value else key for key, value in map(tag_filter, wanted)]

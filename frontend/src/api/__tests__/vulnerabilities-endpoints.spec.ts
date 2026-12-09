@@ -1,4 +1,4 @@
-/** A search and its summary send the same filters, the lists as repeated params (#1424). */
+/** A search and its summary send the same filters, the lists as repeated params (#1424, tags #1434). */
 import type { InternalAxiosRequestConfig } from "axios"
 import axios from "axios"
 import { beforeEach, expect, it, vi } from "vitest"
@@ -27,8 +27,14 @@ async function sent(request: () => unknown) {
 	return { path: url.pathname.replace("/api", ""), query: decodeURIComponent(url.search) }
 }
 
-const FILTERS = { customer_codes: ["ACME", "GLOBEX"], criticality: ["Critical", "not_set"], epss_min: 0.1 }
-const SENT = "?customer_codes=ACME&customer_codes=GLOBEX&criticality=Critical&criticality=not_set&epss_min=0.1"
+const FILTERS = {
+	customer_codes: ["ACME", "GLOBEX"],
+	criticality: ["Critical", "not_set"],
+	tags: ["pci", "web-server=IIS"],
+	epss_min: 0.1
+}
+const SENT =
+	"?customer_codes=ACME&customer_codes=GLOBEX&criticality=Critical&criticality=not_set&tag=pci&tag=web-server=IIS&epss_min=0.1"
 
 it("searches by CVE, in an order", async () => {
 	expect(

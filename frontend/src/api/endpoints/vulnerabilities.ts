@@ -20,6 +20,7 @@ function filterParams(filters: VulnerabilityFilters) {
 		cve_id: filters.cve_id,
 		package_name: filters.package_name,
 		criticality: filters.criticality,
+		tag: filters.tags,
 		epss_min: filters.epss_min
 	}
 }

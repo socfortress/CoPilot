@@ -11,6 +11,7 @@ import {
 	hasContext,
 	hasUnsafeCharacters,
 	knowledgeRoleLabel,
+	limitTagFilter,
 	matchNote,
 	oneLine,
 	parseTag,
@@ -105,6 +106,17 @@ describe("tags", () => {
 			"PCI"
 		])
 		expect(allTagFilterOptions(null)).toEqual([])
+	})
+
+	it("takes no more than ten tags in a filter, as the API, and always lets one go", () => {
+		const options = Array.from({ length: 12 }, (_, n) => ({ label: `t${n}`, value: `t${n}` }))
+		const nine = options.slice(0, 9).map(o => o.value)
+		expect(limitTagFilter(options, nine)).toBe(options)
+		expect(limitTagFilter(options, null)).toBe(options)
+
+		const limited = limitTagFilter(options, [...nine, "t9"])
+		expect(limited.filter(o => o.disabled).map(o => o.value)).toEqual(["t10", "t11"])
+		expect(limited.slice(0, 10).every(o => !o.disabled)).toBe(true)
 	})
 })
 

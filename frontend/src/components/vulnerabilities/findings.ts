@@ -1,6 +1,6 @@
 /**
- * Vulnerabilities by EPSS and asset criticality (#1424): how the Vulnerabilities page and the CSV reports
- * name, order and show them. Pure.
+ * Vulnerabilities by EPSS and asset criticality (#1424), and by tag (#1434): how the Vulnerabilities page
+ * and the CSV reports name, order and show them. Pure.
  */
 import type { VulnerabilitiesListFilter } from "./types.d"
 import type { AssetCriticality } from "@/types/agents"
@@ -21,6 +21,7 @@ export const FILTER_LABELS: Record<keyof VulnerabilityFilters, string> = {
 	customer_codes: "Customer",
 	severity: "Severity",
 	criticality: "Asset criticality",
+	tags: "Tags",
 	epss_min: "EPSS at least",
 	cve_id: "CVE",
 	agent_name: "Agent",

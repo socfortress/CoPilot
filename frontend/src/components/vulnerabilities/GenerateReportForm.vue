@@ -10,6 +10,7 @@
 				:options="customersOptions"
 				placeholder="Select customer"
 				filterable
+				data-testid="vulnerability-report-customer"
 			/>
 		</n-form-item>
 
@@ -40,6 +41,23 @@
 			/>
 			<template v-if="leavesOutUnassessed" #feedback>
 				Agents with no criticality set are left out. Add Not set to include them.
+			</template>
+		</n-form-item>
+
+		<n-form-item label="Tags" path="tags">
+			<n-select
+				v-model:value="formData.tags"
+				:options="limitTagFilter(tagOptions, formData.tags)"
+				:loading="loadingTags"
+				:disabled="!formData.customer_code"
+				placeholder="Filter by the agents' tags"
+				multiple
+				filterable
+				clearable
+				data-testid="vulnerability-report-tags"
+			/>
+			<template v-if="(formData.tags?.length ?? 0) > 1" #feedback>
+				Only agents with every one of these tags.
 			</template>
 		</n-form-item>
 
@@ -76,6 +94,16 @@
 			</n-switch>
 		</n-form-item>
 
+		<n-form-item label="Include Tags" path="include_tags">
+			<n-switch v-model:value="formData.include_tags" data-testid="vulnerability-report-include-tags">
+				<template #checked>Enabled</template>
+				<template #unchecked>Disabled</template>
+			</n-switch>
+			<template #feedback>
+				The Customer Portal never shows tags: turn this off for a report you hand to the customer.
+			</template>
+		</n-form-item>
+
 		<div class="mt-6 flex justify-end gap-3">
 			<n-button @click="$emit('cancel')">Cancel</n-button>
 			<n-button type="primary" :loading @click="handleSubmit">Generate Report</n-button>
@@ -85,11 +113,13 @@
 
 <script setup lang="ts">
 import type { FormInst, FormRules } from "naive-ui"
+import type { AssetContextOptions } from "@/types/agents"
 import type { ApiError } from "@/types/common"
 import type { VulnerabilityReportGenerateRequest } from "@/types/vulnerabilities"
 import { NButton, NDivider, NForm, NFormItem, NInput, NSelect, NSwitch, useMessage } from "naive-ui"
-import { computed, onBeforeMount, ref } from "vue"
+import { computed, onBeforeMount, ref, watch } from "vue"
 import Api from "@/api"
+import { allTagFilterOptions, limitTagFilter } from "@/components/agents/assetContext/assetContext"
 import { CRITICALITY_FILTER_OPTIONS, NOT_SET } from "@/components/agents/assetContext/criticality"
 import { renderCriticality } from "@/components/agents/assetContext/renderCriticality"
 import { useGlobalCustomerFilter } from "@/composables/useGlobalCustomerFilter"
@@ -122,15 +152,48 @@ const formData = ref<VulnerabilityReportGenerateRequest>({
 	cve_id: null,
 	package_name: null,
 	criticality: [],
+	tags: [],
 	epss_min: null,
 	sort_by: "epss",
-	include_epss: true
+	include_epss: true,
+	include_tags: true
 })
 
 const loading = computed(() => generating.value || props.loadingCustomers || false)
 const leavesOutUnassessed = computed(
 	() => !!formData.value.criticality?.length && !formData.value.criticality.includes(NOT_SET)
 )
+
+const loadingTags = ref(false)
+/** The tags in use on the report's customer's agents, added by a person or automatic (#1434). */
+const assetOptions = ref<AssetContextOptions | null>(null)
+const tagOptions = computed(() => allTagFilterOptions(assetOptions.value))
+let tagsAsked = 0
+
+/** The customer's tags. A picked one its agents don't have is let go, or the report would find nothing. */
+async function getTagOptions(customerCode: string | null | undefined) {
+	const asked = ++tagsAsked
+	assetOptions.value = null
+	if (!customerCode) return
+	loadingTags.value = true
+	try {
+		const res = await Api.agents.getAssetContextOptions([customerCode])
+		if (asked !== tagsAsked) return
+		if (!res.data.success) {
+			message.warning(res.data?.message || "Failed to load the tags.")
+			return
+		}
+		assetOptions.value = res.data
+		const offered = new Set(tagOptions.value.map(option => option.value.toLowerCase()))
+		formData.value.tags = (formData.value.tags ?? []).filter(tag => offered.has(tag.toLowerCase()))
+	} catch (err) {
+		if (asked === tagsAsked) message.error(getApiErrorMessage(err as ApiError) || "Failed to load the tags.")
+	} finally {
+		if (asked === tagsAsked) loadingTags.value = false
+	}
+}
+
+watch(() => formData.value.customer_code, getTagOptions, { immediate: true })
 
 const severityOptions = [
 	{ label: "Critical", value: VulnerabilitySeverity.Critical },
@@ -159,7 +222,8 @@ async function handleSubmit() {
 		const request: VulnerabilityReportGenerateRequest = {
 			customer_code: formData.value.customer_code,
 			sort_by: formData.value.sort_by,
-			include_epss: formData.value.include_epss
+			include_epss: formData.value.include_epss,
+			include_tags: formData.value.include_tags
 		}
 
 		if (formData.value.report_name?.trim()) {
@@ -173,6 +237,9 @@ async function handleSubmit() {
 		}
 		if (formData.value.criticality?.length) {
 			request.criticality = formData.value.criticality
+		}
+		if (formData.value.tags?.length) {
+			request.tags = formData.value.tags
 		}
 		if (formData.value.epss_min) {
 			request.epss_min = formData.value.epss_min

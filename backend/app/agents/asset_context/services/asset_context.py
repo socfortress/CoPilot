@@ -83,8 +83,7 @@ from app.time_utils import now_utc
 from app.time_utils import to_naive_utc
 
 MAX_TAGS = text.TAGS_MAX
-#: The most tag filters one list request takes.
-MAX_TAG_FILTERS = 10
+MAX_TAG_FILTERS = text.MAX_TAG_FILTERS
 #: The most values the options list per field, so a picker stays a picker.
 MAX_OPTIONS = 500
 #: Customer Knowledge's state for a fact talon-analyst reads (``customer_knowledge`` service).
@@ -98,8 +97,8 @@ VERSION_CHANGED = "The asset context changed after you opened it: open it again 
 DUPLICATE_TAG = "This tag is already on the agent"
 TOO_MANY_TAGS = f"An agent can hold at most {MAX_TAGS} tags: remove some first"
 TAG_NOT_FOUND = "Tag not found"
-BAD_TAG_FILTER = "a tag filter is key or key=value, a key of at most 64 characters and a value of at most 128"
-TOO_MANY_TAG_FILTERS = f"at most {MAX_TAG_FILTERS} tag filters"
+BAD_TAG_FILTER = text.BAD_TAG_FILTER
+TOO_MANY_TAG_FILTERS = text.TOO_MANY_TAG_FILTERS
 TALON_REFUSED = "The Talon service account can't change an agent's criticality or asset context"
 
 
@@ -539,12 +538,24 @@ async def summaries(user: User, session: AsyncSession, customer_codes: Optional[
 
 
 async def report_contexts(customer_code: str, session: AsyncSession) -> Dict[int, Tuple[Optional[str], ...]]:
-    """Role, owner and business unit of a customer's agents, by ``agents.id``, for a report that may be
-    handed to the customer: never tags or notes."""
+    """Role, owner and business unit of a customer's agents, by ``agents.id``, for a report: never notes."""
     context = AgentAssetContext
     query = select(context.agent_row_id, context.role, context.owner, context.business_unit).join(Agents, _context_join())
     rows = await session.execute(query.where(Agents.customer_code == customer_code))
     return {row_id: (role, owner, business_unit) for row_id, role, owner, business_unit in rows.all()}
+
+
+async def report_tags(customer_code: str, session: AsyncSession) -> Dict[int, List[str]]:
+    """Every tag of a customer's agents, added by a person or automatic, by ``agents.id``: as ``key`` or
+    ``key=value``, each once whatever its case (a person's spelling first), sorted. Only the tags written
+    or found for the customer the agent has now."""
+    found: Dict[int, Dict[str, str]] = {}
+    for tag in (AgentAssetTag, AgentAutomaticTag):
+        query = select(Agents.id, tag.tag_key, tag.tag_value).join(tag, tag_join(tag)).where(Agents.customer_code == customer_code)
+        for row_id, key, value in (await session.execute(query.order_by(tag.id))).all():
+            written = f"{key}={value}" if value else key
+            found.setdefault(row_id, {}).setdefault(written.casefold(), written)
+    return {row_id: sorted(texts.values(), key=str.casefold) for row_id, texts in found.items()}
 
 
 def _distinct(values: Iterable[Optional[str]]) -> List[str]:
@@ -609,11 +620,22 @@ def _criticality_clause(requested: List[str]):
     return or_(*options) if options else None
 
 
+def requested_tags(requested: Optional[List[str]]) -> List[str]:
+    """``text.tag_filters``, with a 400 for a filter that isn't one, or too many."""
+    try:
+        return text.tag_filters(requested)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from None
+
+
+def tag_clauses(tags: List[str]) -> list:
+    """WHERE clauses on ``Agents``: every one of these tags (``requested_tags``'), added by a person or
+    automatic, and only while it is the agent's customer's."""
+    return [_tag_clause(tag) for tag in requested_tags(tags)]
+
+
 def _tag_clause(raw: str):
-    key, _, value = str(raw).partition("=")
-    key, value = key.strip(), value.strip()
-    if not key or len(key) > text.TAG_KEY_MAX or len(value) > text.TAG_VALUE_MAX:
-        raise HTTPException(status_code=400, detail=BAD_TAG_FILTER)
+    key, value = text.tag_filter(raw)
 
     def agents_with(tag: Any):
         agent = aliased(Agents)
@@ -645,8 +667,5 @@ def attribute_filters(criticality: Optional[List[str]] = None, role: Optional[st
             .correlate(Agents)
             .exists(),
         )
-    wanted = [tag for tag in tags or [] if str(tag).strip()]
-    if len(wanted) > MAX_TAG_FILTERS:
-        raise HTTPException(status_code=400, detail=TOO_MANY_TAG_FILTERS)
-    clauses.extend(_tag_clause(tag) for tag in wanted)
+    clauses.extend(tag_clauses(tags or []))
     return clauses

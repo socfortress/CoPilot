@@ -18,6 +18,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agents.asset_context.services.asset_context import report_contexts
+from app.agents.asset_context.services.asset_context import report_tags
 from app.agents.vulnerabilities.schema.vulnerabilities import (
     AgentVulnerabilitiesResponse,
 )
@@ -840,6 +841,10 @@ REPORT_COLUMNS = (
 REPORT_EPSS_COLUMNS = ("EPSS Score", "EPSS Percentile")
 #: After the columns reports already had, so those keep their place.
 REPORT_ASSET_COLUMNS = ("Criticality", "Role", "Owner", "Business Unit")
+#: Last, and only with ``include_tags`` (#1434): the SOC's tags, people's and automatic.
+REPORT_TAG_COLUMNS = ("Tags",)
+#: Between an agent's tags in their cell. A tag can hold a comma, and a semicolon less often.
+TAG_SEPARATOR = "; "
 
 
 class ReportProblem(Exception):
@@ -848,10 +853,10 @@ class ReportProblem(Exception):
 
 def report_filters(request: VulnerabilityReportGenerateRequest) -> Dict[str, Any]:
     """What the report was asked for, as its row keeps it."""
-    names = ("agent_name", "severity", "cve_id", "package_name", "criticality", "epss_min")
+    names = ("agent_name", "severity", "cve_id", "package_name", "criticality", "tags", "epss_min")
     asked = {name: getattr(request, name) for name in names}
     in_use = {name: value for name, value in asked.items() if value not in (None, "", [])}
-    return {**in_use, "sort_by": request.sort_by.value, "include_epss": request.include_epss}
+    return {**in_use, "sort_by": request.sort_by.value, "include_epss": request.include_epss, "include_tags": request.include_tags}
 
 
 async def check_report_customer(db_session: AsyncSession, current_user: User, customer_code: str) -> None:
@@ -892,22 +897,33 @@ async def build_vulnerability_csv(
         cve_id=request.cve_id,
         package_name=request.package_name,
         criticality=request.criticality,
+        tags=request.tags,
         epss_min=request.epss_min,
     )
     scope, scores = await resolve_scope(current_user, filters, db_session), await epss_scores.current()
     if request.epss_min is not None and scores is None:
         raise ReportProblem(NO_SCORES)
     contexts = await report_contexts(request.customer_code, db_session)
+    tags = await report_tags(request.customer_code, db_session) if request.include_tags else {}
     output, severities = io.StringIO(), Counter()
     writer = csv.writer(output)
-    writer.writerow([*REPORT_COLUMNS, *(REPORT_EPSS_COLUMNS if request.include_epss else ()), "References", *REPORT_ASSET_COLUMNS])
+    writer.writerow(
+        [
+            *REPORT_COLUMNS,
+            *(REPORT_EPSS_COLUMNS if request.include_epss else ()),
+            "References",
+            *REPORT_ASSET_COLUMNS,
+            *(REPORT_TAG_COLUMNS if request.include_tags else ()),
+        ],
+    )
 
     def write(batch: List[dict]) -> None:
         for source in batch:
             owner = scope.owner(source)
             found = finding(source, owner, scores)
             severities[found.severity] += 1
-            writer.writerow(_report_row(found, contexts.get(owner.row_id) if owner else None, request.include_epss))
+            context, agent_tags = (contexts.get(owner.row_id), tags.get(owner.row_id)) if owner else (None, None)
+            writer.writerow(_report_row(found, context, agent_tags, request.include_epss, request.include_tags))
 
     if scope.agents:
         async for batch in export_findings(scope, filters, request.sort_by, scores):
@@ -918,7 +934,13 @@ async def build_vulnerability_csv(
     return output.getvalue().encode("utf-8"), severities
 
 
-def _report_row(found: VulnerabilitySearchItem, context: Optional[Tuple[Optional[str], ...]], include_epss: bool) -> List[Any]:
+def _report_row(
+    found: VulnerabilitySearchItem,
+    context: Optional[Tuple[Optional[str], ...]],
+    tags: Optional[List[str]],
+    include_epss: bool,
+    include_tags: bool,
+) -> List[Any]:
     return [
         found.cve_id,
         found.severity,
@@ -935,6 +957,7 @@ def _report_row(found: VulnerabilitySearchItem, context: Optional[Tuple[Optional
         csv_cell(found.references),
         found.criticality or "Not set",
         *(csv_cell(value) for value in context or (None, None, None)),
+        *((csv_cell(TAG_SEPARATOR.join(tags or [])),) if include_tags else ()),
     ]
 
 

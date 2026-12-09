@@ -5,11 +5,13 @@ neither an agent's criticality nor a CVE's EPSS score, so both go along with a s
 parameters and the indexer does the ranking. The order therefore holds across pages, and the totals
 count the same findings. The Vulnerabilities page, its cards and the CSV reports all read through here.
 
-- **Scope first** (``resolve_scope``): the caller's customers, then their agents, then the criticality
-  filter. A finding is an agent's by the exact pair of Wazuh id and name
+- **Scope first** (``resolve_scope``): the caller's customers, then their agents, then the tag and
+  criticality filters. A finding is an agent's by the exact pair of Wazuh id and name
   (``document_access.agent_pair_filters``), and its customer and criticality are that agent's. Only an
-  admin's search that names no customer, agent or level goes without the filter: it also shows the
-  findings of agents CoPilot doesn't know, which have no customer and no level.
+  admin's search that names no customer, agent, tag or level goes without the filter: it also shows the
+  findings of agents CoPilot doesn't know, which have no customer, tag or level.
+- **By tag** (#1434): an agent with every tag asked for, added by a person or automatic, as the Agents
+  page finds them (``asset_context.tag_clauses``). The indexer never sees a tag, only the agents.
 - **Not set ranks last**, after Low. When the filter leaves Not set out, the answer says how many agents
   have no level, so a fleet nobody has assessed doesn't read as a clean one.
 - **No score isn't 0**: a CVE EPSS doesn't know comes after every scored one and never passes
@@ -41,6 +43,7 @@ from loguru import logger
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.agents.asset_context.services.asset_context import tag_clauses
 from app.agents.asset_context.utils.criticality import CRITICALITY_LEVELS
 from app.agents.asset_context.utils.criticality import NOT_SET
 from app.agents.asset_context.utils.criticality import criticality_rank
@@ -124,7 +127,8 @@ class IncompleteExport(Exception):
 
 @dataclass(frozen=True)
 class FindingFilters:
-    """What a search or a report narrows the findings to. ``criticality`` is ``requested_levels``'s."""
+    """What a search or a report narrows the findings to. ``criticality`` is ``requested_levels``'s,
+    ``tags`` ``requested_tags``'."""
 
     customer_codes: Optional[List[str]] = None
     agent_name: Optional[str] = None
@@ -132,6 +136,7 @@ class FindingFilters:
     cve_id: Optional[str] = None
     package_name: Optional[str] = None
     criticality: Optional[List[str]] = None
+    tags: Optional[List[str]] = None
     epss_min: Optional[float] = None
 
     def applied(self) -> Dict[str, Any]:
@@ -151,7 +156,7 @@ class FindingsScope:
     agents: Dict[Tuple[str, str], ScopedAgent]
     #: Only these agents' findings. False for an admin's unfiltered search.
     pinned: bool
-    #: Agents without a level that the criticality filter left out.
+    #: Agents without a level that the criticality filter left out (of those with the tags asked for).
     unassessed: int = 0
 
     def owner(self, source: dict) -> Optional[ScopedAgent]:
@@ -172,6 +177,8 @@ async def resolve_scope(user: User, filters: FindingFilters, session: AsyncSessi
         query = query.where(Agents.customer_code.in_(filters.customer_codes))
     if filters.agent_name:
         query = query.where(Agents.hostname == filters.agent_name)
+    if filters.tags:
+        query = query.where(*tag_clauses(filters.tags))
     agents: Dict[Tuple[str, str], ScopedAgent] = {}
     unassessed = 0
     for row_id, agent_id, hostname, customer_code, criticality in (await session.execute(query)).all():
@@ -180,7 +187,7 @@ async def resolve_scope(user: User, filters: FindingFilters, session: AsyncSessi
             unassessed += level is None
         elif agent_id and hostname:
             agents.setdefault((str(agent_id), hostname), ScopedAgent(row_id, customer_code, level))
-    pinned = bool("*" not in accessible or filters.customer_codes or filters.agent_name or filters.criticality)
+    pinned = bool("*" not in accessible or filters.customer_codes or filters.agent_name or filters.tags or filters.criticality)
     return FindingsScope(agents, pinned, unassessed)
 
 

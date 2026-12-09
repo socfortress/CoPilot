@@ -1,8 +1,9 @@
 /**
  * The Vulnerabilities page's list (#1424): one card per CVE in EPSS order, the findings and the other orders
- * a click away, and a word about what the filters or missing scores leave out.
+ * a click away, a word about what the filters or missing scores leave out, and the tag filter (#1434).
  */
 import type { VueWrapper } from "@vue/test-utils"
+import type { NSelect } from "naive-ui"
 import { flushPromises } from "@vue/test-utils"
 import { NDropdown, NPagination, NRadioGroup } from "naive-ui"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -15,12 +16,14 @@ import { answer, CVE, FINDING } from "./fixtures"
 
 const search = vi.hoisted(() => vi.fn())
 const summarize = vi.hoisted(() => vi.fn())
+const assetOptions = vi.hoisted(() => vi.fn())
 const globalCodes = vi.hoisted(() => ({ value: [] as string[] }))
 
 vi.mock("@/api", async () => {
 	const { pendingApi } = await import("@/components/common/__tests__/modal-page-stubs")
 	const vulnerabilities = { searchVulnerabilities: search, summarizeVulnerabilities: summarize }
-	return { default: pendingApi({ vulnerabilities }) }
+	const agents = { getAssetContextOptions: assetOptions, getAgents: () => new Promise(() => {}) }
+	return { default: pendingApi({ vulnerabilities, agents }) }
 })
 vi.mock("naive-ui", async importOriginal => {
 	const { stubOverlays } = await import("@/components/common/__tests__/modal-page-stubs")
@@ -54,6 +57,13 @@ beforeEach(() => {
 	globalCodes.value = []
 	search.mockReset().mockResolvedValue(answer([CVE]))
 	summarize.mockReset().mockReturnValue(new Promise(() => {}))
+	assetOptions.mockReset().mockResolvedValue({
+		data: {
+			success: true,
+			tags: [{ key: "pci", values: [] }],
+			automatic_tags: [{ key: "database", values: ["PostgreSQL"] }]
+		}
+	})
 })
 
 afterEach(() => {
@@ -144,5 +154,31 @@ describe("what the list leaves out", () => {
 		await asked()
 		expect(notice(wrapper, "problem").exists()).toBe(false)
 		expect(wrapper.text()).toContain("No vulnerabilities found")
+	})
+})
+
+describe("by tag", () => {
+	it("offers the tags people added and the automatic ones, and asks for the agents with every one picked", async () => {
+		const { wrapper } = await open()
+		const addFilter = wrapper.findAll("button").find(button => button.text() === "Add filter")
+		await addFilter?.trigger("click")
+		wrapper.getComponent(NDropdown).vm.$emit("select", "tags")
+		await flushPromises()
+
+		const tags = wrapper.getComponent<typeof NSelect>("[data-testid=vulnerabilities-filter-tags]")
+		expect(tags.props("options")).toEqual([
+			{ label: "database", value: "database" },
+			{ label: "database=PostgreSQL", value: "database=PostgreSQL" },
+			{ label: "pci", value: "pci" }
+		])
+		tags.vm.$emit("update:value", ["pci", "database=PostgreSQL"])
+		await flushPromises()
+		await wrapper
+			.findAll("button")
+			.find(button => button.text() === "Submit")
+			?.trigger("click")
+
+		expect(await asked()).toEqual([expect.objectContaining({ tags: ["pci", "database=PostgreSQL"], page: 1 })])
+		expect(summarize).toHaveBeenLastCalledWith({ tags: ["pci", "database=PostgreSQL"] }, expect.anything())
 	})
 })
