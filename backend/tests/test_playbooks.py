@@ -544,6 +544,10 @@ def _mute_persistence(monkeypatch):
     monkeypatch.setattr(ex, "save_node_result", _noop)
     monkeypatch.setattr(ex, "finalize_run", _noop)
     monkeypatch.setattr(ex, "_finalize_from_rows", _noop)
+    # The launcher re-check between waves reads the run row (``load_run``). These runs are never stored, so the real
+    # database always answered "no row"; answer it here, so a test never opens a database connection (one that
+    # stalled hung the test for ever).
+    monkeypatch.setattr(ex, "load_run", _noop)
 
 
 def test_execute_run_waits_for_upstream_and_threads_its_output(monkeypatch):
