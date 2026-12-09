@@ -112,7 +112,7 @@ Every agent carries an **asset context**: what the SOC knows about the machine t
 | **Tags** | Labels (`PCI`) or key=value pairs (`env=prod`, `tier=1`), up to 50. |
 | **Notes** | Anything an analyst should know (up to 4,000 characters), for the SOC only. |
 
-**Where you set it:** the agent's page. The criticality is the picker in the page's header (and on each card of the agent lists); the rest is the **Asset context** card at the top of the Overview tab (**Add context** / **Edit**, **Clear**). Admins, analysts and responders edit it. Clearing removes everything but the criticality and the [automatic tags](#see-what-an-agent-runs-automatic-tags). For many agents at once, see [below](#edit-many-agents-at-once).
+**Where you set it:** the agent's page. The criticality is the picker in the page's header (and on each card of the agent lists); the rest is the **Asset context** card at the top of the Overview tab (**Add context** / **Edit**, **Clear**). Admins, analysts and responders edit it. Clearing removes everything but the criticality and the [automatic tags](#see-what-an-agent-runs-automatic-tags). For many agents at once, see [below](#edit-many-agents-at-once). [Criticality rules](#set-the-criticality-by-rule) can set the criticality for you.
 
 **Where you see it:**
 - **Agents list**: each card shows its criticality, role and tags. Filter by criticality (Not set included), role and tags, and sort with the most critical first. The Critical Assets list beside it holds the agents set to Critical.
@@ -144,7 +144,7 @@ They show beside the tags people add, with a radar icon: on the Agents list, the
 - **Installed isn't enough.** Software counts when its service is running or its process listens on a port.
 - **A tag outlasts its software by a week.** When a database stops, its tag reads **not found now**, and goes once the agent has reported on 7 different days without it. An agent that is offline keeps its tags.
 - **`public-ip` doesn't mean reachable from the internet.** Wazuh sees the address, not the firewall in front of it. It also can't see an address that isn't on the machine, such as a load balancer's or most cloud VMs'. Tag those by hand, with `internet-exposed` for example.
-- Nobody can edit automatic tags, they don't change the criticality, and the Customer Portal doesn't show them. An agent without a customer gets none.
+- Nobody can edit automatic tags, and the Customer Portal doesn't show them. They only change the criticality if a [rule](#set-the-criticality-by-rule) goes by them. An agent without a customer gets none.
 
 **Agents that couldn't be fully checked** are counted under the filters. They may run more than their tags say. **Why?** gives the reasons, and **Show them** lists them:
 
@@ -155,6 +155,32 @@ They show beside the tags people add, with a radar icon: on the Agents list, the
 | **Ambiguous inventory** | Two agents in CoPilot have the same ID and host name, or two Wazuh managers report it. After a manager was renamed or replaced, delete the old one's `wazuh-states-inventory-*` indices. |
 | **Not checked** | The agent is new, or CoPilot couldn't read the indexer in the last 3 hours. The backend log has the error: search it for `Automatic tags`. |
 
+### Set the criticality by rule
+
+**Menu:** Endpoints → Criticality Rules (admins only)
+
+A rule gives a criticality to every agent with one of its tags, automatic or added by a person. These come with CoPilot, all switched off:
+
+| Rule | Which agents | Criticality |
+|---|---|---|
+| **Domain controllers** | Tagged `domain-controller` | Critical |
+| **Internet-facing servers** | Servers tagged `public-ip` or `internet-exposed` | Critical |
+| **Database servers** | Servers tagged `database`, if the database listens on the network | Critical |
+| **Web and application servers** | Servers tagged `web-server` or `app-server` | High |
+
+Switch them on, edit or delete them, or add your own, up to 50 in all. A rule can be limited to servers, to software that listens on the network, and to some customers, or all but some.
+
+**You always see the effect first.** Switching, saving or deleting a rule shows which agents change level, which keep a level set by hand, and how many open alerts get a higher or lower priority. Nothing is saved until you confirm. If an agent changes in the meantime, nothing is saved and you get a new review.
+
+- **A level set by hand always stays**, whether an analyst set it, a customer set it in the portal, or it was there before the upgrade. Rules only decide for agents that are Not set, so setting an agent to **Not set** hands it to the rules.
+- **If several rules match, the highest level counts.**
+- **Levels follow the tags.** A tag someone adds or removes counts at once. Automatic tags count when they are refreshed, every 30 minutes. An agent no rule matches any more goes back to Not set. A database that stops keeps its tag for a week, and its level with it.
+- **The agent's page names the rule** that set its level. To keep that level whatever the rules say, pick it again in the page's header.
+- **What counts as a server:** everything except macOS and Windows without "Server" in its name. Nothing tells a Linux desktop from a server, so it counts as one.
+- **The audit log** has every level a rule changes, with the rule's name, and every change to the rules.
+
+Customers see the level in the portal, but not the rule or the tags behind it.
+
 ### Edit many agents at once
 
 New agents all arrive as **Not set**. To describe a whole group of them in one go:
@@ -162,7 +188,7 @@ New agents all arrive as **Not set**. To describe a whole group of them in one g
 1. On the Agents page, find them with the filters and the search box. The search also matches the OS: `Windows 11` lists those machines.
 2. Click **Select all** to select every agent that matches, on all pages, or tick them one by one. The selection stays when you change the filters, so you can add to it.
 3. Click **Edit** and choose what to change. What you leave alone stays as it is on each agent.
-4. Click **Review changes**. Nothing is saved yet: the review says how many agents get each value and which values it replaces, and names the agents that would drop from Critical or High.
+4. Click **Review changes**. Nothing is saved yet: the review says how many agents get each value and which values it replaces, what the [criticality rules](#set-the-criticality-by-rule) do right after it, and names the agents that would drop from Critical or High.
 5. Click **Update**.
 
 | Field | What you can do |

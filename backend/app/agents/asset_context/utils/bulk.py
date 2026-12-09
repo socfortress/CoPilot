@@ -59,6 +59,8 @@ class Held:
     customer_code: Optional[str]
     criticality: Optional[str] = None
     critical_asset: bool = False
+    #: The rule that gave it its criticality (#1434).
+    rule: Optional[str] = None
     role: Optional[str] = None
     owner: Optional[str] = None
     business_unit: Optional[str] = None
@@ -115,6 +117,11 @@ class Plan:
     def changes(self) -> bool:
         return bool(self.fields) or self.services is not None or self.tags_change
 
+    @property
+    def rules_follow(self) -> bool:
+        """Whether it can alter what the criticality rules say of the agent (#1434)."""
+        return self.tags_change or (CRITICALITY in self.fields and self.fields[CRITICALITY] is None)
+
 
 def tag_text(pair: TagPair) -> str:
     """``env=prod``, or ``PCI`` for a plain label."""
@@ -169,7 +176,10 @@ def plan(held: Held, changes: Changes) -> Plan:
     fields = {}
     for name, value in changes.fields.items():
         current = getattr(held, name)
-        if value == current or (changes.only_missing and current):
+        # A rule's level set by hand is a change, the same level included. Clearing it isn't: Not set hands an
+        # agent to the rules.
+        same = value is None if name == CRITICALITY and held.rule else value == current
+        if same or (changes.only_missing and current):
             continue
         fields[name] = value
     services = _planned_services(held, changes)
@@ -197,6 +207,7 @@ def review_token(changes: Changes, plans: Iterable[Plan]) -> str:
             agent.agent_id,
             agent.hostname,
             agent.customer_code,
+            agent.rule,
             *(getattr(agent, name) for name in FIELDS),
             agent.services,
             sorted((tag.key, tag.value) for tag in agent.tags),

@@ -103,7 +103,8 @@ one instrumentation point.
 | `customer_knowledge.create/update/delete` | Customers → customer → Knowledge (talon-analyst D98) | `customer_knowledge_item` / id | old/new = {kind, value, note, expires_at} |
 | `connector.create/update/delete` | `app/connectors` services | `connector` / name | new/old = sanitized config (no secrets) |
 | `agent.delete` | `app/agents/routes/agents.py` delete | `agent` / agent_id | + customer_code |
-| `agent.criticality_change` | asset critical/non-critical toggle | `agent`/`asset` / id | old/new = {critical: bool} |
+| `agent.criticality_change` | `app/agents/asset_context/services/`: `criticality.py` (one agent), `bulk.py`, `criticality_rules.py` (#1434: the actor is the admin who changed a rule, else `criticality rules`) | `agent` / agent_id | old/new = {criticality, critical_asset}, + `rule` when a rule gave that level; new + {via}; + customer_code |
+| `criticality_rule.create/update/delete` | Endpoints → Criticality Rules (#1434), in the same transaction as the levels it changes | `criticality_rule` / id | old/new = the whole rule; details = its name and how many agents changed level |
 | `agent.velociraptor_id_change` | `app/agents/services/velociraptor_client.py`: the Velociraptor ID set by hand, or unpinned, when it changes | `agent` / agent_id | old/new = {velociraptor_id, velociraptor_id_pinned}; + customer_code; a refusal is a failure, its details naming the agents that have the client |
 | `response.quarantine` | `velociraptor/services/artifacts.py:quarantine_host` | `agent` / client_id | details = action (quarantine/remove) |
 | `response.command_execute` | `velociraptor/routes/artifacts.py:start_command_as` (`/command`, an approved Talon `endpoint_command`) | `agent` / client_id | details = artifact (NOT raw command) |

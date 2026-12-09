@@ -52,6 +52,7 @@ function review(changes: Partial<BulkEditReview> = {}) {
 				items: [],
 				lowered: [],
 				lowered_total: 0,
+				rules: [],
 				left_out: [],
 				review: "token-1",
 				...changes
@@ -94,6 +95,7 @@ const FIELD = {
 	replaced: 0,
 	unchanged: 1,
 	kept: 0,
+	by_rule: 0,
 	replaced_values: []
 }
 

@@ -74,6 +74,13 @@ export const agentsRoutes: RouteRecordRaw[] = [
 				meta: { title: "Agent", skipPin: true }
 			},
 			{
+				path: "criticality-rules",
+				name: "CriticalityRules",
+				component: () => import("@/views/agents/CriticalityRules.vue"),
+				// One list for the whole deployment (#1434).
+				meta: { title: "Criticality Rules", roles: [AuthUserRole.Admin] }
+			},
+			{
 				path: "sysmon-config",
 				name: "SysmonConfig",
 				component: () => import("@/views/agents/SysmonConfig.vue"),

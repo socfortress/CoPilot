@@ -89,14 +89,12 @@ async function handleChange(value: CriticalityChoice) {
 	try {
 		const wanted = criticalityValue(value)
 		const { data } = await Api.agents.setAgentCriticality(props.agentId.toString(), wanted, props.customerCode)
-		// The server's answer is what was saved.
+		// The server's answer is what was saved: cleared, an agent can get its level from the SOC's rules (#1434).
 		const saved = "criticality" in data ? normalizeCriticality(data.criticality) : wanted
 		selected.value = criticalityChoice(saved)
-		message.success(
-			saved
-				? t("agents.criticality.updated", { level: criticalityLabel(saved) })
-				: t("agents.criticality.cleared")
-		)
+		if (saved && !wanted) message.info(t("agents.criticality.setByRules", { level: criticalityLabel(saved) }))
+		else if (saved) message.success(t("agents.criticality.updated", { level: criticalityLabel(saved) }))
+		else message.success(t("agents.criticality.cleared"))
 		emit("success", { agentId: props.agentId, criticality: saved, critical: saved === "Critical" })
 	} catch (err) {
 		selected.value = previous

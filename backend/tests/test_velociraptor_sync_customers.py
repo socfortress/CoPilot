@@ -43,7 +43,16 @@ ACME_CARD = "00:00:5e:00:53:0a"
 GLOBEX_CARD = "00:00:5e:00:53:0b"
 ACME_DC01 = make_client(ACME_CLIENT, "DC01", cards=[ACME_CARD])
 GLOBEX_DC01 = make_client(GLOBEX_CLIENT, "DC01", cards=[GLOBEX_CARD])
-TABLES = ("customers", "agents", "agent_vulnerabilities", "agent_datastore", "agent_automatic_tag", "agent_inventory_check")
+TABLES = (
+    "customers",
+    "agents",
+    "agent_vulnerabilities",
+    "agent_datastore",
+    "agent_automatic_tag",
+    "agent_inventory_check",
+    "criticality_rule",
+    "agent_rule_level",
+)
 
 
 class Stack:

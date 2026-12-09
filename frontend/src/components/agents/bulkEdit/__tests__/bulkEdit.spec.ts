@@ -140,6 +140,7 @@ describe("the review in words", () => {
 		replaced: 0,
 		unchanged: 0,
 		kept: 0,
+		by_rule: 0,
 		replaced_values: [],
 		...changes
 	})
@@ -151,7 +152,8 @@ describe("the review in words", () => {
 		]
 		const [row] = reviewRows({
 			fields: [field({ filled: 1400, replaced: 5, replaced_values, unchanged: 1, kept: 2 })],
-			items: []
+			items: [],
+			rules: []
 		})
 		expect(row).toEqual({
 			key: "role",
@@ -173,7 +175,8 @@ describe("the review in words", () => {
 				field({ ...cleared, field: "criticality", replaced_values: [{ value: "High", agents: 1 }] }),
 				field({ ...cleared, replaced_values: [{ value: "Kiosk", agents: 1 }] })
 			],
-			items: []
+			items: [],
+			rules: []
 		})
 		expect(rows.map(row => [row.value, row.criticality])).toEqual([
 			["Not set", null],
@@ -189,12 +192,37 @@ describe("the review in words", () => {
 				{ field: "services", action: "add", value: "DNS", changed: 2, unchanged: 1 },
 				{ field: "tags", action: "remove", value: "env=test", changed: 1, unchanged: 0 },
 				{ field: "tags", action: "remove", value: "old", changed: 0, unchanged: 3 }
-			]
+			],
+			rules: []
 		})
 		expect(rows.map(row => [row.label, row.value, ...row.lines])).toEqual([
 			["Add service", "DNS", "Added to 2", "Already on 1"],
 			["Remove tag", "env=test", "Removed from 1"],
 			["Remove tag", "old", "Not on 3"]
+		])
+	})
+
+	it("says what becomes of the levels the criticality rules gave (#1434)", () => {
+		const level = (value: string | null) => field({ field: "criticality", value, by_rule: 2 })
+		const rows = reviewRows({
+			fields: [level("High"), level(null)],
+			items: [],
+			rules: [
+				{ criticality: "Critical", rule: "PCI", agents: 3 },
+				{ criticality: "High", rule: "Web servers", agents: 1 },
+				{ criticality: null, rule: null, agents: 2 },
+				{ criticality: null, rule: null, agents: 1 }
+			]
+		})
+		expect(rows.map(row => row.lines)).toEqual([
+			["Already on 2 by a rule, which no longer changes it"],
+			["Stays on 2, where a rule sets it"],
+			[
+				"3 agents get Critical from “PCI”",
+				"1 agent gets High from “Web servers”",
+				"2 agents go back to Not set",
+				"1 agent goes back to Not set"
+			]
 		])
 	})
 

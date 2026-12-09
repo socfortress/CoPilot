@@ -33,7 +33,9 @@ from app.agents.asset_context.schema.bulk import BulkPreviewBody
 from app.agents.asset_context.schema.bulk import BulkPreviewResponse
 from app.agents.asset_context.services import asset_context as svc
 from app.agents.asset_context.services import bulk
+from app.agents.asset_context.services.criticality import rule_behind
 from app.agents.asset_context.services.criticality import set_criticality
+from app.auth.models.users import SOC_ROLES
 from app.auth.models.users import User
 from app.auth.services.read_only import ensure_may_write
 from app.auth.utils import AuthHandler
@@ -150,7 +152,10 @@ async def put_asset_context(
 @asset_context_router.delete(
     "/{agent_id}/asset-context",
     response_model=AssetContextResponse,
-    description="Clear the agent's role, services, owner, business unit, notes and tags. Its criticality and automatic tags stay.",
+    description=(
+        "Clear the agent's role, services, owner, business unit, notes and tags. Its automatic tags stay, and so does its criticality, "
+        "unless a rule gave it for one of the tags."
+    ),
     dependencies=SOC_WRITE,
 )
 async def delete_asset_context(
@@ -200,7 +205,10 @@ async def remove_asset_tag(
 @asset_context_router.put(
     "/{agent_id}/criticality",
     response_model=CriticalityResponse,
-    description="Set the agent's criticality: Low, Medium, High or Critical, or null for Not set.",
+    description=(
+        "Set the agent's criticality: Low, Medium, High or Critical, or null for Not set. Not set hands the agent to the criticality "
+        "rules: when one matches it, the answer carries the level it gives."
+    ),
     dependencies=[
         Security(AuthHandler().require_any_scope("admin", "analyst", "customer_user")),
         Depends(svc.refuse_talon_service_account_writes),
@@ -222,10 +230,12 @@ async def put_criticality(
     # Criticality is the customer's data: a portal user who may only read it is refused (#1312).
     await ensure_may_write(current_user, agent.customer_code, session)
     changed = await set_criticality(agent, body.criticality, current_user, session, request)
+    by_rule = body.criticality is None and agent.criticality is not None
     return CriticalityResponse(
         success=True,
-        message="Criticality updated" if changed else "Criticality unchanged",
+        message="A criticality rule sets this agent's level" if by_rule else "Criticality updated" if changed else "Criticality unchanged",
         agent_id=agent.agent_id,
         criticality=agent.criticality,
         critical_asset=agent.critical_asset,
+        criticality_rule=await rule_behind(agent, session) if by_rule and current_user.role_id in SOC_ROLES else None,
     )

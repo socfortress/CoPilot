@@ -29,6 +29,7 @@ class RecordingOp:
         self.indexes = {}
         self.columns = {}
         self.statements = []
+        self.rows = {}
 
     def add_column(self, table, column):
         self.steps.append(("add_column", table, column.name))
@@ -54,6 +55,10 @@ class RecordingOp:
     def execute(self, statement):
         self.steps.append(("execute",))
         self.statements.append(statement)
+
+    def bulk_insert(self, table, rows):
+        self.steps.append(("bulk_insert", table.name))
+        self.rows[table.name] = rows
 
 
 @pytest.fixture(scope="module")

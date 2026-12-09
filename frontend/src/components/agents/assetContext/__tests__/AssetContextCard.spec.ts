@@ -3,7 +3,7 @@
  * analysts, with the roles Customer Knowledge records for the host beside it, read-only.
  */
 import type { AssetContext } from "@/types/agents"
-import { enableAutoUnmount, flushPromises, mount } from "@vue/test-utils"
+import { enableAutoUnmount, flushPromises, mount, RouterLinkStub } from "@vue/test-utils"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import AssetContextCard from "../AssetContextCard.vue"
 import AssetContextForm from "../AssetContextForm.vue"
@@ -15,7 +15,7 @@ const saveAssetContext = vi.hoisted(() => vi.fn())
 const clearAssetContext = vi.hoisted(() => vi.fn())
 const message = vi.hoisted(() => ({ success: vi.fn(), warning: vi.fn(), error: vi.fn(), info: vi.fn() }))
 const dialog = vi.hoisted(() => ({ warning: vi.fn() }))
-const auth = vi.hoisted(() => ({ granted: true, isRoleGranted: vi.fn() }))
+const auth = vi.hoisted(() => ({ granted: true, isRoleGranted: vi.fn(), isAdmin: false }))
 
 vi.mock("@/api", () => ({
 	default: { agents: { getAssetContext, getAssetContextOptions, saveAssetContext, clearAssetContext } }
@@ -47,6 +47,7 @@ const EMPTY: AssetContext = {
 	customer_code: "ACME",
 	criticality: null,
 	critical_asset: false,
+	criticality_rule: null,
 	role: null,
 	services: [],
 	owner: null,
@@ -78,9 +79,12 @@ const RECORDED: AssetContext = {
 	knowledge_roles: [{ id: 3, role: "domain_controller", crown_jewel: true, owner: "IT", note: null }]
 }
 
-async function render(context: AssetContext = RECORDED) {
+async function render(context: AssetContext = RECORDED, props: { rule?: string } = {}) {
 	getAssetContext.mockResolvedValue({ data: { success: true, message: "", asset_context: context } })
-	const wrapper = mount(AssetContextCard, { props: { agent: AGENT } })
+	const wrapper = mount(AssetContextCard, {
+		props: { agent: { ...AGENT, criticality: context.criticality }, ...props },
+		global: { stubs: { RouterLink: RouterLinkStub } }
+	})
 	await flushPromises()
 	return wrapper
 }
@@ -91,6 +95,7 @@ beforeEach(() => {
 	dialog.warning.mockReset()
 	auth.isRoleGranted.mockReset().mockImplementation(() => auth.granted)
 	auth.granted = true
+	auth.isAdmin = false
 	getAssetContextOptions.mockResolvedValue({
 		data: {
 			success: true,
@@ -183,6 +188,43 @@ describe("assetContextCard", () => {
 
 		expect(clearAssetContext).toHaveBeenCalledWith("002")
 		expect(wrapper.find('[data-testid="asset-context-empty"]').exists()).toBe(true)
+	})
+
+	it("names the rule that set the criticality, with a link to the rules for admins (#1434)", async () => {
+		expect((await render()).find('[data-testid="asset-context-rule"]').exists()).toBe(false)
+
+		const analyst = (await render(RECORDED, { rule: "Domain controllers" })).get(
+			'[data-testid="asset-context-rule"]'
+		)
+		expect(analyst.text()).toBe(
+			"The rule “Domain controllers” sets this agent to Critical because of its tags. A level you pick yourself stays."
+		)
+		expect(analyst.findComponent(RouterLinkStub).exists()).toBe(false)
+
+		auth.isAdmin = true
+		const wrapper = await render(RECORDED, { rule: "Domain controllers" })
+		const link = wrapper.getComponent(RouterLinkStub)
+		expect(link.text()).toBe("“Domain controllers”")
+		expect(link.props("to")).toEqual({ name: "CriticalityRules" })
+
+		// Clearing the tags can change what the rule went by.
+		await wrapper.get('[data-testid="asset-context-clear"]').trigger("click")
+		expect(dialog.warning.mock.calls[0]?.[0].content).toContain("can change without these tags")
+	})
+
+	it("tells the page the criticality each time it reads it: a tag can change it (#1434)", async () => {
+		const wrapper = await render(EMPTY)
+		const tagged: AssetContext = {
+			...EMPTY,
+			criticality: "Critical",
+			critical_asset: true,
+			criticality_rule: "PCI",
+			tags: [{ id: 8, key: "pci", value: "", created_at: null, created_by: "ana" }]
+		}
+		wrapper.getComponent(AssetTagsEditor).vm.$emit("changed", tagged)
+		await flushPromises()
+
+		expect(wrapper.emitted("criticality")).toEqual([[EMPTY], [tagged]])
 	})
 
 	it("offers no edit to someone who may only read", async () => {

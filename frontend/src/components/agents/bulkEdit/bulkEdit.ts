@@ -189,7 +189,8 @@ function line(what: string, count: number, detail = ""): string[] {
 	return count ? [`${what} ${count.toLocaleString()}${detail}`] : []
 }
 
-function fieldRow({ field, value, filled, replaced, replaced_values, unchanged, kept }: BulkFieldReview): ReviewRow {
+function fieldRow(review: BulkFieldReview): ReviewRow {
+	const { field, value, filled, replaced, replaced_values, unchanged, kept, by_rule } = review
 	const isLevel = field === "criticality"
 	const values = replaced_values.map(old => `${old.agents.toLocaleString()} ${old.value}`)
 	const others = replaced - replaced_values.reduce((sum, old) => sum + old.agents, 0)
@@ -203,6 +204,9 @@ function fieldRow({ field, value, filled, replaced, replaced_values, unchanged, 
 			...line("Set on", filled),
 			...line(value === null ? "Cleared on" : "Replaced on", replaced, `: ${values.join(", ")}`),
 			...line(value === null ? "Nothing to clear on" : "Already on", unchanged),
+			...(value === null
+				? line("Stays on", by_rule, ", where a rule sets it")
+				: line("Already on", by_rule, " by a rule, which no longer changes it")),
 			...line("Kept on", kept)
 		]
 	}
@@ -218,8 +222,17 @@ function itemRow({ field, action, value, changed, unchanged }: BulkItemReview): 
 	}
 }
 
-export function reviewRows(review: Pick<BulkEditReview, "fields" | "items">): ReviewRow[] {
-	return [...review.fields.map(fieldRow), ...review.items.map(itemRow)]
+/** What the criticality rules make of the agents once they are edited (#1434). */
+function ruleRow(rules: BulkEditReview["rules"]): ReviewRow {
+	const lines = rules.map(({ criticality, rule, agents }) => {
+		const [gets, goes] = agents === 1 ? ["gets", "goes"] : ["get", "go"]
+		return `${agentsText(agents)} ${criticality ? `${gets} ${criticality} from “${rule}”` : `${goes} back to Not set`}`
+	})
+	return { key: "rules", label: "Right after that", value: "Criticality rules", lines }
+}
+
+export function reviewRows({ fields, items, rules }: Pick<BulkEditReview, "fields" | "items" | "rules">): ReviewRow[] {
+	return [...fields.map(fieldRow), ...items.map(itemRow), ...(rules.length ? [ruleRow(rules)] : [])]
 }
 
 /** Names the agents that leave Critical or High for a lower level. */

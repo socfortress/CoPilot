@@ -118,8 +118,7 @@ class Agents(SQLModel, table=True):
     # user, and older clients still send /critical and /noncritical (#1410).
     critical_asset: bool = Field(default=False)
     # Low, Medium, High or Critical; None until someone assesses the asset, so Not set never reads as
-    # Low (#1410). Only `app.agents.asset_context.services.criticality.set_criticality` writes it and
-    # `critical_asset`.
+    # Low (#1410). Only `app.agents.asset_context.services.criticality` writes it and `critical_asset`.
     criticality: Optional[str] = Field(default=None, max_length=16, index=True)
     wazuh_last_seen: datetime
     velociraptor_id: Optional[str] = Field(max_length=256)
@@ -425,6 +424,48 @@ class AgentInventoryCheck(SQLModel, table=True):
     )
     status: str = Field(max_length=16, nullable=False)
     checked_at: datetime = Field(default_factory=now_utc, nullable=False)
+
+
+class CriticalityRule(SQLModel, table=True):
+    """Gives its level to every agent with one of its tags (#1434): ``asset_context/utils/criticality_rules.py``
+    says which agents match, and which rule counts when several do. One list for the whole deployment, an
+    admin's. Four come with CoPilot, switched off (migration c1434b0d2e3f)."""
+
+    __tablename__ = "criticality_rule"
+    __table_args__ = (UniqueConstraint("name", name="uq_criticality_rule_name"),)
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    name: str = Field(max_length=64, nullable=False)
+    level: str = Field(max_length=16, nullable=False)
+    #: ``[{"key": "database", "value": ""}]``: without a value, the tag counts whatever its value.
+    tags: List[Dict[str, str]] = Field(default_factory=list, sa_column=Column(JSON, nullable=False))
+    servers_only: bool = Field(default=False, nullable=False)
+    listening_only: bool = Field(default=False, nullable=False)
+    #: ``all``, or ``only`` or ``except`` the customers in ``customer_codes``.
+    customer_scope: str = Field(default="all", max_length=8, nullable=False)
+    customer_codes: List[str] = Field(default_factory=list, sa_column=Column(JSON, nullable=False))
+    enabled: bool = Field(default=False, nullable=False)
+    version: int = Field(default=1, nullable=False)
+    updated_at: datetime = Field(default_factory=now_utc, nullable=False)
+    updated_by_username: Optional[str] = Field(default=None, max_length=256, nullable=True)
+
+
+class AgentRuleLevel(SQLModel, table=True):
+    """The level a criticality rule gave an agent (#1434). An agent whose level has no row here, or a row
+    with another level, was set by hand, and the rules leave it alone: so does every level from before the
+    rules. Only ``asset_context/services/criticality.py`` writes these, with ``agents.criticality``.
+
+    ``rule_id`` has no ON DELETE: a rule deleted under its agents would leave their levels reading as set by
+    hand. Not columns of ``agents``: the portal receives whole ``agents`` rows."""
+
+    __tablename__ = "agent_rule_level"
+
+    agent_row_id: int = Field(
+        sa_column=Column(Integer, ForeignKey("agents.id", ondelete="CASCADE"), primary_key=True, autoincrement=False),
+    )
+    rule_id: int = Field(sa_column=Column(Integer, ForeignKey("criticality_rule.id"), nullable=False, index=True))
+    level: str = Field(max_length=16, nullable=False)
+    set_at: datetime = Field(default_factory=now_utc, nullable=False)
 
 
 class LogEntry(SQLModel, table=True):

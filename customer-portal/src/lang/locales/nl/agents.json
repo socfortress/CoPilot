@@ -35,7 +35,8 @@
 			"Critical": "Kritiek"
 		},
 		"updated": "Kritikaliteit van de agent gewijzigd naar {level}",
-		"cleared": "Kritikaliteit van de agent gewist"
+		"cleared": "Kritikaliteit van de agent gewist",
+		"setByRules": "De regels van je SOC zetten de kritikaliteit van deze agent op {level}"
 	},
 	"assetContext": {
 		"heading": "Assetcontext",

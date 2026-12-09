@@ -42,6 +42,8 @@ _TABLE_NAMES = (
     "agents",
     "agent_automatic_tag",
     "agent_inventory_check",
+    "criticality_rule",
+    "agent_rule_level",
 )
 
 

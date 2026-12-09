@@ -205,6 +205,8 @@ export interface AssetContext {
 	customer_code: string | null
 	criticality: AssetCriticality | null
 	critical_asset: boolean
+	/** The rule that gave it its criticality (#1434); null when it was set by hand. */
+	criticality_rule: string | null
 	role: string | null
 	services: string[]
 	owner: string | null
@@ -273,6 +275,8 @@ export interface BulkFieldReview {
 	replaced: number
 	unchanged: number
 	kept: number
+	/** Agents whose criticality a rule gave: set to that level it becomes set by hand, cleared it stays (#1434). */
+	by_rule: number
 	replaced_values: { value: string; agents: number }[]
 }
 
@@ -299,9 +303,11 @@ export interface BulkEditReview {
 	customers: { customer_code: string | null; agents: number }[]
 	fields: BulkFieldReview[]
 	items: BulkItemReview[]
-	/** Agents that leave Critical or High for a lower level: the first 50. */
+	/** Agents that leave Critical or High for a lower level, the rules' part included: the first 50. */
 	lowered: { agent_id: string; hostname: string; customer_code: string | null; criticality: AssetCriticality }[]
 	lowered_total: number
+	/** What the criticality rules do right after the edit (#1434): the level they give, or null for Not set. */
+	rules: { criticality: AssetCriticality | null; rule: string | null; agents: number }[]
 	left_out: BulkLeftOutAgent[]
 	/** Sent back to apply exactly this. */
 	review: string
@@ -330,11 +336,8 @@ export interface AssetContextOptions {
 	automatic_tags: AssetTagOption[]
 }
 
-export interface CriticalityResult {
-	agent_id: string
-	criticality: AssetCriticality | null
-	critical_asset: boolean
-}
+/** The criticality an agent has now, and the rule that gave it (#1434); null when it was set by hand. */
+export type CriticalityResult = Pick<AssetContext, "agent_id" | "criticality" | "critical_asset" | "criticality_rule">
 
 /** How an alert's asset was matched to an agent, among the alert's own customer's agents only. */
 export type AssetMatch = "agent_id" | "hostname" | "velociraptor_id" | "none" | "ambiguous"

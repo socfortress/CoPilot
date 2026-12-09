@@ -35,7 +35,8 @@
 			"Critical": "Critical"
 		},
 		"updated": "Agent criticality updated to {level}",
-		"cleared": "Agent criticality cleared"
+		"cleared": "Agent criticality cleared",
+		"setByRules": "Your SOC's rules set this agent to {level}"
 	},
 	"assetContext": {
 		"heading": "Asset context",

@@ -144,6 +144,7 @@ class AssetContextOut(BaseModel):
     customer_code: Optional[str] = None
     criticality: Optional[CriticalityLevel] = None
     critical_asset: bool = False
+    criticality_rule: Optional[str] = Field(None, description="The rule that gave it its criticality; null when it was set by hand")
     role: Optional[str] = None
     services: List[str] = Field(default_factory=list)
     owner: Optional[str] = None
@@ -166,11 +167,14 @@ class AssetContextResponse(BaseModel):
 
 
 class CriticalityResponse(BaseModel):
+    """The level the agent has now. Put back to Not set, it can be a rule's."""
+
     success: bool
     message: str
     agent_id: str
     criticality: Optional[CriticalityLevel] = None
     critical_asset: bool = False
+    criticality_rule: Optional[str] = Field(None, description="The rule that gave it; always null for a portal user")
 
 
 class AssetContextSummary(BaseModel):

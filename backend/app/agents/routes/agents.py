@@ -673,7 +673,10 @@ async def mark_agent_as_critical(
 @agents_router.post(
     "/{agent_id}/noncritical",
     response_model=AgentModifyResponse,
-    description="Mark agent as not critical: a Critical agent becomes Not set, any other level stays (older clients)",
+    description=(
+        "Mark agent as not critical: a Critical agent becomes Not set, any other level stays (older clients). "
+        "One that a criticality rule sets to Critical stays critical"
+    ),
     dependencies=[
         Security(AuthHandler().require_any_scope("admin", "analyst", "customer_user")),
         Depends(refuse_talon_service_account_writes),
@@ -710,7 +713,8 @@ async def mark_agent_as_not_critical(
 
         return AgentModifyResponse(
             success=True,
-            message=f"Agent {agent_id} marked as not critical",
+            message=f"Agent {agent_id} "
+            + ("stays critical: a criticality rule sets its level" if agent.critical_asset else "marked as not critical"),
         )
     except HTTPException:
         # Not found, or read-only (#1312): its own status, not a 500.

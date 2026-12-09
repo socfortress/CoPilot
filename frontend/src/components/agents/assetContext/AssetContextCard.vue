@@ -47,6 +47,13 @@
 				/>
 
 				<div v-else-if="context" class="flex flex-col gap-3">
+					<p v-if="rule" class="m-0 text-sm" data-testid="asset-context-rule">
+						The rule
+						<RouterLink v-if="isAdmin" :to="RULES" class="text-primary">“{{ rule }}”</RouterLink>
+						<template v-else>“{{ rule }}”</template>
+						sets this agent to {{ agent.criticality }} because of its tags. A level you pick yourself stays.
+					</p>
+
 					<p v-if="!recorded" class="text-secondary m-0 text-sm" data-testid="asset-context-empty">
 						Nothing recorded about this asset yet: what it is, the services it hosts, who owns it. Analysts
 						see it beside this agent's alerts.
@@ -164,14 +171,15 @@
 <script setup lang="ts">
 // What the SOC records about an agent (#1410): its role, hosted services, owner, business unit, notes and
 // tags, plus the automatic tags for the software CoPilot found on it (#1434) and the roles Customer Knowledge
-// records for its host, both read-only. The criticality is the page header's. Admins and analysts edit; it is
-// never shown to the customer but for the fields the portal reads.
+// records for its host, both read-only. The criticality is the page header's; here is the rule that gave it,
+// if one did. Admins and analysts edit; it is never shown to the customer but for the fields the portal reads.
 import type { EntityRoute } from "@/composables/useNavigation"
-import type { Agent, AssetContext, AssetContextOptions } from "@/types/agents"
+import type { Agent, AssetContext, AssetContextOptions, CriticalityResult } from "@/types/agents"
 import type { ApiError } from "@/types/common"
 import axios from "axios"
 import { NAlert, NButton, NCard, NSpin, NTag, useDialog, useMessage } from "naive-ui"
 import { computed, onBeforeUnmount, ref, shallowRef, watch } from "vue"
+import { RouterLink } from "vue-router"
 import Api from "@/api"
 import CardKV from "@/components/common/cards/CardKV.vue"
 import Icon from "@/components/common/Icon.vue"
@@ -186,8 +194,18 @@ import AssetContextForm from "./AssetContextForm.vue"
 import AssetTagsEditor from "./AssetTagsEditor.vue"
 import AutomaticTag from "./AutomaticTag.vue"
 
-const { agent } = defineProps<{ agent: Pick<Agent, "agent_id" | "customer_code" | "hostname"> }>()
+const { agent, rule } = defineProps<{
+	agent: Pick<Agent, "agent_id" | "customer_code" | "hostname" | "criticality">
+	/** The rule that gave the agent its criticality (#1434). */
+	rule?: string | null
+}>()
 
+const emit = defineEmits<{
+	/** The criticality as just read: a change of tags can change it too. */
+	(e: "criticality", value: CriticalityResult): void
+}>()
+
+const RULES = { name: "CriticalityRules" }
 const ContextIcon = "carbon:data-enrichment"
 const EditIcon = "uil:edit-alt"
 const LinkIcon = "carbon:launch"
@@ -197,6 +215,7 @@ const dialog = useDialog()
 const dFormats = useSettingsStore().dateFormat
 const { routeCustomer } = useNavigation()
 const canEdit = computed(() => useAuthStore().isRoleGranted([AuthUserRole.Admin, AuthUserRole.Analyst]))
+const isAdmin = computed(() => useAuthStore().isAdmin)
 
 const context = ref<AssetContext | null>(null)
 const options = shallowRef<AssetContextOptions | null>(null)
@@ -275,7 +294,11 @@ function onStale() {
 function confirmClear() {
 	dialog.warning({
 		title: "Clear the asset context?",
-		content: `The role, hosted services, owner, business unit, notes and tags of ${agent.hostname} are removed. Its criticality and automatic tags stay.`,
+		content: `The role, hosted services, owner, business unit, notes and tags of ${agent.hostname} are removed. ${
+			rule
+				? "Its automatic tags stay. A rule sets its criticality, which can change without these tags."
+				: "Its criticality and automatic tags stay."
+		}`,
 		positiveText: "Clear",
 		negativeText: "Cancel",
 		onPositiveClick: () => {
@@ -296,6 +319,10 @@ async function clear() {
 		clearing.value = false
 	}
 }
+
+watch(context, read => {
+	if (read) emit("criticality", read)
+})
 
 watch(
 	() => agent.agent_id,

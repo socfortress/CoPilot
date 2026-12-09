@@ -12,6 +12,7 @@ import connectors from "./endpoints/connectors"
 import copilotAction from "./endpoints/copilot-action"
 import copilotMCP from "./endpoints/copilot-mcp"
 import copilotSearches from "./endpoints/copilot-searches"
+import criticalityRules from "./endpoints/criticality-rules"
 import customerKnowledge from "./endpoints/customer-knowledge"
 import customerPortal from "./endpoints/customer-portal"
 import customerWaf from "./endpoints/customer-waf"
@@ -79,6 +80,7 @@ export default {
 	audit,
 	connectors,
 	copilotAction,
+	criticalityRules,
 	graylog,
 	indices,
 	soc,
