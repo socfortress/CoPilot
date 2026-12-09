@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.future import select
 
 from app.agents.asset_context.services.asset_context import requested_criticality
+from app.agents.asset_context.services.asset_context import requested_tags
 from app.agents.vulnerabilities.schema.vulnerabilities import (
     AgentVulnerabilitiesResponse,
 )
@@ -401,9 +402,14 @@ def finding_filters(
         None,
         description="Only on agents of these criticalities: Low, Medium, High, Critical, or not_set for none (repeatable)",
     ),
+    tag: Optional[List[str]] = Query(
+        None,
+        description="Only on agents with every one of these tags, added by a person or automatic: key or key=value "
+        "(repeatable, at most 10)",
+    ),
     epss_min: Optional[float] = Query(None, description="Only CVEs with at least this EPSS score", ge=0, le=1, allow_inf_nan=False),
 ) -> FindingFilters:
-    """The filters the search and its summary share. A criticality that isn't one is a 400."""
+    """The filters the search and its summary share. A criticality or tag filter that isn't one is a 400."""
     return FindingFilters(
         customer_codes=customer_codes,
         agent_name=agent_name,
@@ -411,6 +417,7 @@ def finding_filters(
         cve_id=cve_id,
         package_name=package_name,
         criticality=requested_criticality(criticality),
+        tags=requested_tags(tag) or None,
         epss_min=epss_min,
     )
 
@@ -508,7 +515,7 @@ async def generate_report(
     - Detection and publication dates
     - EPSS scores (if enabled)
     - References
-    - The agent's criticality, role, owner and business unit
+    - The agent's criticality, role, owner and business unit, and its tags (if enabled)
 
     A report that can't read every vulnerability fails rather than come out short.
 

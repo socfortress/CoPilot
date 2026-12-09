@@ -11,6 +11,7 @@ from pydantic import Field
 from pydantic import field_validator
 
 from app.agents.asset_context.utils.criticality import requested_levels
+from app.agents.asset_context.utils.text import tag_filters
 
 
 class WazuhVulnerabilityData(BaseModel):
@@ -197,14 +198,23 @@ class VulnerabilityReportGenerateRequest(BaseModel):
     cve_id: Optional[str] = None
     package_name: Optional[str] = None
     criticality: Optional[List[str]] = None  # Low, Medium, High, Critical, or not_set for none
+    tags: Optional[List[str]] = None  # every one of them: key or key=value, added by a person or automatic
     epss_min: Optional[float] = Field(None, ge=0, le=1, allow_inf_nan=False)
     sort_by: VulnerabilitySort = VulnerabilitySort.DETECTED_AT
     include_epss: bool = False
+    # A Tags column, last (#1434). Off unless asked for: tags are the SOC's, which the Customer Portal never
+    # shows, and a report may be handed to the customer.
+    include_tags: bool = False
 
     @field_validator("criticality")
     @classmethod
     def _known_levels(cls, value: Optional[List[str]]) -> Optional[List[str]]:
         return requested_levels(value) or None
+
+    @field_validator("tags")
+    @classmethod
+    def _tag_filters(cls, value: Optional[List[str]]) -> Optional[List[str]]:
+        return tag_filters(value) or None
 
 
 class VulnerabilityReportResponse(BaseModel):

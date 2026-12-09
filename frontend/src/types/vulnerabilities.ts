@@ -91,6 +91,8 @@ export interface VulnerabilityFilters {
 	package_name?: string
 	/** Levels, and `not_set` for agents without one. */
 	criticality?: string[]
+	/** Agents with every one of these tags, added by a person or automatic: `key` or `key=value` (#1434). */
+	tags?: string[]
 	/** 0 to 1. */
 	epss_min?: number
 }
@@ -131,9 +133,12 @@ export interface VulnerabilityReportGenerateRequest {
 	cve_id?: string | null
 	package_name?: string | null
 	criticality?: string[]
+	tags?: string[]
 	epss_min?: number | null
 	sort_by?: VulnerabilitySort
 	include_epss?: boolean
+	/** A Tags column, last. The API leaves it out unless asked: tags are the SOC's. */
+	include_tags?: boolean
 }
 
 export interface VulnerabilityReportGenerateResponse {

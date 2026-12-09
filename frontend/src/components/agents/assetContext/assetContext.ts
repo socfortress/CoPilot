@@ -26,6 +26,8 @@ export const NOTES_MAX = 4000
 export const TAG_KEY_MAX = 64
 export const TAG_VALUE_MAX = 128
 export const TAGS_MAX = 50
+/** The most tags one filter takes (the API's `MAX_TAG_FILTERS`). */
+export const TAG_FILTERS_MAX = 10
 
 /** Suggestions for the role: Customer Knowledge's asset roles, as words. Any other role can be typed. */
 export const ROLE_SUGGESTIONS: string[] = ROLE_OPTIONS.filter(option => option.value !== "other").map(o => o.label)
@@ -218,6 +220,16 @@ export function tagFilterOptions(tags: { key: string; values: string[] }[]): { l
 export function allTagFilterOptions(options: AssetContextOptions | null | undefined) {
 	const both = tagFilterOptions([...(options?.tags ?? []), ...(options?.automatic_tags ?? [])])
 	return _uniqBy(both, option => option.value.toLowerCase()).sort((a, b) => a.label.localeCompare(b.label))
+}
+
+/** The options with the unpicked ones disabled once `TAG_FILTERS_MAX` are picked, since the API takes no more. */
+export function limitTagFilter<T extends { value: string }>(
+	options: T[],
+	picked: string[] | null | undefined
+): (T & { disabled?: boolean })[] {
+	if ((picked?.length ?? 0) < TAG_FILTERS_MAX) return options
+	const kept = new Set(picked)
+	return options.map(option => (kept.has(option.value) ? option : { ...option, disabled: true }))
 }
 
 /** Why an agent couldn't be fully checked for automatic tags (#1434). */

@@ -71,6 +71,32 @@
 				</n-button>
 			</n-input-group>
 
+			<n-input-group v-if="filter.type === 'tags'">
+				<n-input-group-label size="small" class="flex! items-center gap-2">
+					<Icon :name="TagsIcon" />
+					{{ getFilterLabel(filter.type) }}
+				</n-input-group-label>
+				<n-select
+					v-model:value="filter.value"
+					size="small"
+					:options="limitTagFilter(tagOptions, filter.value as string[] | null)"
+					:loading="loadingTags"
+					placeholder="Select..."
+					multiple
+					filterable
+					clearable
+					:max-tag-count="2"
+					class="min-w-56!"
+					:consistent-menu-width="false"
+					data-testid="vulnerabilities-filter-tags"
+				/>
+				<n-button size="small" secondary tabindex="-1" @click="delFilter(filter.type)">
+					<template #icon>
+						<Icon :name="DelIcon" />
+					</template>
+				</n-button>
+			</n-input-group>
+
 			<n-input-group v-if="filter.type === 'epss_min'">
 				<n-input-group-label size="small" class="flex! items-center gap-2">
 					<Icon :name="EpssIcon" />
@@ -170,7 +196,7 @@
 
 <script setup lang="ts">
 import type { VulnerabilitiesFilterTypes, VulnerabilitiesListFilter } from "./types.d"
-import type { Agent } from "@/types/agents"
+import type { Agent, AssetContextOptions } from "@/types/agents"
 import type { ApiError } from "@/types/common"
 import type { Customer } from "@/types/customers"
 import _cloneDeep from "lodash/cloneDeep"
@@ -178,6 +204,7 @@ import _isEqual from "lodash/isEqual"
 import { NButton, NDropdown, NInput, NInputGroup, NInputGroupLabel, NSelect, useMessage } from "naive-ui"
 import { computed, onBeforeMount, ref } from "vue"
 import Api from "@/api"
+import { allTagFilterOptions, limitTagFilter } from "@/components/agents/assetContext/assetContext"
 import { CRITICALITY_FILTER_OPTIONS } from "@/components/agents/assetContext/criticality"
 import { renderCriticality } from "@/components/agents/assetContext/renderCriticality"
 import Icon from "@/components/common/Icon.vue"
@@ -200,13 +227,18 @@ const CustomersIcon = "carbon:user-multiple"
 const SeverityIcon = "carbon:warning"
 const CriticalityIcon = "carbon:bare-metal-server"
 const EpssIcon = "carbon:chart-line"
+const TagsIcon = "carbon:tag"
 
 const AddIcon = "carbon:add"
 const DelIcon = "carbon:delete"
 const message = useMessage()
 const loadingAgents = ref(false)
 const loadingCustomers = ref(false)
+const loadingTags = ref(false)
 const agentsList = ref<Agent[]>([])
+/** The tags in use on the agents the caller may see, added by a person or automatic (#1434). */
+const assetOptions = ref<AssetContextOptions | null>(null)
+const tagOptions = computed(() => allTagFilterOptions(assetOptions.value))
 const customersList = ref<Customer[]>([])
 const { globalCustomerCodes, onGlobalCustomerFilterChange } = useGlobalCustomerFilter()
 const customersOptions = computed(() =>
@@ -291,6 +323,22 @@ function getAgents() {
 		})
 }
 
+async function getTagOptions() {
+	loadingTags.value = true
+	try {
+		const res = await Api.agents.getAssetContextOptions()
+		if (res.data.success) {
+			assetOptions.value = res.data
+		} else {
+			message.warning(res.data?.message || "Failed to load the tags.")
+		}
+	} catch (err) {
+		message.error(getApiErrorMessage(err as ApiError) || "Failed to load the tags.")
+	} finally {
+		loadingTags.value = false
+	}
+}
+
 function getCustomers() {
 	loadingCustomers.value = true
 
@@ -327,6 +375,7 @@ function applyGlobalCustomerCodeFilter() {
 function loadOptions() {
 	getAgents()
 	getCustomers()
+	getTagOptions()
 }
 
 // Submitted before the list's first request, which would otherwise ask for every customer's.
