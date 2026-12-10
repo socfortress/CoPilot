@@ -24,6 +24,9 @@
 		:title="dialogTitle"
 		:style="{ maxWidth: 'min(560px, 90vw)' }"
 		segmented
+		:closable="!loading"
+		:mask-closable="!loading"
+		:close-on-esc="!loading"
 		@after-leave="onDialogClosed()"
 	>
 		<div class="flex flex-col gap-4">
@@ -34,6 +37,35 @@
 					placeholder="Why is this a false positive?"
 				/>
 			</n-form-item>
+
+			<template v-if="isUba && pendingVerdict === 'FALSE_POSITIVE'">
+				<n-checkbox v-model:checked="suppressUba" :disabled="loading">
+					Suppress contributing UBA rules for this entity
+				</n-checkbox>
+				<p v-if="suppressUba" class="text-secondary text-xs">
+					UBA syncs the incident-wide verdict to linked openings. The default suppression lasts 30 days.
+				</p>
+				<template v-else>
+					<n-form-item label="UBA opening to close" :show-feedback="false">
+						<n-select
+							v-model:value="openingContext"
+							:options="openingOptions"
+							:disabled="loading"
+							placeholder="Select a linked source document"
+						/>
+					</n-form-item>
+					<p v-if="openingPreview" class="font-mono text-xs">Opening {{ openingPreview.id }}</p>
+					<p class="text-secondary text-xs">
+						<span v-if="alert.verdict">This incident already has an incident-wide verdict.</span>
+						<span v-else-if="!openingOptions.length">No linked UBA source document is available.</span>
+						<span v-else-if="openingLookupError">{{ openingLookupError }}</span>
+						<span v-else>
+							Only the selected opening will close. Future findings follow the entity’s current rule
+							settings.
+						</span>
+					</p>
+				</template>
+			</template>
 
 			<n-form-item :label="noteLabel" :show-feedback="false">
 				<n-input
@@ -59,7 +91,13 @@
 		<template #footer>
 			<div class="flex items-center justify-end gap-3">
 				<n-button secondary :disabled="loading" @click="showReasonDialog = false">Cancel</n-button>
-				<n-button type="primary" :loading :disabled="!canSubmit" @click="submitVerdict()">
+				<n-button
+					data-testid="incident-verdict-save"
+					type="primary"
+					:loading
+					:disabled="!canSubmit"
+					@click="submitVerdict()"
+				>
 					{{ submitLabel }}
 				</n-button>
 			</div>
@@ -73,15 +111,17 @@ import type { Alert, AlertComment, AlertVerdict, FalsePositiveReason } from "@/t
 import { NButton, NCheckbox, NFormItem, NInput, NModal, NPopselect, NSelect, useMessage } from "naive-ui"
 import { computed, onBeforeMount, ref, toRefs, watch } from "vue"
 import Api from "@/api"
-import { falsePositiveReasonLabel, verdictLabel } from "@/components/incidentManagement/alerts/utils"
+import { falsePositiveReasonLabel, ubaContextOptions, verdictLabel } from "@/components/incidentManagement/alerts/utils"
 import { useAuthStore } from "@/stores/auth"
 import { getApiErrorMessage } from "@/utils"
 
 const props = defineProps<{
 	alert: Alert
+	selectedUbaContext?: number
 }>()
 const emit = defineEmits<{
 	(e: "updated", value: Alert): void
+	(e: "openingClosed", contextId: number): void
 }>()
 
 const { alert } = toRefs(props)
@@ -106,6 +146,38 @@ const reasonSelected = ref<FalsePositiveReason | null>(null)
 const noteValue = ref<string>("")
 const postAsComment = ref<boolean>(readPostAsCommentPreference())
 
+const isUba = computed(() => alert.value.source?.toLowerCase() === "uba")
+const suppressUba = ref(true)
+const openingOptions = computed(() => ubaContextOptions(alert.value))
+const openingContext = ref<number | null>(null)
+const openingOnly = computed(() => isUba.value && pendingVerdict.value === "FALSE_POSITIVE" && !suppressUba.value)
+
+const openingPreview = ref<{ contextId: number; id: string } | null>(null)
+const openingLookupError = ref("")
+watch(
+	[showReasonDialog, openingOnly, openingContext, () => alert.value.id, () => alert.value.customer_code],
+	async ([visible, scoped, contextId], _, onCleanup) => {
+		openingPreview.value = null
+		openingLookupError.value = ""
+		if (!visible || !scoped || contextId == null || alert.value.verdict) return
+		const controller = new AbortController()
+		onCleanup(() => controller.abort())
+		try {
+			const { data } = await Api.incidentManagement.alerts.getAlertContext(contextId, controller.signal)
+			if (controller.signal.aborted) return
+			const id = data.alert_context?.context?.uba_alert_id
+			if (data.success && typeof id === "string" && id.trim()) {
+				openingPreview.value = { contextId, id }
+			} else {
+				openingLookupError.value = "This document has no linked UBA opening."
+			}
+		} catch {
+			if (!controller.signal.aborted)
+				openingLookupError.value = "Could not load this opening. Reopen the dialog to retry."
+		}
+	}
+)
+
 const verdict = computed(() => alert.value.verdict)
 const verdictSelected = ref<VerdictChoice | null>(null)
 
@@ -129,7 +201,9 @@ const reasonOptions: { label: string; value: FalsePositiveReason }[] = (
 const trimmedNote = computed(() => noteValue.value.trim())
 
 const dialogTitle = computed(() => `Mark as ${verdictLabel(pendingVerdict.value).toLowerCase()}`)
-const submitLabel = computed(() => `Mark ${verdictLabel(pendingVerdict.value).toLowerCase()}`)
+const submitLabel = computed(() =>
+	openingOnly.value ? "Close this UBA opening" : `Mark ${verdictLabel(pendingVerdict.value).toLowerCase()}`
+)
 
 const noteLabel = computed(() => {
 	if (pendingVerdict.value === "FALSE_POSITIVE") {
@@ -145,7 +219,18 @@ const notePlaceholder = computed(() =>
 )
 
 // A false positive needs its reason; a true positive can be confirmed without a word.
-const canSubmit = computed(() => pendingVerdict.value === "TRUE_POSITIVE" || !!reasonSelected.value)
+const canSubmit = computed(() => {
+	if (
+		openingOnly.value &&
+		(alert.value.verdict ||
+			!openingPreview.value ||
+			openingPreview.value.contextId !== openingContext.value ||
+			!openingOptions.value.some(item => item.value === openingContext.value))
+	) {
+		return false
+	}
+	return pendingVerdict.value === "TRUE_POSITIVE" || !!reasonSelected.value
+})
 
 /**
  * Text posted to the alert's comments when the checkbox is on. The verdict line is
@@ -181,10 +266,10 @@ function savePostAsCommentPreference(value: boolean) {
 	}
 }
 
-async function postComment(text: string): Promise<AlertComment | null> {
+async function postComment(text: string, alertId = alert.value.id): Promise<AlertComment | null> {
 	try {
 		const res = await Api.incidentManagement.alerts.newAlertComment({
-			alert_id: alert.value.id,
+			alert_id: alertId,
 			comment: text,
 			created_at: new Date(),
 			user_name: authStore.userName
@@ -246,13 +331,60 @@ async function applyVerdict(
 	}
 }
 
+async function closeOpening(
+	contextId: number,
+	openingId: string,
+	reason: FalsePositiveReason,
+	note: string | null,
+	comment: string | null
+) {
+	const { id, customer_code } = alert.value
+	loading.value = true
+	try {
+		const { data } = await Api.uba.closeOpeningWithoutSuppression(
+			customer_code,
+			id,
+			contextId,
+			openingId,
+			reason,
+			note
+		)
+		if (!data.success) {
+			message.error(data.message || "Could not close the UBA opening.")
+			return
+		}
+		const posted = comment ? await postComment(`UBA opening ${data.uba_alert_id}\n${comment}`, id) : null
+		if (alert.value.id !== id || alert.value.customer_code !== customer_code) return
+		if (posted) emit("updated", { ...alert.value, comments: [...(alert.value.comments || []), posted] })
+		emit("openingClosed", contextId)
+		message.success("UBA opening closed as a false positive without adding a suppression.")
+		showReasonDialog.value = false
+	} catch (err) {
+		message.error(getApiErrorMessage(err as ApiError) || "Could not close the UBA opening.")
+	} finally {
+		loading.value = false
+	}
+}
+
 function submitVerdict() {
 	const next = pendingVerdict.value
-	if (!next || !canSubmit.value) return
+	if (loading.value || !next || !canSubmit.value) return
 
 	const reason = next === "FALSE_POSITIVE" ? reasonSelected.value : null
 	const comment = postAsComment.value && commentText.value ? commentText.value : null
 
+	if (openingOnly.value) {
+		if (reason && openingPreview.value) {
+			closeOpening(
+				openingPreview.value.contextId,
+				openingPreview.value.id,
+				reason,
+				trimmedNote.value || null,
+				comment
+			)
+		}
+		return
+	}
 	applyVerdict(next, reason, trimmedNote.value || null, comment)
 }
 
@@ -262,6 +394,10 @@ function resetSelection() {
 
 function openDialog(next: AlertVerdict) {
 	pendingVerdict.value = next
+	suppressUba.value = true
+	openingContext.value =
+		openingOptions.value.find(item => item.value === props.selectedUbaContext)?.value ??
+		(openingOptions.value.length === 1 ? openingOptions.value[0].value : null)
 	reasonSelected.value = null
 	noteValue.value = ""
 	// Re-read on every open: one switch is mounted per row, so a preference changed in
@@ -292,6 +428,12 @@ watch(verdictSelected, value => {
 	if (value === verdict.value) return
 
 	openDialog(value)
+})
+
+watch([() => alert.value.id, () => alert.value.customer_code], () => {
+	showReasonDialog.value = false
+	onDialogClosed()
+	resetSelection()
 })
 
 watch(postAsComment, value => savePostAsCommentPreference(value))

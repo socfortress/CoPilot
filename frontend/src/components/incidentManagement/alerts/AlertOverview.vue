@@ -60,6 +60,8 @@
 									<AlertVerdictSwitch
 										v-slot="{ loading: loadingVerdict }"
 										:alert
+										:selected-uba-context
+										@opening-closed="openingClosed"
 										@updated="updateAlert($event)"
 									>
 										<div
@@ -145,7 +147,7 @@
 					</template>
 				</CardKV>
 
-				<AlertUbaLink :alert />
+				<AlertUbaLink v-model:selected-context="selectedUbaContext" :alert :feedback-revision />
 
 				<AlertAssetContext :alert />
 
@@ -341,6 +343,14 @@ function resolveAssignedUserId(username: string | null) {
 }
 
 watch(() => alert.value.assigned_to, resolveAssignedUserId, { immediate: true })
+
+const selectedUbaContext = ref<number>()
+const feedbackRevision = ref(0)
+
+function openingClosed(contextId: number) {
+	selectedUbaContext.value = contextId
+	feedbackRevision.value++
+}
 
 function updateAlert(updatedAlert: Alert) {
 	emit("updated", updatedAlert)

@@ -118,7 +118,7 @@ describe("alertUbaLink", () => {
 		expect(panel.findAll("dd").map(item => item.text())).toEqual([String(risk), "0", String(risk)])
 		expect(panel.text()).toContain(ruleId)
 		expect(panel.text()).toContain("80.02 pts")
-		expect(getAlert).not.toHaveBeenCalled()
+		expect(getAlert).toHaveBeenCalledWith("ACME", UBA_CONTEXT.uba_alert_id, expect.any(AbortSignal))
 	})
 
 	it("looks up the exact opening when an existing source mapping omits the breakdown", async () => {
@@ -143,11 +143,35 @@ describe("alertUbaLink", () => {
 
 	it.each([
 		{ id: "other-opening", tenant_id: "ACME" },
-		{ id: UBA_CONTEXT.uba_alert_id, tenant_id: "other-tenant" }
-	])("ignores fallback data for a different opening or tenant", async identity => {
+		{ id: UBA_CONTEXT.uba_alert_id, tenant_id: "other-tenant" },
+		{ id: UBA_CONTEXT.uba_alert_id, tenant_id: "ACME", copilot_alert_id: 6648 }
+	])("ignores fallback data for a different opening, tenant or incident", async identity => {
 		getAlert.mockResolvedValue({ data: { alert: { ...identity, opening_score: PAINT_SCORE } } })
 		const { wrapper } = await render()
 		expect(wrapper.find("[data-testid=uba-opening-score]").exists()).toBe(false)
+		expect(wrapper.find("[data-testid=uba-opening-verdict]").exists()).toBe(false)
+	})
+
+	it("refreshes the saved opening verdict independently of the other opening on the incident", async () => {
+		const alert = alertOf("uba")
+		alert.assets.push({ ...alert.assets[0], id: 2, alert_context_id: 327 })
+		getAlertContext.mockImplementation(async (id: number) => ({
+			data: { success: true, alert_context: { context: { uba_alert_id: `opening-${id}` } } }
+		}))
+		const verdicts: Record<string, string | null> = { "opening-326": null, "opening-327": null }
+		getAlert.mockImplementation(async (tenant: string, id: string) => ({
+			data: { alert: { tenant_id: tenant, id, verdict: verdicts[id] } }
+		}))
+		const { wrapper } = await render("uba", alert)
+		await wrapper.get("select").setValue("327")
+		await flushPromises()
+		verdicts["opening-327"] = "FALSE_POSITIVE"
+		await wrapper.setProps({ feedbackRevision: 1 })
+		await flushPromises()
+		expect(wrapper.get("[data-testid=uba-opening-verdict]").text()).toContain("False positive")
+		await wrapper.get("select").setValue("326")
+		await flushPromises()
+		expect(wrapper.get("[data-testid=uba-opening-verdict]").text()).toContain("Not triaged")
 	})
 
 	it("keeps the selected merged opening and its score together across a slow lookup", async () => {

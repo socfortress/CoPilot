@@ -260,6 +260,15 @@ The alert view also shows findings from the 24 hours before opening, subsequent 
 2. Give a verdict with a reason. For a false positive, keep **suppress for 30 days** on unless the behavior should still be watched.
 3. The verdict reaches UBA either way — given here or on the incident alert — and is applied once.
 
+### Close one opening from Incident Management
+
+On a UBA incident, open the verdict dialog, choose **False positive**, and select a reason.
+Clear **Suppress contributing UBA rules for this entity**. On a merged incident, select the
+linked source document and confirm the displayed opening ID before choosing **Close this UBA opening**.
+The **User behavior** card shows the verdict for the selected opening. Other openings remain
+independently triageable, and future findings can still add risk under the entity’s existing rules. The incident-wide verdict
+is a separate decision. An incident that already has an incident-wide verdict cannot use this action.
+
 ### Mute expected behavior without losing it
 
 Suppress a rule for one entity when the behavior is expected there (a service account that always signs in from a datacenter, an admin's jump host). A suppressed rule **keeps recording its findings** on the entity — they stay in its timeline — but adds no risk and opens no alert until the suppression expires.

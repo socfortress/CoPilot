@@ -17,6 +17,8 @@ from sqlalchemy.ext.asyncio import async_sessionmaker
 from sqlalchemy.ext.asyncio import create_async_engine
 from sqlmodel import SQLModel
 
+from app.db.universal_models import Agents
+from app.db.universal_models import Customers
 from app.incidents.models import Alert
 from app.incidents.models import AlertContext
 from app.incidents.models import Asset
@@ -213,7 +215,7 @@ def test_failed_link_rolls_back_the_context_before_the_indexer_is_acknowledged(d
 def test_mysql_concurrent_retries_on_two_incidents(monkeypatch):
     """SQLite ignores FOR UPDATE. Set UBA_MERGE_TEST_MYSQL_URL to a mysql+aiomysql scratch database for this test."""
     monkeypatch.setattr(incident_alert, "retrieve_agent_details_from_db", AsyncMock(return_value=None))
-    tables = [Alert.__table__, AlertContext.__table__, Asset.__table__]
+    tables = [Customers.__table__, Agents.__table__, Alert.__table__, AlertContext.__table__, Asset.__table__]
 
     def create_tables(conn):
         assert not inspect(conn).get_table_names(), "the merge test requires an empty database"
