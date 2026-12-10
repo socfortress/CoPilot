@@ -55,6 +55,21 @@
 					/>
 				</div>
 			</n-tab-pane>
+			<n-tab-pane name="Correlation" display-directive="show:lazy">
+				<template #tab>
+					<div class="flex items-center gap-1.5">
+						<Icon name="carbon:assembly-cluster" :size="14" class="text-primary" />
+						<span>Correlation</span>
+					</div>
+				</template>
+				<div :class="fullWidth ? 'p-0 pt-3' : 'p-6 pt-3'">
+					<AlertCorrelation
+						:alert-id="alert.id"
+						:customer-code="alert.customer_code"
+						@updated="getAlert(alert.id)"
+					/>
+				</div>
+			</n-tab-pane>
 			<n-tab-pane name="TryMcp" display-directive="show:lazy">
 				<template #tab>
 					<div class="flex items-center gap-1.5">
@@ -97,6 +112,7 @@ const AlertIoCsList = defineAsyncComponent(() => import("./AlertIoCsList.vue"))
 const AlertOverview = defineAsyncComponent(() => import("./AlertOverview.vue"))
 const AlertAiAnalyst = defineAsyncComponent(() => import("./AlertAiAnalyst.vue"))
 const AlertTryMcp = defineAsyncComponent(() => import("./AlertTryMcp.vue"))
+const AlertCorrelation = defineAsyncComponent(() => import("./AlertCorrelation.vue"))
 
 const { alertData, alertId } = toRefs(props)
 

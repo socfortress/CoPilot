@@ -915,7 +915,8 @@ def test_startup_warns_when_no_user_has_the_configured_name(username, warned):
 
 
 # Every route but /collect (whose shared start function refuses it) that starts endpoint work and
-# that the service account's analyst role, or any role, reaches.
+# that the service account's analyst role, or any role, reaches. The playbook routes that run, decide or
+# change something are pinned in test_playbooks_talon_service_account.py.
 REFUSING_ROUTES = [
     ("app.connectors.velociraptor.routes.artifacts", "velociraptor_artifacts_router", "/collect/file/agent/{agent_id}", "POST"),
     ("app.connectors.velociraptor.routes.artifacts", "velociraptor_artifacts_router", "/command", "POST"),

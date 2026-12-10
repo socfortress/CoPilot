@@ -1,0 +1,5510 @@
+{
+	"nodeTypes": {
+		"success": true,
+		"message": "Node types retrieved",
+		"node_types": [
+			{
+				"type": "virustotal_ioc",
+				"label": "VirusTotal reputation",
+				"category": "enrichment",
+				"description": "Look up an IP address, domain, or file hash in VirusTotal.",
+				"icon": "carbon:scan-alt",
+				"inputs": [
+					{
+						"name": "ioc",
+						"label": "IOC (IP / domain / hash)",
+						"kind": "entity",
+						"entity_type": null,
+						"required": true,
+						"options": null,
+						"placeholder": null,
+						"help": "A URL is not supported by VirusTotal — use OpenCTI or event search for URLs.",
+						"option_labels": null
+					}
+				],
+				"required_scopes": [
+					"admin",
+					"analyst"
+				],
+				"output_kind": "table",
+				"risk": "read",
+				"output_fields": [
+					"ioc",
+					"reputation",
+					"as_owner",
+					"country",
+					"last_analysis_stats.malicious",
+					"last_analysis_stats.suspicious"
+				],
+				"app": "virustotal",
+				"taint": "untrusted",
+				"action_type": "investigate",
+				"available": true,
+				"unavailable_reason": null
+			},
+			{
+				"type": "opencti_ioc",
+				"label": "OpenCTI lookup",
+				"category": "enrichment",
+				"description": "Look up an observable (IP, domain, URL, hash) in OpenCTI.",
+				"icon": "carbon:security",
+				"inputs": [
+					{
+						"name": "ioc",
+						"label": "Observable value",
+						"kind": "entity",
+						"entity_type": null,
+						"required": true,
+						"options": null,
+						"placeholder": null,
+						"help": null,
+						"option_labels": null
+					}
+				],
+				"required_scopes": [
+					"admin",
+					"analyst"
+				],
+				"output_kind": "table",
+				"risk": "read",
+				"output_fields": [
+					"score",
+					"indicators_count",
+					"reports_count"
+				],
+				"app": "opencti",
+				"taint": "untrusted",
+				"action_type": "investigate",
+				"available": true,
+				"unavailable_reason": null
+			},
+			{
+				"type": "event_search",
+				"label": "Event search",
+				"category": "enrichment",
+				"description": "Run a Lucene query against a customer's event source (last 24 hours).",
+				"icon": "carbon:search",
+				"inputs": [
+					{
+						"name": "source_name",
+						"label": "Event source",
+						"kind": "literal",
+						"entity_type": null,
+						"required": true,
+						"options": null,
+						"placeholder": "e.g. Wazuh",
+						"help": null,
+						"option_labels": null
+					},
+					{
+						"name": "query",
+						"label": "Lucene query",
+						"kind": "literal",
+						"entity_type": null,
+						"required": true,
+						"options": null,
+						"placeholder": "agent_name:\"host01\"",
+						"help": null,
+						"option_labels": null
+					},
+					{
+						"name": "timerange",
+						"label": "Time range",
+						"kind": "select",
+						"entity_type": null,
+						"required": false,
+						"options": [
+							"15m",
+							"1h",
+							"6h",
+							"12h",
+							"24h",
+							"3d",
+							"7d",
+							"14d",
+							"30d"
+						],
+						"placeholder": null,
+						"help": "How far back to search (default 24h).",
+						"option_labels": {
+							"15m": "Last 15 minutes",
+							"1h": "Last hour",
+							"6h": "Last 6 hours",
+							"12h": "Last 12 hours",
+							"24h": "Last 24 hours",
+							"3d": "Last 3 days",
+							"7d": "Last 7 days",
+							"14d": "Last 14 days",
+							"30d": "Last 30 days"
+						}
+					}
+				],
+				"required_scopes": [
+					"admin",
+					"analyst"
+				],
+				"output_kind": "table",
+				"risk": "read",
+				"output_fields": [
+					"total",
+					"timerange"
+				],
+				"app": "copilot",
+				"taint": "untrusted",
+				"action_type": "investigate",
+				"available": true,
+				"unavailable_reason": null
+			},
+			{
+				"type": "epss_cve",
+				"label": "EPSS score",
+				"category": "enrichment",
+				"description": "Exploit-probability (EPSS) score for a CVE.",
+				"icon": "carbon:meter",
+				"inputs": [
+					{
+						"name": "cve",
+						"label": "CVE",
+						"kind": "entity",
+						"entity_type": "cve",
+						"required": true,
+						"options": null,
+						"placeholder": null,
+						"help": null,
+						"option_labels": null
+					}
+				],
+				"required_scopes": [
+					"admin",
+					"analyst"
+				],
+				"output_kind": "table",
+				"risk": "read",
+				"output_fields": [
+					"cve",
+					"epss"
+				],
+				"app": "epss",
+				"taint": "untrusted",
+				"action_type": "investigate",
+				"available": true,
+				"unavailable_reason": null
+			},
+			{
+				"type": "socfortress_intel",
+				"label": "SOCFortress Threat Intel",
+				"category": "enrichment",
+				"description": "Look up an IP, domain, hash or URL in SOCFortress Threat Intel.",
+				"icon": "carbon:security",
+				"inputs": [
+					{
+						"name": "ioc",
+						"label": "IOC",
+						"kind": "entity",
+						"entity_type": null,
+						"required": true,
+						"options": null,
+						"placeholder": null,
+						"help": null,
+						"option_labels": null
+					}
+				],
+				"required_scopes": [
+					"admin",
+					"analyst"
+				],
+				"output_kind": "table",
+				"risk": "read",
+				"output_fields": [
+					"data"
+				],
+				"app": "socfortress_ti",
+				"taint": "untrusted",
+				"action_type": "investigate",
+				"available": true,
+				"unavailable_reason": null
+			},
+			{
+				"type": "agent_info",
+				"label": "Host details",
+				"category": "enrichment",
+				"description": "Look up an enrolled host's details — OS, IP, versions, last seen, quarantine status.",
+				"icon": "carbon:bare-metal-server",
+				"inputs": [
+					{
+						"name": "hostname",
+						"label": "Host",
+						"kind": "entity",
+						"entity_type": "host",
+						"required": true,
+						"options": null,
+						"placeholder": null,
+						"help": null,
+						"option_labels": null
+					}
+				],
+				"required_scopes": [
+					"admin",
+					"analyst"
+				],
+				"output_kind": "table",
+				"risk": "read",
+				"output_fields": [
+					"hostname",
+					"ip_address",
+					"os",
+					"customer_code",
+					"agent_id",
+					"velociraptor_id",
+					"quarantined",
+					"critical_asset"
+				],
+				"app": "copilot",
+				"taint": "untrusted",
+				"action_type": "investigate",
+				"available": true,
+				"unavailable_reason": null
+			},
+			{
+				"type": "agent_vulnerabilities",
+				"label": "Host vulnerabilities",
+				"category": "enrichment",
+				"description": "List a host's vulnerabilities from Wazuh at a chosen severity.",
+				"icon": "carbon:debug",
+				"inputs": [
+					{
+						"name": "hostname",
+						"label": "Host",
+						"kind": "entity",
+						"entity_type": "host",
+						"required": true,
+						"options": null,
+						"placeholder": null,
+						"help": null,
+						"option_labels": null
+					},
+					{
+						"name": "severity",
+						"label": "Severity",
+						"kind": "select",
+						"entity_type": null,
+						"required": true,
+						"options": [
+							"Critical",
+							"High",
+							"Medium",
+							"Low",
+							"All"
+						],
+						"placeholder": null,
+						"help": null,
+						"option_labels": {
+							"Critical": "Critical",
+							"High": "High",
+							"Medium": "Medium",
+							"Low": "Low",
+							"All": "All severities"
+						}
+					}
+				],
+				"required_scopes": [
+					"admin",
+					"analyst"
+				],
+				"output_kind": "table",
+				"risk": "read",
+				"output_fields": [
+					"count",
+					"severity"
+				],
+				"app": "wazuh",
+				"taint": "untrusted",
+				"action_type": "investigate",
+				"available": true,
+				"unavailable_reason": null
+			},
+			{
+				"type": "agent_sca",
+				"label": "Host SCA posture",
+				"category": "enrichment",
+				"description": "Security-configuration-assessment (CIS) scores for an enrolled host from Wazuh — how hardened it is.",
+				"icon": "carbon:rule",
+				"inputs": [
+					{
+						"name": "hostname",
+						"label": "Host",
+						"kind": "entity",
+						"entity_type": "host",
+						"required": true,
+						"options": null,
+						"placeholder": null,
+						"help": null,
+						"option_labels": null
+					}
+				],
+				"required_scopes": [
+					"admin",
+					"analyst"
+				],
+				"output_kind": "table",
+				"risk": "read",
+				"output_fields": [
+					"count"
+				],
+				"app": "wazuh",
+				"taint": "untrusted",
+				"action_type": "investigate",
+				"available": true,
+				"unavailable_reason": null
+			},
+			{
+				"type": "agent_packages",
+				"label": "Host installed software",
+				"category": "enrichment",
+				"description": "List the software installed on an enrolled host (Wazuh syscollector), optionally filtered by name.",
+				"icon": "carbon:box",
+				"inputs": [
+					{
+						"name": "hostname",
+						"label": "Host",
+						"kind": "entity",
+						"entity_type": "host",
+						"required": true,
+						"options": null,
+						"placeholder": null,
+						"help": null,
+						"option_labels": null
+					},
+					{
+						"name": "search",
+						"label": "Filter by name (optional)",
+						"kind": "literal",
+						"entity_type": null,
+						"required": false,
+						"options": null,
+						"placeholder": "e.g. openssl",
+						"help": null,
+						"option_labels": null
+					}
+				],
+				"required_scopes": [
+					"admin",
+					"analyst"
+				],
+				"output_kind": "table",
+				"risk": "read",
+				"output_fields": [
+					"total"
+				],
+				"app": "wazuh",
+				"taint": "untrusted",
+				"action_type": "investigate",
+				"available": true,
+				"unavailable_reason": null
+			},
+			{
+				"type": "alert_details",
+				"label": "Alert details",
+				"category": "enrichment",
+				"description": "Read the launched alert's own fields (severity, source, status, assignee, counts) — branch on them with a Decision.",
+				"icon": "carbon:information",
+				"inputs": [],
+				"required_scopes": [
+					"admin",
+					"analyst"
+				],
+				"output_kind": "table",
+				"risk": "read",
+				"output_fields": [
+					"severity",
+					"source",
+					"status",
+					"alert_name",
+					"assigned_to",
+					"customer_code",
+					"assets",
+					"iocs"
+				],
+				"app": "copilot",
+				"taint": "untrusted",
+				"action_type": "investigate",
+				"available": true,
+				"unavailable_reason": null
+			},
+			{
+				"type": "alert_comments",
+				"label": "Read alert comments",
+				"category": "enrichment",
+				"description": "Read the launched alert's analyst comments (author, text, time) — branch a Decision on them, or fold prior notes into a Format.",
+				"icon": "carbon:notebook",
+				"inputs": [],
+				"required_scopes": [
+					"admin",
+					"analyst"
+				],
+				"output_kind": "table",
+				"risk": "read",
+				"output_fields": [
+					"count",
+					"comments"
+				],
+				"app": "copilot",
+				"taint": "untrusted",
+				"action_type": "investigate",
+				"available": true,
+				"unavailable_reason": null
+			},
+			{
+				"type": "host_cases",
+				"label": "Host case history",
+				"category": "enrichment",
+				"description": "Prior SOC cases involving this host (scoped to its customer) — has it been in incidents before?",
+				"icon": "carbon:folder-details",
+				"inputs": [
+					{
+						"name": "hostname",
+						"label": "Host",
+						"kind": "entity",
+						"entity_type": "host",
+						"required": true,
+						"options": null,
+						"placeholder": null,
+						"help": null,
+						"option_labels": null
+					}
+				],
+				"required_scopes": [
+					"admin",
+					"analyst"
+				],
+				"output_kind": "table",
+				"risk": "read",
+				"output_fields": [
+					"count"
+				],
+				"app": "copilot",
+				"taint": "untrusted",
+				"action_type": "investigate",
+				"available": true,
+				"unavailable_reason": null
+			},
+			{
+				"type": "velociraptor_collect",
+				"label": "Velociraptor: collect artifact",
+				"category": "endpoint",
+				"description": "Collect a read-only forensic artifact from a host (runs as you, through the analyst collect allowlist).",
+				"icon": "carbon:data-collection",
+				"inputs": [
+					{
+						"name": "hostname",
+						"label": "Host",
+						"kind": "entity",
+						"entity_type": "host",
+						"required": true,
+						"options": null,
+						"placeholder": null,
+						"help": null,
+						"option_labels": null
+					},
+					{
+						"name": "artifact_name",
+						"label": "Artifact",
+						"kind": "select",
+						"entity_type": null,
+						"required": true,
+						"options": null,
+						"placeholder": null,
+						"help": "Pick a read-only artifact to collect.",
+						"option_labels": null
+					},
+					{
+						"name": "parameters",
+						"label": "Parameters (advanced)",
+						"kind": "literal",
+						"entity_type": null,
+						"required": false,
+						"options": null,
+						"placeholder": "{\"env\":[{\"key\":\"…\",\"value\":\"…\"}]}",
+						"help": null,
+						"option_labels": null
+					}
+				],
+				"required_scopes": [
+					"admin",
+					"analyst"
+				],
+				"output_kind": "table",
+				"risk": "read",
+				"output_fields": [
+					"flow_id",
+					"file_stored"
+				],
+				"app": "velociraptor",
+				"taint": "untrusted",
+				"action_type": "investigate",
+				"available": true,
+				"unavailable_reason": null
+			},
+			{
+				"type": "decision",
+				"label": "Decision",
+				"category": "logic",
+				"description": "Evaluate a condition on a value — a safe fixed-operator comparison, never code.",
+				"icon": "carbon:branch",
+				"inputs": [
+					{
+						"name": "value",
+						"label": "Value",
+						"kind": "entity",
+						"entity_type": null,
+						"required": true,
+						"options": null,
+						"placeholder": null,
+						"help": "Bind a field, an upstream node's output, or type a value.",
+						"option_labels": null
+					},
+					{
+						"name": "operator",
+						"label": "Condition",
+						"kind": "select",
+						"entity_type": null,
+						"required": true,
+						"options": [
+							"is_present",
+							"is_empty",
+							"equals",
+							"not_equals",
+							"contains",
+							"not_contains",
+							"greater_than",
+							"less_than"
+						],
+						"placeholder": null,
+						"help": null,
+						"option_labels": {
+							"is_present": "is present",
+							"is_empty": "is empty",
+							"equals": "equals",
+							"not_equals": "does not equal",
+							"contains": "contains",
+							"not_contains": "does not contain",
+							"greater_than": "is greater than",
+							"less_than": "is less than"
+						}
+					},
+					{
+						"name": "compare",
+						"label": "Compare to",
+						"kind": "literal",
+						"entity_type": null,
+						"required": false,
+						"options": null,
+						"placeholder": "value to compare (when the condition needs one)",
+						"help": null,
+						"option_labels": null
+					}
+				],
+				"required_scopes": [
+					"admin",
+					"analyst"
+				],
+				"output_kind": "table",
+				"risk": "read",
+				"output_fields": [
+					"result"
+				],
+				"app": "utilities",
+				"taint": "propagate",
+				"action_type": "logic",
+				"available": true,
+				"unavailable_reason": null
+			},
+			{
+				"type": "extract",
+				"label": "Extract indicator",
+				"category": "logic",
+				"description": "Pull the first IP, URL, domain, hash, email or CVE out of an upstream node's output — then feed it to another node.",
+				"icon": "carbon:string-text",
+				"inputs": [
+					{
+						"name": "value",
+						"label": "Source",
+						"kind": "entity",
+						"entity_type": null,
+						"required": true,
+						"options": null,
+						"placeholder": null,
+						"help": "Bind an upstream node's output (or a field) to extract from.",
+						"option_labels": null
+					},
+					{
+						"name": "kind",
+						"label": "Extract",
+						"kind": "select",
+						"entity_type": null,
+						"required": true,
+						"options": [
+							"ipv4",
+							"url",
+							"domain",
+							"sha256",
+							"sha1",
+							"md5",
+							"email",
+							"cve"
+						],
+						"placeholder": null,
+						"help": null,
+						"option_labels": {
+							"ipv4": "IPv4 address",
+							"url": "URL",
+							"domain": "Domain",
+							"sha256": "SHA-256 hash",
+							"sha1": "SHA-1 hash",
+							"md5": "MD5 hash",
+							"email": "Email address",
+							"cve": "CVE id"
+						}
+					}
+				],
+				"required_scopes": [
+					"admin",
+					"analyst"
+				],
+				"output_kind": "table",
+				"risk": "read",
+				"output_fields": [
+					"match",
+					"kind"
+				],
+				"app": "utilities",
+				"taint": "propagate",
+				"action_type": "logic",
+				"available": true,
+				"unavailable_reason": null
+			},
+			{
+				"type": "format",
+				"label": "Format text",
+				"category": "logic",
+				"description": "Build a message from a template with {{1}}…{{6}} placeholders filled from upstream node outputs — then feed it to a comment, tag or IOC node.",
+				"icon": "carbon:string-integer",
+				"inputs": [
+					{
+						"name": "template",
+						"label": "Template",
+						"kind": "literal",
+						"entity_type": null,
+						"required": true,
+						"options": null,
+						"placeholder": "VirusTotal: {{1}} · SOCFortress: {{2}}",
+						"help": null,
+						"option_labels": null
+					},
+					{
+						"name": "value1",
+						"label": "{{1}}",
+						"kind": "entity",
+						"entity_type": null,
+						"required": false,
+						"options": null,
+						"placeholder": null,
+						"help": "Bind an upstream node's output, or an entity.",
+						"option_labels": null
+					},
+					{
+						"name": "value2",
+						"label": "{{2}}",
+						"kind": "entity",
+						"entity_type": null,
+						"required": false,
+						"options": null,
+						"placeholder": null,
+						"help": null,
+						"option_labels": null
+					},
+					{
+						"name": "value3",
+						"label": "{{3}}",
+						"kind": "entity",
+						"entity_type": null,
+						"required": false,
+						"options": null,
+						"placeholder": null,
+						"help": null,
+						"option_labels": null
+					},
+					{
+						"name": "value4",
+						"label": "{{4}}",
+						"kind": "entity",
+						"entity_type": null,
+						"required": false,
+						"options": null,
+						"placeholder": null,
+						"help": null,
+						"option_labels": null
+					},
+					{
+						"name": "value5",
+						"label": "{{5}}",
+						"kind": "entity",
+						"entity_type": null,
+						"required": false,
+						"options": null,
+						"placeholder": null,
+						"help": null,
+						"option_labels": null
+					},
+					{
+						"name": "value6",
+						"label": "{{6}}",
+						"kind": "entity",
+						"entity_type": null,
+						"required": false,
+						"options": null,
+						"placeholder": null,
+						"help": null,
+						"option_labels": null
+					}
+				],
+				"required_scopes": [
+					"admin",
+					"analyst"
+				],
+				"output_kind": "table",
+				"risk": "read",
+				"output_fields": [
+					"text"
+				],
+				"app": "utilities",
+				"taint": "propagate",
+				"action_type": "logic",
+				"available": true,
+				"unavailable_reason": null
+			},
+			{
+				"type": "filter",
+				"label": "Filter list",
+				"category": "logic",
+				"description": "Keep only the items of an upstream list (events, packages, cases…) that match a field/operator/value — outputs the subset + count.",
+				"icon": "carbon:filter",
+				"inputs": [
+					{
+						"name": "source",
+						"label": "List source",
+						"kind": "entity",
+						"entity_type": null,
+						"required": true,
+						"options": null,
+						"placeholder": null,
+						"help": "Bind an upstream node's list output (e.g. Event search → events).",
+						"option_labels": null
+					},
+					{
+						"name": "field",
+						"label": "Item field",
+						"kind": "literal",
+						"entity_type": null,
+						"required": false,
+						"options": null,
+						"placeholder": "field in each item (blank = the item itself)",
+						"help": null,
+						"option_labels": null
+					},
+					{
+						"name": "operator",
+						"label": "Keep where",
+						"kind": "select",
+						"entity_type": null,
+						"required": true,
+						"options": [
+							"is_present",
+							"is_empty",
+							"equals",
+							"not_equals",
+							"contains",
+							"not_contains",
+							"greater_than",
+							"less_than"
+						],
+						"placeholder": null,
+						"help": null,
+						"option_labels": {
+							"is_present": "is present",
+							"is_empty": "is empty",
+							"equals": "equals",
+							"not_equals": "does not equal",
+							"contains": "contains",
+							"not_contains": "does not contain",
+							"greater_than": "is greater than",
+							"less_than": "is less than"
+						}
+					},
+					{
+						"name": "compare",
+						"label": "Compare to",
+						"kind": "literal",
+						"entity_type": null,
+						"required": false,
+						"options": null,
+						"placeholder": "value",
+						"help": null,
+						"option_labels": null
+					}
+				],
+				"required_scopes": [
+					"admin",
+					"analyst"
+				],
+				"output_kind": "table",
+				"risk": "read",
+				"output_fields": [
+					"count",
+					"items"
+				],
+				"app": "utilities",
+				"taint": "propagate",
+				"action_type": "logic",
+				"available": true,
+				"unavailable_reason": null
+			},
+			{
+				"type": "prompt",
+				"label": "Prompt analyst",
+				"category": "prompt",
+				"description": "Pause and ask the analyst a question with options; the chosen answer routes downstream (bind a Decision to its answer).",
+				"icon": "carbon:help",
+				"inputs": [
+					{
+						"name": "question",
+						"label": "Question",
+						"kind": "literal",
+						"entity_type": null,
+						"required": true,
+						"options": null,
+						"placeholder": "Proceed with containment?",
+						"help": null,
+						"option_labels": null
+					},
+					{
+						"name": "options",
+						"label": "Options (comma-separated)",
+						"kind": "literal",
+						"entity_type": null,
+						"required": false,
+						"options": null,
+						"placeholder": "Yes, No",
+						"help": null,
+						"option_labels": null
+					}
+				],
+				"required_scopes": [
+					"admin",
+					"analyst"
+				],
+				"output_kind": "table",
+				"risk": "prompt",
+				"output_fields": [
+					"answer"
+				],
+				"app": "utilities",
+				"taint": "propagate",
+				"action_type": "prompt",
+				"available": true,
+				"unavailable_reason": null
+			},
+			{
+				"type": "alert_comment",
+				"label": "Comment on alert",
+				"category": "action",
+				"description": "Add a comment to the alert this run was launched from (posted as you). Visible to the customer in their portal; secret-looking values are redacted and fetched text is escaped. At most 10 comments per run; open customer questions on the alert stay open.",
+				"icon": "carbon:chat",
+				"inputs": [
+					{
+						"name": "body",
+						"label": "Comment",
+						"kind": "entity",
+						"entity_type": null,
+						"required": true,
+						"options": null,
+						"placeholder": null,
+						"help": "Type a note, or bind an upstream node's output to record its finding.",
+						"option_labels": null
+					}
+				],
+				"required_scopes": [
+					"admin",
+					"analyst"
+				],
+				"output_kind": "table",
+				"risk": "write",
+				"output_fields": [
+					"comment"
+				],
+				"app": "copilot",
+				"taint": "trusted",
+				"action_type": "write",
+				"available": true,
+				"unavailable_reason": null
+			},
+			{
+				"type": "alert_status",
+				"label": "Set alert status",
+				"category": "action",
+				"description": "Change the status of the alert this run was launched from.",
+				"icon": "carbon:flag",
+				"inputs": [
+					{
+						"name": "status",
+						"label": "Status",
+						"kind": "select",
+						"entity_type": null,
+						"required": true,
+						"options": [
+							"OPEN",
+							"IN_PROGRESS",
+							"CLOSED"
+						],
+						"placeholder": null,
+						"help": null,
+						"option_labels": {
+							"OPEN": "Open",
+							"IN_PROGRESS": "In progress",
+							"CLOSED": "Closed"
+						}
+					}
+				],
+				"required_scopes": [
+					"admin",
+					"analyst"
+				],
+				"output_kind": "table",
+				"risk": "write",
+				"output_fields": [
+					"status"
+				],
+				"app": "copilot",
+				"taint": "trusted",
+				"action_type": "write",
+				"available": true,
+				"unavailable_reason": null
+			},
+			{
+				"type": "alert_tag",
+				"label": "Tag alert",
+				"category": "action",
+				"description": "Add a tag to the alert this run was launched from.",
+				"icon": "carbon:tag",
+				"inputs": [
+					{
+						"name": "tag",
+						"label": "Tag",
+						"kind": "literal",
+						"entity_type": null,
+						"required": true,
+						"options": null,
+						"placeholder": "e.g. triaged",
+						"help": null,
+						"option_labels": null
+					}
+				],
+				"required_scopes": [
+					"admin",
+					"analyst"
+				],
+				"output_kind": "table",
+				"risk": "write",
+				"output_fields": [
+					"tag"
+				],
+				"app": "copilot",
+				"taint": "trusted",
+				"action_type": "write",
+				"available": true,
+				"unavailable_reason": null
+			},
+			{
+				"type": "case_from_alert",
+				"label": "Create case from alert",
+				"category": "action",
+				"description": "Escalate the alert this run was launched from into a case.",
+				"icon": "carbon:folder-add",
+				"inputs": [],
+				"required_scopes": [
+					"admin",
+					"analyst"
+				],
+				"output_kind": "table",
+				"risk": "write",
+				"output_fields": [
+					"case_id"
+				],
+				"app": "copilot",
+				"taint": "trusted",
+				"action_type": "write",
+				"available": true,
+				"unavailable_reason": null
+			},
+			{
+				"type": "alert_assign",
+				"label": "Assign alert",
+				"category": "action",
+				"description": "Assign the alert this run was launched from to an analyst (blank = you). Acknowledges the SLA.",
+				"icon": "carbon:user-follow",
+				"inputs": [
+					{
+						"name": "assigned_to",
+						"label": "Assign to",
+						"kind": "literal",
+						"entity_type": null,
+						"required": false,
+						"options": null,
+						"placeholder": "username (blank = you)",
+						"help": null,
+						"option_labels": null
+					}
+				],
+				"required_scopes": [
+					"admin",
+					"analyst"
+				],
+				"output_kind": "table",
+				"risk": "write",
+				"output_fields": [
+					"assigned_to"
+				],
+				"app": "copilot",
+				"taint": "trusted",
+				"action_type": "write",
+				"available": true,
+				"unavailable_reason": null
+			},
+			{
+				"type": "case_comment",
+				"label": "Comment on case",
+				"category": "action",
+				"description": "Add a comment to a case — bind the 'Create case from alert' output (path case_id) to document the case it opened. Visible to the customer in their portal; secret-looking values are redacted and fetched text is escaped. Only a case of this run's customer; at most 10 comments per run; open customer questions stay open.",
+				"icon": "carbon:chat",
+				"inputs": [
+					{
+						"name": "case_id",
+						"label": "Case",
+						"kind": "entity",
+						"entity_type": null,
+						"required": true,
+						"options": null,
+						"placeholder": null,
+						"help": "Bind the 'Create case from alert' output (path case_id), or type a case id.",
+						"option_labels": null
+					},
+					{
+						"name": "body",
+						"label": "Comment",
+						"kind": "entity",
+						"entity_type": null,
+						"required": true,
+						"options": null,
+						"placeholder": null,
+						"help": "Type a note, or bind an upstream node's output to record its finding.",
+						"option_labels": null
+					}
+				],
+				"required_scopes": [
+					"admin",
+					"analyst"
+				],
+				"output_kind": "table",
+				"risk": "write",
+				"output_fields": [
+					"comment"
+				],
+				"app": "copilot",
+				"taint": "trusted",
+				"action_type": "write",
+				"available": true,
+				"unavailable_reason": null
+			},
+			{
+				"type": "case_status",
+				"label": "Set case status",
+				"category": "action",
+				"description": "Change a case's status — bind the 'Create case from alert' output (path case_id), or type a case id. Won't force-close over incomplete mandatory tasks.",
+				"icon": "carbon:flag",
+				"inputs": [
+					{
+						"name": "case_id",
+						"label": "Case",
+						"kind": "entity",
+						"entity_type": null,
+						"required": true,
+						"options": null,
+						"placeholder": null,
+						"help": "Bind the 'Create case from alert' output (path case_id), or type a case id.",
+						"option_labels": null
+					},
+					{
+						"name": "status",
+						"label": "Status",
+						"kind": "select",
+						"entity_type": null,
+						"required": true,
+						"options": [
+							"OPEN",
+							"IN_PROGRESS",
+							"CLOSED"
+						],
+						"placeholder": null,
+						"help": null,
+						"option_labels": {
+							"OPEN": "Open",
+							"IN_PROGRESS": "In progress",
+							"CLOSED": "Closed"
+						}
+					}
+				],
+				"required_scopes": [
+					"admin",
+					"analyst"
+				],
+				"output_kind": "table",
+				"risk": "write",
+				"output_fields": [
+					"status"
+				],
+				"app": "copilot",
+				"taint": "trusted",
+				"action_type": "write",
+				"available": true,
+				"unavailable_reason": null
+			},
+			{
+				"type": "alert_add_ioc",
+				"label": "Add IOC to alert",
+				"category": "action",
+				"description": "Record a discovered indicator on the alert — bind an upstream node's output (e.g. Extract indicator) as the value.",
+				"icon": "carbon:fingerprint-recognition",
+				"inputs": [
+					{
+						"name": "ioc_value",
+						"label": "IOC value",
+						"kind": "entity",
+						"entity_type": null,
+						"required": true,
+						"options": null,
+						"placeholder": null,
+						"help": "Bind an upstream node's output (e.g. Extract indicator), or type a value.",
+						"option_labels": null
+					},
+					{
+						"name": "ioc_type",
+						"label": "IOC type",
+						"kind": "select",
+						"entity_type": null,
+						"required": true,
+						"options": [
+							"IP",
+							"DOMAIN",
+							"HASH",
+							"URL"
+						],
+						"placeholder": null,
+						"help": null,
+						"option_labels": {
+							"IP": "IP address",
+							"DOMAIN": "Domain",
+							"HASH": "File hash",
+							"URL": "URL"
+						}
+					}
+				],
+				"required_scopes": [
+					"admin",
+					"analyst"
+				],
+				"output_kind": "table",
+				"risk": "write",
+				"output_fields": [
+					"ioc_value",
+					"ioc_type"
+				],
+				"app": "copilot",
+				"taint": "trusted",
+				"action_type": "write",
+				"available": true,
+				"unavailable_reason": null
+			},
+			{
+				"type": "velociraptor_quarantine",
+				"label": "Quarantine host",
+				"category": "response",
+				"description": "Isolate a host from the network via Velociraptor (or release it). Needs approval.",
+				"icon": "carbon:security",
+				"inputs": [
+					{
+						"name": "hostname",
+						"label": "Host",
+						"kind": "entity",
+						"entity_type": "host",
+						"required": true,
+						"options": null,
+						"placeholder": null,
+						"help": null,
+						"option_labels": null
+					},
+					{
+						"name": "action",
+						"label": "Action",
+						"kind": "select",
+						"entity_type": null,
+						"required": true,
+						"options": [
+							"quarantine",
+							"remove_quarantine"
+						],
+						"placeholder": null,
+						"help": null,
+						"option_labels": {
+							"quarantine": "Quarantine (isolate)",
+							"remove_quarantine": "Release from quarantine"
+						}
+					}
+				],
+				"required_scopes": [
+					"admin",
+					"responder"
+				],
+				"output_kind": "table",
+				"risk": "change",
+				"output_fields": [
+					"action"
+				],
+				"app": "velociraptor",
+				"taint": "trusted",
+				"action_type": "contain",
+				"available": true,
+				"unavailable_reason": null
+			},
+			{
+				"type": "velociraptor_command",
+				"label": "Run command on host",
+				"category": "response",
+				"description": "Run a shell command on a host via Velociraptor. Needs approval.",
+				"icon": "carbon:terminal",
+				"inputs": [
+					{
+						"name": "hostname",
+						"label": "Host",
+						"kind": "entity",
+						"entity_type": "host",
+						"required": true,
+						"options": null,
+						"placeholder": null,
+						"help": null,
+						"option_labels": null
+					},
+					{
+						"name": "shell",
+						"label": "Shell",
+						"kind": "select",
+						"entity_type": null,
+						"required": true,
+						"options": [
+							"Windows.System.PowerShell",
+							"Windows.System.CmdShell",
+							"Linux.Sys.BashShell"
+						],
+						"placeholder": null,
+						"help": null,
+						"option_labels": {
+							"Windows.System.PowerShell": "PowerShell (Windows)",
+							"Windows.System.CmdShell": "cmd.exe (Windows)",
+							"Linux.Sys.BashShell": "Bash (Linux)"
+						}
+					},
+					{
+						"name": "command",
+						"label": "Command",
+						"kind": "literal",
+						"entity_type": null,
+						"required": true,
+						"options": null,
+						"placeholder": "the command to run",
+						"help": null,
+						"option_labels": null
+					}
+				],
+				"required_scopes": [
+					"admin",
+					"responder"
+				],
+				"output_kind": "table",
+				"risk": "change",
+				"output_fields": [
+					"flow_id"
+				],
+				"app": "velociraptor",
+				"taint": "trusted",
+				"action_type": "contain",
+				"available": true,
+				"unavailable_reason": null
+			},
+			{
+				"type": "copilot_action",
+				"label": "CoPilot Action (remediation)",
+				"category": "response",
+				"description": "Run a vetted CoPilot Action on a host — kill a process, block an IP, isolate, collect triage. Needs approval.",
+				"icon": "carbon:play-filled-alt",
+				"inputs": [
+					{
+						"name": "hostname",
+						"label": "Host",
+						"kind": "entity",
+						"entity_type": "host",
+						"required": true,
+						"options": null,
+						"placeholder": null,
+						"help": null,
+						"option_labels": null
+					},
+					{
+						"name": "action_name",
+						"label": "CoPilot Action",
+						"kind": "select",
+						"entity_type": null,
+						"required": true,
+						"options": null,
+						"placeholder": null,
+						"help": "Pick a remediation/response action from the catalogue.",
+						"option_labels": null
+					},
+					{
+						"name": "parameters",
+						"label": "Parameters (advanced)",
+						"kind": "literal",
+						"entity_type": null,
+						"required": false,
+						"options": null,
+						"placeholder": "{\"ProcessName\":\"…\"}",
+						"help": null,
+						"option_labels": null
+					}
+				],
+				"required_scopes": [
+					"admin",
+					"responder"
+				],
+				"output_kind": "table",
+				"risk": "change",
+				"output_fields": [
+					"action"
+				],
+				"app": "copilot_actions",
+				"taint": "trusted",
+				"action_type": "contain",
+				"available": true,
+				"unavailable_reason": null
+			},
+			{
+				"type": "join",
+				"label": "Join (merge branches)",
+				"category": "logic",
+				"description": "A merge point, so a Decision's branches can reconverge into one shared downstream that runs exactly once. It waits until every incoming branch has settled (a branch waiting for an approval or an answer holds it), then runs if at least one branch reached it, even when a change action on another branch was denied.",
+				"icon": "carbon:join-inner",
+				"inputs": [],
+				"required_scopes": [
+					"admin",
+					"analyst"
+				],
+				"output_kind": "table",
+				"risk": "read",
+				"output_fields": [],
+				"app": "utilities",
+				"taint": "trusted",
+				"action_type": "logic",
+				"available": true,
+				"unavailable_reason": null
+			},
+			{
+				"type": "merge",
+				"label": "Merge lists",
+				"category": "logic",
+				"description": "Combine several upstream lists into one (optionally de-duplicated) — then Filter or for-each over the result.",
+				"icon": "carbon:collapse-all",
+				"inputs": [
+					{
+						"name": "source1",
+						"label": "List 1",
+						"kind": "entity",
+						"entity_type": null,
+						"required": true,
+						"options": null,
+						"placeholder": null,
+						"help": "Bind an upstream node's list output.",
+						"option_labels": null
+					},
+					{
+						"name": "source2",
+						"label": "List 2",
+						"kind": "entity",
+						"entity_type": null,
+						"required": false,
+						"options": null,
+						"placeholder": null,
+						"help": "Another upstream list (optional).",
+						"option_labels": null
+					},
+					{
+						"name": "source3",
+						"label": "List 3",
+						"kind": "entity",
+						"entity_type": null,
+						"required": false,
+						"options": null,
+						"placeholder": null,
+						"help": null,
+						"option_labels": null
+					},
+					{
+						"name": "source4",
+						"label": "List 4",
+						"kind": "entity",
+						"entity_type": null,
+						"required": false,
+						"options": null,
+						"placeholder": null,
+						"help": null,
+						"option_labels": null
+					},
+					{
+						"name": "dedup",
+						"label": "De-duplicate",
+						"kind": "select",
+						"entity_type": null,
+						"required": false,
+						"options": [
+							"off",
+							"on"
+						],
+						"placeholder": null,
+						"help": "Drop exact-duplicate items.",
+						"option_labels": {
+							"off": "Keep duplicates",
+							"on": "Drop exact duplicates"
+						}
+					}
+				],
+				"required_scopes": [
+					"admin",
+					"analyst"
+				],
+				"output_kind": "table",
+				"risk": "read",
+				"output_fields": [
+					"items",
+					"count"
+				],
+				"app": "utilities",
+				"taint": "propagate",
+				"action_type": "logic",
+				"available": true,
+				"unavailable_reason": null
+			},
+			{
+				"type": "subplaybook",
+				"label": "Run sub-playbook",
+				"category": "logic",
+				"description": "Run a saved playbook as one block — its nodes are inlined into this run at launch, sharing this run's entities. Pick a saved playbook or a starter template.",
+				"icon": "carbon:flow",
+				"inputs": [
+					{
+						"name": "playbook",
+						"label": "Playbook",
+						"kind": "literal",
+						"entity_type": null,
+						"required": true,
+						"options": null,
+						"placeholder": "a saved playbook, or template:<slug>",
+						"help": "The saved playbook (or starter template) to run here. Its blocks run inline on this run's entities; wire flow edges in/out as usual.",
+						"option_labels": null
+					}
+				],
+				"required_scopes": [
+					"admin",
+					"analyst"
+				],
+				"output_kind": "table",
+				"risk": "read",
+				"output_fields": [],
+				"app": "playbooks",
+				"taint": "untrusted",
+				"action_type": "logic",
+				"available": true,
+				"unavailable_reason": null
+			}
+		],
+		"simulate_endpoints": false,
+		"apps": [
+			{
+				"id": "copilot_actions",
+				"label": "CoPilot Actions",
+				"icon": "carbon:play-filled-alt",
+				"description": "Vetted SOCFortress response scripts (kill a process, block an IP, isolate a host…) run on a host through Velociraptor. Every one needs approval.",
+				"status": "ready",
+				"available": true,
+				"reason": null
+			},
+			{
+				"id": "velociraptor",
+				"label": "Velociraptor",
+				"icon": "carbon:data-collection",
+				"description": "Collect read-only forensic artifacts from a host, run a command on it, or quarantine it. Commands and quarantine need approval.",
+				"status": "ready",
+				"available": true,
+				"reason": null
+			},
+			{
+				"id": "virustotal",
+				"label": "VirusTotal",
+				"icon": "carbon:scan-alt",
+				"description": "Reputation of an IP address, domain or file hash from VirusTotal (the value is sent to VirusTotal).",
+				"status": "ready",
+				"available": true,
+				"reason": null
+			},
+			{
+				"id": "opencti",
+				"label": "OpenCTI",
+				"icon": "carbon:network-3",
+				"description": "Look up an observable in this deployment's OpenCTI threat-intelligence platform.",
+				"status": "ready",
+				"available": true,
+				"reason": null
+			},
+			{
+				"id": "socfortress_ti",
+				"label": "SOCFortress Threat Intel",
+				"icon": "carbon:security",
+				"description": "SOCFortress Threat Intel lookups for IPs, domains, hashes and URLs (needs a SOCFortress license).",
+				"status": "ready",
+				"available": true,
+				"reason": null
+			},
+			{
+				"id": "epss",
+				"label": "FIRST EPSS",
+				"icon": "carbon:meter",
+				"description": "Exploit Prediction Scoring System scores for CVEs, published by FIRST (the CVE id is sent to FIRST).",
+				"status": "ready",
+				"available": true,
+				"reason": null
+			},
+			{
+				"id": "wazuh",
+				"label": "Wazuh",
+				"icon": "carbon:web-services-cluster",
+				"description": "Host vulnerabilities, configuration assessment (SCA) and installed software from Wazuh.",
+				"status": "ready",
+				"available": true,
+				"reason": null
+			},
+			{
+				"id": "copilot",
+				"label": "CoPilot",
+				"icon": "carbon:catalog",
+				"description": "Read and update CoPilot's alerts, cases, comments, tags and hosts, and search events in the Wazuh indexer.",
+				"status": "ready",
+				"available": true,
+				"reason": null
+			},
+			{
+				"id": "playbooks",
+				"label": "Playbooks",
+				"icon": "carbon:flow",
+				"description": "Run a saved playbook or a starter template as one block.",
+				"status": "ready",
+				"available": true,
+				"reason": null
+			},
+			{
+				"id": "utilities",
+				"label": "Utilities",
+				"icon": "carbon:function",
+				"description": "Logic and data blocks: decide, filter, format, extract, merge, join and ask the analyst.",
+				"status": "ready",
+				"available": true,
+				"reason": null
+			}
+		]
+	},
+	"artifacts": {
+		"success": true,
+		"message": "111 collectable artifact(s) from the analyst allowlist",
+		"artifacts": [
+			{
+				"name": "Linux.Applications.Chrome.Extensions",
+				"label": "Extensions",
+				"category": "Applications",
+				"os": "Linux",
+				"description": null,
+				"parameters": [],
+				"analyst_allowed": true
+			},
+			{
+				"name": "Linux.Debian.AptSources",
+				"label": "Apt Sources",
+				"category": "Applications",
+				"os": "Linux",
+				"description": null,
+				"parameters": [],
+				"analyst_allowed": true
+			},
+			{
+				"name": "Linux.Detection.AnomalousFiles",
+				"label": "Anomalous Files",
+				"category": "Detection",
+				"os": "Linux",
+				"description": null,
+				"parameters": [
+					{
+						"name": "MaxNormalSize",
+						"label": "Max Normal Size",
+						"type": null,
+						"default": null,
+						"description": null
+					}
+				],
+				"analyst_allowed": true
+			},
+			{
+				"name": "Linux.Forensics.ImmutableFiles",
+				"label": "Immutable Files",
+				"category": "Forensics",
+				"os": "Linux",
+				"description": null,
+				"parameters": [
+					{
+						"name": "DoNotFollowSymlinks",
+						"label": "Do Not Follow Symlinks",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "OneFilesystem",
+						"label": "One Filesystem",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "SearchFilesGlob",
+						"label": "Search Files Glob",
+						"type": null,
+						"default": null,
+						"description": null
+					}
+				],
+				"analyst_allowed": true
+			},
+			{
+				"name": "Linux.Mounts",
+				"label": "Mounts",
+				"category": "System",
+				"os": "Linux",
+				"description": null,
+				"parameters": [],
+				"analyst_allowed": true
+			},
+			{
+				"name": "Linux.Network.Netstat",
+				"label": "Netstat",
+				"category": "Network",
+				"os": "Linux",
+				"description": null,
+				"parameters": [
+					{
+						"name": "StateRegex",
+						"label": "State Regex",
+						"type": null,
+						"default": null,
+						"description": null
+					}
+				],
+				"analyst_allowed": true
+			},
+			{
+				"name": "Linux.Network.NetstatEnriched",
+				"label": "Netstat Enriched",
+				"category": "Network",
+				"os": "Linux",
+				"description": null,
+				"parameters": [
+					{
+						"name": "CallChainRegex",
+						"label": "Call Chain Regex",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "ConnectionStatusRegex",
+						"label": "Connection Status Regex",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "IPRegex",
+						"label": "IP Regex",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "PortRegex",
+						"label": "Port Regex",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "ProcessNameRegex",
+						"label": "Process Name Regex",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "UsernameRegex",
+						"label": "Username Regex",
+						"type": null,
+						"default": null,
+						"description": null
+					}
+				],
+				"analyst_allowed": true
+			},
+			{
+				"name": "Linux.Proc.Arp",
+				"label": "Arp",
+				"category": "System",
+				"os": "Linux",
+				"description": null,
+				"parameters": [],
+				"analyst_allowed": true
+			},
+			{
+				"name": "Linux.Proc.Modules",
+				"label": "Modules",
+				"category": "System",
+				"os": "Linux",
+				"description": null,
+				"parameters": [],
+				"analyst_allowed": true
+			},
+			{
+				"name": "Linux.Ssh.KnownHosts",
+				"label": "Known Hosts",
+				"category": "SSH",
+				"os": "Linux",
+				"description": null,
+				"parameters": [],
+				"analyst_allowed": true
+			},
+			{
+				"name": "Linux.Ssh.PrivateKeys",
+				"label": "Private Keys",
+				"category": "SSH",
+				"os": "Linux",
+				"description": null,
+				"parameters": [
+					{
+						"name": "LocalFilesystemOnly",
+						"label": "Local Filesystem Only",
+						"type": null,
+						"default": null,
+						"description": null
+					}
+				],
+				"analyst_allowed": true
+			},
+			{
+				"name": "Linux.Sys.ACPITables",
+				"label": "ACPI Tables",
+				"category": "System",
+				"os": "Linux",
+				"description": null,
+				"parameters": [],
+				"analyst_allowed": true
+			},
+			{
+				"name": "Linux.Sys.BashHistory",
+				"label": "Bash History",
+				"category": "System",
+				"os": "Linux",
+				"description": null,
+				"parameters": [
+					{
+						"name": "SearchRegex",
+						"label": "Search Regex",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "TargetGlob",
+						"label": "Target Glob",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "WhitelistRegex",
+						"label": "Whitelist Regex",
+						"type": null,
+						"default": null,
+						"description": null
+					}
+				],
+				"analyst_allowed": true
+			},
+			{
+				"name": "Linux.Sys.CPUTime",
+				"label": "CPU Time",
+				"category": "System",
+				"os": "Linux",
+				"description": null,
+				"parameters": [],
+				"analyst_allowed": true
+			},
+			{
+				"name": "Linux.Sys.Groups",
+				"label": "Groups",
+				"category": "System",
+				"os": "Linux",
+				"description": null,
+				"parameters": [],
+				"analyst_allowed": true
+			},
+			{
+				"name": "Linux.Sys.LastUserLogin",
+				"label": "Last User Login",
+				"category": "System",
+				"os": "Linux",
+				"description": null,
+				"parameters": [
+					{
+						"name": "LoginType",
+						"label": "Login Type",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "MaxCount",
+						"label": "Max Count",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "excluded_users",
+						"label": "excluded users",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "recent_x_days",
+						"label": "recent x days",
+						"type": null,
+						"default": null,
+						"description": null
+					}
+				],
+				"analyst_allowed": true
+			},
+			{
+				"name": "Linux.Sys.LogGrep",
+				"label": "Log Grep",
+				"category": "System",
+				"os": "Linux",
+				"description": null,
+				"parameters": [
+					{
+						"name": "GrepRegex",
+						"label": "Grep Regex",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "TargetGlob",
+						"label": "Target Glob",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "WhitelistRegex",
+						"label": "Whitelist Regex",
+						"type": null,
+						"default": null,
+						"description": null
+					}
+				],
+				"analyst_allowed": true
+			},
+			{
+				"name": "Linux.Sys.LogHunter",
+				"label": "Log Hunter",
+				"category": "System",
+				"os": "Linux",
+				"description": null,
+				"parameters": [
+					{
+						"name": "ExcludeDirectoryRegex",
+						"label": "Exclude Directory Regex",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "FilterRegex",
+						"label": "Filter Regex",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "SearchRegex",
+						"label": "Search Regex",
+						"type": null,
+						"default": null,
+						"description": null
+					}
+				],
+				"analyst_allowed": true
+			},
+			{
+				"name": "Linux.Sys.Maps",
+				"label": "Maps",
+				"category": "System",
+				"os": "Linux",
+				"description": null,
+				"parameters": [
+					{
+						"name": "processRegex",
+						"label": "process Regex",
+						"type": null,
+						"default": null,
+						"description": null
+					}
+				],
+				"analyst_allowed": true
+			},
+			{
+				"name": "Linux.Sys.Pslist",
+				"label": "Pslist",
+				"category": "System",
+				"os": "Linux",
+				"description": null,
+				"parameters": [
+					{
+						"name": "processRegex",
+						"label": "process Regex",
+						"type": null,
+						"default": null,
+						"description": null
+					}
+				],
+				"analyst_allowed": true
+			},
+			{
+				"name": "Linux.Sys.SUID",
+				"label": "SUID",
+				"category": "System",
+				"os": "Linux",
+				"description": null,
+				"parameters": [],
+				"analyst_allowed": true
+			},
+			{
+				"name": "Linux.Sys.Users",
+				"label": "Users",
+				"category": "System",
+				"os": "Linux",
+				"description": null,
+				"parameters": [],
+				"analyst_allowed": true
+			},
+			{
+				"name": "Linux.Syslog.SSHLogin",
+				"label": "SSH Login",
+				"category": "Logs",
+				"os": "Linux",
+				"description": null,
+				"parameters": [],
+				"analyst_allowed": true
+			},
+			{
+				"name": "Linux.Users.InteractiveUsers",
+				"label": "Interactive Users",
+				"category": "Users",
+				"os": "Linux",
+				"description": null,
+				"parameters": [],
+				"analyst_allowed": true
+			},
+			{
+				"name": "MacOS.Applications.Chrome.History",
+				"label": "History",
+				"category": "Applications",
+				"os": "MacOS",
+				"description": null,
+				"parameters": [
+					{
+						"name": "userRegex",
+						"label": "user Regex",
+						"type": null,
+						"default": null,
+						"description": null
+					}
+				],
+				"analyst_allowed": true
+			},
+			{
+				"name": "MacOS.Applications.MRU",
+				"label": "MRU",
+				"category": "Applications",
+				"os": "MacOS",
+				"description": null,
+				"parameters": [],
+				"analyst_allowed": true
+			},
+			{
+				"name": "MacOS.Detection.InstallHistory",
+				"label": "Install History",
+				"category": "Detection",
+				"os": "MacOS",
+				"description": null,
+				"parameters": [],
+				"analyst_allowed": true
+			},
+			{
+				"name": "MacOS.Forensics.AppleDoubleZip",
+				"label": "Apple Double Zip",
+				"category": "Forensics",
+				"os": "MacOS",
+				"description": null,
+				"parameters": [
+					{
+						"name": "ZipGlob",
+						"label": "Zip Glob",
+						"type": null,
+						"default": null,
+						"description": null
+					}
+				],
+				"analyst_allowed": true
+			},
+			{
+				"name": "MacOS.Forensics.FSEvents",
+				"label": "FS Events",
+				"category": "Forensics",
+				"os": "MacOS",
+				"description": null,
+				"parameters": [
+					{
+						"name": "DateAfter",
+						"label": "Date After",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "DateBefore",
+						"label": "Date Before",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "FlagsRegex",
+						"label": "Flags Regex",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "Glob",
+						"label": "Glob",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "MaxFileSize",
+						"label": "Max File Size",
+						"type": null,
+						"default": null,
+						"description": null
+					}
+				],
+				"analyst_allowed": true
+			},
+			{
+				"name": "MacOS.Network.Netstat",
+				"label": "Netstat",
+				"category": "Network",
+				"os": "MacOS",
+				"description": null,
+				"parameters": [
+					{
+						"name": "AlsoCollectFullProcessTree",
+						"label": "Also Collect Full Process Tree",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "CallChainRegex",
+						"label": "Call Chain Regex",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "ConnectionStatusRegex",
+						"label": "Connection Status Regex",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "IPRegex",
+						"label": "IP Regex",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "PortRegex",
+						"label": "Port Regex",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "ProcessNameRegex",
+						"label": "Process Name Regex",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "UsernameRegex",
+						"label": "Username Regex",
+						"type": null,
+						"default": null,
+						"description": null
+					}
+				],
+				"analyst_allowed": true
+			},
+			{
+				"name": "MacOS.System.Dock",
+				"label": "Dock",
+				"category": "System",
+				"os": "MacOS",
+				"description": null,
+				"parameters": [
+					{
+						"name": "DockGlob",
+						"label": "Dock Glob",
+						"type": null,
+						"default": null,
+						"description": null
+					}
+				],
+				"analyst_allowed": true
+			},
+			{
+				"name": "MacOS.System.QuarantineEvents",
+				"label": "Quarantine Events",
+				"category": "System",
+				"os": "MacOS",
+				"description": null,
+				"parameters": [
+					{
+						"name": "QuarantineGlob",
+						"label": "Quarantine Glob",
+						"type": null,
+						"default": null,
+						"description": null
+					}
+				],
+				"analyst_allowed": true
+			},
+			{
+				"name": "MacOS.System.TCC",
+				"label": "TCC",
+				"category": "System",
+				"os": "MacOS",
+				"description": null,
+				"parameters": [
+					{
+						"name": "TCCGlob",
+						"label": "TCC Glob",
+						"type": null,
+						"default": null,
+						"description": null
+					}
+				],
+				"analyst_allowed": true
+			},
+			{
+				"name": "MacOS.System.TimeMachine",
+				"label": "Time Machine",
+				"category": "System",
+				"os": "MacOS",
+				"description": null,
+				"parameters": [
+					{
+						"name": "TimeMachineGlob",
+						"label": "Time Machine Glob",
+						"type": null,
+						"default": null,
+						"description": null
+					}
+				],
+				"analyst_allowed": true
+			},
+			{
+				"name": "MacOS.System.Users",
+				"label": "Users",
+				"category": "System",
+				"os": "MacOS",
+				"description": null,
+				"parameters": [
+					{
+						"name": "OnlyShowRealUsers",
+						"label": "Only Show Real Users",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "UserPlistGlob",
+						"label": "User Plist Glob",
+						"type": null,
+						"default": null,
+						"description": null
+					}
+				],
+				"analyst_allowed": true
+			},
+			{
+				"name": "MacOS.System.Wifi",
+				"label": "Wifi",
+				"category": "System",
+				"os": "MacOS",
+				"description": null,
+				"parameters": [
+					{
+						"name": "WifiGlob",
+						"label": "Wifi Glob",
+						"type": null,
+						"default": null,
+						"description": null
+					}
+				],
+				"analyst_allowed": true
+			},
+			{
+				"name": "Windows.Analysis.EvidenceOfDownload",
+				"label": "Evidence Of Download",
+				"category": "Analysis",
+				"os": "Windows",
+				"description": null,
+				"parameters": [
+					{
+						"name": "ZoneIdRegex",
+						"label": "Zone Id Regex",
+						"type": null,
+						"default": null,
+						"description": null
+					}
+				],
+				"analyst_allowed": true
+			},
+			{
+				"name": "Windows.Applications.ChocolateyPackages",
+				"label": "Chocolatey Packages",
+				"category": "Applications",
+				"os": "Windows",
+				"description": null,
+				"parameters": [],
+				"analyst_allowed": true
+			},
+			{
+				"name": "Windows.Applications.IISLogs",
+				"label": "IIS Logs",
+				"category": "Applications",
+				"os": "Windows",
+				"description": null,
+				"parameters": [
+					{
+						"name": "MoreRecentThan",
+						"label": "More Recent Than",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "SearchRegex",
+						"label": "Search Regex",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "WhitelistRegex",
+						"label": "Whitelist Regex",
+						"type": null,
+						"default": null,
+						"description": null
+					}
+				],
+				"analyst_allowed": true
+			},
+			{
+				"name": "Windows.Applications.OfficeMacros",
+				"label": "Office Macros",
+				"category": "Applications",
+				"os": "Windows",
+				"description": null,
+				"parameters": [
+					{
+						"name": "officeFileSearchGlob",
+						"label": "office File Search Glob",
+						"type": null,
+						"default": null,
+						"description": null
+					}
+				],
+				"analyst_allowed": true
+			},
+			{
+				"name": "Windows.Applications.TeamViewer.Incoming",
+				"label": "Incoming",
+				"category": "Applications",
+				"os": "Windows",
+				"description": null,
+				"parameters": [
+					{
+						"name": "DateAfter",
+						"label": "Date After",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "DateBefore",
+						"label": "Date Before",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "FileGlob",
+						"label": "File Glob",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "SourceHostRegex",
+						"label": "Source Host Regex",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "TeamViewerIDRegex",
+						"label": "Team Viewer ID Regex",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "UserRegex",
+						"label": "User Regex",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "VSSAnalysisAge",
+						"label": "VSS Analysis Age",
+						"type": null,
+						"default": null,
+						"description": null
+					}
+				],
+				"analyst_allowed": true
+			},
+			{
+				"name": "Windows.Attack.ParentProcess",
+				"label": "Parent Process",
+				"category": "Attack indicators",
+				"os": "Windows",
+				"description": null,
+				"parameters": [],
+				"analyst_allowed": true
+			},
+			{
+				"name": "Windows.Attack.Prefetch",
+				"label": "Prefetch",
+				"category": "Attack indicators",
+				"os": "Windows",
+				"description": null,
+				"parameters": [],
+				"analyst_allowed": true
+			},
+			{
+				"name": "Windows.Attack.UnexpectedImagePath",
+				"label": "Unexpected Image Path",
+				"category": "Attack indicators",
+				"os": "Windows",
+				"description": null,
+				"parameters": [],
+				"analyst_allowed": true
+			},
+			{
+				"name": "Windows.Carving.USN",
+				"label": "USN",
+				"category": "Forensics",
+				"os": "Windows",
+				"description": null,
+				"parameters": [
+					{
+						"name": "DateAfter",
+						"label": "Date After",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "DateBefore",
+						"label": "Date Before",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "FileNameRegex",
+						"label": "File Name Regex",
+						"type": null,
+						"default": null,
+						"description": null
+					}
+				],
+				"analyst_allowed": true
+			},
+			{
+				"name": "Windows.Detection.Amcache",
+				"label": "Amcache",
+				"category": "Detection",
+				"os": "Windows",
+				"description": null,
+				"parameters": [
+					{
+						"name": "AMCacheGlob",
+						"label": "AM Cache Glob",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "NameRegex",
+						"label": "Name Regex",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "SHA1Regex",
+						"label": "SHA1 Regex",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "VersionRegex",
+						"label": "Version Regex",
+						"type": null,
+						"default": null,
+						"description": null
+					}
+				],
+				"analyst_allowed": true
+			},
+			{
+				"name": "Windows.Detection.BinaryRename",
+				"label": "Binary Rename",
+				"category": "Detection",
+				"os": "Windows",
+				"description": null,
+				"parameters": [
+					{
+						"name": "TargetGlob",
+						"label": "Target Glob",
+						"type": null,
+						"default": null,
+						"description": null
+					}
+				],
+				"analyst_allowed": true
+			},
+			{
+				"name": "Windows.Detection.EnvironmentVariables",
+				"label": "Environment Variables",
+				"category": "Detection",
+				"os": "Windows",
+				"description": null,
+				"parameters": [
+					{
+						"name": "EnvironmentVariableRegex",
+						"label": "Environment Variable Regex",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "FilterValueRegex",
+						"label": "Filter Value Regex",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "PidRegex",
+						"label": "Pid Regex",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "ProcessNameRegex",
+						"label": "Process Name Regex",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "WhitelistValueRegex",
+						"label": "Whitelist Value Regex",
+						"type": null,
+						"default": null,
+						"description": null
+					}
+				],
+				"analyst_allowed": true
+			},
+			{
+				"name": "Windows.Detection.ForwardedImports",
+				"label": "Forwarded Imports",
+				"category": "Detection",
+				"os": "Windows",
+				"description": null,
+				"parameters": [
+					{
+						"name": "DLLGlob",
+						"label": "DLL Glob",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "ExcludeRegex",
+						"label": "Exclude Regex",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "LogPeriod",
+						"label": "Log Period",
+						"type": null,
+						"default": null,
+						"description": null
+					}
+				],
+				"analyst_allowed": true
+			},
+			{
+				"name": "Windows.Detection.Impersonation",
+				"label": "Impersonation",
+				"category": "Detection",
+				"os": "Windows",
+				"description": null,
+				"parameters": [],
+				"analyst_allowed": true
+			},
+			{
+				"name": "Windows.Detection.Mutants",
+				"label": "Mutants",
+				"category": "Detection",
+				"os": "Windows",
+				"description": null,
+				"parameters": [
+					{
+						"name": "MutantNameRegex",
+						"label": "Mutant Name Regex",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "MutantWhitelistRegex",
+						"label": "Mutant Whitelist Regex",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "processRegex",
+						"label": "process Regex",
+						"type": null,
+						"default": null,
+						"description": null
+					}
+				],
+				"analyst_allowed": true
+			},
+			{
+				"name": "Windows.EventLogs.AlternateLogon",
+				"label": "Alternate Logon",
+				"category": "Event Logs",
+				"os": "Windows",
+				"description": null,
+				"parameters": [],
+				"analyst_allowed": true
+			},
+			{
+				"name": "Windows.EventLogs.DHCP",
+				"label": "DHCP",
+				"category": "Event Logs",
+				"os": "Windows",
+				"description": null,
+				"parameters": [
+					{
+						"name": "eventDirGlob",
+						"label": "event Dir Glob",
+						"type": null,
+						"default": null,
+						"description": null
+					}
+				],
+				"analyst_allowed": true
+			},
+			{
+				"name": "Windows.EventLogs.Evtx",
+				"label": "Evtx",
+				"category": "Event Logs",
+				"os": "Windows",
+				"description": null,
+				"parameters": [
+					{
+						"name": "ChannelRegex",
+						"label": "Channel Regex",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "EndDate",
+						"label": "End Date",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "EvtxGlob",
+						"label": "Evtx Glob",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "IDRegex",
+						"label": "ID Regex",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "StartDate",
+						"label": "Start Date",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "VSSAnalysisAge",
+						"label": "VSS Analysis Age",
+						"type": null,
+						"default": null,
+						"description": null
+					}
+				],
+				"analyst_allowed": true
+			},
+			{
+				"name": "Windows.EventLogs.ExplicitLogon",
+				"label": "Explicit Logon",
+				"category": "Event Logs",
+				"os": "Windows",
+				"description": null,
+				"parameters": [
+					{
+						"name": "DateAfter",
+						"label": "Date After",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "DateBefore",
+						"label": "Date Before",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "EvtxGlob",
+						"label": "Evtx Glob",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "ProcessNameRegex",
+						"label": "Process Name Regex",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "ProcessNameWhitelist",
+						"label": "Process Name Whitelist",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "ServerRegex",
+						"label": "Server Regex",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "ServerWhitelist",
+						"label": "Server Whitelist",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "UsernameRegex",
+						"label": "Username Regex",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "UsernameWhitelist",
+						"label": "Username Whitelist",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "VSSAnalysisAge",
+						"label": "VSS Analysis Age",
+						"type": null,
+						"default": null,
+						"description": null
+					}
+				],
+				"analyst_allowed": true
+			},
+			{
+				"name": "Windows.EventLogs.Kerberoasting",
+				"label": "Kerberoasting",
+				"category": "Event Logs",
+				"os": "Windows",
+				"description": null,
+				"parameters": [
+					{
+						"name": "EvtxGlob",
+						"label": "Evtx Glob",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "VSSAnalysisAge",
+						"label": "VSS Analysis Age",
+						"type": null,
+						"default": null,
+						"description": null
+					}
+				],
+				"analyst_allowed": true
+			},
+			{
+				"name": "Windows.EventLogs.Modifications",
+				"label": "Modifications",
+				"category": "Event Logs",
+				"os": "Windows",
+				"description": null,
+				"parameters": [
+					{
+						"name": "DateAfter",
+						"label": "Date After",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "DateBefore",
+						"label": "Date Before",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "ProviderRegex",
+						"label": "Provider Regex",
+						"type": null,
+						"default": null,
+						"description": null
+					}
+				],
+				"analyst_allowed": true
+			},
+			{
+				"name": "Windows.EventLogs.PowershellModule",
+				"label": "Powershell Module",
+				"category": "Event Logs",
+				"os": "Windows",
+				"description": null,
+				"parameters": [
+					{
+						"name": "ContextRegex",
+						"label": "Context Regex",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "DateAfter",
+						"label": "Date After",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "DateBefore",
+						"label": "Date Before",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "PayloadRegex",
+						"label": "Payload Regex",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "VSSAnalysisAge",
+						"label": "VSS Analysis Age",
+						"type": null,
+						"default": null,
+						"description": null
+					}
+				],
+				"analyst_allowed": true
+			},
+			{
+				"name": "Windows.EventLogs.PowershellScriptblock",
+				"label": "Powershell Scriptblock",
+				"category": "Event Logs",
+				"os": "Windows",
+				"description": null,
+				"parameters": [
+					{
+						"name": "DateAfter",
+						"label": "Date After",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "DateBefore",
+						"label": "Date Before",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "EvtxGlob",
+						"label": "Evtx Glob",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "LogLevel",
+						"label": "Log Level",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "SearchStrings",
+						"label": "Search Strings",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "StringWhitelist",
+						"label": "String Whitelist",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "VSSAnalysisAge",
+						"label": "VSS Analysis Age",
+						"type": null,
+						"default": null,
+						"description": null
+					}
+				],
+				"analyst_allowed": true
+			},
+			{
+				"name": "Windows.EventLogs.RDPAuth",
+				"label": "RDP Auth",
+				"category": "Event Logs",
+				"os": "Windows",
+				"description": null,
+				"parameters": [
+					{
+						"name": "DateAfter",
+						"label": "Date After",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "DateBefore",
+						"label": "Date Before",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "SourceIPRegex",
+						"label": "Source IP Regex",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "UserNameRegex",
+						"label": "User Name Regex",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "UserNameWhitelist",
+						"label": "User Name Whitelist",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "VSSAnalysisAge",
+						"label": "VSS Analysis Age",
+						"type": null,
+						"default": null,
+						"description": null
+					}
+				],
+				"analyst_allowed": true
+			},
+			{
+				"name": "Windows.EventLogs.ScheduledTasks",
+				"label": "Scheduled Tasks",
+				"category": "Event Logs",
+				"os": "Windows",
+				"description": null,
+				"parameters": [
+					{
+						"name": "DateAfter",
+						"label": "Date After",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "DateBefore",
+						"label": "Date Before",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "IocRegex",
+						"label": "Ioc Regex",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "SecurityEventRegex",
+						"label": "Security Event Regex",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "TaskActionRegex",
+						"label": "Task Action Regex",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "TaskActionWhitelist",
+						"label": "Task Action Whitelist",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "TaskNameRegex",
+						"label": "Task Name Regex",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "TaskNameWhitelist",
+						"label": "Task Name Whitelist",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "TaskSchedulerEventRegex",
+						"label": "Task Scheduler Event Regex",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "UserNameRegex",
+						"label": "User Name Regex",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "VSSAnalysisAge",
+						"label": "VSS Analysis Age",
+						"type": null,
+						"default": null,
+						"description": null
+					}
+				],
+				"analyst_allowed": true
+			},
+			{
+				"name": "Windows.EventLogs.ServiceCreationComspec",
+				"label": "Service Creation Comspec",
+				"category": "Event Logs",
+				"os": "Windows",
+				"description": null,
+				"parameters": [
+					{
+						"name": "ComspecRegex",
+						"label": "Comspec Regex",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "VSSAnalysisAge",
+						"label": "VSS Analysis Age",
+						"type": null,
+						"default": null,
+						"description": null
+					}
+				],
+				"analyst_allowed": true
+			},
+			{
+				"name": "Windows.EventLogs.Symantec",
+				"label": "Symantec",
+				"category": "Event Logs",
+				"os": "Windows",
+				"description": null,
+				"parameters": [
+					{
+						"name": "DateAfter",
+						"label": "Date After",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "DateBefore",
+						"label": "Date Before",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "IgnoreRegex",
+						"label": "Ignore Regex",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "TargetRegex",
+						"label": "Target Regex",
+						"type": null,
+						"default": null,
+						"description": null
+					}
+				],
+				"analyst_allowed": true
+			},
+			{
+				"name": "Windows.EventLogs.Telerik",
+				"label": "Telerik",
+				"category": "Event Logs",
+				"os": "Windows",
+				"description": null,
+				"parameters": [
+					{
+						"name": "DateAfter",
+						"label": "Date After",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "DateBefore",
+						"label": "Date Before",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "EvtxGlob",
+						"label": "Evtx Glob",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "IocRegex",
+						"label": "Ioc Regex",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "VSSAnalysisAge",
+						"label": "VSS Analysis Age",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "WhitelistRegex",
+						"label": "Whitelist Regex",
+						"type": null,
+						"default": null,
+						"description": null
+					}
+				],
+				"analyst_allowed": true
+			},
+			{
+				"name": "Windows.Forensics.Amcache",
+				"label": "Amcache",
+				"category": "Forensics",
+				"os": "Windows",
+				"description": null,
+				"parameters": [
+					{
+						"name": "File",
+						"label": "File",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "Generic",
+						"label": "Generic",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "InventoryApplication",
+						"label": "Inventory Application",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "InventoryApplicationFile",
+						"label": "Inventory Application File",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "InventoryApplicationShortcut",
+						"label": "Inventory Application Shortcut",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "InventoryDriverPackage",
+						"label": "Inventory Driver Package",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "NTFS_CACHE_SIZE",
+						"label": "NTFS CACHE SIZE",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "Programs",
+						"label": "Programs",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "amCacheGlob",
+						"label": "am Cache Glob",
+						"type": null,
+						"default": null,
+						"description": null
+					}
+				],
+				"analyst_allowed": true
+			},
+			{
+				"name": "Windows.Forensics.FilenameSearch",
+				"label": "Filename Search",
+				"category": "Forensics",
+				"os": "Windows",
+				"description": null,
+				"parameters": [],
+				"analyst_allowed": true
+			},
+			{
+				"name": "Windows.Forensics.PartitionTable",
+				"label": "Partition Table",
+				"category": "Forensics",
+				"os": "Windows",
+				"description": null,
+				"parameters": [
+					{
+						"name": "MagicRegex",
+						"label": "Magic Regex",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "NameRegex",
+						"label": "Name Regex",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "SectorSize",
+						"label": "Sector Size",
+						"type": null,
+						"default": null,
+						"description": null
+					}
+				],
+				"analyst_allowed": true
+			},
+			{
+				"name": "Windows.Forensics.Prefetch",
+				"label": "Prefetch",
+				"category": "Forensics",
+				"os": "Windows",
+				"description": null,
+				"parameters": [
+					{
+						"name": "IncludeFilesAccessed",
+						"label": "Include Files Accessed",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "dateAfter",
+						"label": "date After",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "dateBefore",
+						"label": "date Before",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "hashRegex",
+						"label": "hash Regex",
+						"type": null,
+						"default": null,
+						"description": null
+					}
+				],
+				"analyst_allowed": true
+			},
+			{
+				"name": "Windows.Forensics.RecentApps",
+				"label": "Recent Apps",
+				"category": "Forensics",
+				"os": "Windows",
+				"description": null,
+				"parameters": [
+					{
+						"name": "UserFilter",
+						"label": "User Filter",
+						"type": null,
+						"default": null,
+						"description": null
+					}
+				],
+				"analyst_allowed": true
+			},
+			{
+				"name": "Windows.Forensics.SAM",
+				"label": "SAM",
+				"category": "Forensics",
+				"os": "Windows",
+				"description": null,
+				"parameters": [],
+				"analyst_allowed": true
+			},
+			{
+				"name": "Windows.Forensics.Timeline",
+				"label": "Timeline",
+				"category": "Forensics",
+				"os": "Windows",
+				"description": null,
+				"parameters": [
+					{
+						"name": "UserFilter",
+						"label": "User Filter",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "Win10TimelineGlob",
+						"label": "Win10 Timeline Glob",
+						"type": null,
+						"default": null,
+						"description": null
+					}
+				],
+				"analyst_allowed": true
+			},
+			{
+				"name": "Windows.Forensics.UEFI",
+				"label": "UEFI",
+				"category": "Forensics",
+				"os": "Windows",
+				"description": null,
+				"parameters": [
+					{
+						"name": "DISABLE_DANGEROUS_API_CALLS",
+						"label": "DISABLE DANGEROUS API CALLS",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "SectorSize",
+						"label": "Sector Size",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "TargetGlob",
+						"label": "Target Glob",
+						"type": null,
+						"default": null,
+						"description": null
+					}
+				],
+				"analyst_allowed": true
+			},
+			{
+				"name": "Windows.Forensics.Usn",
+				"label": "Usn",
+				"category": "Forensics",
+				"os": "Windows",
+				"description": null,
+				"parameters": [
+					{
+						"name": "AllDrives",
+						"label": "All Drives",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "DateAfter",
+						"label": "Date After",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "DateBefore",
+						"label": "Date Before",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "FileNameRegex",
+						"label": "File Name Regex",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "MFT_ID_Regex",
+						"label": "MFT ID Regex",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "Parent_MFT_ID_Regex",
+						"label": "Parent MFT ID Regex",
+						"type": null,
+						"default": null,
+						"description": null
+					}
+				],
+				"analyst_allowed": true
+			},
+			{
+				"name": "Windows.KapeFiles.Remapping",
+				"label": "Remapping",
+				"category": "Collection",
+				"os": "Windows",
+				"description": null,
+				"parameters": [],
+				"analyst_allowed": true
+			},
+			{
+				"name": "Windows.Memory.ProcessInfo",
+				"label": "Process Info",
+				"category": "Memory",
+				"os": "Windows",
+				"description": null,
+				"parameters": [
+					{
+						"name": "PidRegex",
+						"label": "Pid Regex",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "ProcessNameRegex",
+						"label": "Process Name Regex",
+						"type": null,
+						"default": null,
+						"description": null
+					}
+				],
+				"analyst_allowed": true
+			},
+			{
+				"name": "Windows.NTFS.MFT",
+				"label": "MFT",
+				"category": "Forensics",
+				"os": "Windows",
+				"description": null,
+				"parameters": [
+					{
+						"name": "AllDrives",
+						"label": "All Drives",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "AllNtfs",
+						"label": "All Ntfs",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "DateAfter",
+						"label": "Date After",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "DateBefore",
+						"label": "Date Before",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "FileRegex",
+						"label": "File Regex",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "NTFS_INCLUDE_SHORT_NAMES",
+						"label": "NTFS INCLUDE SHORT NAMES",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "SizeMax",
+						"label": "Size Max",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "SizeMin",
+						"label": "Size Min",
+						"type": null,
+						"default": null,
+						"description": null
+					}
+				],
+				"analyst_allowed": true
+			},
+			{
+				"name": "Windows.Network.ListeningPorts",
+				"label": "Listening Ports",
+				"category": "Network",
+				"os": "Windows",
+				"description": null,
+				"parameters": [],
+				"analyst_allowed": true
+			},
+			{
+				"name": "Windows.Network.Netstat",
+				"label": "Netstat",
+				"category": "Network",
+				"os": "Windows",
+				"description": null,
+				"parameters": [],
+				"analyst_allowed": true
+			},
+			{
+				"name": "Windows.Persistence.Debug",
+				"label": "Debug",
+				"category": "Persistence",
+				"os": "Windows",
+				"description": null,
+				"parameters": [],
+				"analyst_allowed": true
+			},
+			{
+				"name": "Windows.Persistence.PermanentWMIEvents",
+				"label": "Permanent WMI Events",
+				"category": "Persistence",
+				"os": "Windows",
+				"description": null,
+				"parameters": [
+					{
+						"name": "AllRootNamespaces",
+						"label": "All Root Namespaces",
+						"type": null,
+						"default": null,
+						"description": null
+					}
+				],
+				"analyst_allowed": true
+			},
+			{
+				"name": "Windows.Persistence.Wow64cpu",
+				"label": "Wow64cpu",
+				"category": "Persistence",
+				"os": "Windows",
+				"description": null,
+				"parameters": [],
+				"analyst_allowed": true
+			},
+			{
+				"name": "Windows.Registry.AppCompatCache",
+				"label": "App Compat Cache",
+				"category": "Registry",
+				"os": "Windows",
+				"description": null,
+				"parameters": [],
+				"analyst_allowed": true
+			},
+			{
+				"name": "Windows.Registry.BackupRestore",
+				"label": "Backup Restore",
+				"category": "Registry",
+				"os": "Windows",
+				"description": null,
+				"parameters": [
+					{
+						"name": "KeyGlob",
+						"label": "Key Glob",
+						"type": null,
+						"default": null,
+						"description": null
+					}
+				],
+				"analyst_allowed": true
+			},
+			{
+				"name": "Windows.Registry.PortProxy",
+				"label": "Port Proxy",
+				"category": "Registry",
+				"os": "Windows",
+				"description": null,
+				"parameters": [
+					{
+						"name": "KeyGlob",
+						"label": "Key Glob",
+						"type": null,
+						"default": null,
+						"description": null
+					}
+				],
+				"analyst_allowed": true
+			},
+			{
+				"name": "Windows.Registry.WDigest",
+				"label": "W Digest",
+				"category": "Registry",
+				"os": "Windows",
+				"description": null,
+				"parameters": [
+					{
+						"name": "ShowAllValues",
+						"label": "Show All Values",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "WDigestGlob",
+						"label": "W Digest Glob",
+						"type": null,
+						"default": null,
+						"description": null
+					}
+				],
+				"analyst_allowed": true
+			},
+			{
+				"name": "Windows.Search.VSS",
+				"label": "VSS",
+				"category": "Collection",
+				"os": "Windows",
+				"description": null,
+				"parameters": [
+					{
+						"name": "SearchFilesGlob",
+						"label": "Search Files Glob",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "VSS_MAX_AGE_DAYS",
+						"label": "VSS MAX AGE DAYS",
+						"type": null,
+						"default": null,
+						"description": null
+					}
+				],
+				"analyst_allowed": true
+			},
+			{
+				"name": "Windows.Sys.AppcompatShims",
+				"label": "Appcompat Shims",
+				"category": "System",
+				"os": "Windows",
+				"description": null,
+				"parameters": [
+					{
+						"name": "customKeys",
+						"label": "custom Keys",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "shimKeys",
+						"label": "shim Keys",
+						"type": null,
+						"default": null,
+						"description": null
+					}
+				],
+				"analyst_allowed": true
+			},
+			{
+				"name": "Windows.Sys.CertificateAuthorities",
+				"label": "Certificate Authorities",
+				"category": "System",
+				"os": "Windows",
+				"description": null,
+				"parameters": [],
+				"analyst_allowed": true
+			},
+			{
+				"name": "Windows.Sys.DiskInfo",
+				"label": "Disk Info",
+				"category": "System",
+				"os": "Windows",
+				"description": null,
+				"parameters": [],
+				"analyst_allowed": true
+			},
+			{
+				"name": "Windows.Sys.Drivers",
+				"label": "Drivers",
+				"category": "System",
+				"os": "Windows",
+				"description": null,
+				"parameters": [
+					{
+						"name": "AlsoCheckAuthenticode",
+						"label": "Also Check Authenticode",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "DISABLE_DANGEROUS_API_CALLS",
+						"label": "DISABLE DANGEROUS API CALLS",
+						"type": null,
+						"default": null,
+						"description": null
+					}
+				],
+				"analyst_allowed": true
+			},
+			{
+				"name": "Windows.Sys.FirewallRules",
+				"label": "Firewall Rules",
+				"category": "System",
+				"os": "Windows",
+				"description": null,
+				"parameters": [],
+				"analyst_allowed": true
+			},
+			{
+				"name": "Windows.Sys.PhysicalMemoryRanges",
+				"label": "Physical Memory Ranges",
+				"category": "System",
+				"os": "Windows",
+				"description": null,
+				"parameters": [],
+				"analyst_allowed": true
+			},
+			{
+				"name": "Windows.Sys.Programs",
+				"label": "Programs",
+				"category": "System",
+				"os": "Windows",
+				"description": null,
+				"parameters": [
+					{
+						"name": "programKeys",
+						"label": "program Keys",
+						"type": null,
+						"default": null,
+						"description": null
+					}
+				],
+				"analyst_allowed": true
+			},
+			{
+				"name": "Windows.System.CatFiles",
+				"label": "Cat Files",
+				"category": "System",
+				"os": "Windows",
+				"description": null,
+				"parameters": [
+					{
+						"name": "SignerExcludeRegex",
+						"label": "Signer Exclude Regex",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "SignerFilterRegex",
+						"label": "Signer Filter Regex",
+						"type": null,
+						"default": null,
+						"description": null
+					}
+				],
+				"analyst_allowed": true
+			},
+			{
+				"name": "Windows.System.CriticalServices",
+				"label": "Critical Services",
+				"category": "System",
+				"os": "Windows",
+				"description": null,
+				"parameters": [],
+				"analyst_allowed": true
+			},
+			{
+				"name": "Windows.System.DLLs",
+				"label": "DL Ls",
+				"category": "System",
+				"os": "Windows",
+				"description": null,
+				"parameters": [
+					{
+						"name": "Calculate_Hash",
+						"label": "Calculate Hash",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "CertificateInfo",
+						"label": "Certificate Info",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "DISABLE_DANGEROUS_API_CALLS",
+						"label": "DISABLE DANGEROUS API CALLS",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "DllRegex",
+						"label": "Dll Regex",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "PidRegex",
+						"label": "Pid Regex",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "ProcessRegex",
+						"label": "Process Regex",
+						"type": null,
+						"default": null,
+						"description": null
+					}
+				],
+				"analyst_allowed": true
+			},
+			{
+				"name": "Windows.System.DNSCache",
+				"label": "DNS Cache",
+				"category": "System",
+				"os": "Windows",
+				"description": null,
+				"parameters": [],
+				"analyst_allowed": true
+			},
+			{
+				"name": "Windows.System.DomainRole",
+				"label": "Domain Role",
+				"category": "System",
+				"os": "Windows",
+				"description": null,
+				"parameters": [
+					{
+						"name": "DomainRegex",
+						"label": "Domain Regex",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "HostNameRegex",
+						"label": "Host Name Regex",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "RoleRegex",
+						"label": "Role Regex",
+						"type": null,
+						"default": null,
+						"description": null
+					}
+				],
+				"analyst_allowed": true
+			},
+			{
+				"name": "Windows.System.Handles",
+				"label": "Handles",
+				"category": "System",
+				"os": "Windows",
+				"description": null,
+				"parameters": [
+					{
+						"name": "Files",
+						"label": "Files",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "IncludeAccessMasks",
+						"label": "Include Access Masks",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "Key",
+						"label": "Key",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "processRegex",
+						"label": "process Regex",
+						"type": null,
+						"default": null,
+						"description": null
+					}
+				],
+				"analyst_allowed": true
+			},
+			{
+				"name": "Windows.System.HostsFile",
+				"label": "Hosts File",
+				"category": "System",
+				"os": "Windows",
+				"description": null,
+				"parameters": [
+					{
+						"name": "HostnameRegex",
+						"label": "Hostname Regex",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "ResolutionRegex",
+						"label": "Resolution Regex",
+						"type": null,
+						"default": null,
+						"description": null
+					}
+				],
+				"analyst_allowed": true
+			},
+			{
+				"name": "Windows.System.Powershell.ModuleAnalysisCache",
+				"label": "Module Analysis Cache",
+				"category": "System",
+				"os": "Windows",
+				"description": null,
+				"parameters": [
+					{
+						"name": "FunctionNameRegex",
+						"label": "Function Name Regex",
+						"type": null,
+						"default": null,
+						"description": null
+					}
+				],
+				"analyst_allowed": true
+			},
+			{
+				"name": "Windows.System.Pslist",
+				"label": "Pslist",
+				"category": "System",
+				"os": "Windows",
+				"description": null,
+				"parameters": [
+					{
+						"name": "DISABLE_DANGEROUS_API_CALLS",
+						"label": "DISABLE DANGEROUS API CALLS",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "PidRegex",
+						"label": "Pid Regex",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "ProcessRegex",
+						"label": "Process Regex",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "UntrustedAuthenticode",
+						"label": "Untrusted Authenticode",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "UseTracker",
+						"label": "Use Tracker",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "UsernameRegex",
+						"label": "Username Regex",
+						"type": null,
+						"default": null,
+						"description": null
+					}
+				],
+				"analyst_allowed": true
+			},
+			{
+				"name": "Windows.System.RootCAStore",
+				"label": "Root CA Store",
+				"category": "System",
+				"os": "Windows",
+				"description": null,
+				"parameters": [],
+				"analyst_allowed": true
+			},
+			{
+				"name": "Windows.System.SVCHost",
+				"label": "SVC Host",
+				"category": "System",
+				"os": "Windows",
+				"description": null,
+				"parameters": [],
+				"analyst_allowed": true
+			},
+			{
+				"name": "Windows.System.Services",
+				"label": "Services",
+				"category": "System",
+				"os": "Windows",
+				"description": null,
+				"parameters": [
+					{
+						"name": "Calculate_hashes",
+						"label": "Calculate hashes",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "CertificateInfo",
+						"label": "Certificate Info",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "DISABLE_DANGEROUS_API_CALLS",
+						"label": "DISABLE DANGEROUS API CALLS",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "DisplayNameRegex",
+						"label": "Display Name Regex",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "NameRegex",
+						"label": "Name Regex",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "ServiceDllRegex",
+						"label": "Service Dll Regex",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "servicesKeyGlob",
+						"label": "services Key Glob",
+						"type": null,
+						"default": null,
+						"description": null
+					}
+				],
+				"analyst_allowed": true
+			},
+			{
+				"name": "Windows.System.Shares",
+				"label": "Shares",
+				"category": "System",
+				"os": "Windows",
+				"description": null,
+				"parameters": [
+					{
+						"name": "NameRegex",
+						"label": "Name Regex",
+						"type": null,
+						"default": null,
+						"description": null
+					}
+				],
+				"analyst_allowed": true
+			},
+			{
+				"name": "Windows.System.Signers",
+				"label": "Signers",
+				"category": "System",
+				"os": "Windows",
+				"description": null,
+				"parameters": [
+					{
+						"name": "DISABLE_DANGEROUS_API_CALLS",
+						"label": "DISABLE DANGEROUS API CALLS",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "ShowAllSigners",
+						"label": "Show All Signers",
+						"type": null,
+						"default": null,
+						"description": null
+					}
+				],
+				"analyst_allowed": true
+			},
+			{
+				"name": "Windows.System.Threads",
+				"label": "Threads",
+				"category": "System",
+				"os": "Windows",
+				"description": null,
+				"parameters": [
+					{
+						"name": "PidRegex",
+						"label": "Pid Regex",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "ProcessRegex",
+						"label": "Process Regex",
+						"type": null,
+						"default": null,
+						"description": null
+					}
+				],
+				"analyst_allowed": true
+			},
+			{
+				"name": "Windows.System.UntrustedBinaries",
+				"label": "Untrusted Binaries",
+				"category": "System",
+				"os": "Windows",
+				"description": null,
+				"parameters": [
+					{
+						"name": "DISABLE_DANGEROUS_API_CALLS",
+						"label": "DISABLE DANGEROUS API CALLS",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "processNamesRegex",
+						"label": "process Names Regex",
+						"type": null,
+						"default": null,
+						"description": null
+					}
+				],
+				"analyst_allowed": true
+			},
+			{
+				"name": "Windows.Timeline.MFT",
+				"label": "MFT",
+				"category": "Forensics",
+				"os": "Windows",
+				"description": null,
+				"parameters": [
+					{
+						"name": "AllocatedType",
+						"label": "Allocated Type",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "DateAfter",
+						"label": "Date After",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "DateBefore",
+						"label": "Date Before",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "EntryType",
+						"label": "Entry Type",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "Inode",
+						"label": "Inode",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "MFTFilename",
+						"label": "MFT Filename",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "NameRegex",
+						"label": "Name Regex",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "SizeMax",
+						"label": "Size Max",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "SizeMin",
+						"label": "Size Min",
+						"type": null,
+						"default": null,
+						"description": null
+					}
+				],
+				"analyst_allowed": true
+			},
+			{
+				"name": "Windows.Timeline.Prefetch",
+				"label": "Prefetch",
+				"category": "Forensics",
+				"os": "Windows",
+				"description": null,
+				"parameters": [
+					{
+						"name": "dateAfter",
+						"label": "date After",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "dateBefore",
+						"label": "date Before",
+						"type": null,
+						"default": null,
+						"description": null
+					},
+					{
+						"name": "hashRegex",
+						"label": "hash Regex",
+						"type": null,
+						"default": null,
+						"description": null
+					}
+				],
+				"analyst_allowed": true
+			}
+		],
+		"source": "allowlist",
+		"degraded": true,
+		"degraded_reason": "Velociraptor could not be reached; showing the analyst allowlist without descriptions"
+	},
+	"actions": {
+		"success": true,
+		"message": "44 action(s)",
+		"actions": [
+			{
+				"name": "LINUX-BROWSER-HISTORY-COLLECTION-COPILOT-ACTION",
+				"description": "Collects browsing artifacts from Google Chrome, Chromium, Microsoft Edge, and Firefox (native, Flatpak, and Snap). Extracts history, bookmarks, downloads, and cookies from detected profiles within a specified lookback window (in hours). Outputs NDJSON structured per user, profile, and browser for forensic and threat-hunting purposes. Writes results atomically to the Active Response log with .new fallback.",
+				"technology": "Linux",
+				"category": null,
+				"tags": [],
+				"parameters": [
+					{
+						"name": "LOOKBACK_HOURS",
+						"label": "LOOKBACK HOURS",
+						"type": "integer",
+						"required": false,
+						"description": "Number of hours to look back when collecting browser artifacts. Default: 168 (7 days).",
+						"enum": null,
+						"default": "168"
+					}
+				],
+				"display_name": "Browser history collection",
+				"version": "1.0.0",
+				"last_updated": "2025-08-23T00:00:00+00:00",
+				"script_name": "Browser-history-and-artifacts-collection.sh",
+				"repo_url": "https://raw.githubusercontent.com/socfortress/LINUX-BROWSER-HISTORY-COLLECTION-COPILOT-ACTION/refs/heads/main/Browser-history-and-acrtifacts-collection.sh"
+			},
+			{
+				"name": "LINUX-COLLECT-INSTALLED-PACKAGES-COPILOT-ACTION",
+				"description": "Collects a complete inventory of installed packages on Linux systems, supporting both APT-based and RPM-based distributions. Gathers details about installed packages, available updates, and packages installed within the last 7 days. Produces structured NDJSON output for software inventory and vulnerability management purposes. Writes results atomically to the Active Response log with .new fallback if locked.",
+				"technology": "Linux",
+				"category": null,
+				"tags": [],
+				"parameters": [],
+				"display_name": "Collect installed packages",
+				"version": "1.0.0",
+				"last_updated": "2025-08-23T00:00:00+00:00",
+				"script_name": "Collect-Installed-Packages.sh",
+				"repo_url": "https://raw.githubusercontent.com/socfortress/LINUX-COLLECT-INSTALLED-PACKAGES-COPILOT-ACTION/refs/heads/main/Collect-Installed-Packages.sh"
+			},
+			{
+				"name": "LINUX-COLLECT-RUNNING-PROCESSES-COPILOT-ACTION",
+				"description": "Collects a comprehensive snapshot of all running processes on the system, including PID, PPID, user, command line, executable path, and SHA256 hash of the executable (if available). Produces NDJSON output containing the full process list for forensic analysis. Writes atomically to the Active Response log with .new fallback if locked.",
+				"technology": "Linux",
+				"category": null,
+				"tags": [],
+				"parameters": [],
+				"display_name": "Collect running processes",
+				"version": "1.0.0",
+				"last_updated": "2025-08-23T00:00:00+00:00",
+				"script_name": "Collect-Running-Processes.sh",
+				"repo_url": "https://raw.githubusercontent.com/socfortress/LINUX-COLLECT-RUNNING-PROCESSES-COPILOT-ACTION/refs/heads/main/Collect-Running-Processes.sh"
+			},
+			{
+				"name": "LINUX-COLLECT-SSH-KEYS-COPILOT-ACTION",
+				"description": "Collects SSH-related configuration and key files across user home directories and system-level SSH locations. Gathers authorized_keys, private keys, public keys, and SSH configuration files. Flags potentially weak keys such as ssh-rsa or files containing empty lines. Produces structured NDJSON output including file paths, content, and optional flags for review. Writes results atomically to the Active Response log with .new fallback if locked.",
+				"technology": "Linux",
+				"category": null,
+				"tags": [],
+				"parameters": [],
+				"display_name": "Collect SSH keys",
+				"version": "1.0.0",
+				"last_updated": "2025-08-23T00:00:00+00:00",
+				"script_name": "Collect-SSH-Keys.sh",
+				"repo_url": "https://raw.githubusercontent.com/socfortress/LINUX-COLLECT-SSH-KEYS-COPILOT-ACTION/refs/heads/main/Collect-SSH-Keys.sh"
+			},
+			{
+				"name": "LINUX-DETECT-PERSISTENCE-STARTUP-INJECTION-COPILOT-ACTION",
+				"description": "Scans system-wide and user-specific startup scripts for suspicious persistence techniques and potential malicious injections. Detects signs of reverse shells, encoded payloads, remote downloads, crypto miners, environment hijacking, and prompt traps. Assigns severity levels based on findings and supports optional auto-remediation by commenting out malicious lines. Produces structured NDJSON output, including detected issues, severity, recent modification status, applied remediations, and backup paths. Writes results atomically to the Active Response log with .new fallback if locked.",
+				"technology": "Linux",
+				"category": null,
+				"tags": [],
+				"parameters": [],
+				"display_name": "Detect persistence startup injection",
+				"version": "1.0.0",
+				"last_updated": "2025-08-23T00:00:00+00:00",
+				"script_name": "Detect-Persistence-Startup-Injection.sh",
+				"repo_url": "https://raw.githubusercontent.com/socfortress/LINUX-DETECT-PERSISTENCE-STARTUP-INJECTION-COPILOT-ACTION/refs/heads/main/Detect-Persistence-Startup-Injection.sh"
+			},
+			{
+				"name": "LINUX-DETECT-ROOTKITS-COPILOT-ACTION",
+				"description": "Detects potential rootkits by scanning loaded kernel modules for suspicious characteristics. Flags unsigned modules, modules loaded from temporary directories, and hidden modules that do not appear in lsmod. Produces structured NDJSON output including module name, file path, and reason for flagging. Writes results atomically to the Active Response log with .new fallback if locked.",
+				"technology": "Linux",
+				"category": null,
+				"tags": [],
+				"parameters": [],
+				"display_name": "Detect rootkits",
+				"version": "1.0.0",
+				"last_updated": "2025-08-23T00:00:00+00:00",
+				"script_name": "Detect-Rootkits.sh",
+				"repo_url": "https://raw.githubusercontent.com/socfortress/LINUX-DETECT-ROOTKITS-COPILOT-ACTION/refs/heads/main/Detect-Rootkits.sh"
+			},
+			{
+				"name": "LINUX-DETECT-SSH-CONFIG-RISKS-COPILOT-ACTION",
+				"description": "Detects risky SSH configuration and authorization files across the system. Flags world-writable SSH config or authorized_keys files inside user home directories and identifies hidden SSH directories or files outside expected locations. Produces structured NDJSON output including file paths and issues found. Writes results atomically to the Active Response log with .new fallback if locked.",
+				"technology": "Linux",
+				"category": null,
+				"tags": [],
+				"parameters": [],
+				"display_name": "Detect SSH config risks",
+				"version": "1.0.0",
+				"last_updated": "2025-08-23T00:00:00+00:00",
+				"script_name": "Detect-SSHConfig-Risks.sh",
+				"repo_url": "https://raw.githubusercontent.com/socfortress/LINUX-DETECT-SSH-CONFIG-RISKS-COPILOT-ACTION/refs/heads/main/Detect-SSHConfig-Risks.sh"
+			},
+			{
+				"name": "LINUX-DETECT-UNAUTHORIZED-CRON-JOBS-COPILOT-ACTION",
+				"description": "Scans all user and system cron jobs as well as systemd timers for potential malicious or unauthorized entries pointing to suspicious paths (e.g., /tmp, /dev/shm, /home). Any matches are flagged and returned in NDJSON format, including full details of the suspicious entries. Results are written atomically to the Active Response log with .new fallback if locked.",
+				"technology": "Linux",
+				"category": null,
+				"tags": [],
+				"parameters": [],
+				"display_name": "Detect unauthorized cron jobs",
+				"version": "1.0.0",
+				"last_updated": "2025-08-22T00:00:00+00:00",
+				"script_name": "Detect-Unauthorized-CronJobs.sh",
+				"repo_url": "https://raw.githubusercontent.com/socfortress/LINUX-DETECT-UNAUTHORIZED-CRON-JOBS-COPILOT-ACTION/refs/heads/main/Detect-Unauthorized-CronJobs.sh"
+			},
+			{
+				"name": "LINUX-DETECT-UNSIGNED-PROCESSES-COPILOT-ACTION",
+				"description": "Scans running processes on Linux and detects potentially unsigned or suspicious executables. Flags processes with missing binaries or executables located in non-standard temporary directories (/tmp, /var/tmp, /dev/shm). Produces structured NDJSON output containing PID, command, executable path, and reason for flagging. Writes results atomically to the Active Response log with .new fallback if locked.",
+				"technology": "Linux",
+				"category": null,
+				"tags": [],
+				"parameters": [],
+				"display_name": "Detect unsigned processes",
+				"version": "1.0.0",
+				"last_updated": "2025-08-23T00:00:00+00:00",
+				"script_name": "Detect-unsigned-Processes.sh",
+				"repo_url": "https://raw.githubusercontent.com/socfortress/LINUX-DETECT-UNSIGNED-PROCESSES-COPILOT-ACTION/refs/heads/main/Detect-unsigned-Processes.sh"
+			},
+			{
+				"name": "LINUX-ENSURE-UFWENABLED-COPILOT-ACTION",
+				"description": "Checks whether the Uncomplicated Firewall (UFW) is installed, enabled, and logging on the system. Produces NDJSON output summarizing the firewall status, including enforcement state and logging configuration. Writes results atomically to the Active Response log with .new fallback if locked.",
+				"technology": "Linux",
+				"category": null,
+				"tags": [],
+				"parameters": [],
+				"display_name": "Ensure ufwenabled",
+				"version": "1.0.0",
+				"last_updated": "2025-08-23T00:00:00+00:00",
+				"script_name": "Ensure-ufw-isEnabled.sh",
+				"repo_url": "https://raw.githubusercontent.com/socfortress/LINUX-ENSUR-UFWENABELED-COPILOT-ACTION/refs/heads/main/Ensure-ufw-isEnabled.sh"
+			},
+			{
+				"name": "LINUX-IPTABLES-IP-BLOCK-COPILOT-ACTION",
+				"description": "Blocks a specified IPv4 address using iptables by appending an INPUT rule to drop packets from the target IP. Validates IP format, checks if the IP is already blocked, and logs the outcome with detailed status and reason fields. Produces structured NDJSON output for auditing and writes atomically to the Active Response log with .new fallback if locked.",
+				"technology": "Linux",
+				"category": null,
+				"tags": [],
+				"parameters": [
+					{
+						"name": "IP",
+						"label": "IP",
+						"type": "string",
+						"required": true,
+						"description": "IPv4 address to block using iptables (e.g., 203.0.113.45).",
+						"enum": null,
+						"default": null
+					}
+				],
+				"display_name": "Iptables IP block",
+				"version": "1.0.0",
+				"last_updated": "2025-08-23T00:00:00+00:00",
+				"script_name": "IPTABLES-IP-Block.sh",
+				"repo_url": "https://raw.githubusercontent.com/socfortress/LINUX-IPTABLES-IP-BLOCK-COPILOT-ACTION/refs/heads/main/IPTABLES-IP-Block.sh"
+			},
+			{
+				"name": "LINUX-IPTABLES-IP-UNBLOCK-COPILOT-ACTION",
+				"description": "Unblocks a specified IPv4 address from iptables by removing an INPUT -s <IP> -j DROP rule if present. Validates IP format, logs outcomes (unblocked / not_blocked / failed / error), and writes a single NDJSON object atomically to the Active Response log with .new fallback.",
+				"technology": "Linux",
+				"category": null,
+				"tags": [],
+				"parameters": [
+					{
+						"name": "IP",
+						"label": "IP",
+						"type": "string",
+						"required": true,
+						"description": "IPv4 address to unblock from iptables (e.g., 203.0.113.10).",
+						"enum": null,
+						"default": null
+					}
+				],
+				"display_name": "Iptables IP unblock",
+				"version": "1.0.0",
+				"last_updated": "2025-08-23T00:00:00+00:00",
+				"script_name": "IPTABLES-IP-UnBlock.sh",
+				"repo_url": "https://raw.githubusercontent.com/socfortress/LINUX-IPTABLES-IP-UNBLOCK-COPILOT-ACTION/refs/heads/main/IPTABLES-IP-UnBlock.sh"
+			},
+			{
+				"name": "LINUX-KILL-SUSPICIOUS-PROCESS-COPILOT-ACTION",
+				"description": "Terminates a specified Linux process by PID with a safe escalation (SIGTERM, then SIGKILL if needed). Captures user, command line, executable path, final status, and reason, and writes atomic NDJSON to the Active Response log with .new fallback.",
+				"technology": "Linux",
+				"category": null,
+				"tags": [],
+				"parameters": [
+					{
+						"name": "PID",
+						"label": "PID",
+						"type": "integer",
+						"required": true,
+						"description": "Process ID to terminate.",
+						"enum": null,
+						"default": null
+					}
+				],
+				"display_name": "Kill suspicious process",
+				"version": "1.0.0",
+				"last_updated": "2025-08-22T00:00:00+00:00",
+				"script_name": "Kill-Suspicious-Process.sh",
+				"repo_url": "https://raw.githubusercontent.com/socfortress/LINUX-KILL-QUARANTINE-COPILOT-ACTION/refs/heads/main/Kill-Suspicious-Process.sh"
+			},
+			{
+				"name": "LINUX-LIST-LISTENING-PORTS-COPILOT-ACTION",
+				"description": "Lists all currently open TCP and UDP listening ports, including process details such as protocol, port, PID, program name, and program path. Uses lsof to collect active listening sockets and returns structured NDJSON output for auditing and threat detection. Writes results atomically to the Active Response log with .new fallback if locked.",
+				"technology": "Linux",
+				"category": null,
+				"tags": [],
+				"parameters": [],
+				"display_name": "List listening ports",
+				"version": "1.0.0",
+				"last_updated": "2025-08-23T00:00:00+00:00",
+				"script_name": "list-listening-ports.sh",
+				"repo_url": "https://raw.githubusercontent.com/socfortress/LINUX-LIST-LISTENING-PORTS-COPILOT-ACTION/refs/heads/main/list%E2%80%91listening%E2%80%91ports.sh"
+			},
+			{
+				"name": "LINUX-LIST-USERS-COPILOT-ACTION",
+				"description": "Enumerates local Linux users via getent, skipping common service accounts. For each user, collects username, full name (GECOS), home directory, group memberships, last login (from lastlog), and password status (required/expired from /etc/shadow). Outputs a single NDJSON object and writes atomically to the Active Response log with .new fallback.",
+				"technology": "Linux",
+				"category": null,
+				"tags": [],
+				"parameters": [],
+				"display_name": "List users",
+				"version": "1.0.0",
+				"last_updated": "2025-08-23T00:00:00+00:00",
+				"script_name": "List-linux-users.sh",
+				"repo_url": "https://raw.githubusercontent.com/socfortress/LINUX-LIST-USERS-COPILOT-ACTION/refs/heads/main/List-linux-users.sh"
+			},
+			{
+				"name": "LINUX-QUARANTINE-MALICIOUS-BINARY-COPILOT-ACTION",
+				"description": "Moves a potentially malicious binary to a secure quarantine directory (/var/ossec/quarantine), removes execute permissions, and records detailed metadata including original path, quarantine path, and SHA256 hashes before and after quarantine. Produces structured NDJSON output for forensic analysis and writes atomically to the Active Response log with .new fallback if locked.",
+				"technology": "Linux",
+				"category": null,
+				"tags": [],
+				"parameters": [
+					{
+						"name": "FilePath",
+						"label": "FilePath",
+						"type": "string",
+						"required": true,
+						"description": "Full path to the suspected malicious binary to quarantine.",
+						"enum": null,
+						"default": null
+					}
+				],
+				"display_name": "Quarantine malicious binary",
+				"version": "1.0.0",
+				"last_updated": "2025-08-23T00:00:00+00:00",
+				"script_name": "Quarantine-Malicious-Binary.sh",
+				"repo_url": "https://raw.githubusercontent.com/socfortress/LINUX-QUARNTINE-MALICIOUS-BINARY-COPILOT-ACTION/refs/heads/main/Quaratine-Malicious-Binary.sh"
+			},
+			{
+				"name": "LINUX-UFW-IP-BLOCK-COPILOT-ACTION",
+				"description": "Blocks a specified IPv4 address using UFW by adding a deny rule. Checks if the IP is already blocked and logs a detailed status and reason. Writes a single NDJSON object atomically to the Active Response log with .new fallback if locked.",
+				"technology": "Linux",
+				"category": null,
+				"tags": [],
+				"parameters": [
+					{
+						"name": "IP",
+						"label": "IP",
+						"type": "string",
+						"required": true,
+						"description": "IPv4 address to block via UFW (e.g., 203.0.113.45).",
+						"enum": null,
+						"default": null
+					}
+				],
+				"display_name": "UFW IP block",
+				"version": "1.0.0",
+				"last_updated": "2025-08-23T00:00:00+00:00",
+				"script_name": "UFW-Block-Ip.sh",
+				"repo_url": "https://raw.githubusercontent.com/socfortress/LINUX-UFW-IP-BLOCK-COPILOT-ACTION/refs/heads/main/UFW-Block-Ip.sh"
+			},
+			{
+				"name": "LINUX-UFW-IP-UNBLOCK-COPILOT-ACTION",
+				"description": "Unblocks a specified IPv4 address using UFW by removing any existing deny rules for the given IP. Validates the IP, checks if a block rule exists, and logs the result with detailed status and reason fields. Produces structured NDJSON output for auditing and writes atomically to the Active Response log with .new fallback if locked.",
+				"technology": "Linux",
+				"category": null,
+				"tags": [],
+				"parameters": [
+					{
+						"name": "IP",
+						"label": "IP",
+						"type": "string",
+						"required": true,
+						"description": "IPv4 address to unblock via UFW (e.g., 203.0.113.45).",
+						"enum": null,
+						"default": null
+					}
+				],
+				"display_name": "UFW IP unblock",
+				"version": "1.0.0",
+				"last_updated": "2025-08-23T00:00:00+00:00",
+				"script_name": "UFW-Unblock-ip.sh",
+				"repo_url": "https://raw.githubusercontent.com/socfortress/LINUX-UFW-IP-UNBLOCK-COPILOT-ACTION/refs/heads/main/UFW-Unblock-ip.sh"
+			},
+			{
+				"name": "WINDOWS-BROWSERHISTORY-COLLECTION-COPILOT-ACTION",
+				"description": "Collects browser history, downloads, cookies, and bookmarks from Chrome, Edge, and Firefox. Safely queries SQLite copies using PSSQLite and emits NDJSON with a verification record, per-artifact entries, and a run summary. Supports overriding LookbackHours via Arg1 (default: 24 hours).",
+				"technology": "Windows",
+				"category": null,
+				"tags": [],
+				"parameters": [
+					{
+						"name": "LookbackHours",
+						"label": "LookbackHours",
+						"type": "integer",
+						"required": false,
+						"description": "Number of hours to look back when collecting browser history and artifacts. Default is 24 hours.",
+						"enum": null,
+						"default": null
+					}
+				],
+				"display_name": "Browserhistory collection",
+				"version": "1.0.0",
+				"last_updated": "2025-09-09T00:00:00+00:00",
+				"script_name": "Browser-History-Collection.ps1",
+				"repo_url": "https://raw.githubusercontent.com/socfortress/WINDOWS-BROWSERHISTORY-COLLECTION-COPILOT-ACTION/refs/heads/main/Browser-history-and-acrtifacts-collection.ps1"
+			},
+			{
+				"name": "WINDOWS-COLLECT-LATEST-SECURITY-EVENTS-COPILOT-ACTION",
+				"description": "Collects recent Windows Security and Defender events, with optional Sysmon, over a configurable lookback window. Emits NDJSON with verification, per-event entries, and a run summary. Defaults: HoursBack = 24, IncludeSysmon = false.",
+				"technology": "Windows",
+				"category": null,
+				"tags": [],
+				"parameters": [
+					{
+						"name": "HoursBack",
+						"label": "HoursBack",
+						"type": "integer",
+						"required": false,
+						"description": "Number of hours to look back when collecting events. Default is 24.",
+						"enum": null,
+						"default": null
+					},
+					{
+						"name": "IncludeSysmon",
+						"label": "IncludeSysmon",
+						"type": "boolean",
+						"required": false,
+						"description": "Include Sysmon channel if available (set to true/1 to enable). Default is false.",
+						"enum": null,
+						"default": null
+					}
+				],
+				"display_name": "Collect latest security events",
+				"version": "1.0.0",
+				"last_updated": "2025-09-09T00:00:00+00:00",
+				"script_name": "Collect-Latest-SecurityEvents.ps1",
+				"repo_url": "https://raw.githubusercontent.com/socfortress/WINDOWS-COLLECT-LATEST-SECURITY-EVENTS-COPILOT-ACTION/refs/heads/main/Collect-Latest-SecurityEvents.ps1"
+			},
+			{
+				"name": "WINDOWS-DETECT-RDP-SESSIONS-COPILOT-ACTION",
+				"description": "Detects active RDP/Terminal Services sessions, reports user, session ID, state, idle time, and flags sessions idle beyond the configured threshold. Emits NDJSON entries including verification, per-session details, and summary.",
+				"technology": "Windows",
+				"category": null,
+				"tags": [],
+				"parameters": [],
+				"display_name": "Detect RDP sessions",
+				"version": "1.0.0",
+				"last_updated": "2025-09-09T00:00:00+00:00",
+				"script_name": "Detect-RDPSessions.ps1",
+				"repo_url": "https://raw.githubusercontent.com/socfortress/WINDOWS-DETECT-RDP-SESSIONS-COPILOT-ACTION/refs/heads/main/Detect-RDPSessions.ps1"
+			},
+			{
+				"name": "WINDOWS-DETECT-REMOTE-ADMIN-TOOLS-COPILOT-ACTION",
+				"description": "Detects potentially unwanted remote administration tools (RATs) such as TeamViewer, AnyDesk, Ammyy, RemoteUtilities, UltraViewer, and AeroAdmin. Scans both registry uninstall entries and filesystem paths for matching executables. Outputs NDJSON per detection or a zero-results summary.",
+				"technology": "Windows",
+				"category": null,
+				"tags": [],
+				"parameters": [],
+				"display_name": "Detect remote admin tools",
+				"version": "1.0.0",
+				"last_updated": "2025-09-09T00:00:00+00:00",
+				"script_name": "Detect-RemoteAdminTools.ps1",
+				"repo_url": "https://raw.githubusercontent.com/socfortress/WINDOWS-DETECT-REMOTE-ADMIN-TOOLS-COPILOT-ACTION/refs/heads/main/Detect-RemoteAdminTools.ps1"
+			},
+			{
+				"name": "WINDOWS-DETECT-UNSIGNED-PROCESSES-COPILOT-ACTION",
+				"description": "Scans running processes and flags unsigned executables found in user-writable locations (AppData, Temp, Public). Emits NDJSON with a verification record, per-finding entries (PID, process, path, command line, reasons), and a run summary.",
+				"technology": "Windows",
+				"category": null,
+				"tags": [],
+				"parameters": [],
+				"display_name": "Detect unsigned processes",
+				"version": "1.0.0",
+				"last_updated": "2025-09-09T00:00:00+00:00",
+				"script_name": "Detect-Unsigned-Processes.ps1",
+				"repo_url": "https://raw.githubusercontent.com/socfortress/WINDOWS-DETECT-UNSIGNED-PROCESSES-COPILOT-ACTION/refs/heads/main/Detect-Unsigned-Processes.ps1"
+			},
+			{
+				"name": "WINDOWS-ENABLE-CREDENTIALS-GUARD-COPILOT-ACTION",
+				"description": "Enables Windows Credential Guard by configuring Device Guard and LSA registry settings to secure credentials in memory. Optionally reboots the system for changes to take effect. Produces a JSON log with status and error details if any.",
+				"technology": "Windows",
+				"category": null,
+				"tags": [],
+				"parameters": [],
+				"display_name": "Enable credentials guard",
+				"version": "1.0.0",
+				"last_updated": "2025-08-22T00:00:00+00:00",
+				"script_name": "Enable-Windows-Credential-Guard.ps1",
+				"repo_url": "https://raw.githubusercontent.com/socfortress/WINDOWS-ENABLE-CREDENTIALS-GUARD-COPILOT-ACTION/refs/heads/main/Enable-Windows-Credential-Guard.ps1"
+			},
+			{
+				"name": "WINDOWS-ENFORCE-STRONG-PASSWORD-POLICY-COPILOT-ACTION",
+				"description": "Enforces strong local password policy: sets minimum length to 12, enables complexity, caps lockout threshold at 5, disables autologon, and forces password change for enabled local users without a password. Emits NDJSON (summary + per-change lines) and writes atomically to the Active Response log with .new fallback.",
+				"technology": "Windows",
+				"category": null,
+				"tags": [],
+				"parameters": [],
+				"display_name": "Enforce strong password policy",
+				"version": "1.0.0",
+				"last_updated": "2025-08-22T00:00:00+00:00",
+				"script_name": "Enforce-Strong-Password-Policy.ps1",
+				"repo_url": "https://raw.githubusercontent.com/socfortress/WINDOWS-ENFORCE-STRONG-PASSWORD-POLICY-COPILOT-ACTION/refs/heads/main/Enforce-Strong-Password-Policy.ps1"
+			},
+			{
+				"name": "WINDOWS-ENSURE-FIREWALL-ENABLED-COPILOT-ACTION",
+				"description": "Ensures Windows Defender Firewall is enabled and correctly configured across Domain, Private, and Public profiles. Verifies service state, enables profiles when disabled, turns on logging for allowed and blocked connections, and sets a default log path if missing. Emits NDJSON with a verification record, a summary, and per-profile details.",
+				"technology": "Windows",
+				"category": null,
+				"tags": [],
+				"parameters": [],
+				"display_name": "Ensure firewall enabled",
+				"version": "1.0.0",
+				"last_updated": "2025-09-09T00:00:00+00:00",
+				"script_name": "Ensure-Firewall-Enabled.ps1",
+				"repo_url": "https://raw.githubusercontent.com/socfortress/WINDOWS-ENSURE-FIREWALL-ENABLED-COPILOT-ACTION/refs/heads/main/Ensure-Firewall-Enabled.ps1"
+			},
+			{
+				"name": "WINDOWS-FIREWALL-APP-BLOCK-COPILOT-ACTION",
+				"description": "Blocks a specific application from accessing the network by creating Windows Firewall inbound and outbound rules for the target executable.",
+				"technology": "Windows",
+				"category": null,
+				"tags": [],
+				"parameters": [
+					{
+						"name": "ExePath",
+						"label": "ExePath",
+						"type": "string",
+						"required": true,
+						"description": "Application full filepath. IMPORTANT ⚠️: Windows paths must be written with double backslashes (\\). Example: C:\\Users\\user\\Desktop\\Test.exe",
+						"enum": null,
+						"default": null
+					}
+				],
+				"display_name": "Firewall app block",
+				"version": "1.0.0",
+				"last_updated": "2025-08-22T00:00:00+00:00",
+				"script_name": "firewall-app-block.ps1",
+				"repo_url": "https://raw.githubusercontent.com/socfortress/WINDOWS-FIREWALL-APP-BLOCK-COPILOT-ACTION/refs/heads/main/firewall-app-block.ps1"
+			},
+			{
+				"name": "WINDOWS-FIREWALL-APP-UNBLOCK-COPILOT-ACTION",
+				"description": "Removes previously created Windows Firewall rules that were blocking a specific application. Accepts the application name used during blocking and deletes the associated inbound and outbound rules. Logs all actions and outputs a JSON report for SOC automation.",
+				"technology": "Windows",
+				"category": null,
+				"tags": [],
+				"parameters": [
+					{
+						"name": "app name",
+						"label": "app name",
+						"type": "string",
+						"required": true,
+						"description": "Application name or full filepath. IMPORTANT ⚠️: Windows paths must be written with double backslashes (\\). Example: C:\\Users\\user\\Desktop\\Test.exe",
+						"enum": null,
+						"default": null
+					}
+				],
+				"display_name": "Firewall app unblock",
+				"version": "1.0.0",
+				"last_updated": "2025-08-22T00:00:00+00:00",
+				"script_name": "firewall-app-unblock.ps1",
+				"repo_url": "https://raw.githubusercontent.com/socfortress/WINDOWS-FIREWALL-APP-UNBLOCK-COPILOT-ACTION/refs/heads/main/firewall-app-unblock.ps1"
+			},
+			{
+				"name": "WINDOWS-FIREWALL-IP-BLOCK-COPILOT-ACTION",
+				"description": "Creates a Windows Defender Firewall rule to block a specific IPv4 address (Inbound or Outbound). Validates IPv4 format, is idempotent (reports if rule already exists), and emits a single NDJSON line with the outcome. Requires administrative privileges.",
+				"technology": "Windows",
+				"category": null,
+				"tags": [],
+				"parameters": [
+					{
+						"name": "TargetIP",
+						"label": "TargetIP",
+						"type": "string",
+						"required": true,
+						"description": "IPv4 address to block (e.g., 203.0.113.10).",
+						"enum": null,
+						"default": null
+					},
+					{
+						"name": "Direction",
+						"label": "Direction",
+						"type": "string",
+						"required": false,
+						"description": "Firewall rule direction: Inbound or Outbound. Default: Inbound.",
+						"enum": null,
+						"default": "Inbound"
+					}
+				],
+				"display_name": "Firewall IP block",
+				"version": "1.0.0",
+				"last_updated": "2025-08-22T00:00:00+00:00",
+				"script_name": "windows-firewall-ip-block.ps1",
+				"repo_url": "https://raw.githubusercontent.com/socfortress/WINDOWS-FIREWALLBLOCK-COPILOT-ACTION/refs/heads/main/windows-firewall-ip-block.ps1"
+			},
+			{
+				"name": "WINDOWS-FIREWALL-IP-UNBLOCK-COPILOT-ACTION",
+				"description": "Removes a Windows Defender Firewall rule created to block a specific IPv4 address. Validates IPv4 format, searches by common rule names and by address filters, removes matches, and reports status as unblocked, partial, not_found, or error. Outputs NDJSON and writes atomically with .new fallback. Requires administrative privileges.",
+				"technology": "Windows",
+				"category": null,
+				"tags": [],
+				"parameters": [
+					{
+						"name": "TargetIP",
+						"label": "TargetIP",
+						"type": "string",
+						"required": true,
+						"description": "IPv4 address to unblock (e.g., 203.0.113.10).",
+						"enum": null,
+						"default": null
+					},
+					{
+						"name": "Direction",
+						"label": "Direction",
+						"type": "string",
+						"required": false,
+						"description": "Firewall rule direction to target: Inbound or Outbound. Default: Inbound.",
+						"enum": null,
+						"default": "Inbound"
+					}
+				],
+				"display_name": "Firewall IP unblock",
+				"version": "1.0.0",
+				"last_updated": "2025-08-22T00:00:00+00:00",
+				"script_name": "firewall-ip-unblock.ps1",
+				"repo_url": "https://raw.githubusercontent.com/socfortress/WINDOWS-FIREWALL-IP-UNBLOCK-COPILOT-ACTION/refs/heads/main/firewall-ip-unblock.ps1"
+			},
+			{
+				"name": "WINDOWS-KILL-PROCESS-BYHASH-COPILOT-ACTION",
+				"description": "Terminates running processes whose executable SHA256 matches the provided hash. Emits NDJSON with verification, matches, kill attempts, post-kill verification, and a run summary. The hash must be at least 16 characters; if TargetHash is not provided explicitly, Arg1 is used.",
+				"technology": "Windows",
+				"category": null,
+				"tags": [],
+				"parameters": [
+					{
+						"name": "TargetHash",
+						"label": "TargetHash",
+						"type": "string",
+						"required": true,
+						"description": "SHA256 of the target executable to match and terminate.",
+						"enum": null,
+						"default": null
+					}
+				],
+				"display_name": "Kill process byhash",
+				"version": "1.0.0",
+				"last_updated": "2025-09-09T00:00:00+00:00",
+				"script_name": "Kill-Process-By-Hash.ps1",
+				"repo_url": "https://raw.githubusercontent.com/socfortress/WINDOWS-KILL-PROCESS-BYHASH-COPILOT-ACTION/refs/heads/main/Kill-Process-By-Hash.ps1"
+			},
+			{
+				"name": "WINDOWS-LIST-INSTALLED-APPS-COPILOT-ACTION",
+				"description": "Enumerates installed applications from standard HKLM/HKCU uninstall locations (including WOW6432Node), highlighting potential risks such as VPN software, user-scope/AppData installs, unknown publishers, and uninstallers with unsigned binaries. Emits structured NDJSON with a summary and per-application details.",
+				"technology": "Windows",
+				"category": null,
+				"tags": [],
+				"parameters": [],
+				"display_name": "List installed apps",
+				"version": "1.0.0",
+				"last_updated": "2025-09-09T00:00:00+00:00",
+				"script_name": "List-installed-apps.ps1",
+				"repo_url": "https://raw.githubusercontent.com/socfortress/WINDOWS-LIST-INSTALLED-APPS-COPILOT-ACTION/refs/heads/main/List-installed-apps.ps1"
+			},
+			{
+				"name": "WINDOWS-LIST-LISTENING-PORTS-COPILOT-ACTION",
+				"description": "Enumerates listening TCP and UDP ports, resolves owning processes and executable paths, and flags potential anomalies such as nonstandard ports or binaries running from AppData/Temp. Emits NDJSON with a summary and one record per port.",
+				"technology": "Windows",
+				"category": null,
+				"tags": [],
+				"parameters": [],
+				"display_name": "List listening ports",
+				"version": "1.0.0",
+				"last_updated": "2025-09-09T00:00:00+00:00",
+				"script_name": "List-Listening-Ports.ps1",
+				"repo_url": "https://raw.githubusercontent.com/socfortress/WINDOWS-LIST-LISTENING-PORTS-COPILOT-ACTION/refs/heads/main/List-Listening-Ports.ps1"
+			},
+			{
+				"name": "WINDOWS-LIST-REGISTRY-RUN-KEYS-COPILOT-ACTION",
+				"description": "Enumerates autoruns from HKLM/HKCU Run and RunOnce (including WOW6432Node), extracts executable paths, and records signature status (validly signed and whether signed by Microsoft). Emits structured NDJSON with a summary and one record per entry.",
+				"technology": "Windows",
+				"category": null,
+				"tags": [],
+				"parameters": [],
+				"display_name": "List registry run keys",
+				"version": "1.0.0",
+				"last_updated": "2025-09-09T00:00:00+00:00",
+				"script_name": "List-RegistryRunKeys.ps1",
+				"repo_url": "https://raw.githubusercontent.com/socfortress/WINDOWS-LIST-REGISTERY-RUN-KEYS-COPILOT-ACTION/refs/heads/main/List-RegistryRunKeys.ps1"
+			},
+			{
+				"name": "WINDOWS-LIST-RUNNING-APPLICATIONS-COPILOT-ACTION",
+				"description": "Enumerates running processes via CIM (Win32_Process) and emits NDJSON records: a verification entry, a summary with counts and duration, and one line per process including name, PID, and executable path.",
+				"technology": "Windows",
+				"category": null,
+				"tags": [],
+				"parameters": [],
+				"display_name": "List running applications",
+				"version": "1.0.0",
+				"last_updated": "2025-09-09T00:00:00+00:00",
+				"script_name": "List-Running-Applications.ps1",
+				"repo_url": "https://raw.githubusercontent.com/socfortress/WINDOWS-LIST-RUNNING-APPS-COPILOT-ACTION/refs/heads/main/windows-list-running-apps.ps1"
+			},
+			{
+				"name": "WINDOWS-LIST-SAVED-CREDENTIALS-COPILOT-ACTION",
+				"description": "Enumerates saved credentials using cmdkey and vaultcmd, normalizes results across Generic and Windows Vault entries, flags high-interest items (e.g., Microsoft/Windows accounts and Git/GitHub targets), and emits NDJSON with a verification record, per-credential entries, and a run summary.",
+				"technology": "Windows",
+				"category": null,
+				"tags": [],
+				"parameters": [],
+				"display_name": "List saved credentials",
+				"version": "1.0.0",
+				"last_updated": "2025-09-09T00:00:00+00:00",
+				"script_name": "List-Saved-Credentials.ps1",
+				"repo_url": "https://raw.githubusercontent.com/socfortress/WINDOWS-LIST-SAVED-CREDENTIALS-COPILOT-ACTION/refs/heads/main/List-saved-credentials.ps1"
+			},
+			{
+				"name": "WINDOWS-LIST-SCHEDULED-TASKS-COPILOT-ACTION",
+				"description": "Enumerates Windows Scheduled Tasks and emits NDJSON records with key properties (state, author, run level, triggers, actions, last/next run time, last result). Ensures the Task Scheduler Operational log is enabled and includes up to five recent history events (IDs 200, 201, 203) per task from the last seven days, along with verification and summary entries.",
+				"technology": "Windows",
+				"category": null,
+				"tags": [],
+				"parameters": [],
+				"display_name": "List scheduled tasks",
+				"version": "1.0.0",
+				"last_updated": "2025-09-09T00:00:00+00:00",
+				"script_name": "List-ScheduledTasks.ps1",
+				"repo_url": "https://raw.githubusercontent.com/socfortress/WINDOWS-LIST-SCHEDULED-TASKS-COPILOT-ACTION/refs/heads/main/List-ScheduledTasks.ps1"
+			},
+			{
+				"name": "WINDOWS-LIST-USERS-COPILOT-ACTION",
+				"description": "Enumerates all local Windows user accounts and emits NDJSON records for SOC automation, including username, full name, enabled/disabled status, password policy fields, last logon, account expiration, and local group memberships.",
+				"technology": "Windows",
+				"category": null,
+				"tags": [],
+				"parameters": [],
+				"display_name": "List users",
+				"version": "1.0.0",
+				"last_updated": "2025-09-09T00:00:00+00:00",
+				"script_name": "List-Windows-Users.ps1",
+				"repo_url": "https://raw.githubusercontent.com/socfortress/WINDOWS-LIST-USERS-COPILOT-ACTION/refs/heads/main/List-Windows-Users.ps1"
+			},
+			{
+				"name": "WINDOWS-LIST-WEAK-SECRETS-COPILOT-ACTION",
+				"description": "Recursively scans C:\\ for small text/config files (*.env, *.ini, *.txt, *.json) and flags lines that appear to contain weak secrets (e.g., password=, apikey=, secret=, token=). Emits NDJSON with a verification record, a run summary, and one entry per flagged file including path, size, matched keyword, and SHA256.",
+				"technology": "Windows",
+				"category": null,
+				"tags": [],
+				"parameters": [],
+				"display_name": "List weak secrets",
+				"version": "1.0.0",
+				"last_updated": "2025-09-09T00:00:00+00:00",
+				"script_name": "List-Weak-Secrets.ps1",
+				"repo_url": "https://raw.githubusercontent.com/socfortress/WINDOWS-LIST-WEAK-SECRETS-COPILOT-ACTION/refs/heads/main/List-WeakSecrets.ps1"
+			},
+			{
+				"name": "WINDOWS-QUARANTINE-FILE-COPILOT-ACTION",
+				"description": "Moves a specified file to C:\\Quarantine, renames it with a timestamp, and restricts permissions to Administrators. Records pre/post SHA256 to verify integrity and emits NDJSON entries for details, verification, and summary.",
+				"technology": "Windows",
+				"category": null,
+				"tags": [],
+				"parameters": [
+					{
+						"name": "TargetPath",
+						"label": "TargetPath",
+						"type": "string",
+						"required": true,
+						"description": "Full path of the file to quarantine.",
+						"enum": null,
+						"default": null
+					}
+				],
+				"display_name": "Quarantine file",
+				"version": "1.0.0",
+				"last_updated": "2025-09-09T00:00:00+00:00",
+				"script_name": "Quarantine-File.ps1",
+				"repo_url": "https://raw.githubusercontent.com/socfortress/WINDOWS-QUARANTINE-MALICIOUS-FILE-COPILOT-ACTION/refs/heads/main/Quarantine-MaliciousFile.ps1"
+			},
+			{
+				"name": "WINDOWS-REMOVE-LOCAL-USER-COPILOT-ACTION",
+				"description": "Removes a specified local user account while protecting built-in accounts (Administrator, DefaultAccount, Guest, WDAGUtilityAccount). Emits NDJSON with verification, pre-checks, action result, post-removal verification, and a run summary.",
+				"technology": "Windows",
+				"category": null,
+				"tags": [],
+				"parameters": [
+					{
+						"name": "TargetUser",
+						"label": "TargetUser",
+						"type": "string",
+						"required": true,
+						"description": "Local account name to remove.",
+						"enum": null,
+						"default": null
+					}
+				],
+				"display_name": "Remove local user",
+				"version": "1.0.0",
+				"last_updated": "2025-09-09T00:00:00+00:00",
+				"script_name": "Remove-Local-User.ps1",
+				"repo_url": "https://raw.githubusercontent.com/socfortress/WINDOWS-REMOVE-LOCAL-USER-COPILOT-ACTION/refs/heads/main/Remove-LocalUser.ps1"
+			},
+			{
+				"name": "WINDOWS-REMOVE-ROGUE-SOFTWARE-BY-PATH-COPILOT-ACTION",
+				"description": "Removes or quarantines rogue software by its installation path. Stops related processes, deletes associated scheduled tasks and Run keys, quarantines the target into C:\\Quarantine with restricted ACLs, and writes a JSON manifest. (Default for TargetPath: none — required.)",
+				"technology": "Windows",
+				"category": null,
+				"tags": [],
+				"parameters": [
+					{
+						"name": "TargetPath",
+						"label": "TargetPath",
+						"type": "string",
+						"required": true,
+						"description": "Full path to the rogue software directory or executable to quarantine. Default: none (required).",
+						"enum": null,
+						"default": null
+					}
+				],
+				"display_name": "Remove rogue software by path",
+				"version": "1.0.0",
+				"last_updated": "2025-08-22T00:00:00+00:00",
+				"script_name": "Remove-RogueSoftwareByPath.ps1",
+				"repo_url": "https://raw.githubusercontent.com/socfortress/WINDOWS-REMOVE-ROGUE-SOFTWARE-BY-PATH-COPILOT-ACTION/refs/heads/main/Remove-RogueSoftwareByPath.ps1"
+			},
+			{
+				"name": "WINDOWS-SCAN-STARTUP-FOLDER-COPILOT-ACTION",
+				"description": "Scans Startup folders and HKCU/HKLM Run registry keys to inventory autoruns, highlighting entries in user/AppData/Temp locations and unsigned executables. Produces structured NDJSON with a summary and per-item details.",
+				"technology": "Windows",
+				"category": null,
+				"tags": [],
+				"parameters": [],
+				"display_name": "Scan startup folder",
+				"version": "1.0.0",
+				"last_updated": "2025-09-09T00:00:00+00:00",
+				"script_name": "Scan-startup-folders.ps1",
+				"repo_url": "https://raw.githubusercontent.com/socfortress/WINDOWS-SCAN-STARTUP-FOLDER-COPILOT-ACTION/refs/heads/main/Scan-startup-folders.ps1"
+			},
+			{
+				"name": "WINDOWS-TERMINATE-RUNNING-APP-COPILOT-ACTION",
+				"description": "Terminates a running application or process on Windows by either its name or PID. Supports forceful termination of multiple processes matching the name and outputs structured JSON for SOC automation. (Default for Target: none — required.)",
+				"technology": "Windows",
+				"category": null,
+				"tags": [],
+				"parameters": [
+					{
+						"name": "Target",
+						"label": "Target",
+						"type": "string",
+						"required": true,
+						"description": "Application name (e.g., chrome) or numeric PID to terminate. Default: (required).",
+						"enum": null,
+						"default": null
+					}
+				],
+				"display_name": "Terminate running app",
+				"version": "1.0.0",
+				"last_updated": "2025-08-22T00:00:00+00:00",
+				"script_name": "windows-terminate-running-app.ps1",
+				"repo_url": "https://raw.githubusercontent.com/socfortress/WINDOWS-TERMINATE-RUNNING-APP-COPILOT-ACTION/refs/heads/main/windows-terminate-running-app.ps1"
+			}
+		],
+		"status": "ok",
+		"status_reason": null,
+		"total": 44
+	},
+	"library": {
+		"success": true,
+		"message": "1 saved, 17 templates",
+		"playbooks": [
+			{
+				"id": "2",
+				"name": "test",
+				"description": "",
+				"tags": [],
+				"customer_code": null,
+				"enabled": true,
+				"is_template": false,
+				"node_count": 2,
+				"suggested": false,
+				"created_by": "analyst1",
+				"updated_at": "2026-11-12T13:11:30.000Z"
+			}
+		],
+		"templates": [
+			{
+				"id": "template:branch-and-rejoin",
+				"name": "Branch & rejoin (Join)",
+				"description": "Tag the alert differently depending on whether it carries an IP, then rejoin both paths with a Join so one shared comment runs exactly once — whichever branch was taken.",
+				"tags": [
+					"logic",
+					"composition"
+				],
+				"customer_code": null,
+				"enabled": true,
+				"is_template": true,
+				"node_count": 5,
+				"suggested": false,
+				"created_by": null,
+				"updated_at": null
+			},
+			{
+				"id": "template:c2-beacon-triage",
+				"name": "C2 / outbound beacon triage",
+				"description": "Reputation-check a suspicious outbound IP (VirusTotal, OpenCTI, SOCFortress intel); if VirusTotal flags it malicious, note it on the alert — otherwise the branch is skipped.",
+				"tags": [
+					"enrichment",
+					"logic",
+					"triage"
+				],
+				"customer_code": null,
+				"enabled": true,
+				"is_template": true,
+				"node_count": 5,
+				"suggested": false,
+				"created_by": null,
+				"updated_at": null
+			},
+			{
+				"id": "template:collect-and-isolate",
+				"name": "Collect & isolate host",
+				"description": "Collect a process list from the host, then (with approval) quarantine it.",
+				"tags": [
+					"response",
+					"containment"
+				],
+				"customer_code": null,
+				"enabled": true,
+				"is_template": true,
+				"node_count": 2,
+				"suggested": false,
+				"created_by": null,
+				"updated_at": null
+			},
+			{
+				"id": "template:contain-with-copilot-action",
+				"name": "Contain with a CoPilot Action",
+				"description": "If the alert names a host, run a chosen CoPilot Action on it (with approval) and record it.",
+				"tags": [
+					"response",
+					"containment",
+					"logic"
+				],
+				"customer_code": null,
+				"enabled": true,
+				"is_template": true,
+				"node_count": 3,
+				"suggested": false,
+				"created_by": null,
+				"updated_at": null
+			},
+			{
+				"id": "template:enrich-and-escalate",
+				"name": "Enrich & escalate",
+				"description": "Reputation-check the IP in VirusTotal and SOCFortress intel; if it's present, open a case and note it.",
+				"tags": [
+					"enrichment",
+					"triage",
+					"action"
+				],
+				"customer_code": null,
+				"enabled": true,
+				"is_template": true,
+				"node_count": 5,
+				"suggested": false,
+				"created_by": null,
+				"updated_at": null
+			},
+			{
+				"id": "template:subplaybook-full-triage",
+				"name": "Full triage (sub-playbook)",
+				"description": "Run the IOC-triage playbook as one sub-playbook block, then note on the alert that enrichment is done — a reusable playbook composed into a larger flow.",
+				"tags": [
+					"composition",
+					"triage",
+					"enrichment"
+				],
+				"customer_code": null,
+				"enabled": true,
+				"is_template": true,
+				"node_count": 2,
+				"suggested": false,
+				"created_by": null,
+				"updated_at": null
+			},
+			{
+				"id": "template:host-triage",
+				"name": "Host triage",
+				"description": "Pull the host's details, its critical vulnerabilities, its SCA posture, and a live process list in one pass.",
+				"tags": [
+					"enrichment",
+					"endpoint",
+					"triage"
+				],
+				"customer_code": null,
+				"enabled": true,
+				"is_template": true,
+				"node_count": 4,
+				"suggested": false,
+				"created_by": null,
+				"updated_at": null
+			},
+			{
+				"id": "template:ioc-triage",
+				"name": "IOC triage",
+				"description": "Reputation-check the alert's indicators across VirusTotal, OpenCTI and EPSS.",
+				"tags": [
+					"enrichment",
+					"triage"
+				],
+				"customer_code": null,
+				"enabled": true,
+				"is_template": true,
+				"node_count": 3,
+				"suggested": false,
+				"created_by": null,
+				"updated_at": null
+			},
+			{
+				"id": "template:ip-reputation-triage",
+				"name": "IP reputation triage",
+				"description": "If the alert has an IP, check it in VirusTotal and note it on the alert — otherwise the branch is skipped.",
+				"tags": [
+					"triage",
+					"logic",
+					"enrichment"
+				],
+				"customer_code": null,
+				"enabled": true,
+				"is_template": true,
+				"node_count": 3,
+				"suggested": false,
+				"created_by": null,
+				"updated_at": null
+			},
+			{
+				"id": "template:malware-response",
+				"name": "Malware response (host)",
+				"description": "Triage the host (details, prior cases, live process list), open a case, and document it — a full enrich-to-case flow for a malware alert.",
+				"tags": [
+					"enrichment",
+					"endpoint",
+					"response",
+					"triage"
+				],
+				"customer_code": null,
+				"enabled": true,
+				"is_template": true,
+				"node_count": 5,
+				"suggested": false,
+				"created_by": null,
+				"updated_at": null
+			},
+			{
+				"id": "template:merge-alert-entities",
+				"name": "Merge alert entities",
+				"description": "Pull the alert's IOCs and its assets, merge them into one de-duplicated list, and note how many distinct entities the alert carries.",
+				"tags": [
+					"logic",
+					"composition"
+				],
+				"customer_code": null,
+				"enabled": true,
+				"is_template": true,
+				"node_count": 3,
+				"suggested": false,
+				"created_by": null,
+				"updated_at": null
+			},
+			{
+				"id": "template:phishing-triage",
+				"name": "Phishing triage",
+				"description": "Reputation-check a phishing alert's domain (VirusTotal, SOCFortress intel) and URL (OpenCTI), then tag it reviewed.",
+				"tags": [
+					"enrichment",
+					"triage",
+					"phishing"
+				],
+				"customer_code": null,
+				"enabled": true,
+				"is_template": true,
+				"node_count": 4,
+				"suggested": false,
+				"created_by": null,
+				"updated_at": null
+			},
+			{
+				"id": "template:pivot-ip-from-events",
+				"name": "Pivot an IP from events",
+				"description": "Search a customer's events, extract the first IP from the results, then reputation-check it (VirusTotal + SOCFortress intel). Fill in the event source and query first.",
+				"tags": [
+					"enrichment",
+					"logic",
+					"pivot"
+				],
+				"customer_code": null,
+				"enabled": true,
+				"is_template": true,
+				"node_count": 4,
+				"suggested": false,
+				"created_by": null,
+				"updated_at": null
+			},
+			{
+				"id": "template:prompt-gated-containment",
+				"name": "Prompt-gated containment",
+				"description": "Ask the analyst whether to contain the host; if they choose Quarantine, isolate it (with approval). Note the decision either way.",
+				"tags": [
+					"prompt",
+					"logic",
+					"response",
+					"containment"
+				],
+				"customer_code": null,
+				"enabled": true,
+				"is_template": true,
+				"node_count": 4,
+				"suggested": false,
+				"created_by": null,
+				"updated_at": null
+			},
+			{
+				"id": "template:severity-gated-containment",
+				"name": "Severity-gated containment",
+				"description": "Read the alert; only if it's Critical, run a chosen CoPilot Action on the host (with approval) and note it — otherwise the branch is skipped.",
+				"tags": [
+					"logic",
+					"response",
+					"containment"
+				],
+				"customer_code": null,
+				"enabled": true,
+				"is_template": true,
+				"node_count": 4,
+				"suggested": false,
+				"created_by": null,
+				"updated_at": null
+			},
+			{
+				"id": "template:summarize-prior-notes",
+				"name": "Summarize prior notes",
+				"description": "Read the alert's existing analyst comments, format a one-line summary of how many there are, and post it back as a note.",
+				"tags": [
+					"enrichment",
+					"triage"
+				],
+				"customer_code": null,
+				"enabled": true,
+				"is_template": true,
+				"node_count": 3,
+				"suggested": false,
+				"created_by": null,
+				"updated_at": null
+			},
+			{
+				"id": "template:triage-and-tag",
+				"name": "Triage & tag",
+				"description": "Mark the alert in progress, tag it triaged and note it.",
+				"tags": [
+					"triage",
+					"action"
+				],
+				"customer_code": null,
+				"enabled": true,
+				"is_template": true,
+				"node_count": 3,
+				"suggested": false,
+				"created_by": null,
+				"updated_at": null
+			}
+		]
+	}
+}

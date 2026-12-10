@@ -12,6 +12,7 @@ import connectors from "./endpoints/connectors"
 import copilotAction from "./endpoints/copilot-action"
 import copilotMCP from "./endpoints/copilot-mcp"
 import copilotSearches from "./endpoints/copilot-searches"
+import correlation from "./endpoints/correlation"
 import criticalityRules from "./endpoints/criticality-rules"
 import customerKnowledge from "./endpoints/customer-knowledge"
 import customerPortal from "./endpoints/customer-portal"
@@ -35,6 +36,7 @@ import notifications from "./endpoints/notifications"
 import opencti from "./endpoints/opencti"
 import passkey from "./endpoints/passkey"
 import patchTuesday from "./endpoints/patch-tuesday"
+import playbooks from "./endpoints/playbooks"
 import portainer from "./endpoints/portainer"
 import reporting from "./endpoints/reporting"
 import sca from "./endpoints/sca"
@@ -103,6 +105,7 @@ export default {
 	networkConnectors,
 	notifications,
 	copilotSearches,
+	correlation,
 	detectionCatalog,
 	fileAnalysis,
 	cloudAssessment,
@@ -119,6 +122,7 @@ export default {
 	wazuh,
 	patchTuesday,
 	portainer,
+	playbooks,
 	shuffle,
 	copilotMCP,
 	customerKnowledge,

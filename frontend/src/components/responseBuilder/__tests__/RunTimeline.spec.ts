@@ -1,0 +1,203 @@
+/**
+ * RunTimeline (D26): a simulated run says so in the timeline's head, and a block whose own action was faked
+ * (`data.simulated`) says so on its row; a live run shows neither.
+ */
+import type { PlaybookNodeRun } from "@/types/playbooks.d"
+import { mount } from "@vue/test-utils"
+import { describe, expect, it, vi } from "vitest"
+import { defineComponent, h } from "vue"
+import RunTimeline from "../RunTimeline.vue"
+
+vi.mock("../Breakable.vue", () => ({
+	default: defineComponent({ name: "Breakable", props: { text: [String, Number], mono: Boolean }, setup: p => () => h("span", { class: "brk" }, String(p.text)) })
+}))
+
+const NODES: PlaybookNodeRun[] = [
+	{ node_id: "a", node_type: "agent_info", status: "ok", summary: "host found", started_at: "2026-11-23T10:00:01Z", finished_at: "2026-11-23T10:00:02Z" },
+	{
+		node_id: "q",
+		node_type: "velociraptor_quarantine",
+		status: "ok",
+		summary: "quarantined (simulated)",
+		data: { simulated: true },
+		started_at: "2026-11-23T10:00:03Z",
+		finished_at: "2026-11-23T10:00:04Z"
+	}
+]
+
+describe("runTimeline simulated badge (D26)", () => {
+	it("a simulated run carries the badge in its head and on the faked block's row", () => {
+		const w = mount(RunTimeline, { props: { nodes: NODES, simulated: true } })
+		expect(w.find(".rb-timeline-head .rb-tl-sim").text()).toBe("Simulated")
+		const rows = w.findAll(".rb-tl-row")
+		const faked = rows.find(r => r.text().includes("quarantined (simulated)"))
+		const real = rows.find(r => r.text().includes("host found"))
+		expect(faked?.find(".rb-tl-sim").exists()).toBe(true)
+		expect(real?.find(".rb-tl-sim").exists()).toBe(false)
+	})
+
+	it("a live run shows no 'Simulated' anywhere", () => {
+		const live = NODES.map(n => ({ ...n, data: null, summary: n.node_id === "q" ? "quarantined" : n.summary }))
+		const w = mount(RunTimeline, { props: { nodes: live, simulated: false } })
+		expect(w.text()).not.toContain("Simulated")
+		expect(w.find(".rb-tl-sim").exists()).toBe(false)
+	})
+})
+
+// --- D24: a sub-playbook's inner rows: their own label, an "in: <block>" badge, the exit join hidden
+describe("runTimeline sub-playbook rows (D24)", () => {
+	const INNER: PlaybookNodeRun[] = [
+		{ node_id: "sub/ask", node_type: "prompt", status: "awaiting_prompt", summary: "", name: null },
+		{ node_id: "sub/fmt", node_type: "format", status: "ok", summary: "", name: "enrich_ip__fmt" },
+		{ node_id: "sub/b/c", node_type: "format", status: "ok", summary: "" },
+		{ node_id: "sub/__exit", node_type: "join", status: "skipped", summary: "", name: null },
+		{ node_id: "tail", node_type: "format", status: "skipped", summary: "" }
+	]
+	const labels = { sub: "Enrich IP", tail: "tail_1" }
+	const typeLabels = { prompt: "Prompt", format: "Format", join: "Join" }
+
+	function rowOf(w: ReturnType<typeof mount>, text: string) {
+		return w.findAll(".rb-tl-row").find(r => r.find(".rb-tl-name").text().startsWith(text))
+	}
+
+	it("an inner row shows its own name or type label and the outer block's name as a badge", () => {
+		const w = mount(RunTimeline, { props: { nodes: INNER, labels, typeLabels } })
+		expect(rowOf(w, "Prompt")?.find(".rb-tl-ns").text()).toBe("in: Enrich IP")
+		expect(rowOf(w, "enrich_ip__fmt")?.find(".rb-tl-ns").text()).toBe("in: Enrich IP")
+		expect(rowOf(w, "tail_1")?.find(".rb-tl-ns").exists()).toBe(false)
+	})
+
+	it("a nested inner row shows its full path", () => {
+		const w = mount(RunTimeline, { props: { nodes: INNER, labels, typeLabels } })
+		const nested = w.findAll(".rb-tl-ns").map(n => n.text())
+		expect(nested).toContain("in: Enrich IP › b")
+	})
+
+	it("hides the unnamed exit join, unless it is a block of its own (a reopened run)", () => {
+		const w = mount(RunTimeline, { props: { nodes: INNER, labels, typeLabels } })
+		expect(w.findAll(".rb-tl-row").length).toBe(4)
+		expect(w.text()).not.toContain("Join")
+		const reopened = mount(RunTimeline, { props: { nodes: INNER, labels: { ...labels, "sub/__exit": "join_1" }, typeLabels } })
+		expect(reopened.findAll(".rb-tl-row").length).toBe(5)
+		expect(reopened.text()).toContain("join_1")
+	})
+
+	it("marks the inner rows of the selected sub-playbook block, and a click emits the inner id", async () => {
+		const w = mount(RunTimeline, { props: { nodes: INNER, labels, typeLabels, selectedId: "sub" } })
+		const within = w.findAll(".rb-tl-row.is-within")
+		expect(within.length).toBe(3)
+		expect(rowOf(w, "tail_1")?.classes()).not.toContain("is-within")
+		await rowOf(w, "Prompt")?.trigger("click")
+		expect(w.emitted("select")?.[0]).toEqual(["sub/ask"])
+	})
+
+	it("a badge built from a hostile block name is text", () => {
+		const w = mount(RunTimeline, { props: { nodes: INNER, labels: { sub: "<img src=x onerror=1>" }, typeLabels } })
+		expect(w.find("img").exists()).toBe(false)
+		expect(w.text()).toContain("in: <img src=x onerror=1>")
+	})
+})
+
+describe("runTimeline focused inner row (D24 review fixes)", () => {
+	const INNER: PlaybookNodeRun[] = [
+		{ node_id: "sub/ask", node_type: "prompt", status: "ok", summary: "", name: "enrich_ip__ask_1" },
+		{ node_id: "sub/fmt", node_type: "format", status: "ok", summary: "", name: "enrich_ip__fmt" },
+		{ node_id: "tail", node_type: "format", status: "ok", summary: "" }
+	]
+	const labels = { sub: "enrich_ip", tail: "tail_1" }
+	const typeLabels = { prompt: "Prompt", format: "Format" }
+	function row(w: ReturnType<typeof mount>, label: string) {
+		return w.findAll(".rb-tl-row").find(r => r.find(".rb-tl-name .brk").text() === label)
+	}
+
+	it("the clicked inner row gets the solid outline and aria-current; its siblings keep the dashed one", () => {
+		const w = mount(RunTimeline, { props: { nodes: INNER, labels, typeLabels, selectedId: "sub", focusId: "sub/fmt" } })
+		expect(row(w, "fmt")?.classes()).toContain("is-selected")
+		expect(row(w, "fmt")?.classes()).not.toContain("is-within")
+		expect(row(w, "fmt")?.attributes("aria-current")).toBe("true")
+		expect(row(w, "ask_1")?.classes()).toContain("is-within")
+		expect(row(w, "ask_1")?.classes()).not.toContain("is-selected")
+	})
+
+	it("a focus outside the selected block marks nothing", () => {
+		const w = mount(RunTimeline, { props: { nodes: INNER, labels, typeLabels, selectedId: "tail", focusId: "sub/fmt" } })
+		expect(row(w, "fmt")?.classes()).not.toContain("is-selected")
+		expect(row(w, "tail_1")?.classes()).toContain("is-selected")
+	})
+
+	it("an inner name drops the outer prefix its badge already shows", () => {
+		const w = mount(RunTimeline, { props: { nodes: INNER, labels, typeLabels } })
+		expect(row(w, "ask_1")?.find(".rb-tl-ns").text()).toBe("in: enrich_ip")
+		expect(w.text()).not.toContain("enrich_ip__ask_1")
+	})
+})
+
+describe("runTimeline in-flight label", () => {
+	function started(status: PlaybookNodeRun["status"], data: unknown = null): PlaybookNodeRun {
+		return { node_id: "x", node_type: "format", status, summary: "", data, started_at: "2026-11-23T10:00:01Z", finished_at: null } as PlaybookNodeRun
+	}
+	function dur(n: PlaybookNodeRun): string {
+		return mount(RunTimeline, { props: { nodes: [n] } }).find(".rb-tl-dur").text()
+	}
+
+	it("a started, unfinished block reads what its status says it is doing", () => {
+		expect(dur(started("awaiting_prompt"))).toBe("waiting for an answer")
+		expect(dur(started("awaiting_approval"))).toBe("waiting for approval")
+		expect(dur(started("running"))).toBe("running")
+		expect(dur(started("interrupted"))).toBe("interrupted")
+	})
+
+	it("any other status takes its status view's word", () => {
+		expect(dur(started("cancelled"))).toBe("Cancelled")
+		expect(dur(started("expired"))).toBe("Approval expired")
+	})
+})
+
+// --- CF-7: the failure-path skip texts are shown exactly as the backend sent them --------------------------
+describe("runTimeline: failure-path skips (CF-7)", () => {
+	const TEXTS = [
+		"Skipped: an upstream block failed, so its failure path was taken instead of this one",
+		"Skipped: on a failure path, and the upstream block did not fail",
+		"Skipped: an upstream block may have run but did not confirm it, so neither of its paths ran",
+		"Dry run — would run only if an upstream block fails",
+		"Dry run — would run only if an upstream block fails; would be refused: <b>untrusted</b> command input"
+	]
+
+	it("each fixed skip text is on its row, whole and as text", () => {
+		const nodes: PlaybookNodeRun[] = TEXTS.map((summary, i) => ({ node_id: `s${i}`, node_type: "format", status: "skipped", summary, data: { dry_run: true, failure_path: true } }))
+		const w = mount(RunTimeline, { props: { nodes } })
+		const notes = w.findAll(".rb-tl-note").map(n => n.text())
+		for (const t of TEXTS) expect(notes).toContain(`Skipped · ${t}`)
+		expect(w.find(".rb-tl-note b").exists()).toBe(false)
+	})
+
+	it("an error after which the block may have run reads 'Error — may have run'", () => {
+		const nodes: PlaybookNodeRun[] = [{ node_id: "q", node_type: "velociraptor_quarantine", status: "error", summary: "", error: "timed out", data: { may_have_run: true } }]
+		const w = mount(RunTimeline, { props: { nodes } })
+		expect(w.find(".rb-tl-note").text()).toBe("Error — may have run · timed out")
+	})
+})
+
+// DE-3: a dry run's executed row reads "Would run" in the info tone, never "OK" in green.
+describe("runTimeline: dry-run rows (DE-3)", () => {
+	it("a dry-run ok row reads 'Would run · Dry run — would execute' with an info dot", () => {
+		const nodes: PlaybookNodeRun[] = [
+			{ node_id: "d", node_type: "format", status: "ok", summary: "Dry run — would execute", finished_at: "2026-11-25T10:00:03Z", data: { dry_run: true, resolved_inputs: {} } }
+		]
+		const w = mount(RunTimeline, { props: { nodes } })
+		expect(w.find(".rb-tl-note").text().startsWith("Would run · Dry run — would execute")).toBe(true)
+		expect(w.find(".rb-tl-dot").classes()).toContain("tone-info")
+		expect(w.find(".tone-success").exists()).toBe(false)
+		expect(w.text()).not.toMatch(/\bOK\b/)
+	})
+
+	it("a dry run's failure-path skip keeps its own text; a live ok row is unchanged", () => {
+		const nodes: PlaybookNodeRun[] = [
+			{ node_id: "s", node_type: "format", status: "skipped", summary: "Dry run — would run only if an upstream block fails", data: { dry_run: true, failure_path: true } },
+			{ node_id: "l", node_type: "format", status: "ok", summary: "formatted", started_at: "2026-11-25T10:00:01Z", finished_at: "2026-11-25T10:00:02Z" }
+		]
+		const notes = mount(RunTimeline, { props: { nodes } }).findAll(".rb-tl-note").map(n => n.text())
+		expect(notes).toContain("Skipped · Dry run — would run only if an upstream block fails")
+		expect(notes).toContain("OK · formatted")
+	})
+})

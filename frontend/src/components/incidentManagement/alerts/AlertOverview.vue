@@ -227,6 +227,14 @@
 					<!-- Velociraptor Sigma exclusions only apply to Sigma alerts (tagged at ingest), so the
 					     button is hidden everywhere else rather than offered and then 404ing. -->
 					<AlertExclusionRules v-if="isSigmaAlert" :alert @updated="updateAlert" />
+
+					<!-- Open Playbooks pre-filled with this alert's extracted entities. -->
+					<n-button secondary @click="routeResponseBuilder(alert.id).navigate()">
+						<template #icon>
+							<Icon name="carbon:flow" />
+						</template>
+						Run playbook
+					</n-button>
 				</div>
 
 				<div class="flex flex-wrap items-center gap-2">
@@ -301,7 +309,7 @@ const EscalatedIcon = "carbon:warning-alt"
 const LinkIcon = "carbon:launch"
 const EditIcon = "uil:edit-alt"
 
-const { routeCustomer, routeIncidentManagementSource, routeUser } = useNavigation()
+const { routeCustomer, routeIncidentManagementSource, routeResponseBuilder, routeUser } = useNavigation()
 const dialog = useDialog()
 const message = useMessage()
 const loading = ref(false)

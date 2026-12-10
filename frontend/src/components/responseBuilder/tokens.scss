@@ -1,0 +1,123 @@
+// Response Builder design tokens (SOAR_BUILDER_DESIGN.md section 7.2).
+// Every value is built from variables CoPilot's theme declares on <html> (theme/index.ts), so the
+// builder follows light and dark mode without a palette of its own. Declared on `.rb-scope`: the
+// builder root, the library drawer and the critical-asset modal (the last two are teleported).
+.rb-scope {
+	// surfaces and text
+	--rb-surface: var(--bg-default-color);
+	--rb-canvas: var(--bg-secondary-color);
+	--rb-sunken: var(--bg-tertiary-color);
+	--rb-line: var(--border-color);
+	--rb-hover: var(--hover-color);
+	--rb-dots: color-mix(in srgb, var(--fg-default-color) 12%, transparent);
+	--rb-fg: var(--fg-default-color);
+	--rb-fg-2: var(--fg-secondary-color);
+	// RB-32: the tertiary ink mixed toward the foreground, so small tertiary text reads at least 4.5:1 on every builder
+	// surface (surface, canvas, sunken and hover over each); still weaker than --rb-fg-2. Dark mode mixes more below.
+	--rb-fg-3: color-mix(in srgb, var(--fg-tertiary-color) 85%, var(--fg-default-color));
+	--rb-mono: var(--font-family-mono);
+	--rb-tint: 14%;
+
+	// category hues (stripes, tiles, icons; never text on their own)
+	--rb-cat-start: var(--success-color);
+	--rb-cat-end: var(--fg-tertiary-color);
+	--rb-cat-investigate: var(--info-color);
+	--rb-cat-write: var(--primary-color);
+	--rb-cat-change: var(--error-color);
+	--rb-cat-logic: var(--extra2-color);
+	--rb-cat-prompt: var(--warning-color);
+	--rb-cat-playbook: var(--fg-secondary-color);
+
+	// branches and real data
+	--rb-branch-true: var(--success-color);
+	--rb-branch-false: var(--extra1-color);
+	--rb-branch-failure: var(--error-color);
+	--rb-real-data: var(--extra1-color);
+
+	// ink: accent colours mixed toward the foreground, for coloured text and small glyphs
+	--rb-ink-primary: color-mix(in srgb, var(--primary-color) 55%, var(--fg-default-color));
+	--rb-ink-success: color-mix(in srgb, var(--success-color) 55%, var(--fg-default-color));
+	--rb-ink-warning: color-mix(in srgb, var(--warning-color) 55%, var(--fg-default-color));
+	--rb-ink-error: color-mix(in srgb, var(--error-color) 55%, var(--fg-default-color));
+	--rb-ink-info: color-mix(in srgb, var(--info-color) 55%, var(--fg-default-color));
+	--rb-ink-extra1: color-mix(in srgb, var(--extra1-color) 55%, var(--fg-default-color));
+	--rb-ink-extra2: color-mix(in srgb, var(--extra2-color) 55%, var(--fg-default-color));
+
+	// elevation (section 7.5): a soft card shadow in light mode, border only in dark mode
+	--rb-card-shadow: 0 1px 2px rgb(0 0 0 / 8%);
+	--rb-menu-shadow: 0 8px 24px rgb(0 0 0 / 24%);
+}
+
+html.theme-dark .rb-scope {
+	--rb-card-shadow: none;
+	// RB-32: dark mode's tertiary ink needs a stronger mix to reach 4.5:1 on the surface, on hover and on a selected
+	// (primary-tinted) row such as the catalogue's
+	--rb-fg-3: color-mix(in srgb, var(--fg-tertiary-color) 65%, var(--fg-default-color));
+}
+
+// Select menus (selectMenu.ts WIDE_SELECT). Global, not scoped: naive-ui teleports a select's menu to
+// <body>. The selector outranks naive's own option rule (0,3,0), which sets nowrap with an ellipsis.
+.rb-wide-menu.n-base-select-menu {
+	min-width: min(360px, calc(100vw - 32px));
+	max-width: min(640px, calc(100vw - 32px));
+}
+
+.rb-wide-menu.n-base-select-menu .n-base-select-option .n-base-select-option__content {
+	white-space: normal;
+	overflow: visible;
+	text-overflow: clip; /* rb-clip: resets naive's option ellipsis; the option wraps instead */
+	overflow-wrap: anywhere;
+}
+
+.rb-wide-menu.n-base-select-menu .n-base-select-group-header {
+	overflow-wrap: anywhere;
+}
+
+// RB-32: the builder's dropdown menus (TopBar's ⋯ and Save, class `rb-wrap-menu`) wrap an entry's label over more
+// lines, where naive-ui keeps it on one line (nowrap) at a fixed height and lets it run past the window's edge (a folded
+// "Approvals, 3 waiting for your decision, 2 prompts waiting for your answer"). Global: the menu is teleported to <body>.
+// The selectors outrank naive's own (0,3,0 and 0,4,0).
+.rb-wrap-menu.n-dropdown-menu {
+	max-width: min(360px, calc(100vw - 32px));
+}
+.rb-wrap-menu.n-dropdown-menu .n-dropdown-option .n-dropdown-option-body {
+	height: auto;
+	min-height: var(--n-option-height);
+	line-height: 1.4;
+}
+.rb-wrap-menu.n-dropdown-menu .n-dropdown-option .n-dropdown-option-body .n-dropdown-option-body__label {
+	padding-top: 6px;
+	padding-bottom: 6px;
+	white-space: normal;
+	overflow-wrap: anywhere;
+}
+
+// RB-22 / RB-23 / RB-32: every builder select shows its chosen value whole in its trigger, wrapping over more lines,
+// where naive-ui cuts it with an ellipsis. Carried by WIDE_SELECT (selectMenu.ts: class `rb-wrap-trigger`), so every
+// builder select that spreads it wraps. The trigger grows from naive's fixed height; a filterable select draws its
+// chosen value as an absolute overlay over the pattern input, so that overlay joins the flow (and wraps) and the empty
+// pattern input sits beneath it instead; while typing there is no overlay and naive's own layout applies.
+.rb-wrap-trigger .n-base-selection .n-base-selection-label {
+	height: auto;
+	min-height: var(--n-height);
+}
+.rb-wrap-trigger .n-base-selection .n-base-selection-label > .n-base-selection-overlay {
+	position: relative;
+	inset: auto;
+	flex: 1 1 auto;
+	min-width: 0;
+	white-space: normal;
+	padding-top: 3px;
+	padding-bottom: 3px;
+}
+.rb-wrap-trigger .n-base-selection .n-base-selection-label:has(> .n-base-selection-overlay) > .n-base-selection-input {
+	position: absolute;
+	inset: 0;
+}
+.rb-wrap-trigger .n-base-selection .n-base-selection-overlay__wrapper,
+.rb-wrap-trigger .n-base-selection .n-base-selection-input__content {
+	white-space: normal;
+	overflow: visible;
+	text-overflow: clip; /* rb-clip: resets naive's ellipsis; the chosen value wraps instead */
+	overflow-wrap: anywhere;
+}

@@ -21,6 +21,7 @@ import { indicesRoutes } from "./indices"
 import { licenseRoutes } from "./license"
 import { logsRoutes } from "./logs"
 import { notificationsRoutes } from "./notifications"
+import { playbooksRoutes } from "./playbooks"
 import { reportCreationRoutes } from "./report-creation"
 import { schedulerRoutes } from "./scheduler"
 import { settingsRoutes } from "./settings"
@@ -37,6 +38,7 @@ export const routes: RouteRecordRaw[] = [
 	...connectorsRoutes,
 	...agentsRoutes,
 	...activeResponseRoutes,
+	...playbooksRoutes,
 	...graylogRoutes,
 	...alertsRoutes,
 	...eventSearchRoutes,
