@@ -28,12 +28,18 @@ from typing import Tuple
 
 from fastapi import HTTPException
 from pydantic import BaseModel
+from sqlalchemy import func
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.models.users import User
 from app.connectors.uba.schema.uba import UbaFeedbackRequest
+from app.connectors.uba.schema.uba import UbaOpeningFalsePositiveRequest
+from app.connectors.uba.schema.uba import UbaResponse
 from app.connectors.uba.services import uba as svc
 from app.incidents.models import Alert
+from app.incidents.models import AlertContext
+from app.incidents.models import Asset
 from app.incidents.schema.db_operations import FalsePositiveReason
 from app.incidents.services.db_operations import get_alert_by_id
 from app.incidents.services.db_operations import update_alert_verdict
@@ -57,6 +63,63 @@ def incident_reason(verdict: str, reason: Optional[str]) -> Optional[str]:
         return None
     valid = {r.value for r in FalsePositiveReason}
     return reason if reason in valid else FalsePositiveReason.OTHER.value
+
+
+async def close_opening_without_suppression(
+    customer_code: str,
+    incident_id: int,
+    context_id: int,
+    body: UbaOpeningFalsePositiveRequest,
+    user: User,
+    db: AsyncSession,
+) -> UbaResponse:
+    """Close the opening identified by this incident's own source document; never mirror it to the parent."""
+    incident = await get_alert_by_id(incident_id, db, user=user)  # incident tag access
+    if incident.customer_code != customer_code or (incident.source or "").lower() != "uba":
+        raise HTTPException(404, "UBA incident not found")
+
+    # Lock the exact link and parent during the upstream read/write. Two incident-dialog submissions
+    # must not both see an untriaged opening, or race an incident-wide verdict change.
+    row = (
+        await db.execute(
+            select(Alert.verdict, AlertContext.context)
+            .select_from(Alert)
+            .join(Asset, Asset.alert_linked == Alert.id)
+            .join(AlertContext, AlertContext.id == Asset.alert_context_id)
+            .where(
+                Alert.id == incident_id,
+                Alert.customer_code == customer_code,
+                func.lower(Alert.source) == "uba",
+                Asset.customer_code == customer_code,
+                AlertContext.id == context_id,
+                func.lower(AlertContext.source) == "uba",
+            )
+            .limit(1)
+            .with_for_update(),
+        )
+    ).first()
+    opening_id = row.context.get("uba_alert_id") if row and isinstance(row.context, dict) else None
+    if not isinstance(opening_id, str) or not opening_id.strip():
+        raise HTTPException(404, "No UBA opening linked to this source document")
+    if opening_id != body.opening_id:
+        raise HTTPException(409, "The linked UBA opening changed; select the source document again")
+    if row.verdict:
+        raise HTTPException(409, "This incident already has an incident-wide verdict")
+
+    opening = ((await svc.get_alert(customer_code, opening_id)).model_extra or {}).get("alert") or {}
+    if (
+        opening.get("id") != opening_id
+        or opening.get("tenant_id") != customer_code
+        or opening.get("copilot_alert_id") not in (None, incident_id)
+    ):
+        raise HTTPException(409, "UBA could not confirm the linked opening")
+    if opening.get("verdict"):
+        raise HTTPException(409, "This UBA opening already has a verdict")
+
+    # An incident-wide FALSE_POSITIVE would also be consumed by the verdict poller for future siblings.
+    feedback = UbaFeedbackRequest(verdict="FALSE_POSITIVE", reason=body.reason.value, note=body.note, suppress=False)
+    result = await svc.submit_feedback(customer_code, opening_id, feedback, user.username)
+    return UbaResponse(**result.model_dump(), uba_alert_id=opening_id)
 
 
 async def _open_siblings(customer_code: str, entity_key: str, uba_alert_id: str, incident_id: int) -> int:

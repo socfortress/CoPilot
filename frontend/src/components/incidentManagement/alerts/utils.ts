@@ -9,6 +9,20 @@ import { getApiErrorMessage } from "@/utils"
 /** The `assigned_to` filter value for "nobody is assigned" (#1331), the backend's sentinel. */
 export const ASSIGNEE_UNASSIGNED = "UNASSIGNED"
 
+/** Distinct linked source documents on a UBA incident; index-local IDs alone are ambiguous. */
+export function ubaContextOptions(alert: Alert) {
+	const documents = new Map<number, string>()
+	if (alert.source?.toLowerCase() === "uba") {
+		for (const asset of alert.assets ?? []) {
+			if (asset.alert_context_id == null || documents.has(asset.alert_context_id)) continue
+			const sourceId = asset.index_id || `Context #${asset.alert_context_id}`
+			const document = asset.index_name ? `${asset.index_name}/${sourceId}` : sourceId
+			documents.set(asset.alert_context_id, asset.asset_name ? `${asset.asset_name} · ${document}` : document)
+		}
+	}
+	return Array.from(documents, ([value, label]) => ({ value, label }))
+}
+
 /** A calendar day as the Opened filter keeps it: `YYYY-MM-DD`, and a real date. */
 export function isDay(value: unknown): value is string {
 	return typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(value))

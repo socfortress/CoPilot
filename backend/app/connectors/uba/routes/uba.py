@@ -49,6 +49,7 @@ from app.connectors.uba.schema.uba import UbaBacktestRequest
 from app.connectors.uba.schema.uba import UbaCustomerStatusResponse
 from app.connectors.uba.schema.uba import UbaFeedbackRequest
 from app.connectors.uba.schema.uba import UbaIdentityMergeRequest
+from app.connectors.uba.schema.uba import UbaOpeningFalsePositiveRequest
 from app.connectors.uba.schema.uba import UbaResponse
 from app.connectors.uba.schema.uba import UbaRuleSettingRequest
 from app.connectors.uba.schema.uba import UbaScoreRequest
@@ -292,6 +293,45 @@ async def _record_on_incident(
     )
     await SlaLifecycleRecorder().alert_action(updated.id, LifecycleAction.VERDICT_SET, Actor.from_user(current_user))
     return outcome
+
+
+@uba_router.post(
+    "/{customer_code}/incidents/{incident_id}/openings/{context_id}/false-positive",
+    response_model=UbaResponse,
+    dependencies=_READ,
+)
+async def close_incident_opening(
+    customer_code: str,
+    incident_id: int,
+    context_id: int,
+    body: UbaOpeningFalsePositiveRequest,
+    request: Request,
+    current_user: User = Depends(AuthHandler().get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Save a false positive for one source opening without suppressing rules or setting the shared incident verdict."""
+    try:
+        result = await incident_verdict.close_opening_without_suppression(customer_code, incident_id, context_id, body, current_user, db)
+    except UbaRequestError as e:
+        return _error(e)
+    if result.success:
+        await record_audit_event(
+            action=AuditAction.ALERT_VERDICT_SET,
+            actor_user_id=current_user.id,
+            actor_username=current_user.username,
+            customer_code=customer_code,
+            entity_type="uba_opening",
+            entity_id=result.model_extra["uba_alert_id"],
+            new_value={
+                "incident_id": incident_id,
+                "verdict": "FALSE_POSITIVE",
+                "verdict_reason": body.reason.value,
+                "verdict_note": body.note,
+                "suppress": False,
+            },
+            request=request,
+        )
+    return result
 
 
 @uba_router.get("/{customer_code}/suppressions", response_model=UbaResponse, dependencies=_READ)
