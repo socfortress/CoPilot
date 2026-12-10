@@ -230,6 +230,7 @@
               "power-features/report-creation",
               "power-features/copilot-searches",
               "power-features/copilot-searches-custom-rules",
+              "power-features/correlation-engine",
               "power-features/sca-policies"
             ]
           }

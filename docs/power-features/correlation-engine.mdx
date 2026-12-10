@@ -1,0 +1,291 @@
+---
+title: Correlation engine
+description: Link each customer's alerts into scored incidents every hour, and run related searches around the ones worth a look. Off until an operator turns it on.
+---
+
+CoPilot raises alerts one at a time, at whatever rate the fleet produces them, and many sources rate nearly everything High or Critical. The correlation engine reads the alerts CoPilot has already raised and links the ones that belong together into **incidents**: one process chain, one logon session, several detections on one host within the hour, the same rare activity on several hosts. It scores each incident from 0 to 100 and says why, pushes the fleet's everyday background down, and runs **follow-up hunts** around the incidents worth it: CoPilot Searches related to the rules that fired, run on the incident's hosts, users and addresses over its time window.
+
+It runs every hour, for every customer, and only reads: it never changes an alert, a case, Graylog or the indexer. Its results are on each alert's **Correlation** tab.
+
+<Note>
+  The engine is off until you turn it on (`CORRELATION_ENGINE_ENABLED`, below). Until then the Correlation tab says so, and the hourly job does nothing.
+</Note>
+
+---
+
+## What you get
+
+- **Incidents instead of a stream**: every alert the engine reads lands in an incident, alone if nothing links it to another. An incident shows its detections as a graph, the ATT&CK tactics they reached in kill-chain order, and the hosts, users and addresses involved.
+- **A score with its reasons**: 0 to 100, banded Critical, High, Medium or Low, from what severity alone doesn't show (several detections, several tactics, several kinds of sensor, a strong link, a campaign, a rare detection) minus the background. Each point names its reason.
+- **The background pushed down**: a signature that fires on much of the fleet or every day, or a security or management agent doing its job, scores low, and joins an incident only through a strong link (a shared process, logon session or file).
+- **Follow-up hunts**: around Critical, High and Medium incidents, with each search's hits and its newest matched logs.
+- **Actions on the whole incident**: create one case with all its alerts, acknowledge them all, or open any of its hosts, users and addresses in Event Search.
+
+---
+
+## How it works
+
+Every hour, for each customer in turn:
+
+<Steps>
+  <Step title="Read the alerts">
+    The customer's alerts raised from Graylog events over the last 7 days (`CORRELATION_ENGINE_WINDOW_DAYS`), newest first, each with its original log. The engine reads the events Graylog wrote to `gl-events*` rather than CoPilot's alerts: an event names the CoPilot Search that fired, and every occurrence keeps its own event, even when CoPilot merged them into one open alert. An alert whose original log has aged out of the indexer is still read, with fewer details.
+  </Step>
+  <Step title="Find the entities">
+    Hosts, users, addresses, processes, files, hashes and domains, read from each source's own field names (Wazuh and Sysmon, Linux auditd and Tetragon, syslog, Office 365, Suricata, Cisco, pfSense, Sophos, Trellix). An address is matched to the host that had it at that time, from the Wazuh inventory of the customer's agents.
+  </Step>
+  <Step title="Collapse repeats and learn the background">
+    One detection, by one process, on one host is one card however often it fired: repeats less than 8 hours apart, over 24 hours at most (72 hours and 7 days for background signatures). A signature that fires on much of the fleet or every day is **background**, a security or management agent doing its job is **tooling**, and the rest is **rare**. This is why each run reads a whole week.
+  </Step>
+  <Step title="Link">
+    Strong links join different detections on one host that share a process (or its parent), a logon session or an uncommon file. Weaker links, within an hour: different detections on one host, one user on two hosts, two kinds of sensor on one host; and within a day, the same rare signature, file, domain or public address on several hosts. Background detections never make a weaker link. An incident spans 24 hours at most, 72 when strongly linked: a link that would stretch it further is left out.
+  </Step>
+  <Step title="Score and hunt">
+    Each incident is scored, and the Critical, High and Medium ones are hunted, at most 25 a run, most urgent first (both below).
+  </Step>
+  <Step title="Store">
+    The run is stored in CoPilot's MinIO, under the customer. The Correlation tab reads it from there.
+  </Step>
+</Steps>
+
+The same alerts always give the same incidents and scores, and the same hunt searches.
+
+---
+
+## Before you start (operator)
+
+The engine needs:
+
+- **Alerts CoPilot raises from Graylog events**: the events of Graylog event definitions that CoPilot's alert creation collects from `gl-events*` (see [Graylog management](/user/ui/graylog-management)). Alerts created any other way aren't read: [threshold alerts](/user/ui/alerts-graylog-threshold) that Graylog sends to CoPilot's webhook, and alerts created by hand or through the API.
+- **The Wazuh Indexer connector**: the engine reads the events, their original logs and the agents' inventory there, and runs its hunts there.
+- **CoPilot Searches' rules**, for the hunts. CoPilot loads them from GitHub: without Internet access, incidents are still stored, without hunts.
+
+<Steps>
+  <Step title="Turn it on">
+    In CoPilot's `.env`:
+
+    ```bash
+    CORRELATION_ENGINE_ENABLED=true
+    ```
+  </Step>
+  <Step title="Recreate the backend">
+    ```bash
+    docker compose up -d copilot-backend
+    ```
+  </Step>
+  <Step title="Wait for the first run">
+    The job runs every hour. To start one now, an admin opens **Platform → System → Scheduler**, the job `invoke_correlation_engine`, and clicks **Run once**. The first runs work through the week's backlog, 25 hunts per customer each hour, so the hunts of older incidents fill in over the following hours.
+  </Step>
+</Steps>
+
+Settings, all in `.env`:
+
+| Setting | Default | Allowed | What it does |
+|---|---|---|---|
+| `CORRELATION_ENGINE_ENABLED` | `false` | `true`, `1`, `yes` or `on` turn it on | Off, the hourly job does nothing. |
+| `CORRELATION_ENGINE_WINDOW_DAYS` | `7` | 1–30 | Days of alerts each run reads. The background is learned from them: a week shows what fires every day or across the fleet. |
+| `CORRELATION_ENGINE_MAX_EVENTS` | `20000` | 1,000–100,000 | Alert events read per customer and run, newest first. Past it, the run correlates the newest and logs a warning. |
+| `CORRELATION_ENGINE_MAX_HUNTS` | `25` | 0–500 | Hunts per customer and run that search the indexer, most urgent first. The rest wait for a later run. `0` runs none. |
+| `CORRELATION_ENGINE_RETENTION_DAYS` | `30` | 1–365 | Days of runs kept: the newest of each day, plus the newest three. The Correlation tab reads the newest 50 runs (about seven weeks), so a longer retention keeps runs it never shows. |
+
+A value outside its range, or not a whole number, is ignored: the default applies and the backend logs a warning. Recreate the backend after a change.
+
+The job is on the Scheduler page like CoPilot's other jobs, and only an admin can run, pause or change it there. **Run once** does nothing while the engine is off. A pause or another interval lasts until the backend restarts, which puts the job back to every hour: to stop the engine, turn the setting off.
+
+---
+
+## The Correlation tab
+
+Open an alert in **Incidents → Alerts**, then its **Correlation** tab:
+
+- **The header**: the incident's band and score, and how many of its hunt searches found something. A sentence says how many alerts and detections the incident holds, on which hosts, over how long.
+- **The kill chain**: the ATT&CK tactics the incident's detections reached, in order. **Hide telemetry** (when there is some) drops the detections known only by a raw event id, so the named detections tell the story.
+- **Pivot to Events**: each of the incident's hosts, users and addresses opens **Investigate → Event Search** for the customer, with a query that finds it in any source's fields.
+- **Incident actions**, on all the incident's alerts:
+  - **Create case**: a case from this alert, with the incident's other alerts linked to it.
+  - **Acknowledge**: every alert of the incident set to In progress and assigned to you.
+  - **Investigate with AI Analyst**: sends this alert to Talon, as the alert's own button does.
+- **The graph**: a card per detection, joined to the detection it follows, with the kind of link that joined them and ×N when it repeated. Strong links are drawn in green, and the legend under the graph names each kind of link. Click a card for its time span, tactic, techniques, severity, rule, sensors, the alerts it covers and the raw log that fired it.
+- **Follow-up hunts**: each search the hunt ran, with why it ran, its query and window, its hits and up to three of its newest matched logs.
+- **Linked by** and **Scored from**: the links that joined the incident, and the factors of its score with their points (hover a factor for its reason).
+
+Running a playbook from the alert (**Run playbook**) also offers the incident's hosts, users and addresses as suggestions. They are never filled in for you: they come from other alerts' logs.
+
+When the alert isn't in an incident, the tab says why:
+
+| The tab says | Meaning |
+|---|---|
+| *The correlation engine is off on this CoPilot…* | `CORRELATION_ENGINE_ENABLED` isn't set. See *Before you start*. |
+| *Not part of a correlated incident. The engine correlates the alerts raised from Graylog events in the last 7 days, every hour…* | The engine is on, but no stored run holds this alert. See *Troubleshooting*. |
+| *The correlation couldn't be loaded.* | The request for the alert's incident failed. Reload the page; if it keeps failing, check the backend's log. |
+
+---
+
+## How an incident is scored
+
+| Factor | Points | When |
+|---|---|---|
+| `severity` | Critical 30, High 24, Medium 16, Low 8, Informational 2; 16 when the source gives none | The incident's most severe alert. |
+| `detections` | +8 per detection after the first, at most +24 | Different detections agree. |
+| `tactics` | +10 per ATT&CK tactic beyond what one detection reaches alone, at most +30 | Different detections reach different tactics. One rule mapped to two tactics is one step. |
+| `late_stage` | +12 | A detection reached Exfiltration or Impact. |
+| `sources` | +12 per kind of sensor after the first, at most +24 | Endpoint, network and cloud sensors, for example, saw it independently. |
+| `strong_link` | +8 | Linked by process lineage, a logon session or a shared file. |
+| `campaign` | +10, or +5 on two hosts | The same rare activity on three hosts or more. Two hosts is weaker evidence: one change logged on two domain controllers looks the same. |
+| `rare` | +10 | A detection this customer rarely sees. |
+| `edr_threat` | +8 | An endpoint security product reported a threat. |
+| `tooling` | −20 | Every detection is a security or management agent doing its job. |
+| `background` | −30 | Every detection is the fleet's background: it fires on many hosts or every day. |
+
+The score is kept between 0 and 100. **Critical** is 70 or more, **High** 50 to 69, **Medium** 30 to 49, and **Low** under 30. The band is the order to work incidents in, and what decides a hunt.
+
+---
+
+## Follow-up hunts
+
+An incident is hunted when:
+
+- it is **Critical, High or Medium**;
+- a **CoPilot Search** fired in it: a rule from the catalog, or one of the customer's [custom rules](/power-features/copilot-searches-custom-rules); and
+- it has a **host, user or address** to search around. A hunt never searches the whole fleet.
+
+The hunt runs:
+
+1. **Related CoPilot Searches**: those the fired rule's `correlation:` block names, then those of the same analytic story, then rules for the next ATT&CK tactics that read the same data source. At most 20, in that order. Rules whose query searches `full_log` are left out: they are too slow.
+2. **The searches written for the fired rule** (its `enrichment_searches`), always.
+
+Each search is scoped to the incident's hosts, users and addresses (25 of each at most) in every source's field names, over the incident's span plus an hour on each side, and to the customer's own logs: it carries the customer's filter, so it never reads another customer's data. Each search has 20 seconds; one that fails or times out doesn't stop the others.
+
+**Reuse and the cap.** Each run correlates the whole week again, so most incidents come back unchanged. A hunt whose searches haven't changed, and that ran without an indexer error after the incident's last window had closed (plus 30 minutes, since events reach the indexer late), is kept rather than run again. The others are hunted most urgent first (band, score, latest activity), `CORRELATION_ENGINE_MAX_HUNTS` per customer and run at most. An incident left for a later run keeps the hunt it had, when its searches are the same.
+
+### Writing hunts: the `correlation:` block
+
+A CoPilot Searches rule can say what to run around its alerts, in an optional top-level `correlation:` block. Most rules in [CoPilot-Search-Queries](https://github.com/socfortress/CoPilot-Search-Queries) carry one, and a customer's custom rules can too; a customer's custom rules are used for that customer's incidents only.
+
+```yaml
+correlation:
+  related_rules:                 # CoPilot Searches to run around an alert from this rule
+    - id: windows-lateral-rdp-001
+      name: WINDOWS - LATERAL MOVEMENT - RDP
+      reason: look for lateral movement after this
+  related_stories: [Ransomware]  # optional: these analytic stories instead of the rule's own
+  forward_tactics: true          # optional: also rules for the next ATT&CK tactics (default)
+  enrichment_searches:           # searches written for this rule
+    - name: All Sysmon activity on this host in the window
+      query: data_win_system_eventID:*
+      pivot_on: [host]
+      window: 2h
+    - name: Network connections from this host
+      query: data_win_system_eventID:3
+      pivot_on: [host]
+```
+
+- `related_rules`: the ids of the rules to run. `name` and `reason` are for whoever reads the rule.
+- `related_stories`: the analytic stories whose rules to run, in place of the rule's own. `forward_tactics: false` leaves out the next-tactic rules.
+- `enrichment_searches`: each one needs a `query` (the same syntax as a rule's Graylog query), and its `name` labels it on the tab. `pivot_on` narrows what to search around, one name or a list (`host`, `user`, `ip`, `mac`, `hash`, `domain`; the incident's hosts, users and addresses when left out); a search whose entities the incident doesn't have is skipped. `window` replaces the hour on each side of the incident (`30m`, `2h`, `1d`). An optional `reason` is shown with the hunt.
+
+A `window` directly under `correlation:`, which some rules carry, isn't read: the related searches always use the hour on each side.
+
+---
+
+## Load and storage
+
+Each customer, every hour while the engine is on:
+
+- one scroll through its events in `gl-events*`, `CORRELATION_ENGINE_MAX_EVENTS` at most, and a read of their original logs, 500 at a time;
+- two searches of Wazuh's inventory, for its agents;
+- the hunts: `CORRELATION_ENGINE_MAX_HUNTS` a run at most, each with up to 20 related searches plus the fired rules' own, run together, 20 seconds each at most.
+
+Customers run one after another, and only one backend runs the engine at a time: when several run, the others skip that hour. A customer whose run fails is logged and the next one goes on; three failing in a row (the indexer down, say) end the run, and the next hour tries again.
+
+Each run is stored in MinIO's `correlation` bucket under the customer's code: the incidents, their hunts with their matched logs, and the raw log behind each detection. A run is a snapshot of the whole window, so runs replace each other: the newest three are kept, then the newest of each UTC day for `CORRELATION_ENGINE_RETENTION_DAYS`. A run that stopped before it finished is deleted after 6 hours. The daily runs keep an alert's incident on its tab after the alert has left the window, for as long as the run is among the newest 50.
+
+Turning the engine off stops its retention too: the stored runs stay in the `correlation` bucket until you delete them in MinIO.
+
+---
+
+## Who can do what
+
+| | Admin | Analyst / Responder |
+|---|---|---|
+| See the Correlation tab | All customers | Their customers |
+| Create case, Acknowledge, Investigate with AI Analyst | ✓ | ✓ (their customers) |
+| Run, pause or change the job on the Scheduler page | ✓ | |
+
+Turning the engine on or off is a change to `.env` on the CoPilot host. Customer Portal users have no access.
+
+---
+
+## Safety / guardrails
+
+- **It only reads.** It never creates or changes an alert or a case, never writes to Graylog or to an index, and never sends anything to Talon. It writes only its own MinIO bucket. The tab's actions are yours, through CoPilot's usual alert and case routes.
+- **Each customer's hunts read only that customer's logs**, with the catalog's rules and that customer's own custom rules.
+- **A score is an order, not a verdict.** It says what to look at first. A Low incident isn't cleared: an attack can hide among background signatures, and an alert on its own is still an alert.
+
+---
+
+## API
+
+All `GET`, for admins and analysts (responders too), on the customers they can see. There is no write route.
+
+| Route | Answers |
+|---|---|
+| `/api/correlation/{customer_code}/alert/{alert_id}` | The incident the alert is in, and whether the engine is on here, with its window and interval. |
+| `/api/correlation/{customer_code}/runs` | The customer's stored runs, newest first. |
+| `/api/correlation/{customer_code}/runs/{run_id}` | A run's manifest: its counts, span and incident ids. |
+| `/api/correlation/{customer_code}/runs/{run_id}/incidents` | A run's incidents, as summary rows. |
+| `/api/correlation/{customer_code}/runs/{run_id}/triage` | The same incidents, most urgent first: band, score, then the oldest. |
+| `/api/correlation/{customer_code}/runs/{run_id}/incidents/{incident_id}` | One incident in full: its detections, links, score factors and hunt. |
+| `/api/correlation/coverage` | How many CoPilot Searches rules carry a `correlation:` block, and what their searches pivot on. |
+
+---
+
+## Troubleshooting
+
+<AccordionGroup>
+  <Accordion title="“The correlation engine is off on this CoPilot”">
+    Set `CORRELATION_ENGINE_ENABLED=true` in `.env` and recreate the backend (`docker compose up -d copilot-backend`).
+  </Accordion>
+  <Accordion title="“Not part of a correlated incident”, with the engine on">
+    Every alert the engine reads lands in an incident, so this one wasn't read:
+
+    - It arrived after the last run: the next one, within the hour, reads it.
+    - It wasn't raised from a Graylog event: a threshold alert sent to the webhook, or one created by hand or through the API.
+    - Its customer had more than `CORRELATION_ENGINE_MAX_EVENTS` alert events in the window, and it was among the oldest. The backend logs a warning (below).
+    - It is older than the window, and retention has deleted the daily runs that held it.
+  </Accordion>
+  <Accordion title="An incident has no follow-up hunts">
+    - It is Low: only Critical, High and Medium incidents are hunted.
+    - No CoPilot Search fired in it, or it has no host, user or address to search around.
+    - It waits for a later run: this run hunted `CORRELATION_ENGINE_MAX_HUNTS` more urgent incidents first.
+    - CoPilot Searches' rules couldn't load (they come from GitHub): the backend logs *CoPilot Searches rules could not be loaded*.
+
+    A hunt that ran and found nothing lists its searches, with no hits.
+  </Accordion>
+  <Accordion title="What did a run do?">
+    Each run logs a line in the backend's log:
+
+    ```bash
+    docker compose logs copilot-backend | grep "Correlation engine"
+    ```
+
+    For example, `Correlation engine: 3 customer(s), 412 incident(s), 18 hunted, 40 reused, 7 deferred, 2 old run(s) deleted`. *Hunted* counts the hunts that searched the indexer, *reused* the hunts kept from an earlier run, *deferred* the incidents left for a later run. A failure adds `failed:` and the customers; their own lines say why.
+  </Accordion>
+  <Accordion title="“… has more than 20000 alert events in 7 days; only the newest were correlated”">
+    That customer's alerts don't fit in one run. Raise `CORRELATION_ENGINE_MAX_EVENTS` (each run then reads more), shorten the window, or tune the rules that fire the most.
+  </Accordion>
+  <Accordion title="“another CoPilot replica is running it; nothing was done here”">
+    Normal when several backends run: one runs the engine each hour, the others skip it.
+  </Accordion>
+  <Accordion title="“… customers failed in a row; the rest wait for the next run”">
+    Usually the Wazuh Indexer or MinIO didn't answer. Check the Wazuh Indexer connector, and that `copilot-minio` is running. The next hour tries again.
+  </Accordion>
+</AccordionGroup>
+
+---
+
+## Related
+
+- [CoPilot Searches](/power-features/copilot-searches): the rules whose alerts the engine correlates, and whose searches it runs.
+- [Custom detection rules](/power-features/copilot-searches-custom-rules): a customer's own rules, which can carry a `correlation:` block.
+- [AI Analyst (Talon)](/power-features/ai-analyst): **Investigate with AI Analyst** on the Correlation tab.
