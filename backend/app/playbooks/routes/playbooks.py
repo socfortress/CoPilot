@@ -48,6 +48,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.auth.models.users import RoleEnum
 from app.auth.models.users import User
 from app.auth.utils import AuthHandler
+from app.connectors.talon.services.talon_service_account import (
+    refuse_talon_service_account_dependency,
+)
 from app.db.db_session import AsyncSessionLocal
 from app.db.db_session import get_db
 from app.playbooks.domain import shuffle as S
@@ -289,6 +292,10 @@ _scope = AuthHandler().require_any_scope("admin", "analyst")
 #: SH7a: routes only an admin's token may call (the handler checks the database role too).
 _admin_scope = AuthHandler().require_any_scope("admin")
 
+# The Talon service account reads playbooks, never runs, decides or changes them: every route below that does
+# carries refuse_talon_service_account_dependency, as CLAUDE.md asks of routes that start endpoint work
+# (tests/test_playbooks_talon_service_account.py). talon-analyst acts through its own proposals instead.
+
 
 def _graph_invalid_response(exc: GraphValidationError) -> JSONResponse:
     """A graph-validation failure as a 400 (a 422 for a malformed block id, R47) that keeps CoPilot's
@@ -414,7 +421,7 @@ async def list_node_types(session: AsyncSession = Depends(get_db)) -> NodeTypesR
     "/run",
     response_model=RunResponse,
     description="Launch a response-playbook graph as the signed-in analyst; returns a run id to poll.",
-    dependencies=[Security(_scope)],
+    dependencies=[Security(_scope), Depends(refuse_talon_service_account_dependency)],
 )
 async def run_graph(
     body: RunRequest,
@@ -1035,7 +1042,7 @@ async def playbook_approvals(
         "for a final run only: refused with {success, message, code} 409 summary_not_final (running, awaiting a decision, "
         "interrupted, or a block still finishing) or 409 summary_already_posted (with summary_posted: {by, at})."
     ),
-    dependencies=[Security(_scope)],
+    dependencies=[Security(_scope), Depends(refuse_talon_service_account_dependency)],
     responses={409: {"model": SummaryRefusalOut}},
 )
 async def post_run_summary_route(
@@ -1072,7 +1079,7 @@ async def post_run_summary_route(
         "the run was launched with another endpoint mode than the current switch; nothing ran), shuffle_check_failed / "
         "shuffle_org_shared / shuffle_runs_blocked (409, a Shuffle change block: retryable, the block keeps waiting)."
     ),
-    dependencies=[Security(_scope)],
+    dependencies=[Security(_scope), Depends(refuse_talon_service_account_dependency)],
     responses={409: {"model": ApprovalRefusalOut}, 429: {"model": ApprovalRefusalOut}, 503: {"model": ApprovalRefusalOut}},
 )
 async def approve_run_node(
@@ -1121,7 +1128,7 @@ async def approve_run_node(
     description=(
         "Deny a pending change action so it never runs. Returns the updated run. RB-10: An optional `reason`, at most 500 characters after trimming, with no control or invisible characters and no line or paragraph separators (tabs and new lines are fine): a 422 with a fixed message that never repeats it. Stored as the block's reason and audited."
     ),
-    dependencies=[Security(_scope)],
+    dependencies=[Security(_scope), Depends(refuse_talon_service_account_dependency)],
 )
 async def deny_run_node_route(
     run_uuid: str,
@@ -1142,7 +1149,7 @@ async def deny_run_node_route(
         "mode_changed (409, {success, message, code}): the run was launched with another endpoint mode than the current "
         "switch, so nothing is answered and nothing runs (cancel the run to close the prompt)."
     ),
-    dependencies=[Security(_scope)],
+    dependencies=[Security(_scope), Depends(refuse_talon_service_account_dependency)],
     responses={409: {"model": ApprovalRefusalOut}},
 )
 async def respond_run_node(
@@ -1167,7 +1174,7 @@ async def respond_run_node(
         "Withdraw a pending change action you launched so it never runs. Returns the updated run. RB-10: An optional `reason`, at most 500 characters after trimming, with no control or invisible characters and no line or paragraph separators (tabs and new lines are fine): a 422 with a fixed message that never repeats it. Stored as the block's reason and audited. "
         "The body is optional."
     ),
-    dependencies=[Security(_scope)],
+    dependencies=[Security(_scope), Depends(refuse_talon_service_account_dependency)],
 )
 async def withdraw_run_node_route(
     run_uuid: str,
@@ -1190,7 +1197,7 @@ async def withdraw_run_node_route(
         "once it is finished or already cancelled, anyone else a 404. Returns the updated run; keep polling while its "
         "in_flight is above 0."
     ),
-    dependencies=[Security(_scope)],
+    dependencies=[Security(_scope), Depends(refuse_talon_service_account_dependency)],
 )
 async def cancel_run_route(
     run_uuid: str,
@@ -1214,7 +1221,7 @@ async def cancel_run_route(
         "else a 404. Nothing is ever executed from a read: a GET only marks a run interrupted. Returns the updated run; "
         "keep polling."
     ),
-    dependencies=[Security(_scope)],
+    dependencies=[Security(_scope), Depends(refuse_talon_service_account_dependency)],
 )
 async def resume_run_route(
     run_uuid: str,
@@ -1239,7 +1246,7 @@ async def resume_run_route(
         "interrupted attempt is still held is a 409. Settling a block of an interrupted run resumes the rest of it too, "
         "and the answer's message says so. Returns the updated run."
     ),
-    dependencies=[Security(_scope)],
+    dependencies=[Security(_scope), Depends(refuse_talon_service_account_dependency)],
 )
 async def settle_run_node_route(
     run_uuid: str,
@@ -1274,7 +1281,7 @@ async def settle_run_node_route(
         "run, or shared with another customer (code shuffle_org_shared). Returns the updated run with shuffle_outcome "
         "ok | failed | unchanged."
     ),
-    dependencies=[Security(_scope)],
+    dependencies=[Security(_scope), Depends(refuse_talon_service_account_dependency)],
 )
 async def shuffle_outcome_route(
     run_uuid: str,
@@ -1348,7 +1355,7 @@ async def get_playbook_library_item(
         "subplaybook_unavailable) and (RB-35) one this playbook's scope covers: shared, or this playbook's own customer's; "
         "a shared playbook may use only shared ones (400, issue subplaybook_other_customer)."
     ),
-    dependencies=[Security(_scope)],
+    dependencies=[Security(_scope), Depends(refuse_talon_service_account_dependency)],
 )
 async def create_playbook(
     body: PlaybookSaveRequest,
@@ -1373,7 +1380,7 @@ async def create_playbook(
         "playbook's scope covers (400, issue subplaybook_other_customer)."
     ),
     responses={409: {"model": PlaybookInUseOut}},
-    dependencies=[Security(_scope)],
+    dependencies=[Security(_scope), Depends(refuse_talon_service_account_dependency)],
 )
 async def update_playbook_route(
     item_id: str,
@@ -1398,7 +1405,7 @@ async def update_playbook_route(
         "parents, hidden_parents}: the parents the caller can see by name, creator and can_edit, the others only counted."
     ),
     responses={409: {"model": PlaybookInUseOut}},
-    dependencies=[Security(_scope)],
+    dependencies=[Security(_scope), Depends(refuse_talon_service_account_dependency)],
 )
 async def delete_playbook_route(
     item_id: str,
@@ -2550,7 +2557,7 @@ async def _library_change(
         "when the customer has no Shuffle organization, `shuffle_org_shared` when it is shared with another customer. The app's credential is then saved in Shuffle (the catalogue's "
         "`credential_setup_url`), never in CoPilot."
     ),
-    dependencies=[Security(_admin_scope)],
+    dependencies=[Security(_admin_scope), Depends(refuse_talon_service_account_dependency)],
 )
 async def shuffle_library_activate(
     response: Response,
@@ -2573,7 +2580,7 @@ async def shuffle_library_activate(
         "`playbooks`: saved playbooks whose Shuffle action blocks, or workflow blocks on a workflow with a step on the app, "
         "use it) unless `force=true`."
     ),
-    dependencies=[Security(_admin_scope)],
+    dependencies=[Security(_admin_scope), Depends(refuse_talon_service_account_dependency)],
 )
 async def shuffle_library_deactivate(
     response: Response,

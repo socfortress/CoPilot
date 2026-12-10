@@ -5879,6 +5879,7 @@ def test_d03_raising_lookup_is_unknown_and_answers_200(monkeypatch):
 
     api = FastAPI()
     api.include_router(pr.playbooks_router)
+    api.dependency_overrides[pr.refuse_talon_service_account_dependency] = lambda: None
     api.dependency_overrides[pr._scope] = lambda: None
     api.dependency_overrides[get_db] = _db
     _d03_rows(monkeypatch, rows)
@@ -6097,6 +6098,7 @@ def test_d08_invalid_name_is_a_422_and_duplicate_a_400_over_http(monkeypatch):
 
     api = FastAPI()
     api.include_router(pr.playbooks_router)
+    api.dependency_overrides[pr.refuse_talon_service_account_dependency] = lambda: None
     api.dependency_overrides[pr._scope] = lambda: None
     api.dependency_overrides[get_db] = _db
     route = next(r for r in pr.playbooks_router.routes if getattr(r, "path", "") == "/run")
@@ -6558,6 +6560,7 @@ def test_d08_invalid_name_and_notes_give_a_readable_422_through_copilots_handler
     api = FastAPI()
     api.add_exception_handler(RequestValidationError, exception_handlers.validation_exception_handler)
     api.include_router(pr.playbooks_router)
+    api.dependency_overrides[pr.refuse_talon_service_account_dependency] = lambda: None
     api.dependency_overrides[pr._scope] = lambda: None
     api.dependency_overrides[get_db] = _db
     route = next(r for r in pr.playbooks_router.routes if getattr(r, "path", "") == "/run")
@@ -8155,6 +8158,7 @@ def test_d14_route_closes_session_and_sets_no_store(playbook_db, monkeypatch):
 
     api = FastAPI()
     api.include_router(pr.playbooks_router)
+    api.dependency_overrides[pr.refuse_talon_service_account_dependency] = lambda: None
     api.dependency_overrides[pr._scope] = lambda: None
     api.dependency_overrides[get_db] = _db
     route = next(r for r in pr.playbooks_router.routes if getattr(r, "path", "") == "/pickers")
@@ -10964,6 +10968,7 @@ def test_validate_endpoint_has_no_side_effects(monkeypatch):
     monkeypatch.setattr(pr, "launch_run", _never)
     api = FastAPI()
     api.include_router(pr.playbooks_router)
+    api.dependency_overrides[pr.refuse_talon_service_account_dependency] = lambda: None
     api.dependency_overrides[pr._scope] = lambda: None
     # R20: /validate reads the user and a session for Save's sub-playbook reference check (none here: no block).
     _r20_validate_overrides(api, pr, _user(2))
@@ -11485,6 +11490,7 @@ def test_namespaced_node_routes_match(monkeypatch):
 
     api = FastAPI()
     api.include_router(pr.playbooks_router)
+    api.dependency_overrides[pr.refuse_talon_service_account_dependency] = lambda: None
     api.dependency_overrides[pr._scope] = lambda: None
     for route in pr.playbooks_router.routes:
         dep = getattr(route, "dependant", None)
@@ -13256,6 +13262,7 @@ def test_approve_route_refusal_body(monkeypatch):
     monkeypatch.setattr(pr, "decide_approve", _approve_stub)
     api = FastAPI()
     api.include_router(pr.playbooks_router)
+    api.dependency_overrides[pr.refuse_talon_service_account_dependency] = lambda: None
     api.dependency_overrides[pr._scope] = lambda: None
     for route in pr.playbooks_router.routes:
         dep = getattr(route, "dependant", None)
@@ -16721,6 +16728,7 @@ def test_run_layout_over_http(playbook_db, monkeypatch, audit_rows):
     _r19_capture_execution(monkeypatch)
     api = FastAPI()
     api.include_router(pr.playbooks_router)
+    api.dependency_overrides[pr.refuse_talon_service_account_dependency] = lambda: None
     api.dependency_overrides[pr._scope] = lambda: None
     api.dependency_overrides[pr.get_db] = no_db
     for route in pr.playbooks_router.routes:
@@ -16927,6 +16935,7 @@ def test_dot_only_node_ids_refused(monkeypatch):
 
     api = FastAPI()
     api.include_router(pr.playbooks_router)
+    api.dependency_overrides[pr.refuse_talon_service_account_dependency] = lambda: None
     api.dependency_overrides[pr._scope] = lambda: None
     api.dependency_overrides[get_db] = _db
     route = next(r for r in pr.playbooks_router.routes if getattr(r, "path", "") == "/run")
@@ -17782,6 +17791,7 @@ def test_validate_reports_unusable_subplaybook(approval_store):
 
     api = FastAPI()
     api.include_router(pr.playbooks_router)
+    api.dependency_overrides[pr.refuse_talon_service_account_dependency] = lambda: None
     api.dependency_overrides[pr._scope] = lambda: None
     _r20_validate_overrides(api, pr, alice)
     api.dependency_overrides[pr.get_db] = _session_db
@@ -22245,6 +22255,7 @@ def test_approvals_route_refuses_an_unknown_scope(monkeypatch):
     api = FastAPI()
     api.add_exception_handler(HTTPException, exception_handlers.custom_http_exception_handler)
     api.include_router(pr.playbooks_router)
+    api.dependency_overrides[pr.refuse_talon_service_account_dependency] = lambda: None
     api.dependency_overrides[pr._scope] = lambda: None
     api.dependency_overrides[get_db] = _db
     current = next(d.call for d in route.dependant.dependencies if getattr(d.call, "__name__", "") == "get_current_user")
@@ -23609,6 +23620,7 @@ def test_cf_b2_validate_route_reports_and_matches(monkeypatch):
     monkeypatch.setattr(pr, "launch_run", _never)
     api = FastAPI()
     api.include_router(pr.playbooks_router)
+    api.dependency_overrides[pr.refuse_talon_service_account_dependency] = lambda: None
     api.dependency_overrides[pr._scope] = lambda: None
     _r20_validate_overrides(api, pr, _user(2))
     http = TestClient(api)
@@ -24252,6 +24264,7 @@ def test_sh7a_search_refuses_bad_input_before_asking_anyone(sh7, monkeypatch):
 
     api = FastAPI()
     api.include_router(pr.playbooks_router)
+    api.dependency_overrides[pr.refuse_talon_service_account_dependency] = lambda: None
     api.dependency_overrides[pr._scope] = lambda: None
     api.dependency_overrides[get_db] = _db
     route = next(r for r in pr.playbooks_router.routes if getattr(r, "path", "") == "/shuffle/library")
@@ -24759,6 +24772,7 @@ def test_sh7a_an_analyst_token_is_refused_over_http(sh7, monkeypatch):
 
     api = FastAPI()
     api.include_router(pr.playbooks_router)
+    api.dependency_overrides[pr.refuse_talon_service_account_dependency] = lambda: None
     api.dependency_overrides[get_db] = _db
     http = TestClient(api)
     for role_id, scopes in ((2, ["analyst"]), (2, ["admin"])):  # an analyst; a demoted admin's old token
@@ -25082,6 +25096,7 @@ def test_sh7a2_q_length(sh7):
 
     api = FastAPI()
     api.include_router(pr.playbooks_router)
+    api.dependency_overrides[pr.refuse_talon_service_account_dependency] = lambda: None
     api.dependency_overrides[pr._scope] = lambda: None
     api.dependency_overrides[get_db] = _db
     route = next(r for r in pr.playbooks_router.routes if getattr(r, "path", "") == "/shuffle/library")
@@ -25122,6 +25137,7 @@ def test_sh7a2_the_route_maps_busy_to_a_503_over_http(sh7):
 
     api = FastAPI()
     api.include_router(pr.playbooks_router)
+    api.dependency_overrides[pr.refuse_talon_service_account_dependency] = lambda: None
     api.dependency_overrides[pr._scope] = lambda: None
     api.dependency_overrides[get_db] = _db
     route = next(r for r in pr.playbooks_router.routes if getattr(r, "path", "") == "/shuffle/library")
@@ -38845,6 +38861,7 @@ def test_sb17_scope_through_http(sh1, monkeypatch):
     monkeypatch.setattr(pr, "_shuffle_target", target)
     api = FastAPI()
     api.include_router(pr.playbooks_router)
+    api.dependency_overrides[pr.refuse_talon_service_account_dependency] = lambda: None
 
     async def _db():
         yield None
@@ -40451,6 +40468,7 @@ def test_sb28_route_registered_get_only_and_scoped(sh1, monkeypatch):
     monkeypatch.setattr(pr, "_shuffle_target", target)
     api = FastAPI()
     api.include_router(pr.playbooks_router)
+    api.dependency_overrides[pr.refuse_talon_service_account_dependency] = lambda: None
 
     async def _db():
         yield None
@@ -41354,6 +41372,7 @@ def test_sb26_route_scopes_and_shape(sh1, monkeypatch):
     monkeypatch.setattr(pr, "_shuffle_target", target)
     api = FastAPI()
     api.include_router(pr.playbooks_router)
+    api.dependency_overrides[pr.refuse_talon_service_account_dependency] = lambda: None
 
     async def _db():
         yield None
@@ -42555,6 +42574,7 @@ def test_sb27_route_registration(sh1, monkeypatch):
     monkeypatch.setattr(pr, "_shuffle_target", target)
     api = FastAPI()
     api.include_router(pr.playbooks_router)
+    api.dependency_overrides[pr.refuse_talon_service_account_dependency] = lambda: None
 
     async def _db():
         yield None
@@ -45603,6 +45623,7 @@ def _rb10_http(monkeypatch):
     monkeypatch.setattr(pr, "decide_withdraw", withdraw_stub)
     api = FastAPI()
     api.include_router(pr.playbooks_router)
+    api.dependency_overrides[pr.refuse_talon_service_account_dependency] = lambda: None
     api.dependency_overrides[pr._scope] = lambda: None
     for route in pr.playbooks_router.routes:
         dep = getattr(route, "dependant", None)
@@ -45636,6 +45657,7 @@ def test_rb10_openapi_bounds_both_reasons():
 
     api = FastAPI()
     api.include_router(pr.playbooks_router)
+    api.dependency_overrides[pr.refuse_talon_service_account_dependency] = lambda: None
     spec = api.openapi()
     schemas = spec["components"]["schemas"]
     for name in ("DenyRequest", "WithdrawRequest"):
@@ -46723,6 +46745,7 @@ def test_rb18_bad_cursor_is_400(monkeypatch):
     api = FastAPI()
     api.add_exception_handler(HTTPException, exception_handlers.custom_http_exception_handler)
     api.include_router(pr.playbooks_router)
+    api.dependency_overrides[pr.refuse_talon_service_account_dependency] = lambda: None
     api.dependency_overrides[pr._scope] = lambda: None
     api.dependency_overrides[get_db] = _db
     current = next(d.call for d in route.dependant.dependencies if getattr(d.call, "__name__", "") == "get_current_user")
@@ -48139,6 +48162,7 @@ def _rb27_client(monkeypatch, user=None):
     api = FastAPI()
     api.add_exception_handler(RequestValidationError, exception_handlers.validation_exception_handler)
     api.include_router(pr.playbooks_router)
+    api.dependency_overrides[pr.refuse_talon_service_account_dependency] = lambda: None
     api.dependency_overrides[pr._scope] = lambda: None
     api.dependency_overrides[get_db] = _db
     api.dependency_overrides[pr.get_db] = _db
