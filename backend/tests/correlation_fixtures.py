@@ -23,9 +23,29 @@ from app.correlation.domain.entities import AlertFacts
 BASE = datetime(2026, 10, 1, 9, 0, 0)
 
 
-def facts(event: Dict[str, Any], *, title: str, asset: Optional[str], search_id: str, severity: Optional[str] = None,
-          alert_id: int = 1, customer: str = "acme", when: datetime = BASE, copilot_alert_id: Optional[int] = None) -> AlertFacts:
-    return AlertFacts(alert_id, customer, title, when, event, asset_name=asset, severity=severity, search_id=search_id, copilot_alert_id=copilot_alert_id)
+def facts(
+    event: Dict[str, Any],
+    *,
+    title: str,
+    asset: Optional[str],
+    search_id: str,
+    severity: Optional[str] = None,
+    alert_id: int = 1,
+    customer: str = "acme",
+    when: datetime = BASE,
+    copilot_alert_id: Optional[int] = None,
+) -> AlertFacts:
+    return AlertFacts(
+        alert_id,
+        customer,
+        title,
+        when,
+        event,
+        asset_name=asset,
+        severity=severity,
+        search_id=search_id,
+        copilot_alert_id=copilot_alert_id,
+    )
 
 
 def sysmon_eid1_event(**overrides: Any) -> Dict[str, Any]:

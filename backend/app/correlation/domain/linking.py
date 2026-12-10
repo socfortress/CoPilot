@@ -204,7 +204,13 @@ def strong_links(groups: Sequence[RepeatGroup], noise: NoiseModel) -> List[Link]
     return links
 
 
-def _windowed(links: List[Link], members: List[RepeatGroup], window: timedelta, link_type: Callable[[RepeatGroup, RepeatGroup], LinkType], key: str) -> None:
+def _windowed(
+    links: List[Link],
+    members: List[RepeatGroup],
+    window: timedelta,
+    link_type: Callable[[RepeatGroup, RepeatGroup], LinkType],
+    key: str,
+) -> None:
     members = sorted(members, key=lambda g: (g.first_seen, g.id))
     for i, first in enumerate(members):
         for second in members[i + 1 :]:
@@ -231,7 +237,12 @@ def co_occurrence_links(groups: Sequence[RepeatGroup], noise: NoiseModel, policy
 
     def accounts(group: RepeatGroup) -> Set[str]:
         users = group.values(EntityType.USER, Role.SUBJECT) | group.values(EntityType.USER, Role.TARGET)
-        return {alias for user in users for alias, strength in user_aliases(user) if strength is AliasStrength.STRONG and not is_shared_account(alias)}
+        return {
+            alias
+            for user in users
+            for alias, strength in user_aliases(user)
+            if strength is AliasStrength.STRONG and not is_shared_account(alias)
+        }
 
     def across_assets(first: RepeatGroup, second: RepeatGroup):
         return LinkType.USER_WINDOW if first.subject != second.subject and first.is_machine and second.is_machine else None
@@ -274,7 +285,7 @@ def assemble(groups: Sequence[RepeatGroup], links: Iterable[Link], policy: LinkP
             node = parent[node]
         return node
 
-    for link in sorted(set(links), key=lambda l: (-l.strength, l.at, l.type.value, l.a, l.b)):
+    for link in sorted(set(links), key=lambda lk: (-lk.strength, lk.at, lk.type.value, lk.a, lk.b)):
         if link.strength is Strength.WEAK and not policy.join_weak:
             refused.append(link)
             continue

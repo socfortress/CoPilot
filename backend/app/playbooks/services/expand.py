@@ -115,7 +115,7 @@ def _check_node_id_length(node_id: str) -> None:
     if len(node_id) > MAX_NODE_ID_LENGTH:
         raise SubPlaybookError(
             f"A sub-playbook block id is too long (over {MAX_NODE_ID_LENGTH} characters) once namespaced. "
-            "Reduce the sub-playbook nesting or shorten its block ids."
+            "Reduce the sub-playbook nesting or shorten its block ids.",
         )
 
 
@@ -405,7 +405,13 @@ class _Expansion:
     ``expand_graph`` call that made it."""
 
     def __init__(
-        self, loader: Callable[[str], Any], max_depth: int, max_nodes: int, max_steps: int, max_edges: int, max_chars: int
+        self,
+        loader: Callable[[str], Any],
+        max_depth: int,
+        max_nodes: int,
+        max_steps: int,
+        max_edges: int,
+        max_chars: int,
     ) -> None:
         self.loader = loader
         self.max_depth = max_depth

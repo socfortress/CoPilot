@@ -21,7 +21,6 @@ database or an indexer.
 from __future__ import annotations
 
 from collections import defaultdict
-from datetime import date
 from typing import Any
 from typing import Dict
 from typing import Iterable
@@ -61,7 +60,11 @@ def add_agent_rows(rows: Iterable[Any], builders: Optional[Dict[str, IdentityBui
     return builders
 
 
-def add_inventory_networks(customer: str, docs: Iterable[Mapping[str, Any]], builders: Optional[Dict[str, IdentityBuilder]] = None) -> Dict[str, IdentityBuilder]:
+def add_inventory_networks(
+    customer: str,
+    docs: Iterable[Mapping[str, Any]],
+    builders: Optional[Dict[str, IdentityBuilder]] = None,
+) -> Dict[str, IdentityBuilder]:
     """Add ``wazuh-states-inventory-networks`` docs: ``agent.name`` currently holds ``network.ip``."""
     builders = _builders(builders)
     for doc in docs:
@@ -72,7 +75,11 @@ def add_inventory_networks(customer: str, docs: Iterable[Mapping[str, Any]], bui
     return builders
 
 
-def add_inventory_interfaces(customer: str, docs: Iterable[Mapping[str, Any]], builders: Optional[Dict[str, IdentityBuilder]] = None) -> Dict[str, IdentityBuilder]:
+def add_inventory_interfaces(
+    customer: str,
+    docs: Iterable[Mapping[str, Any]],
+    builders: Optional[Dict[str, IdentityBuilder]] = None,
+) -> Dict[str, IdentityBuilder]:
     """Add ``wazuh-states-inventory-interfaces`` docs: ``agent.name`` has MAC ``host.mac``."""
     builders = _builders(builders)
     for doc in docs:
@@ -83,7 +90,12 @@ def add_inventory_interfaces(customer: str, docs: Iterable[Mapping[str, Any]], b
     return builders
 
 
-def add_edr_endpoints(customer: str, endpoints: Iterable[Mapping[str, Any]], namespace: str, builders: Optional[Dict[str, IdentityBuilder]] = None) -> Dict[str, IdentityBuilder]:
+def add_edr_endpoints(
+    customer: str,
+    endpoints: Iterable[Mapping[str, Any]],
+    namespace: str,
+    builders: Optional[Dict[str, IdentityBuilder]] = None,
+) -> Dict[str, IdentityBuilder]:
     """Add an EDR roster: each ``{name, id, ip?, mac?}`` is one device (``<namespace>:<id>``).
 
     Used for Sophos (``namespace="sophos"``, name=``sophos_endpoint_name``,
@@ -125,9 +137,14 @@ async def load_identities(session, es, customers: Iterable[str]) -> Dict[str, Id
     for customer in codes:
         for pattern, adder in ((INVENTORY_NETWORKS, add_inventory_networks), (INVENTORY_INTERFACES, add_inventory_interfaces)):
             try:
-                result = await es.search(index=pattern.format(customer=customer), size=10000,
-                                         body={"query": {"match_all": {}}}, request_timeout=60,
-                                         ignore_unavailable=True, allow_no_indices=True)
+                result = await es.search(
+                    index=pattern.format(customer=customer),
+                    size=10000,
+                    body={"query": {"match_all": {}}},
+                    request_timeout=60,
+                    ignore_unavailable=True,
+                    allow_no_indices=True,
+                )
                 adder(customer, [hit["_source"] for hit in result["hits"]["hits"]], builders)
             except Exception:
                 continue

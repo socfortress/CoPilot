@@ -33,7 +33,9 @@ def test_sysmon_eid1_yields_host_user_process_image_hash_and_attack():
 
 
 def test_office365_audit_yields_user_and_client_ip_no_host():
-    alert = extract(facts(office365_audit_event(), title="O365 ADD MEMBER TO ROLE", asset=None, search_id="o365-role-001", severity="Medium"))
+    alert = extract(
+        facts(office365_audit_event(), title="O365 ADD MEMBER TO ROLE", asset=None, search_id="o365-role-001", severity="Medium"),
+    )
     assert alert.family is Family.CLOUD
     assert "office365" in alert.profiles
     assert "wazuh_agent" not in alert.profiles  # agent 000 (the manager) is excluded
@@ -83,7 +85,11 @@ def test_tetragon_exec_id_gives_linux_process_lineage_linking():
     # a child process (B) whose parent exec_id is the parent's (A) exec_id links by lineage
     parent = facts(
         tetragon_exec_event(data_process_exec_process_binary="/usr/bin/bash"),
-        title="TETRAGON BASH", asset="k8s-node-1", search_id="tetra-bash-001", alert_id=1, copilot_alert_id=1,
+        title="TETRAGON BASH",
+        asset="k8s-node-1",
+        search_id="tetra-bash-001",
+        alert_id=1,
+        copilot_alert_id=1,
     )
     child = facts(
         tetragon_exec_event(
@@ -92,7 +98,11 @@ def test_tetragon_exec_id_gives_linux_process_lineage_linking():
             data_process_exec_process_exec_id="azhzLW5vZGUtMQ==:118220400000000:3909400",
             data_process_exec_process_parent_exec_id="azhzLW5vZGUtMQ==:118220309478929:3909299",  # == parent's own exec_id
         ),
-        title="TETRAGON CURL", asset="k8s-node-1", search_id="tetra-curl-001", alert_id=2, copilot_alert_id=2,
+        title="TETRAGON CURL",
+        asset="k8s-node-1",
+        search_id="tetra-curl-001",
+        alert_id=2,
+        copilot_alert_id=2,
     )
     result = correlate([parent, child], {})
     assert len(result.incidents) == 1
@@ -121,10 +131,21 @@ def test_windows_4624_logon_yields_target_user_logon_session_and_source_ip():
 
 def test_a_4624_logon_links_to_a_sysmon_process_in_that_session():
     # the Security log's targetLogonId == a Sysmon process's logonId -> LOGON_SESSION strong link
-    logon = facts(windows_logon_4624_event(), title="WINDOWS LOGON", asset="WS-01", search_id="logon-4624-001", alert_id=1, copilot_alert_id=1)
+    logon = facts(
+        windows_logon_4624_event(),
+        title="WINDOWS LOGON",
+        asset="WS-01",
+        search_id="logon-4624-001",
+        alert_id=1,
+        copilot_alert_id=1,
+    )
     proc = facts(
         sysmon_eid1_event(data_win_eventdata_logonId="0x5b2a1c"),
-        title="SUSPICIOUS POWERSHELL", asset="WS-01", search_id="susp-ps-001", alert_id=2, copilot_alert_id=2,
+        title="SUSPICIOUS POWERSHELL",
+        asset="WS-01",
+        search_id="susp-ps-001",
+        alert_id=2,
+        copilot_alert_id=2,
     )
     result = correlate([logon, proc], {})
     assert len(result.incidents) == 1

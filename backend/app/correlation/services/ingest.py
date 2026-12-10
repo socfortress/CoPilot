@@ -76,7 +76,9 @@ def build_alert_facts(
     event = dict(original_source) if original_source else dict(graylog_source)
 
     customer = fields.get("CUSTOMER_CODE") or (original_source or {}).get("agent_labels_customer") or "unknown"
-    seen_at = parse_timestamp((original_source or {}).get("timestamp")) or parse_timestamp(graylog_source.get("timestamp")) or datetime.utcnow()
+    seen_at = (
+        parse_timestamp((original_source or {}).get("timestamp")) or parse_timestamp(graylog_source.get("timestamp")) or datetime.utcnow()
+    )
     # agent 000 is the manager collecting on another system's behalf, so its name is not the asset.
     agent_name = (original_source or {}).get("agent_name")
     asset = agent_name if agent_name and str((original_source or {}).get("agent_id")) != "000" else None

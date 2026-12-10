@@ -8,7 +8,6 @@ from app.correlation.domain.narrative import humanize_duration
 from app.correlation.domain.narrative import incident_headline
 from app.correlation.domain.narrative import incident_narrative
 from app.correlation.domain.narrative import mitre_coverage
-from app.correlation.domain.scoring import score_incident
 from tests.correlation_support import at
 from tests.correlation_support import wazuh_event
 
@@ -36,6 +35,7 @@ def _incident(*specs):
 
 # --- duration ---------------------------------------------------------------
 
+
 def test_humanize_duration_steps_through_units():
     assert humanize_duration(timedelta(seconds=5)) == "5 seconds"
     assert humanize_duration(timedelta(seconds=1)) == "1 second"
@@ -46,6 +46,7 @@ def test_humanize_duration_steps_through_units():
 
 
 # --- MITRE coverage ---------------------------------------------------------
+
 
 def test_mitre_coverage_orders_tactics_by_kill_chain_and_spans_stages():
     inc, _ = _incident(("cred-001", "Credential Access", "T1003", 5001, 0), ("lat-001", "Lateral Movement", "T1021", 5002, 20))
@@ -75,6 +76,7 @@ def test_mitre_coverage_is_empty_without_tactics():
 
 
 # --- narrative + headline ---------------------------------------------------
+
 
 def test_incident_narrative_reads_as_one_sentence():
     inc, result = _incident(("cred-001", "Credential Access", "T1003", 5001, 0), ("lat-001", "Lateral Movement", "T1021", 5002, 20))

@@ -23,7 +23,6 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from dataclasses import field
 from enum import IntEnum
 from typing import Dict
 from typing import FrozenSet

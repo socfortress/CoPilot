@@ -145,7 +145,7 @@ def fake_node(type_name, risk="read", result=None, gate=None, **fields):
                 "customer_code": ctx.customer_code,
                 "alert_id": ctx.alert_id,
                 "untrusted": ctx.untrusted_inputs,
-            }
+            },
         )
         if gate is not None:
             await asyncio.wait_for(gate.wait(), timeout=5)  # a guard regression fails the test, never hangs it
@@ -336,7 +336,7 @@ def approval_store(playbook_db):
                         velociraptor_agent_version=None,
                         customer_code=customer_code,
                         velociraptor_org="root",
-                    )
+                    ),
                 )
                 await s.commit()
 
@@ -406,7 +406,7 @@ def test_executor_isolates_unknown_scope_and_failure():
             GraphNode(id="b", type="t_resp"),  # an analyst lacks responder
             GraphNode(id="c", type="t_ok"),
             GraphNode(id="d", type="does_not_exist"),
-        ]
+        ],
     )
     res = {r.node_id: r for r in _run(run_playbook(graph, {}, NodeContext(user=_user(2), session=None), session_factory=_null_session))}
     # A crash is isolated to its node, and its message never reaches the result (R46): a fixed text instead.
@@ -522,7 +522,7 @@ def test_dependency_map_from_node_refs():
         nodes=[
             GraphNode(id="a", type="t_echo"),
             GraphNode(id="b", type="t_echo", inputs={"x": NodeRef(node="a", path="v")}),
-        ]
+        ],
     )
     assert _dependency_map(graph) == {"a": set(), "b": {"a"}}
 
@@ -571,7 +571,7 @@ def test_execute_run_waits_for_upstream_and_threads_its_output(monkeypatch):
         nodes=[
             GraphNode(id="c", type="t_consume", inputs={"x": NodeRef(node="p", path="token")}),
             GraphNode(id="p", type="t_produce"),
-        ]
+        ],
     )
     res = _run(execute_run("r1", graph, {}, _user(2), None, dry_run=False, session_factory=_null_session))
     assert order == ["produce", "consume"]  # topological order enforced
@@ -607,7 +607,7 @@ def test_execute_run_cycle_is_settled_as_error(monkeypatch):
         nodes=[
             GraphNode(id="a", type="t_cyc", inputs={"x": NodeRef(node="b")}),
             GraphNode(id="b", type="t_cyc", inputs={"x": NodeRef(node="a")}),
-        ]
+        ],
     )
     res = _run(execute_run("r3", graph, {}, _user(2), None, dry_run=False, session_factory=_null_session))
     assert res["a"].status == "error" and res["b"].status == "error"
@@ -817,7 +817,7 @@ def test_foreach_runs_a_node_once_per_item_with_itemref(monkeypatch):
         nodes=[
             GraphNode(id="p", type="t_prod_list"),
             GraphNode(id="c", type="t_fe", inputs={"x": ItemRef(item="ip")}, foreach=NodeRef(node="p", path="items")),
-        ]
+        ],
     )
     res = _run(execute_run("rfe", graph, {}, _user(2), None, dry_run=False, session_factory=_null_session))
     assert res["c"].status == "ok" and res["c"].data["count"] == 3 and res["c"].data["ok"] == 3
@@ -844,7 +844,7 @@ def test_foreach_refuses_a_change_node(monkeypatch):
         nodes=[
             GraphNode(id="p", type="t_prod2"),
             GraphNode(id="q", type="t_chg_fe", foreach=NodeRef(node="p", path="items")),
-        ]
+        ],
     )
     res = _run(execute_run("rfe2", graph, {}, _user(1), None, dry_run=False, session_factory=_null_session))
     assert res["q"].status == "error" and "approval" in res["q"].error.lower() and not ran
@@ -1278,7 +1278,7 @@ def test_agent_sca_summarises_worst_policy(monkeypatch):
                 "sca": [
                     {"policy_id": "cis_win", "name": "CIS Windows", "score": 42, "fail": 120, "pass_count": 80},
                     {"policy_id": "cis_rdp", "name": "RDP hardening", "score": 88, "fail": 3, "pass_count": 97},
-                ]
+                ],
             }
 
     async def _collect(agent_id, policy_id=None):
@@ -1687,7 +1687,10 @@ def test_expand_graph_flattens_nested_subplaybooks():
 
     leaf = {"nodes": [{"id": "l", "type": "t_echo", "inputs": {}}], "edges": []}
     mid = {"nodes": [{"id": "m", "type": "subplaybook", "inputs": {"playbook": "leaf"}}], "edges": []}
-    loader = lambda pid: {"leaf": leaf, "mid": mid}.get(pid)
+
+    def loader(pid):
+        return {"leaf": leaf, "mid": mid}.get(pid)
+
     outer = {"nodes": [{"id": "sp", "type": "subplaybook", "inputs": {"playbook": "mid"}}], "edges": []}
     out = _run(expand_graph(outer, loader))
     assert {n["id"] for n in out["nodes"]} == {"sp/m/l"}  # flattened + namespaced through two levels
@@ -2068,7 +2071,7 @@ def test_compute_output_taint_sources_and_propagation():
             GraphNode(id="es", type="event_search"),
             GraphNode(id="fmt_u", type="format", inputs={"template": "{{1}}", "value1": NodeRef(node="es", path="total")}),
             GraphNode(id="fmt_t", type="format", inputs={"template": "host {{1}}", "value1": EntityRef(entity="host")}),
-        ]
+        ],
     )
     t = compute_output_taint(g)
     assert t["es"] is True  # a fetcher
@@ -2084,7 +2087,7 @@ def test_taint_propagates_through_a_chain():
             GraphNode(id="es", type="event_search"),
             GraphNode(id="ex", type="extract", inputs={"text": NodeRef(node="es")}),
             GraphNode(id="fmt", type="format", inputs={"value1": NodeRef(node="ex", path="match")}),
-        ]
+        ],
     )
     t = compute_output_taint(g)
     assert t["es"] and t["ex"] and t["fmt"]  # untrusted all the way down
@@ -2097,7 +2100,7 @@ def test_itemref_from_untrusted_list_is_untrusted():
         nodes=[
             GraphNode(id="es", type="event_search"),
             GraphNode(id="fe", type="format", inputs={"value1": ItemRef(item="ip")}, foreach=NodeRef(node="es", path="events")),
-        ]
+        ],
     )
     assert compute_output_taint(g)["fe"] is True  # an item of an untrusted list is untrusted
 
@@ -2118,7 +2121,7 @@ def test_unsafe_command_inputs_flags_untrusted_in_command():
                     "command": NodeRef(node="fmt", path="text"),  # untrusted data into a shell string
                 },
             ),
-        ]
+        ],
     )
     assert unsafe_command_inputs(g, "cmd") == {"command": "es"}  # flagged, named by the echo chain's origin
 
@@ -2137,7 +2140,7 @@ def test_unsafe_command_inputs_safe_with_literal_and_entity():
                     "command": "whoami",  # an analyst literal
                 },
             ),
-        ]
+        ],
     )
     assert unsafe_command_inputs(g, "cmd") == {}  # safe
 
@@ -2157,7 +2160,7 @@ def test_copilot_action_untrusted_parameters_is_flagged():
                     "parameters": NodeRef(node="vt", path="as_owner"),  # fetched data into a param blob
                 },
             ),
-        ]
+        ],
     )
     assert unsafe_command_inputs(g, "act") == {"parameters": "vt"}
 
@@ -2169,7 +2172,7 @@ def test_untrusted_input_sources_reports_provenance():
         nodes=[
             GraphNode(id="es", type="event_search"),
             GraphNode(id="cm", type="alert_comment", inputs={"body": NodeRef(node="es", path="total")}),
-        ]
+        ],
     )
     # a write node fed untrusted data: provenance names the input and its source node (for the UI highlight)
     assert untrusted_input_sources(g, "cm") == {"body": "es"}
@@ -2221,7 +2224,7 @@ def test_change_node_with_trusted_command_awaits_approval(playbook_db):
                     "command": "whoami",  # an analyst literal -> trusted
                 },
             ),
-        ]
+        ],
     )
     res, _, rows = _launch_on_store("rtaint2", graph, {"host": "WS1"}, _user(1))
     assert res["cmd"].status == "awaiting_approval"
@@ -2868,7 +2871,7 @@ def test_execute_run_sanitizes_writebacks_by_taint(monkeypatch):
             GraphNode(id="c2", type="alert_comment", inputs={"body": "**ok** token=abc"}),
             GraphNode(id="c3", type="alert_comment", inputs={"body": EntityRef(entity="host")}),
             GraphNode(id="c4", type="alert_comment", inputs={"body": ItemRef(item="name")}, foreach=NodeRef(node="t1", path="items")),
-        ]
+        ],
     )
     res = _run(
         execute_run(
@@ -2880,7 +2883,7 @@ def test_execute_run_sanitizes_writebacks_by_taint(monkeypatch):
             dry_run=False,
             alert_id=5,
             session_factory=_null_session,
-        )
+        ),
     )
     assert all(res[n].status == "ok" for n in ("c1", "c2", "c3", "c4")), {n: (r.status, r.error) for n, r in res.items()}
     c1 = res["c1"].data["comment"]
@@ -2917,7 +2920,7 @@ def test_decision_and_prompt_propagate_untrusted_data():
             GraphNode(id="c2", type="alert_comment", inputs={"body": NodeRef(node="p", path="answer")}),
             GraphNode(id="d_lit", type="decision", inputs={"value": EntityRef(entity="host"), "operator": "is_present"}),
             GraphNode(id="c3", type="alert_comment", inputs={"body": NodeRef(node="d_lit", path="value")}),
-        ]
+        ],
     )
     # Reading decision.value (not a trusted path) launders cm's fetched text: flagged, named by the origin cm.
     assert untrusted_input_sources(g, "c1") == {"body": "cm"}
@@ -2944,7 +2947,7 @@ def test_execute_run_escapes_comment_bound_through_a_decision(monkeypatch):
             GraphNode(id="d", type="decision", inputs={"value": NodeRef(node="t1", path="text"), "operator": "is_present"}),
             GraphNode(id="c1", type="alert_comment", inputs={"body": NodeRef(node="d", path="value")}),
             GraphNode(id="cmd", type="velociraptor_command", inputs={"hostname": "ws1", "command": NodeRef(node="d", path="value")}),
-        ]
+        ],
     )
     res = _run(execute_run("rdec", graph, {}, _user(2), "acme", dry_run=False, alert_id=5, session_factory=_null_session))
     assert res["c1"].status == "ok", res["c1"].error
@@ -3099,7 +3102,7 @@ def test_build_run_summary_fixed_wording_for_statuses_without_summary():
             ns(node_type="virustotal_ioc", status="error", summary="", error="Traceback secret"),
             ns(node_type="format", status="pending", summary="", error=None),
             ns(node_type="format", status="awaiting_approval", summary="", error=None),
-        ]
+        ],
     )
     assert "failed (details in the SOC console)" in body and "not run yet" in body and "waiting for approval" in body
     assert "Traceback" not in body and ": error" not in body
@@ -3122,7 +3125,7 @@ def test_comment_writes_capped_per_run_for_each_and_plain(monkeypatch):
         nodes=[
             GraphNode(id="l", type="t_list"),
             GraphNode(id="fe", type="alert_comment", inputs={"body": ItemRef(item="n")}, foreach=NodeRef(node="l", path="items")),
-        ]
+        ],
     )
     res = _run(execute_run("rcap", graph, {}, _user(2), "acme", dry_run=False, alert_id=5, session_factory=_null_session))
     assert len(posted["alert"]) == MAX_COMMENT_WRITES_PER_RUN == 10
@@ -3144,7 +3147,7 @@ def test_comment_writes_capped_per_run_for_each_and_plain(monkeypatch):
             GraphNode(id="fe", type="alert_comment", inputs={"body": "x"}),
             GraphNode(id="a", type="alert_comment", inputs={"body": "a"}),
             GraphNode(id="b", type="alert_comment", inputs={"body": "b"}),
-        ]
+        ],
     )
     res = _run(
         execute_run(
@@ -3157,7 +3160,7 @@ def test_comment_writes_capped_per_run_for_each_and_plain(monkeypatch):
             alert_id=5,
             session_factory=_null_session,
             seed_results=seed,
-        )
+        ),
     )
     assert len(posted["alert"]) == 1 and sum(1 for n in ("a", "b") if res[n].status == "error") == 1
 
@@ -3171,7 +3174,7 @@ def test_count_comment_nodes():
             GraphNode(id="b", type="case_comment"),
             GraphNode(id="c", type="alert_tag"),
             GraphNode(id="d", type="alert_comment", foreach=NodeRef(node="x", path="items")),
-        ]
+        ],
     )
     assert count_comment_nodes(g) == 3
 
@@ -3236,7 +3239,7 @@ def test_playbook_comment_keeps_customer_questions_open():
                     q(id=3, alert_id=5, status="answered", answered_by="bob", answered_via="manual"),
                     q(id=4, alert_id=6),
                     q(id=5, case_id=9),
-                ]
+                ],
             )
             await s.commit()
         async with factory() as s:
@@ -3316,7 +3319,7 @@ def test_execute_run_sanitizes_case_comment_by_taint(monkeypatch):
             GraphNode(id="t1", type="t_intel"),
             GraphNode(id="k1", type="case_comment", inputs={"case_id": "9", "body": NodeRef(node="t1", path="text")}),
             GraphNode(id="k2", type="case_comment", inputs={"case_id": "9", "body": "**Done** password=pw1"}),
-        ]
+        ],
     )
     res = _run(execute_run("rcase", graph, {}, _user(2), "acme", dry_run=False, alert_id=5, session_factory=_null_session))
     assert res["k1"].status == "ok" and res["k2"].status == "ok", {n: r.error for n, r in res.items()}
@@ -3747,7 +3750,7 @@ SAMPLE_OUTPUTS = {
                 "app_refused": False,
                 "result": {"value": "ok"},
                 "result_truncated": False,
-            }
+            },
         ],
         "count": 1,
         "limit": 5,
@@ -4379,7 +4382,7 @@ def test_check_launch_targets_checks_the_change_hosts_known_at_launch(monkeypatc
             GraphNode(id="a", type="copilot_action", inputs={"hostname": " LIT-01 "}),
             GraphNode(id="c", type="velociraptor_command", inputs={"hostname": NodeRef(node="i", path="hostname")}),  # known at run time
             GraphNode(id="e", type="velociraptor_quarantine", inputs={"hostname": EntityRef(entity="missing")}),
-        ]
+        ],
     )
     _run(ac.check_launch_targets(graph, {"host": "WS1"}, _user(2), None, "00001"))
     assert seen == ["WS1", "LIT-01"]
@@ -5072,7 +5075,7 @@ def test_d02_launch_refuses_a_literal_change_artifact(monkeypatch):
     bound = PlaybookGraph(
         nodes=[
             GraphNode(id="col", type="velociraptor_collect", inputs={"hostname": "WIN-01", "artifact_name": NodeRef(node="x", path="a")}),
-        ]
+        ],
     )
     assert _run(_refusal(bound)) is None  # bound to upstream data: refused when the block runs
 
@@ -5128,7 +5131,7 @@ def test_d02_executor_refuses_untrusted_collect_inputs(monkeypatch):
                 type="velociraptor_collect",
                 inputs={"hostname": EntityRef(entity="host"), "artifact_name": "Windows.System.Pslist"},
             ),
-        ]
+        ],
     )
     res = _run(execute_run("rd02", graph, {"host": "WIN-02"}, _user(1), "acme", dry_run=False, session_factory=_null_session))
     assert res["p"].status == "error" and "Refused for safety" in res["p"].error and res["p"].data["unsafe_inputs"] == {"parameters": "t1"}
@@ -6163,7 +6166,7 @@ def test_d08_expand_names_inner_blocks():
         expand_graph(
             {"nodes": [{"id": "sp", "type": "subplaybook", "name": "sp", "inputs": {"playbook": "mid"}}], "edges": []},
             lambda pid: {"leaf": leaf, "mid": mid}.get(pid),
-        )
+        ),
     )
     assert [n["name"] for n in out["nodes"]] == ["sp__m__l"]
 
@@ -6172,7 +6175,7 @@ def test_d08_expand_names_inner_blocks():
         expand_graph(
             {"nodes": [{"id": "sp", "type": "subplaybook", "name": "a" * 48, "inputs": {"playbook": "z"}}], "edges": []},
             lambda pid: {"nodes": [{"id": "x", "type": "format", "name": "x"}, {"id": "y", "type": "format", "name": "y"}], "edges": []},
-        )
+        ),
     )
     long_names = [n["name"] for n in out["nodes"]]
     assert all(is_block_name(n) for n in long_names) and len(set(long_names)) == 2
@@ -6182,7 +6185,7 @@ def test_d08_expand_names_inner_blocks():
         expand_graph(
             {"nodes": [{"id": "sp", "type": "subplaybook", "inputs": {"playbook": "z"}}], "edges": []},
             lambda pid: {"nodes": [{"id": "x", "type": "format"}], "edges": []},
-        )
+        ),
     )
     assert "name" not in out["nodes"][0]
 
@@ -6215,7 +6218,7 @@ def test_d08_run_route_launches_expanded_graph_with_meta_and_prefixed_names(monk
         graph=PlaybookGraph(
             nodes=[GraphNode(id="sp", type="subplaybook", name="outer", inputs={"playbook": "5"})],
             meta=meta,
-        )
+        ),
     )
     _run(pr.run_graph(body, dry_run=True, current_user=_user(1), session=None))
     (graph,) = captured
@@ -6281,7 +6284,7 @@ def test_d08_names_never_change_execution(monkeypatch):
             nodes=[
                 GraphNode(id="c", type="t_d08_cons", name="consumer" if named else None, inputs={"x": NodeRef(node="p", path="v")}),
                 GraphNode(id="p", type="t_d08_prod", name="producer" if named else None, notes="n" if named else None),
-            ]
+            ],
         )
 
     plain = _run(execute_run("rd08p", graph(False), {}, _user(2), None, dry_run=False, session_factory=_null_session))
@@ -6385,7 +6388,7 @@ def test_d08_pre_d08_and_malformed_runs_read_back(playbook_db):
                         node_count=1,
                         graph_snapshot=g,
                         entities_snapshot=ents,
-                    )
+                    ),
                 )
                 s.add(ResponsePlaybookNodeRun(run_uuid=run_uuid, node_id="n", node_type="format", status="ok", summary=""))
             await s.commit()
@@ -6485,7 +6488,7 @@ def test_d08_unique_block_name_is_linear_for_colliding_names():
                 taken,
                 counters,
                 compose=lambda s: inlined_block_name("a" * 48, "x", s),
-            )
+            ),
         )
     assert time.monotonic() - started < 2.0
     assert len({n.lower() for n in out}) == 20000 and all(is_block_name(n) for n in out)
@@ -6521,7 +6524,7 @@ def test_d08_inlined_names_keep_the_inner_name_under_a_long_outer_name():
         expand_graph(
             {"nodes": [{"id": "sp", "type": "subplaybook", "name": "o" * 40, "inputs": {"playbook": "p"}}], "edges": []},
             lambda pid: {"nodes": [{"id": "a", "type": "format", "name": "i" * 45}], "edges": []},
-        )
+        ),
     )
     assert out["nodes"][0]["name"] == "o" * 18 + "__" + "i" * 30
 
@@ -6899,11 +6902,11 @@ def _d13_add(*extra):
 
 
 def test_d13_check_output_schema_refuses_misdeclarations():
-    O = _d13_out
-    new = O.OutputField
-    before = {t: tuple(e) for t, e in O.OUTPUT_SCHEMA.items()}
-    inputs_before = copy.deepcopy(O.INPUT_CONTAINS)
-    any_before = frozenset(O.ANY_VALUE_INPUTS)
+    outputs_mod = _d13_out
+    new = outputs_mod.OutputField
+    before = {t: tuple(e) for t, e in outputs_mod.OUTPUT_SCHEMA.items()}
+    inputs_before = copy.deepcopy(outputs_mod.INPUT_CONTAINS)
+    any_before = frozenset(outputs_mod.ANY_VALUE_INPUTS)
     cases = [
         *[
             ("event_search", _d13_with("event_search", _d13_add(new(bad, "string", "Bad."))))
@@ -6917,28 +6920,28 @@ def test_d13_check_output_schema_refuses_misdeclarations():
         ("event_search", _d13_with("event_search", _d13_add(new("nope.child", "string", "Orphan.")))),
         ("virustotal_ioc", _d13_with("virustotal_ioc", _d13_add(new("ioc.part", "string", "Part.")))),
         ("event_search", _d13_with("event_search", lambda e: list(e) + [e[0]])),
-        ("join", {"schema": {t: e for t, e in O.OUTPUT_SCHEMA.items() if t != "join"}}),
+        ("join", {"schema": {t: e for t, e in outputs_mod.OUTPUT_SCHEMA.items() if t != "join"}}),
         ("event_search", _d13_with("event_search", lambda e: [o for o in e if o.path != "total"])),
-        ("virustotal_ioc", {"inputs": {**O.INPUT_CONTAINS, "virustotal_ioc": {"ioc": ("ip",), "nope": ("ip",)}}}),
-        ("event_search", {"inputs": {**O.INPUT_CONTAINS, "event_search": {"timerange": ("text",)}}}),
-        ("alert_comment", {"inputs": {**O.INPUT_CONTAINS, "alert_comment": {"body": ()}}}),
-        ("extract", {"inputs": {**O.INPUT_CONTAINS, "extract": {"value": ("text",)}}}),
-        ("filter", {"input_types": {**O.INPUT_TYPES, "filter": {"source": "array"}}}),
-        ("event_search", {"input_types": {**O.INPUT_TYPES, "event_search": {"query": "list"}}}),
-        ("filter", {"input_types": {**O.INPUT_TYPES, "filter": {"nope": "list"}}}),
-        ("decision", {"inputs": {**O.INPUT_CONTAINS, "decision": {"value": ("text",)}}}),
-        ("decision", {"any_value": frozenset(O.ANY_VALUE_INPUTS - {("decision", "value")})}),
+        ("virustotal_ioc", {"inputs": {**outputs_mod.INPUT_CONTAINS, "virustotal_ioc": {"ioc": ("ip",), "nope": ("ip",)}}}),
+        ("event_search", {"inputs": {**outputs_mod.INPUT_CONTAINS, "event_search": {"timerange": ("text",)}}}),
+        ("alert_comment", {"inputs": {**outputs_mod.INPUT_CONTAINS, "alert_comment": {"body": ()}}}),
+        ("extract", {"inputs": {**outputs_mod.INPUT_CONTAINS, "extract": {"value": ("text",)}}}),
+        ("filter", {"input_types": {**outputs_mod.INPUT_TYPES, "filter": {"source": "array"}}}),
+        ("event_search", {"input_types": {**outputs_mod.INPUT_TYPES, "event_search": {"query": "list"}}}),
+        ("filter", {"input_types": {**outputs_mod.INPUT_TYPES, "filter": {"nope": "list"}}}),
+        ("decision", {"inputs": {**outputs_mod.INPUT_CONTAINS, "decision": {"value": ("text",)}}}),
+        ("decision", {"any_value": frozenset(outputs_mod.ANY_VALUE_INPUTS - {("decision", "value")})}),
     ]
     for type_name, kwargs in cases:
         with pytest.raises(ValueError) as exc:
-            O.check_output_schema(REGISTRY, **kwargs)
+            outputs_mod.check_output_schema(REGISTRY, **kwargs)
         assert type_name in str(exc.value), (type_name, kwargs, str(exc.value))
     # The real tables were never touched, and pass.
-    assert {t: tuple(e) for t, e in O.OUTPUT_SCHEMA.items()} == before
-    assert O.INPUT_CONTAINS == inputs_before and O.ANY_VALUE_INPUTS == any_before
+    assert {t: tuple(e) for t, e in outputs_mod.OUTPUT_SCHEMA.items()} == before
+    assert outputs_mod.INPUT_CONTAINS == inputs_before and outputs_mod.ANY_VALUE_INPUTS == any_before
     # A wording slip never stops the backend from starting: descriptions are linted by the tests only.
-    O.check_output_schema(REGISTRY, **_d13_with("event_search", _d13_swap("total", description="")))
-    O.check_output_schema(REGISTRY)
+    outputs_mod.check_output_schema(REGISTRY, **_d13_with("event_search", _d13_swap("total", description="")))
+    outputs_mod.check_output_schema(REGISTRY)
 
 
 def test_d13_entity_inputs_carry_contains():
@@ -7011,7 +7014,6 @@ async def _d13_results(monkeypatch):
     import app.incidents.services.db_operations as dbo
     import app.middleware.customer_access as ca
     import app.siem.services.events as events_mod
-    import app.threat_intel.services.epss as epss_mod
     import app.threat_intel.services.socfortress as soc_mod
     import app.utils as app_utils
     from app.agents.wazuh.schema.agents import WazuhAgentScaResponse
@@ -7406,7 +7408,7 @@ def test_d13_foreach_outputs_match_the_engine(monkeypatch):
         nodes=[
             GraphNode(id="p", type="d13_list"),
             GraphNode(id="c", type="d13_each", inputs={"x": ItemRef(item="ip")}, foreach=NodeRef(node="p", path="items")),
-        ]
+        ],
     )
     res = _run(execute_run("rd13", graph, {}, _user(2), None, dry_run=False, session_factory=_null_session))
     data = res["c"].data
@@ -7669,12 +7671,12 @@ def test_d13_virustotal_file_counters_are_declared():
 
 
 def test_d13_description_lint_is_links_only_and_never_at_import():
-    O = _d13_out
-    assert O.description_problems() == []
+    outputs_mod = _d13_out
+    assert outputs_mod.description_problems() == []
 
     def lint(text):
-        return O.description_problems(
-            {"event_search": tuple(_d13_swap("total", description=text)(O.OUTPUT_SCHEMA["event_search"]))},
+        return outputs_mod.description_problems(
+            {"event_search": tuple(_d13_swap("total", description=text)(outputs_mod.OUTPUT_SCHEMA["event_search"]))},
             (),
         )
 
@@ -7684,16 +7686,16 @@ def test_d13_description_lint_is_links_only_and_never_at_import():
     assert lint("") and lint("   ") and lint("Two\nlines.")
     # None of these stops the backend from starting.
     for text in ("", "See https://example.invalid/docs.", "Two\nlines."):
-        O.check_output_schema(REGISTRY, **_d13_with("event_search", _d13_swap("total", description=text)))
+        outputs_mod.check_output_schema(REGISTRY, **_d13_with("event_search", _d13_swap("total", description=text)))
 
 
 def test_d13_list_only_inputs_say_so(monkeypatch):
-    O = _d13_out
+    outputs_mod = _d13_out
     lists = {("filter", "source")} | {("merge", f"source{i}") for i in range(1, 5)}
     for t, nt in REGISTRY.items():
         for i in nt.inputs:
             want = "list" if (t, i.name) in lists else None
-            assert O.input_accepts_type(t, i.name) == want, (t, i.name)
+            assert outputs_mod.input_accepts_type(t, i.name) == want, (t, i.name)
     # Every list-only input is refused by its runner when given something else.
     for t, name in sorted(lists):
         given = {"source": "3", "field": "x", "operator": "is_present", "compare": ""} if t == "filter" else {name: "3"}
@@ -7708,7 +7710,7 @@ def test_d13_list_only_inputs_say_so(monkeypatch):
     resp = _run(pr.list_node_types(session=None))
     for nt in resp.node_types:
         for i in nt.inputs:
-            assert i.accepts_type == O.input_accepts_type(nt.type, i.name), (nt.type, i.name)
+            assert i.accepts_type == outputs_mod.input_accepts_type(nt.type, i.name), (nt.type, i.name)
     assert set(_d13_schema.NodeInputDef.model_fields) == _D13_INPUT_DEF_FIELDS | {
         "contains",
         "accepts_type",
@@ -7739,7 +7741,7 @@ def test_d13_taint_of_declared_outputs():
                     "command": NodeRef(node="cm", path="comment"),
                 },
             ),
-        ]
+        ],
     )
     assert compute_output_taint(g1) == {"ev": True, "cm": True, "c2": True}
     assert unsafe_command_inputs(g1, "c2") == {"command": "ev"}  # named by the echo chain's origin (ev → cm → c2)
@@ -7756,7 +7758,7 @@ def test_d13_taint_of_declared_outputs():
                     "command": NodeRef(node="cm", path="comment"),
                 },
             ),
-        ]
+        ],
     )
     assert unsafe_command_inputs(g1b, "c2") == {}
     # (2) What the endpoint answered one command, fed into another command or a collection's parameters.
@@ -7872,9 +7874,13 @@ def _d14_store(playbook_db, tag_rbac_for_ana=False):
                     EventSources(customer_code="ACME", name="Wazuh", index_pattern="acme-idx-d14-*", event_type="EDR", enabled=True),
                     EventSources(customer_code="ACME", name="EDR", index_pattern="secret-idx-d14-*", event_type="EDR", enabled=False),
                     EventSources(
-                        customer_code="GLOBEX", name="Globex Wazuh", index_pattern="globex-idx-d14-*", event_type="EDR", enabled=True
+                        customer_code="GLOBEX",
+                        name="Globex Wazuh",
+                        index_pattern="globex-idx-d14-*",
+                        event_type="EDR",
+                        enabled=True,
                     ),
-                ]
+                ],
             )
             for name, (role_id, codes, disabled) in _D14_USERS.items():
                 user = User(
@@ -8894,7 +8900,7 @@ def test_r46_generic_failures_are_internal_and_logged_by_class(approval_store, a
                 nodes=[
                     GraphNode(id="p", type="r46_list"),
                     GraphNode(id="c", type="r46_each", inputs={"x": ItemRef(item="")}, foreach=NodeRef(node="p", path="items")),
-                ]
+                ],
             )
             out = _run(execute_run("r46b", fe, {}, _user(2), None, dry_run=False, session_factory=_null_session))
             assert [r["error"] for r in out["c"].data["results"]] == [_r46_E.INTERNAL_FAILURE] * 3
@@ -9051,7 +9057,6 @@ def test_r46_runner_returned_errors_are_guarded(monkeypatch):
 
 def test_r46_virustotal_epss_socfortress_are_truthful(monkeypatch):
     _mute_persistence(monkeypatch)
-    import app.threat_intel.services.epss as epss_mod
     import app.threat_intel.services.socfortress as soc_mod
     import app.utils as app_utils
     from app.playbooks.services.executor import execute_run
@@ -9336,7 +9341,7 @@ def test_r46_foreach_says_when_it_cut(monkeypatch):
                 nodes=[
                     GraphNode(id="p", type="r46_fe_list"),
                     GraphNode(id="c", type="r46_fe_each", inputs={"x": ItemRef(item="")}, foreach=NodeRef(node="p", path="items")),
-                ]
+                ],
             )
             return _run(execute_run("r46fe", graph, {}, _user(2), None, dry_run=False, session_factory=_null_session))["c"]
 
@@ -9596,7 +9601,7 @@ def test_r46_review_foreach_counts_what_it_ran(monkeypatch):
             nodes=[
                 GraphNode(id="l", type="r46v_list"),
                 GraphNode(id="fe", type="alert_comment", inputs={"body": ItemRef(item="n")}, foreach=NodeRef(node="l", path="items")),
-            ]
+            ],
         )
         res = _run(execute_run("r46v", graph, {}, _user(2), "acme", dry_run=False, alert_id=5, session_factory=_null_session))["fe"]
     assert len(posted["alert"]) == MAX_COMMENT_WRITES_PER_RUN == 10 and MAX_FOREACH_ITEMS == 200
@@ -9620,7 +9625,7 @@ def test_r46_review_foreach_counts_what_it_ran(monkeypatch):
             nodes=[
                 GraphNode(id="p", type="r46v_three"),
                 GraphNode(id="c", type="r46v_each", inputs={"x": ItemRef(item="")}, foreach=NodeRef(node="p", path="items")),
-            ]
+            ],
         )
         out = _run(execute_run("r46v2", fe, {}, _user(2), None, dry_run=False, session_factory=_null_session))["c"]
         assert (out.status, out.error) == ("error", _r46_E.INTERNAL_FAILURE)
@@ -9637,7 +9642,7 @@ def test_r46_review_foreach_counts_what_it_ran(monkeypatch):
             nodes=[
                 GraphNode(id="p", type="r46v_three"),
                 GraphNode(id="c", type="r46v_mixed", inputs={"x": ItemRef(item="")}, foreach=NodeRef(node="p", path="items")),
-            ]
+            ],
         )
         out = _run(execute_run("r46v3", fe, {}, _user(2), None, dry_run=False, session_factory=_null_session))["c"]
         assert (out.status, out.error) == ("error", "All 3 item(s) failed")
@@ -9653,7 +9658,7 @@ def test_r46_review_foreach_counts_what_it_ran(monkeypatch):
             nodes=[
                 GraphNode(id="p", type="r46v_three"),
                 GraphNode(id="c", type="r46v_ok", inputs={"x": ItemRef(item="")}, foreach=NodeRef(node="p", path="items")),
-            ]
+            ],
         )
         seed = {"p": NodeResult("p", "r46v_three", "ok", data={"items": [1, 2, 3]})}
         out = _run(
@@ -9666,7 +9671,7 @@ def test_r46_review_foreach_counts_what_it_ran(monkeypatch):
                 dry_run=False,
                 session_factory=broken,
                 seed_results=seed,
-            )
+            ),
         )["c"]
         assert (out.status, out.error) == ("error", _r46_E.INTERNAL_FAILURE)
         assert out.summary == "Ran 0 time(s) over 0 of 3 items — 0 ok; 3 item(s) never ran"
@@ -10579,14 +10584,14 @@ def test_prepare_launch_enforces_change_cap(monkeypatch):
 
     async def _get_item(playbook_id, user, session):
         return types.SimpleNamespace(
-            graph={"nodes": [{"id": "i", "type": "format", "name": "inner", "inputs": {"template": "x"}}], "edges": []}
+            graph={"nodes": [{"id": "i", "type": "format", "name": "inner", "inputs": {"template": "x"}}], "edges": []},
         )
 
     monkeypatch.setattr(launch_mod, "get_library_item", _get_item)
     body = RunRequest(
         graph=PlaybookGraph(
             nodes=[GraphNode(id="sp", type="subplaybook", name="outer", inputs={"playbook": "5"})],
-        )
+        ),
     )
     prepared = _run(prepare_launch(body, _user(1), None, create=False))
     assert [nd.id for nd in prepared.graph.nodes] == ["sp/i"]
@@ -10604,7 +10609,7 @@ def _r07_graphs():
                 nodes=[
                     GraphNode(id="a", type="format", inputs={"template": "x"}),
                     GraphNode(id="a", type="format", inputs={"template": "x"}),
-                ]
+                ],
             ),
             "error",
         ),
@@ -10645,7 +10650,7 @@ def _r07_graphs():
                             "parameters": "",
                         },
                     ),
-                ]
+                ],
             ),
             "error",
         ),
@@ -10656,7 +10661,7 @@ def _r07_graphs():
                 nodes=[
                     GraphNode(id="s", type="join"),
                     GraphNode(id="p", type="prompt", inputs={"question": NodeRef(node="s"), "options": "Yes,No"}),
-                ]
+                ],
             ),
             "error",
         ),
@@ -10666,7 +10671,7 @@ def _r07_graphs():
                 nodes=[
                     GraphNode(id="s", type="join"),
                     GraphNode(id="q", type="velociraptor_quarantine", inputs={"hostname": NodeRef(node="s"), "action": "quarantine"}),
-                ]
+                ],
             ),
             "error",
         ),
@@ -10675,7 +10680,7 @@ def _r07_graphs():
             PlaybookGraph(
                 nodes=[
                     GraphNode(id="a", type="decision", inputs={"value": NodeRef(node="ghost"), "operator": "is_present", "compare": ""}),
-                ]
+                ],
             ),
             "error",
         ),
@@ -10685,9 +10690,11 @@ def _r07_graphs():
                 nodes=[
                     GraphNode(id="b", type="join"),
                     GraphNode(
-                        id="a", type="decision", inputs={"value": NodeRef(node="b", path="a/b"), "operator": "is_present", "compare": ""}
+                        id="a",
+                        type="decision",
+                        inputs={"value": NodeRef(node="b", path="a/b"), "operator": "is_present", "compare": ""},
                     ),
-                ]
+                ],
             ),
             "error",
         ),
@@ -10696,7 +10703,7 @@ def _r07_graphs():
             PlaybookGraph(
                 nodes=[
                     GraphNode(id="a", type="decision", inputs={"value": ItemRef(item="x"), "operator": "is_present", "compare": ""}),
-                ]
+                ],
             ),
             "error",
         ),
@@ -10710,7 +10717,7 @@ def _r07_graphs():
                         inputs={"value": EntityRef(entity="ip"), "operator": "is_present", "compare": ""},
                         foreach=NodeRef(node="ghost"),
                     ),
-                ]
+                ],
             ),
             "error",
         ),
@@ -10725,7 +10732,7 @@ def _r07_graphs():
                         inputs={"hostname": EntityRef(entity="host"), "action": "quarantine"},
                         foreach=NodeRef(node="s"),
                     ),
-                ]
+                ],
             ),
             "error",
         ),
@@ -10735,7 +10742,7 @@ def _r07_graphs():
                 nodes=[
                     GraphNode(id="s", type="join"),
                     GraphNode(id="t", type="alert_tag", inputs={"tag": "x"}, foreach=NodeRef(node="s")),
-                ]
+                ],
             ),
             "warning",
         ),
@@ -10745,7 +10752,7 @@ def _r07_graphs():
                 nodes=[
                     GraphNode(id="a", type="format", inputs={"template": "x", "value1": NodeRef(node="b")}),
                     GraphNode(id="b", type="format", inputs={"template": "x", "value1": NodeRef(node="a")}),
-                ]
+                ],
             ),
             "error",
         ),
@@ -10780,7 +10787,7 @@ def test_validate_accepts_entity_bound_noderef_inputs():
             GraphNode(id="d", type="decision", inputs={"value": NodeRef(node="src"), "operator": "is_present", "compare": ""}),
             GraphNode(id="m", type="merge", inputs={"source1": NodeRef(node="src")}),
             GraphNode(id="c", type="alert_comment", inputs={"body": NodeRef(node="src")}),
-        ]
+        ],
     )
     assert validate_graph(g) == []
 
@@ -10807,7 +10814,7 @@ def _r07_action_name_noderef_graph():
                     "parameters": "",
                 },
             ),
-        ]
+        ],
     )
 
 
@@ -10917,7 +10924,7 @@ def test_dry_run_reports_taint_refusal(monkeypatch):
                 },
             ),
             GraphNode(id="sib", type="t_dr_fetch"),
-        ]
+        ],
     )
     res = _run(execute_run("rdrtaint", graph, {"host": "WS"}, _user(1), None, dry_run=True, session_factory=_null_session))
     # The change node whose command binds fetched data would be refused — reported, never "would execute".
@@ -10977,7 +10984,7 @@ def test_validate_endpoint_has_no_side_effects(monkeypatch):
                 },
             ],
             "edges": [],
-        }
+        },
     }
     resp = http.post("/validate", json=bad)
     assert resp.status_code == 200
@@ -11022,7 +11029,7 @@ def test_validate_rejects_trailing_newline_in_noderef_path():
         nodes=[
             GraphNode(id="b", type="join"),
             GraphNode(id="a", type="decision", inputs={"value": NodeRef(node="b", path="x\n"), "operator": "is_present", "compare": ""}),
-        ]
+        ],
     )
     assert any(i.code == "invalid_noderef_path" for i in validate_graph(g))
 
@@ -11059,7 +11066,7 @@ def test_taint_laundering_through_decision():
                     "command": NodeRef(node="d", path="value"),
                 },
             ),
-        ]
+        ],
     )
     # value is not a trusted path of decision: fetched text is laundered through, named by the origin es.
     assert unsafe_command_inputs(g, "cmd") == {"command": "es"}
@@ -11076,7 +11083,7 @@ def test_taint_laundering_through_decision():
                     "command": NodeRef(node="d", path="result"),
                 },
             ),
-        ]
+        ],
     )
     # result is the computed boolean (a trusted path): allowed.
     assert unsafe_command_inputs(g2, "cmd") == {}
@@ -11098,7 +11105,7 @@ def test_taint_laundering_through_prompt():
                     "command": NodeRef(node="p", path="question"),
                 },
             ),
-        ]
+        ],
     )
     assert unsafe_command_inputs(g, "cmd") == {"command": "es"}
     g2 = PlaybookGraph(
@@ -11114,7 +11121,7 @@ def test_taint_laundering_through_prompt():
                     "command": NodeRef(node="p", path="answer"),
                 },
             ),
-        ]
+        ],
     )
     # answer is one of the literal options (a trusted path): allowed.
     assert unsafe_command_inputs(g2, "cmd") == {}
@@ -11143,7 +11150,7 @@ def test_taint_laundering_through_writeback():
                         "command": NodeRef(node="mid", path=out_path),
                     },
                 ),
-            ]
+            ],
         )
         # No write-back / format has a trusted path, so each echoes the fetched text: refused, named by the origin es.
         assert unsafe_command_inputs(g, "cmd") == {"command": "es"}, mid_type
@@ -11168,7 +11175,7 @@ def test_trusted_paths_allowed():
                     "command": NodeRef(node="d", path="result"),
                 },
             ),
-        ]
+        ],
     )
     assert unsafe_command_inputs(gd, "cmd") == {}
     # A node reading only decision.result is itself clean, even multi-hop.
@@ -11177,7 +11184,7 @@ def test_trusted_paths_allowed():
             GraphNode(id="es", type="event_search"),
             GraphNode(id="d", type="decision", inputs={"value": NodeRef(node="es", path="total"), "operator": "is_present"}),
             GraphNode(id="fmt", type="format", inputs={"template": "{{1}}", "value1": NodeRef(node="d", path="result")}),
-        ]
+        ],
     )
     assert compute_output_taint(gf)["fmt"] is False
     gp = PlaybookGraph(
@@ -11193,7 +11200,7 @@ def test_trusted_paths_allowed():
                     "command": NodeRef(node="p", path="answer"),
                 },
             ),
-        ]
+        ],
     )
     assert unsafe_command_inputs(gp, "cmd") == {}
 
@@ -11334,7 +11341,11 @@ def test_approve_resolves_its_own_same_named_host(approval_store):
     approval_store.add_agent("dc02", "00002")  # another tenant's same-named host — must not block
     bob = _user(1, "bob")
     run_uuid = approval_store.seed(
-        "t_r09_own", pending_inputs={"hostname": "DC02"}, customer_code="00001", created_by="alice", enroll=False
+        "t_r09_own",
+        pending_inputs={"hostname": "DC02"},
+        customer_code="00001",
+        created_by="alice",
+        enroll=False,
     )
     assert _run(ex.approve_node(run_uuid, "n", bob)).status == "ok"  # another tenant's dc02 never refuses it
     assert len(calls) == 1
@@ -12021,7 +12032,6 @@ def test_background_approval_failure_settles_the_node(approval_store, monkeypatc
     save/audit/resume raised) must not leave the node wedged 'running' behind the route's success 200. The
     node is settled terminally so polling surfaces it, and the run reconciles — never a permanent 'running'."""
     from app.playbooks.services import executor as ex
-    from app.playbooks.services import runs as R
 
     approval_store.add_user("alice")
     calls = fake_node("t_chg", "change", result=NodeResult("", "", "ok"))
@@ -12248,7 +12258,7 @@ def test_can_decide_matches_approve(approval_store):
     from app.playbooks.services import executor as ex
     from app.playbooks.services.run_access import can_decide_node
 
-    calls = fake_node("t_chg_cd", "change", result=NodeResult("", "", "ok"))
+    fake_node("t_chg_cd", "change", result=NodeResult("", "", "ok"))
     run_uuid = approval_store.seed(
         "t_chg_cd",
         pending_inputs={"hostname": "h1"},
@@ -12911,7 +12921,7 @@ def test_host_lock_expired_and_reentrant(approval_store, audit_rows):
                         acquired_by="ghost",
                         acquired_at=_r15_now(),
                         expires_at=expires_at,
-                    )
+                    ),
                 )
                 await s.commit()
 
@@ -12985,7 +12995,7 @@ def test_approver_hourly_cap(approval_store, audit_rows, monkeypatch):
                         summary="",
                         decided_by=who,
                         decided_at=at,
-                    )
+                    ),
                 )
             await s.commit()
 
@@ -13300,7 +13310,7 @@ def _r15_put_lock(store, run_uuid, node_id, hostname_key="h1", minutes=5):
                     acquired_by="ghost",
                     acquired_at=_r15_now(),
                     expires_at=_r15_now() + timedelta(minutes=minutes),
-                )
+                ),
             )
             await s.commit()
 
@@ -13713,7 +13723,7 @@ def test_case_write_must_be_linked_or_created_by_run(playbook_db, monkeypatch):
             GraphNode(id="k_unlinked", type="case_comment", inputs={"case_id": "77", "body": "unlinked"}),
             GraphNode(id="k_ghost", type="case_comment", inputs={"case_id": "4242", "body": "ghost"}),
             GraphNode(id="s_unlinked", type="case_status", inputs={"case_id": "77", "status": "CLOSED"}),
-        ]
+        ],
     )
     res = _run(execute_run("r16case", graph, {}, _user(2), "acme", dry_run=False, alert_id=5, session_factory=_null_session))
     assert res["cf"].status == "ok" and res["cf"].data["case_id"] == 123
@@ -13752,7 +13762,7 @@ def test_case_write_must_be_linked_or_created_by_run(playbook_db, monkeypatch):
         nodes=[
             GraphNode(id="cf", type="case_from_alert"),
             GraphNode(id="k_new", type="case_comment", inputs={"case_id": NodeRef(node="cf", path="case_id"), "body": "again"}),
-        ]
+        ],
     )
     seed = {"cf": NodeResult("cf", "case_from_alert", "ok", data={"alert_id": 5, "case_id": 123})}
     res = _run(
@@ -13766,7 +13776,7 @@ def test_case_write_must_be_linked_or_created_by_run(playbook_db, monkeypatch):
             alert_id=5,
             session_factory=_null_session,
             seed_results=seed,
-        )
+        ),
     )
     assert res["k_new"].status == "ok" and seen["case_comment"] == [123]
     assert seen["case_from_alert"] == [5]  # the settled create was not run again
@@ -13840,7 +13850,7 @@ def test_write_budget_enforced_across_foreach(monkeypatch):
             GraphNode(id="p", type="r16_list40"),
             _r16_ioc_each("f0", "p"),
             _r16_ioc_each("f1", "p"),
-        ]
+        ],
     )
     seed = {
         "t0": NodeResult("t0", "alert_tag", "ok", data={"alert_id": 5, "tag": "zero"}),
@@ -13906,7 +13916,7 @@ def test_alert_write_targets_launched_alert(monkeypatch):
         nodes=[
             GraphNode(id="s", type="alert_status", inputs={"status": "OPEN", "alert_id": "999"}),
             GraphNode(id="t", type="alert_tag", inputs={"tag": "triaged", "alert_id": EntityRef(entity="alert_id")}),
-        ]
+        ],
     )
     entities = {"alert_id": "999"}
     res = _run(execute_run("r16alert", graph, entities, _user(2), "acme", dry_run=False, alert_id=5, session_factory=_null_session))
@@ -13953,7 +13963,7 @@ def test_foreach_all_failed_is_error(monkeypatch):
             nodes=[
                 GraphNode(id="p", type=source),
                 GraphNode(id="e", type=each_type, inputs={"k": ItemRef(item="k")}, foreach=NodeRef(node="p", path="items")),
-            ]
+            ],
         )
 
     def go(graph, factory=_null_session, seed=None):
@@ -14040,7 +14050,7 @@ def test_foreach_item_session_isolation(playbook_db, monkeypatch):
         nodes=[
             GraphNode(id="p", type="r16_cases"),
             GraphNode(id="e", type="r16_link", inputs={"c": ItemRef(item="c")}, foreach=NodeRef(node="p", path="items")),
-        ]
+        ],
     )
     e = _run(execute_run("r16iso", graph, {}, _user(2), "acme", dry_run=False, alert_id=5, session_factory=playbook_db.factory))["e"]
     assert [r["status"] for r in e.data["results"]] == ["ok", "error", "ok", "ok"]
@@ -14092,7 +14102,7 @@ def test_r16_pure_helpers():
             GraphNode(id="b", type="alert_tag"),
             GraphNode(id="c", type="format"),
             GraphNode(id="d", type="case_comment", foreach=NodeRef(node="c", path="items")),
-        ]
+        ],
     )
     assert ex.write_blocks_by_type(graph) == {"alert_tag": 2, "case_comment": 1} and ex.count_write_nodes(graph) == 3
 
@@ -14111,7 +14121,7 @@ def test_run_audit_counts_writes_by_type(playbook_db, monkeypatch, audit_rows):
                 GraphNode(id="b", type="alert_tag", inputs={"tag": "y"}),
                 GraphNode(id="c", type="format", inputs={"template": "z"}),
                 GraphNode(id="d", type="case_comment", inputs={"case_id": "9", "body": "b"}, foreach=NodeRef(node="c", path="items")),
-            ]
+            ],
         )
 
         async def launch():
@@ -14216,7 +14226,7 @@ def test_r16_review_cap_stopped_loop_names_the_cap(monkeypatch, audit_rows):
                 GraphNode(id="p", type="r16r_items10"),
                 _r16_ioc_each("spent", "p"),
                 GraphNode(id="e", type=each_type, inputs={"k": ItemRef(item="k")}, foreach=NodeRef(node="p", path="items")),
-            ]
+            ],
         )
         used = ex.MAX_WRITE_ACTIONS_PER_RUN - left
         spent = {"count": used, "ok": used, "failed": 0, "items": [], "results": []}
@@ -14431,7 +14441,7 @@ def test_event_search_server_bounds(monkeypatch):
                 "limit": big,
                 "max_results": big,
             },
-        )
+        ),
     )
     params = calls[-1]
     assert params.page_size <= 500 and params.page_size == 25
@@ -14508,7 +14518,7 @@ def test_block_own_timeout_keeps_its_classification(monkeypatch):
         nodes=[
             GraphNode(id="v", type="virustotal_ioc", inputs={"ioc": "1.2.3.4"}),
             GraphNode(id="w", type="t_r17_wt"),
-        ]
+        ],
     )
     res = _run(execute_run("r17own", graph, {}, _user(2), None, dry_run=False, session_factory=_null_session))
     assert res["v"].status == "error" and res["v"].error == "VirusTotal did not answer in time"
@@ -14533,7 +14543,7 @@ def test_foreach_stops_after_a_timed_out_item(monkeypatch):
         nodes=[
             GraphNode(id="l", type="t_r17_list"),
             GraphNode(id="f", type="t_r17_fw", inputs={"x": ItemRef(item="")}, foreach=NodeRef(node="l", path="items")),
-        ]
+        ],
     )
     res = _run(execute_run("r17fe", graph, {}, _user(2), None, dry_run=False, session_factory=_null_session))
     f = res["f"]
@@ -14551,7 +14561,7 @@ def test_foreach_stops_after_a_timed_out_item(monkeypatch):
         nodes=[
             GraphNode(id="l", type="t_r17_list3"),
             GraphNode(id="f", type="t_r17_fr", inputs={"x": ItemRef(item="")}, foreach=NodeRef(node="l", path="items")),
-        ]
+        ],
     )
     res = _run(execute_run("r17fr", graph, {}, _user(2), None, dry_run=False, session_factory=_null_session))
     assert res["f"].status == "error" and res["f"].error == "Timed out after 0.05s"
@@ -14563,7 +14573,7 @@ def test_foreach_stops_after_a_timed_out_item(monkeypatch):
         nodes=[
             GraphNode(id="l", type="t_r17_list_ok"),
             GraphNode(id="f", type="t_r17_fok", inputs={"x": ItemRef(item="")}, foreach=NodeRef(node="l", path="items")),
-        ]
+        ],
     )
     res = _run(execute_run("r17fok", graph, {}, _user(2), None, dry_run=False, session_factory=_null_session))
     assert res["f"].status == "ok" and res["f"].summary == "Ran 2 time(s) over the list — 2 ok"
@@ -15207,7 +15217,7 @@ def test_validate_refuses_an_over_long_literal_event_query():
             nodes=[
                 GraphNode(id="s", type="event_search", inputs={"source_name": "Wazuh", "query": query, "timerange": "24h"}),
                 GraphNode(id="u", type="event_search", inputs={"source_name": "Wazuh", "query": "*", "timerange": "24h"}),
-            ]
+            ],
         )
         return [i for i in validate_graph(graph) if i.code == "query_too_long"]
 
@@ -15662,7 +15672,7 @@ def test_settle_rerun_increments_attempt(approval_store, audit_rows, monkeypatch
         nodes=[
             GraphNode(id="src", type="t_r18_src"),
             GraphNode(id="fw", type="t_r18_fw", foreach=NodeRef(node="src", path="items")),
-        ]
+        ],
     )
 
     async def loop():
@@ -15803,7 +15813,6 @@ def test_settle_refused_for_other_status(approval_store, monkeypatch):
     fake_node("t_r18_x")
     ids = ["ok", "pending", "awaiting", "dismissed", "i"]
     graph = PlaybookGraph(nodes=[GraphNode(id=i, type="t_r18_x") for i in ids])
-    f = approval_store.db.factory
     alice = _user(2, "alice")
 
     async def make(created_by="alice"):
@@ -15914,7 +15923,7 @@ def test_interrupted_run_waits_for_resume(approval_store, monkeypatch):
             GraphNode(id="p", type="t_r18_wp"),
             GraphNode(id="n", type="t_r18_wn"),
             GraphNode(id="r", type="t_r18_wr"),
-        ]
+        ],
     )
     f = approval_store.db.factory
     alice = types.SimpleNamespace(id=50, role_id=2, username="alice")
@@ -16148,7 +16157,7 @@ def test_r18_requeue_recomputes_lost_provenance():
         nodes=[
             GraphNode(id="f", type="t_r18_src_u", name="Fetch"),
             GraphNode(id="q", type="t_r18_chg_u", inputs={"hostname": NodeRef(node="f", path="host")}),
-        ]
+        ],
     )
     run = NS(dry_run=False, graph_snapshot=graph.model_dump(mode="json"))
     row = NS(
@@ -16425,7 +16434,7 @@ def test_r18_customer_summary_and_cause_wording():
         [
             NS(node_id="a", node_type="alert_comment", status="interrupted", summary=R.RESTART_SUMMARY, data=None),
             NS(node_id="b", node_type="alert_comment", status="dismissed", summary=R.DISMISSED_SUMMARY, data=None),
-        ]
+        ],
     )
     assert "backend restarted" not in body and "may have run" not in body
     assert "[interrupted]" in body and "outcome not recorded" in body and "[not re-run]" in body and "not run again" in body
@@ -16602,7 +16611,7 @@ def test_run_layout_round_trip(playbook_db, monkeypatch, audit_rows):
             "nodes": [{"id": "a"}, {"id": "b"}],
             "edges": [],
             RUN_LAYOUT_KEY: {"a": {"x": math.nan, "y": 0}, "b": {"x": 7, "y": 8}, "c": {"x": 1, "y": 1}},
-        }
+        },
     )
     assert R.snapshot_layout(tampered) == {"b": {"x": 7.0, "y": 8.0}}
     assert RUN_LAYOUT_KEY not in R.snapshot_graph(tampered)
@@ -17731,7 +17740,8 @@ def test_move_refused_while_parents_outside_new_customer(approval_store):
     assert exc.value.status_code == 409 and [p.name for p in exc.value.parents] == ["Q by bob"]
     assert _r20_row(f, shared).customer_code is None
     to_acme = _r20_call(
-        f, lambda s: update_playbook(shared, PlaybookSaveRequest(name="S", graph=_R20_FORMAT, customer_code="acme"), root, s)
+        f,
+        lambda s: update_playbook(shared, PlaybookSaveRequest(name="S", graph=_R20_FORMAT, customer_code="acme"), root, s),
     )
     assert to_acme.customer_code == "acme"  # the only parent is in acme: nothing breaks
 
@@ -17795,7 +17805,7 @@ def _r21_graph():
             GraphNode(id="f", type="t_r21_fetch", inputs={"q": "lookup"}),
             GraphNode(id="u", type="t_r21_use", inputs={"lit": "hello", "ent": EntityRef(entity="ip"), "up": NodeRef(node="f", path="ip")}),
             GraphNode(id="e", type="t_r21_each", inputs={"host": ItemRef(item="h"), "note": "x"}, foreach=NodeRef(node="f", path="items")),
-        ]
+        ],
     )
 
 
@@ -17852,8 +17862,8 @@ def test_io_truncated_and_redacted(playbook_db, monkeypatch):
                     "api_key": "plainvalue",
                     "wide": "é" * 3000,
                 },
-            )
-        ]
+            ),
+        ],
     )
     res, run, rows = _launch_on_store("r21cap", graph, {}, _user(2))
     assert res["n"].status == "ok"
@@ -17939,8 +17949,8 @@ def test_r21_approved_change_records_what_it_ran_with(approval_store):
                     "hostname": EntityRef(entity="host"),
                     "reason": "contain",
                 },
-            )
-        ]
+            ),
+        ],
     )
     pending = {"hostname": "h1", "reason": "contain password=hunter2!"}
     run_uuid = approval_store.seed("t_r21_chg", pending_inputs=pending, created_by="alice", graph=graph)
@@ -18003,7 +18013,7 @@ def test_r21_io_recorded_for_error_empty_and_refused_blocks(playbook_db, monkeyp
             GraphNode(id="cmd", type="t_r21m_cmd", inputs={"cmd": NodeRef(node="f", path="cmd"), "note": "n"}),
             # the loop runs over an empty list: [] (the list had no items), not None (no item was attempted)
             GraphNode(id="e", type="t_r21m_each", inputs={"host": ItemRef(item="h")}, foreach=NodeRef(node="f", path="items")),
-        ]
+        ],
     )
     res, run, rows = _launch_on_store("r21m", graph, {"ip": "198.51.100.7"}, _user(2))
     assert res["err"].status == "error" and res["emp"].status == "empty" and res["cmd"].status == "error"
@@ -18025,7 +18035,7 @@ def test_r21_io_refused_foreach_records_no_items(playbook_db):
         nodes=[
             GraphNode(id="f", type="t_r21n_fetch"),
             GraphNode(id="c", type="t_r21n_chg", inputs={"host": ItemRef(item="h"), "why": "x"}, foreach=NodeRef(node="f", path="items")),
-        ]
+        ],
     )
     res, run, rows = _launch_on_store("r21n", graph, {}, _user(2))
     assert res["c"].status == "error"
@@ -18109,7 +18119,7 @@ def test_r21_approved_change_error_and_untrusted_origin(approval_store):
         nodes=[
             GraphNode(id="f", type="t_r21e_fetch"),
             GraphNode(id="n", type="t_r21e_chg", inputs={"hostname": EntityRef(entity="host"), "reason": NodeRef(node="f", path="why")}),
-        ]
+        ],
     )
     run_uuid = approval_store.seed("t_r21e_chg", pending_inputs={"hostname": "h1", "reason": "seen"}, created_by="alice", graph=graph)
     approver = _user(5, "bob")
@@ -18262,7 +18272,7 @@ class _Sh1Fake:
                     _sh1_tool("update_case", _SH1_WRITE, {"case_id": {"type": "string"}, "body": {"type": "string"}}, ["case_id"]),
                     _sh1_tool("post_something", None, {"body": {"type": "string"}}),
                     _sh1_tool("ghost_tool", _SH1_RO, {}),
-                ]
+                ],
             ],
             "app-tools": [
                 [
@@ -18356,7 +18366,7 @@ class _Sh1Fake:
                     "description": "",
                     "triggers": [],
                     "actions": [step("app-bee", "BeeApp", "get_bee")],
-                }
+                },
             },
         }
         self.execute_answer = None  # dict, or a callable(org, workflow_id, body) -> httpx.Response
@@ -18377,7 +18387,7 @@ class _Sh1Fake:
                     "action": {"label": a.get("label"), "app_name": a.get("app_name"), "name": a.get("name")},
                     "status": "SUCCESS",
                     "result": json.dumps({"ok": True, "argument": execution["argument"]}),
-                }
+                },
             )
         return {"status": "FINISHED", "results": rows}
 
@@ -18596,7 +18606,7 @@ def test_sh1_code_execution_and_schema_projection():
                 "n": {"type": "weird", "items": {"type": "string"}},
             },
             "required": ["case_id"],
-        }
+        },
     )
     assert params == ["case_id", "n"] and required == ["case_id"] and defaults == {"case_id": "a"}
     assert clean["properties"]["case_id"] == {"type": "string", "description": "Case id", "enum": ["a", "b"], "default": "a"}
@@ -18611,7 +18621,11 @@ def test_sh1_code_execution_and_schema_projection():
 def test_sh1_execution_argument_rules():
     S = _sh1_S
     body, err = S.build_execution_argument(
-        {"case_id": "7", "headers": 3}, {"case_id": "9"}, ["case_id", "headers", "body"], ["case_id"], {"body": "{}"}
+        {"case_id": "7", "headers": 3},
+        {"case_id": "9"},
+        ["case_id", "headers", "body"],
+        ["case_id"],
+        {"body": "{}"},
     )
     assert err is None and json.loads(body) == {"case_id": "9", "headers": "3", "body": "{}"}
     assert S.build_execution_argument({"nope": 1}, {}, ["case_id"], [], {}) == (None, S.ARG_UNKNOWN)
@@ -18634,10 +18648,10 @@ def test_sh1_parse_result_wraps_and_caps():
     status, steps, result, cut = S.parse_result(ok)
     assert status == "FINISHED" and steps == [{"label": "copilot_step", "status": "SUCCESS"}] and result == {"id": 1} and not cut
     assert S.parse_result({"status": "FINISHED", "results": [{"action": {}, "status": "SUCCESS", "result": "[1, 2]"}]})[2] == {
-        "value": [1, 2]
+        "value": [1, 2],
     }
     assert S.parse_result({"status": "FINISHED", "results": [{"action": {}, "status": "SUCCESS", "result": "plain words"}]})[2] == {
-        "text": "plain words"
+        "text": "plain words",
     }
     big = "z" * (S.MAX_RESULT_BYTES + 10)
     _, _, result, cut = S.parse_result({"status": "FINISHED", "results": [{"action": {}, "status": "SUCCESS", "result": big}]})
@@ -18689,7 +18703,7 @@ def _sh1_catalogue_route(sh1, monkeypatch, customer="acme", user=None, refresh=F
 
     monkeypatch.setattr(pr, "require_visible_customer", visible)
     return _run(
-        pr.shuffle_catalogue(Response(), customer_code=customer, refresh=refresh, current_user=user or _user(2), session=sh1.session)
+        pr.shuffle_catalogue(Response(), customer_code=customer, refresh=refresh, current_user=user or _user(2), session=sh1.session),
     )
 
 
@@ -18983,7 +18997,7 @@ def test_sh1_timeouts(sh1, monkeypatch):
     assert read.status == "error" and read.error == _sh1_S.RUN_TIMEOUT and read.data["timed_out"] is True
     assert read.data["execution_id"].startswith("exec-") and "may_have_run" not in read.data
     write = _run(
-        _sh1_B.run_action(_sh1_ctx(sh1), {"app_id": "app-hive", "action": "update_case", "arguments": '{"case_id": "1"}'}, "write")
+        _sh1_B.run_action(_sh1_ctx(sh1), {"app_id": "app-hive", "action": "update_case", "arguments": '{"case_id": "1"}'}, "write"),
     )
     assert write.status == "interrupted" and write.error == _sh1_S.RUN_TIMEOUT_MAY_HAVE_RUN
     assert write.data["may_have_run"] is True and write.data["timed_out"] is True and write.data["execution_id"].startswith("exec-")
@@ -18995,7 +19009,7 @@ def test_sh1_timeouts(sh1, monkeypatch):
     sh1.fake.execute_answer = broken
     assert _run(_sh1_B.run_action(_sh1_ctx(sh1), {"app_id": "app-tools", "action": "get_timestamp"}, "read")).error == _sh1_S.TIMEOUT
     w = _run(
-        _sh1_B.run_action(_sh1_ctx(sh1), {"app_id": "app-tools", "action": "repeat_back_to_me", "arguments": '{"call": "hi"}'}, "write")
+        _sh1_B.run_action(_sh1_ctx(sh1), {"app_id": "app-tools", "action": "repeat_back_to_me", "arguments": '{"call": "hi"}'}, "write"),
     )
     assert w.status == "interrupted" and w.data == {"may_have_run": True} and w.error == _sh1_S.SEND_UNCONFIRMED
 
@@ -19056,7 +19070,7 @@ def test_sh1_workflow_runner(sh1):
     assert res.data["workflow_id"] == "wf-read" and res.data["workflow_name"] == "Read a case" and res.data["status"] == "FINISHED"
     execute = [r for r in sh1.fake.requests if r["path"].endswith("/execute")][0]
     assert execute["path"] == "/api/v1/workflows/wf-read/execute" and json.loads(execute["json"]["execution_argument"]) == {
-        "ip": "203.0.113.9"
+        "ip": "203.0.113.9",
     }
     assert not [r for r in sh1.fake.requests if r["method"] == "PUT"]  # no helper for a workflow
     assert _run(_sh1_B.run_workflow(_sh1_ctx(sh1), {"workflow_id": "wf-destr"}, "write")).error == _sh1_S.RISK_NEEDS_CHANGE
@@ -19068,8 +19082,10 @@ def test_sh1_simulated_change_reaches_no_run(sh1, monkeypatch):
     monkeypatch.setenv("PLAYBOOKS_SIMULATE_ENDPOINTS", "true")
     res = _run(
         _sh1_B.run_action(
-            _sh1_ctx(sh1, user=_user(5)), {"app_id": "app-hive", "action": "delete_case", "arguments": '{"case_id": "1"}'}, "change"
-        )
+            _sh1_ctx(sh1, user=_user(5)),
+            {"app_id": "app-hive", "action": "delete_case", "arguments": '{"case_id": "1"}'},
+            "change",
+        ),
     )
     assert res.status == "ok" and res.data["simulated"] is True and res.data["status"] == "SIMULATED" and "(SIMULATED)" in res.summary
     assert not [
@@ -19086,13 +19102,13 @@ def test_sh1_runner_outputs_conform(sh1, monkeypatch):
     results = {}
     for risk, action in (("read", "get_case"), ("write", "update_case")):
         results[f"shuffle_action_{risk}"] = _run(
-            _sh1_B.run_action(_sh1_ctx(sh1), {"app_id": "app-hive", "action": action, "arguments": '{"case_id": "1"}'}, risk)
+            _sh1_B.run_action(_sh1_ctx(sh1), {"app_id": "app-hive", "action": action, "arguments": '{"case_id": "1"}'}, risk),
         )
     results["shuffle_workflow_read"] = _run(_sh1_B.run_workflow(_sh1_ctx(sh1), {"workflow_id": "wf-read"}, "read"))
     results["shuffle_workflow_write"] = _run(_sh1_B.run_workflow(_sh1_ctx(sh1), {"workflow_id": "wf-read"}, "write"))
     monkeypatch.setenv("PLAYBOOKS_SIMULATE_ENDPOINTS", "true")
     results["shuffle_action_change"] = _run(
-        _sh1_B.run_action(_sh1_ctx(sh1), {"app_id": "app-hive", "action": "delete_case", "arguments": '{"case_id": "1"}'}, "change")
+        _sh1_B.run_action(_sh1_ctx(sh1), {"app_id": "app-hive", "action": "delete_case", "arguments": '{"case_id": "1"}'}, "change"),
     )
     results["shuffle_workflow_change"] = _run(_sh1_B.run_workflow(_sh1_ctx(sh1), {"workflow_id": "wf-destr"}, "change"))
     assert set(results) == _SH1_TYPES
@@ -19162,13 +19178,13 @@ def test_sh1_validate_arg_inputs_and_json():
     assert ("unknown_input", "arg.case_id") in codes(GraphNode(id="s", type="alert_status", inputs={"status": "OPEN", "arg.case_id": "1"}))
     many = {f"arg.p{i}": "x" for i in range(65)}
     assert ("shuffle_too_many_arguments", None) in codes(
-        GraphNode(id="s", type="shuffle_action_read", inputs={"app_id": "a", "action": "b", **many})
+        GraphNode(id="s", type="shuffle_action_read", inputs={"app_id": "a", "action": "b", **many}),
     )
     assert ("shuffle_arguments_not_json", "arguments") in codes(
-        GraphNode(id="s", type="shuffle_action_write", inputs={"app_id": "a", "action": "b", "arguments": "[1]"})
+        GraphNode(id="s", type="shuffle_action_write", inputs={"app_id": "a", "action": "b", "arguments": "[1]"}),
     )
     assert ("shuffle_arguments_not_json", "execution_argument") in codes(
-        GraphNode(id="s", type="shuffle_workflow_read", inputs={"workflow_id": "w", "execution_argument": "x"})
+        GraphNode(id="s", type="shuffle_workflow_read", inputs={"workflow_id": "w", "execution_argument": "x"}),
     )
     # SB-7: a read may run in a for-each (a list only the run knows is cut to 10 there: a warning); a write may not.
     fe = GraphNode(id="s", type="shuffle_action_read", inputs={"app_id": "a", "action": "b"}, foreach=NodeRef(node="v", path="tags"))
@@ -19176,7 +19192,7 @@ def test_sh1_validate_arg_inputs_and_json():
     fe_write = GraphNode(id="s", type="shuffle_action_write", inputs={"app_id": "a", "action": "b"}, foreach=NodeRef(node="v", path="tags"))
     assert ("shuffle_in_foreach", None) in codes(fe_write)
     assert ("select_must_be_literal", "app_id") in codes(
-        GraphNode(id="s", type="shuffle_action_read", inputs={"app_id": NodeRef(node="v"), "action": "b"})
+        GraphNode(id="s", type="shuffle_action_read", inputs={"app_id": NodeRef(node="v"), "action": "b"}),
     )
 
 
@@ -19190,7 +19206,9 @@ def test_sh1_taint_refuses_fetched_data_in_a_destructive_action():
             GraphNode(id="sr", type="shuffle_action_read", inputs={"app_id": "a", "action": "b"}),
             GraphNode(id="fmt", type="format", inputs={"template": "{{1}}", "value1": NodeRef(node="sr", path="result")}),
             GraphNode(
-                id="c1", type="shuffle_action_change", inputs={"app_id": "a", "action": "b", "arguments": NodeRef(node="vt", path="ioc")}
+                id="c1",
+                type="shuffle_action_change",
+                inputs={"app_id": "a", "action": "b", "arguments": NodeRef(node="vt", path="ioc")},
             ),
             GraphNode(
                 id="c2",
@@ -19199,10 +19217,12 @@ def test_sh1_taint_refuses_fetched_data_in_a_destructive_action():
             ),
             GraphNode(id="c3", type="shuffle_workflow_change", inputs={"workflow_id": "w", "execution_argument": NodeRef(node="sr")}),
             GraphNode(
-                id="w1", type="shuffle_action_write", inputs={"app_id": "a", "action": "b", "arg.case_id": NodeRef(node="vt", path="ioc")}
+                id="w1",
+                type="shuffle_action_write",
+                inputs={"app_id": "a", "action": "b", "arg.case_id": NodeRef(node="vt", path="ioc")},
             ),
             GraphNode(id="ok", type="shuffle_action_change", inputs={"app_id": "a", "action": "b", "arguments": '{"case_id": "1"}'}),
-        ]
+        ],
     )
     taint = compute_output_taint(graph)
     assert taint["sr"] is True and taint["fmt"] is True
@@ -19333,7 +19353,7 @@ def test_sh1_launch_gate(sh1, monkeypatch):
     assert refused(_sh1_graph(("shuffle_workflow_change", {"workflow_id": "wf-helper"}))) == {"shuffle_unknown_workflow"}
     assert refused(_sh1_graph(("shuffle_action_read", {"app_id": "app-bee", "action": "get_bee"}))) == {"shuffle_unknown_action"}
     assert refused(_sh1_graph(("shuffle_action_write", {"app_id": "app-tools", "action": "execute_python"}))) == {
-        "shuffle_action_not_offered"
+        "shuffle_action_not_offered",
     }
     assert refused(_sh1_graph(("shuffle_action_read", {**ok, "credential_id": "cred-other"}))) == {"shuffle_credential_invalid"}
     assert refused(_sh1_graph(("shuffle_action_read", {**ok, "arguments": '{"case_id": "1", "nope": 1}'}))) == {"shuffle_unknown_argument"}
@@ -19473,7 +19493,14 @@ def test_sh1_helper_matches_every_part_of_the_step():
 
     def helper(cred="", env="LAB"):
         step = S.build_helper_action(
-            tpl, app_id="app", app_name="App", app_version="1", action="act", credential_id=cred, exposed=["case_id"], environment=env
+            tpl,
+            app_id="app",
+            app_name="App",
+            app_version="1",
+            action="act",
+            credential_id=cred,
+            exposed=["case_id"],
+            environment=env,
         )
         return {"id": "wf", "name": "n", "actions": [step], "start": step["id"], "triggers": [], "branches": []}
 
@@ -19558,7 +19585,8 @@ def test_sh1_the_app_run_limit_is_recognised_whatever_status_it_comes_with(sh1):
     write = {"app_id": "app-hive", "action": "update_case", "arguments": '{"case_id": "1"}'}
     for status in (200, 400, 401, 403, 429, 500, 503):
         sh1.fake.execute_answer = lambda org, wid, body, status=status: _sh1_httpx.Response(
-            status, json={"success": False, "reason": reason}
+            status,
+            json={"success": False, "reason": reason},
         )
         res = _run(_sh1_B.run_action(_sh1_ctx(sh1), write, "write"))
         assert res.status == "error" and res.error == _sh1_S.HARD_LIMIT and res.data is None, status
@@ -19630,7 +19658,7 @@ def test_sh1_a_hint_that_rose_is_caught_while_the_cache_is_warm(sh1, monkeypatch
             "label": "x",
             "environment": "LAB",
             "parameters": [{"name": "case_id", "value": "1"}],
-        }
+        },
     )
     assert _sh1_C.cached_workflows(target).workflows["wf-read"].risk == "read"
     res = _run(_sh1_B.run_workflow(_sh1_ctx(sh1), {"workflow_id": "wf-read"}, "read"))
@@ -19773,8 +19801,8 @@ def test_sh1_the_key_is_never_logged_or_returned(sh1, monkeypatch):
         outputs.append(_sh1_catalogue_route(sh1, monkeypatch).model_dump())
         outputs.append(
             _run(
-                pr.shuffle_workflows(Response(), customer_code="acme", refresh=False, current_user=_user(2), session=sh1.session)
-            ).model_dump()
+                pr.shuffle_workflows(Response(), customer_code="acme", refresh=False, current_user=_user(2), session=sh1.session),
+            ).model_dump(),
         )
         runs = [
             _run(_sh1_B.run_action(_sh1_ctx(sh1), {"app_id": "app-hive", "action": "get_case", "arguments": '{"case_id": "1"}'}, "read")),
@@ -19783,8 +19811,8 @@ def test_sh1_the_key_is_never_logged_or_returned(sh1, monkeypatch):
         sh1.fake.execute_answer = lambda org, wid, body: _sh1_httpx.Response(401, json={"success": False, "reason": f"bad key {SH1_KEY}"})
         runs.append(
             _run(
-                _sh1_B.run_action(_sh1_ctx(sh1), {"app_id": "app-hive", "action": "update_case", "arguments": '{"case_id": "1"}'}, "write")
-            )
+                _sh1_B.run_action(_sh1_ctx(sh1), {"app_id": "app-hive", "action": "update_case", "arguments": '{"case_id": "1"}'}, "write"),
+            ),
         )
         sh1.fake.execute_answer = {"success": False, "reason": "Org has exceeded app runs hard limit"}
         runs.append(_run(_sh1_B.run_action(_sh1_ctx(sh1), {"app_id": "app-tools", "action": "get_timestamp"}, "read")))
@@ -19907,7 +19935,7 @@ def test_sh1_cancel_stops_a_read_mid_poll_and_lets_a_write_finish(sh1, monkeypat
                 type_name=type_name,
                 where="t",
                 run_uuid=run_uuid,
-            )
+            ),
         )
         for _ in range(500):
             if polls() >= base + 2:
@@ -19933,7 +19961,7 @@ def test_sh1_cancel_stops_a_read_mid_poll_and_lets_a_write_finish(sh1, monkeypat
                 "shuffle_action_write",
                 {"app_id": "app-tools", "action": "repeat_back_to_me", "arguments": '{"call": "hi"}'},
                 "rsh1cancel-w",
-            )
+            ),
         )
         assert stopped == 0 and res.status == "ok" and res.data["status"] == "FINISHED"
     finally:
@@ -19959,7 +19987,7 @@ def test_sh1_fetched_data_never_picks_where_an_inline_block_sends():
             GraphNode(id="r4", type="shuffle_workflow_read", inputs={"workflow_id": "w", "execution_argument": NodeRef(node="vt")}),
             GraphNode(id="r5", type="shuffle_workflow_write", inputs={"workflow_id": "w", "arg.mail_to": vt, "arg.ip": vt}),
             GraphNode(id="r6", type="shuffle_action_write", inputs={"app_id": "a", "action": "b", "arg.headers": "x-a: 1"}),
-        ]
+        ],
     )
     assert unsafe_command_inputs(graph, "r1") == {"arg.url": "vt"}
     assert unsafe_command_inputs(graph, "r2") == {}  # a value one by one is provenance, not a refusal
@@ -20240,7 +20268,7 @@ def test_sh3_workflow_steps_digests_and_diff():
     wn = dict(wq, workflow_edited=2, step_count=5, workflow_steps=steps + [{"label": "X", "app": "A", "action": "b", "risk": "change"}])
     code, diff = S.snapshot_diff(wq, wn)
     assert code is None and diff == {
-        "workflow_steps": {"queued": "Step: TheHive_5 · get_case (read)", "now": "Step: TheHive_5 · get_case (read); X: A · b (change)"}
+        "workflow_steps": {"queued": "Step: TheHive_5 · get_case (read)", "now": "Step: TheHive_5 · get_case (read); X: A · b (change)"},
     }
     assert S.snapshot_diff(wq, dict(wq, workflow_id="other"))[0] == "target_changed"
     assert S.snapshot_diff(wq, queued)[0] == "target_changed"  # another kind
@@ -20333,7 +20361,7 @@ def test_sh3_environments_route_and_tenancy(sh1, monkeypatch):
                 refresh=refresh,
                 current_user=user or _user(2),
                 session=sh1.session,
-            )
+            ),
         )
         return out, response
 
@@ -20491,7 +20519,7 @@ def test_sh3_launch_checks_a_named_environment(sh1, monkeypatch, playbook_db):
             _user(2),
             sh1.session,
             dry_run=True,
-        )
+        ),
     )
     assert sh1.fake.requests == []
 
@@ -20769,7 +20797,7 @@ def test_sh3_workflow_approvals(sh1, approval_store, monkeypatch):
                 "label": "More",
                 "environment": "LAB",
                 "parameters": [],
-            }
+            },
         )
 
     exc = drift("rsh3w2", add_step)
@@ -20815,7 +20843,7 @@ def test_sh3_shuffle_unreadable_at_approval_refuses(sh1, approval_store, monkeyp
             acknowledge_drift=False,
             drift_fingerprint=None,
             current_user=_user(1, "boss"),
-        )
+        ),
     )
     body = json.loads(resp.body)
     assert resp.status_code == 409 and body["code"] == "shuffle_check_failed" and body["message"] == _sh1_S.CHECK_FAILED_ACTION
@@ -21060,7 +21088,7 @@ def _sh5_fake(sh1):
                 "categories": [],
                 "authentication": {"required": True},
                 "actions": [action],
-            }
+            },
         )
         fake.tools[app_id] = [[tool]]
         fake.creds[SH1_ORG_A].append(
@@ -21304,8 +21332,8 @@ def test_sh5_a_queued_change_records_the_real_id(sh1, approval_store, monkeypatc
                     "action": "delete_case",
                     "arguments": '{"case_id": "1"}',
                 },
-            )
-        ]
+            ),
+        ],
     )
     prepared = _sh5_prepare(sh1, monkeypatch, graph)
     res, _run_row, rows = _launch_on_store("rsh5q", prepared.graph, {}, _user(2), customer_code="acme")
@@ -21809,8 +21837,8 @@ def test_sh5r_an_approved_change_named_by_name_runs_the_resolved_app(sh1, approv
                     "action": "delete_case",
                     "arguments": json.dumps({"case_id": SH3_ARG}),
                 },
-            )
-        ]
+            ),
+        ],
     )
     prepared = _sh5_prepare(sh1, monkeypatch, graph)
     _sh3_queue("rsh5rap", inputs=prepared.graph.nodes[0].inputs)
@@ -22670,7 +22698,7 @@ def test_cf_b1_catalogue_and_workflow_risk(sh1, monkeypatch):
             _sh1_tool("executePython", _SH1_RO, {"input": {"type": "string"}}),
             _sh1_tool("runScript", _SH1_RO, {"input": {"type": "string"}}),
             _sh1_tool("getCase", _SH1_RO, {"caseId": {"type": "string"}}),
-        ]
+        ],
     ]
     resp = _sh1_catalogue_route(sh1, monkeypatch)
     tools = {a.app_id: a for a in resp.apps}["app-tools"]
@@ -22715,10 +22743,12 @@ def test_cf_b1_taint_camel_destinations():
             GraphNode(id="r1", type="shuffle_action_read", inputs={"app_id": "a", "action": "b", "arg.webhookUrl": vt}),
             GraphNode(id="wf", type="shuffle_workflow_write", inputs={"workflow_id": "w", "arg.email": vt, "arg.caseId": vt}),
             GraphNode(
-                id="lit", type="shuffle_action_write", inputs={"app_id": "a", "action": "post_send_mail", "arg.toRecipients": "a@b.c"}
+                id="lit",
+                type="shuffle_action_write",
+                inputs={"app_id": "a", "action": "post_send_mail", "arg.toRecipients": "a@b.c"},
             ),
             GraphNode(id="bound", type="shuffle_action_write", inputs={"app_id": "a", "action": NodeRef(node="vt"), "arg.email": vt}),
-        ]
+        ],
     )
     assert unsafe_command_inputs(graph, "w1") == {"arg.toRecipients": "vt", "arg.webhookUrl": "vt", "arg.chatId": "vt", "arg.email": "vt"}
     assert unsafe_command_inputs(graph, "w2") == {}  # a lookup: an email it reads by is no destination
@@ -22742,7 +22772,9 @@ def test_cf_b1_engine_refuses_camel_destination(playbook_db):
         nodes=[
             GraphNode(id="v", type="t_cfb1_src"),
             GraphNode(
-                id="g", type="shuffle_action_write", inputs={"app_id": "app-mail", "action": "post_send_mail", "arg.toRecipients": src}
+                id="g",
+                type="shuffle_action_write",
+                inputs={"app_id": "app-mail", "action": "post_send_mail", "arg.toRecipients": src},
             ),
             GraphNode(id="ok", type="shuffle_action_write", inputs={"app_id": "app-mail", "action": "post_send_mail", "arg.caseId": src}),
         ],
@@ -22852,7 +22884,7 @@ def test_cf_b1_action_vendor_refusal(sh1):
                 "shuffle_status": "SUCCESS",
                 "refused": True,
                 "http_status": 403,
-            }
+            },
         ]
         assert res.data["refused_steps"] == [{"index": 0, "label": "copilot_step", "app": "TheHive_5", "http_status": 403}]
         assert res.data["result"]["success"] is False and "result_truncated" not in res.data
@@ -22920,7 +22952,7 @@ def test_cf_b1_workflow_one_refused_step(sh1):
             "action": {"label": "loop", "name": "get_case", "app_name": "TheHive_5"},
             "status": "SUCCESS",
             "result": json.dumps([{"success": False, "status": 403}, {"status": 403}]),
-        }
+        },
     ]
     sh1.fake.stream = lambda e: {"status": "FINISHED", "results": loop}
     res = _run(_sh1_B.run_workflow(_sh1_ctx(sh1), {"workflow_id": "wf-read"}, "read"))
@@ -23234,7 +23266,7 @@ def _cf_b1r_graph(template, mode, value3, action="post_send_mail", ntype="shuffl
                     "arg.body": NodeRef(node="fmt", path=path),
                 },
             ),
-        ]
+        ],
     )
 
 
@@ -23264,13 +23296,13 @@ def test_cf_b1r_body_through_format():
         assert unsafe_command_inputs(_cf_b1r_graph(contact, "json", untrusted, ntype=ntype), "mail") == {"arg.body": "vt"}, ntype
     url = '{"target": {"url": "https://{{3}}/x"}}'
     assert unsafe_command_inputs(_cf_b1r_graph(url, "json", untrusted, action="post_lookup", ntype="shuffle_action_read"), "mail") == {
-        "arg.body": "vt"
+        "arg.body": "vt",
     }
     # Text mode lets a value add keys, the Format's values carry them raw, a template that doesn't parse can't be read:
     # every one is refused whenever a value is fetched, wherever it sits.
     assert unsafe_command_inputs(_cf_b1r_graph(about, "text", untrusted, action="post_create_alert"), "mail") == {"arg.body": "vt"}
     assert unsafe_command_inputs(_cf_b1r_graph(about, "json", untrusted, action="post_create_alert", path="values"), "mail") == {
-        "arg.body": "vt"
+        "arg.body": "vt",
     }
     assert unsafe_command_inputs(_cf_b1r_graph('{"a": {{3}}}', "json", untrusted, action="post_create_alert"), "mail") == {"arg.body": "vt"}
     assert unsafe_command_inputs(_cf_b1r_graph('{"{{3}}": 1}', "json", untrusted, action="post_create_alert"), "mail") == {"arg.body": "vt"}
@@ -23282,7 +23314,7 @@ def test_cf_b1r_body_through_format():
             nodes=[
                 GraphNode(id="vt", type="virustotal_ioc", inputs={"ioc": "1.2.3.4"}),
                 GraphNode(id="w", type="shuffle_action_write", inputs={"app_id": "a", "action": "post_create_alert", name: untrusted}),
-            ]
+            ],
         )
         assert unsafe_command_inputs(g, "w") == {name: "vt"}, name
     # A change block's body is already refused whole (its ``arg.`` prefix rule), unchanged.
@@ -23370,7 +23402,7 @@ def test_cf_b1r_catalogue_identifiers_and_runners(sh1, monkeypatch):
             _sh1_tool("ExecuteVBA", _SH1_RO, {"input": {"type": "string"}}),
             _sh1_tool("runMacro", _SH1_RO, {"input": {"type": "string"}}),
             _sh1_tool("getThing", _SH1_RO, {"sourceCode": {"type": "string"}}),
-        ]
+        ],
     ]
     resp = _sh1_catalogue_route(sh1, monkeypatch)
     tools = {a.app_id: a for a in resp.apps}["app-tools"]
@@ -23454,7 +23486,9 @@ def test_cf_b2_shuffle_write_destination_reported(playbook_db):
         nodes=[
             GraphNode(id="v", type="t_cfb2_src"),
             GraphNode(
-                id="g", type="shuffle_action_write", inputs={"app_id": "app-mail", "action": "post_send_mail", "arg.toRecipients": src}
+                id="g",
+                type="shuffle_action_write",
+                inputs={"app_id": "app-mail", "action": "post_send_mail", "arg.toRecipients": src},
             ),
             GraphNode(id="ok", type="shuffle_action_write", inputs={"app_id": "app-mail", "action": "post_send_mail", "arg.caseId": src}),
         ],
@@ -23506,9 +23540,11 @@ def test_cf_b2_trusted_bindings_no_issue():
     lit = PlaybookGraph(
         nodes=[
             GraphNode(
-                id="w", type="shuffle_action_write", inputs={"app_id": "app-mail", "action": "post_send_mail", "arg.toRecipients": "a@b.c"}
-            )
-        ]
+                id="w",
+                type="shuffle_action_write",
+                inputs={"app_id": "app-mail", "action": "post_send_mail", "arg.toRecipients": "a@b.c"},
+            ),
+        ],
     )
     assert untrusted_command_issues(lit) == []
     # CF-B1's allowed shape: fetched data in a JSON-mode Format, under a key that chooses nothing.
@@ -23526,7 +23562,7 @@ def test_cf_b2_trusted_bindings_no_issue():
                 type="shuffle_action_write",
                 inputs={"app_id": "app-mail", "action": "post_send_mail", "arg.body": NodeRef(node="subj", path="text")},
             ),
-        ]
+        ],
     )
     assert untrusted_command_issues(ok_body) == []
     for template_item in STARTER_TEMPLATES:
@@ -23780,7 +23816,7 @@ def test_cf_b2_data_cycle_is_not_reported_as_fetched():
                     "command": NodeRef(node="f1", path="text"),
                 },
             ),
-        ]
+        ],
     )
     assert untrusted_command_issues(graph) == []  # nothing fetches: no "(from f1)" hunt
     assert {"f1", "f2"} <= {i.node_id for i in validate_graph(graph) if i.code == "data_cycle"}  # the cycle is the error
@@ -23798,7 +23834,7 @@ def test_cf_b2_data_cycle_is_not_reported_as_fetched():
                     "command": NodeRef(node="f1", path="text"),
                 },
             ),
-        ]
+        ],
     )
     assert [(i.node_id, i.input) for i in untrusted_command_issues(fetched)] == [("cmd", "command")]
 
@@ -23946,7 +23982,7 @@ def sh7(sh1, monkeypatch):
             "categories": [],
             "authentication": {"required": False},
             "actions": [{"name": "get_agents", "parameters": []}],
-        }
+        },
     )
     state = types.SimpleNamespace(
         configs={SH7_CS: _sh7_config("CrowdStrike_Falcon"), SH7_WZ: _sh7_config("Wazuh", auth=False), SH7_HV: _sh7_config("TheHive_5")},
@@ -23968,7 +24004,7 @@ def sh7(sh1, monkeypatch):
                     "headers": dict(request.headers),
                     "json": None,
                     "query": query.decode("ascii") if isinstance(query, bytes) else str(query),
-                }
+                },
             )
             org = request.headers.get("Org-Id")
             app_id = parts[4]
@@ -23994,7 +24030,7 @@ def sh7(sh1, monkeypatch):
                         "categories": [],
                         "authentication": cfg["authentication"],
                         "actions": [],
-                    }
+                    },
                 )
             else:
                 fake.apps[org] = [a for a in fake.apps[org] if a["id"] != app_id]
@@ -24024,7 +24060,7 @@ def _sh7_search(sh7, customer="acme", user=None, q="", page=0, category=None, la
             label=label,
             current_user=user or _user(2),
             session=sh7.sh1.session,
-        )
+        ),
     )
 
 
@@ -24038,7 +24074,7 @@ def _sh7_preview(sh7, library_id, customer="acme", user=None):
             customer_code=customer,
             current_user=user or _user(2),
             session=sh7.sh1.session,
-        )
+        ),
     )
 
 
@@ -24052,7 +24088,7 @@ def _sh7_activate(sh7, library_id, customer="acme", user=None):
             customer_code=customer,
             current_user=user or _user(1, "admin"),
             session=sh7.sh1.session,
-        )
+        ),
     )
 
 
@@ -24582,7 +24618,7 @@ SH7_SP = "e" * 32  # Splunk: in org A twice (two versions), under ids that aren'
 def _sh7_two_splunks(sh7):
     for app_id, version in (("app-spl-1", "1.0.0"), ("app-spl-2", "1.10.0")):
         sh7.fake.apps[SH1_ORG_A].append(
-            {"id": app_id, "name": "Splunk", "app_version": version, "categories": [], "authentication": {"required": True}, "actions": []}
+            {"id": app_id, "name": "Splunk", "app_version": version, "categories": [], "authentication": {"required": True}, "actions": []},
         )
     sh7.alg.hits.append(_sh7_hit(SH7_SP, "Splunk"))
     sh7.state.configs[SH7_SP] = _sh7_config("Splunk")
@@ -24731,7 +24767,9 @@ def test_sh7a_an_analyst_token_is_refused_over_http(sh7, monkeypatch):
         token = jwt.encode({"sub": "ana", "scopes": scopes}, AuthHandler().secret, algorithm="HS256")
         for verb in ("activate", "deactivate"):
             resp = http.post(
-                f"/shuffle/library/{SH7_CS}/{verb}", params={"customer_code": "acme"}, headers={"Authorization": f"Bearer {token}"}
+                f"/shuffle/library/{SH7_CS}/{verb}",
+                params={"customer_code": "acme"},
+                headers={"Authorization": f"Bearer {token}"},
             )
             assert resp.status_code == 403, (scopes, verb, resp.text)
     assert sh7.alg.requests == [] and sh7.fake.requests == [] and sh7.state.toggles == []
@@ -24805,7 +24843,10 @@ def _sh7a2_record(i, **kw):
 def test_sh7a2_many_searches_ask_the_library_once(sh7):
     sh7.alg.hits = [
         _sh7_hit(
-            f"{i:032x}", f"App {i}", categories=["Eradication" if i % 2 else "Cases"], action_labels=["Search" if i % 3 else "Isolate host"]
+            f"{i:032x}",
+            f"App {i}",
+            categories=["Eradication" if i % 2 else "Cases"],
+            action_labels=["Search" if i % 3 else "Isolate host"],
         )
         for i in range(1, 61)
     ]
@@ -25407,7 +25448,7 @@ def _sh7b_fake(sh1, monkeypatch, framework=None):
             "categories": ["EDR"],
             "authentication": {"required": True},
             "actions": edr_actions,
-        }
+        },
     )
     fake.tools["app-edr"] = [edr_tools]
     fake.creds[SH1_ORG_A].append({"id": "cred-edr", "label": "EDR prod", "app": {"id": "app-edr", "name": "CrowdEDR"}, "active": True})
@@ -25419,7 +25460,7 @@ def _sh7b_fake(sh1, monkeypatch, framework=None):
             "categories": ["Communication"],
             "authentication": {"required": False},
             "actions": [_sh7b_action("send_message", ["send_message"], ["text"], ["channel"], configuration=False)],
-        }
+        },
     )
     chat_props = {"text": {"type": "string"}, "channel": {"type": "string"}}
     fake.tools["app-chat"] = [[_sh1_tool("send_message", _SH1_WRITE, chat_props, ["text"])]]
@@ -25432,7 +25473,7 @@ def _sh7b_fake(sh1, monkeypatch, framework=None):
                 "communication": {"name": "ChatOps", "id": "app-chat"},
                 "siem": {"name": "", "id": ""},
                 "ai": {"name": "ChatOps", "id": "app-chat"},
-            }
+            },
         },
         status=200,
     )
@@ -25505,7 +25546,7 @@ def test_sh7b_category_refs_parse_and_normalise():
             {"name": "get_results", "category_label": ["List_Alerts", "app_validation", "<b>", 7]},
             {"name": "close", "category_label": None},
             "junk",
-        ]
+        ],
     )
     assert labels == {"get_results": frozenset({"search", "list alerts"}), "close": frozenset()}
     apps = [("a1", "CrowdEDR", "1.0.0"), ("a2", "CrowdEDR", "1.10.0"), ("a3", "Other", "9.0.0")]
@@ -25600,7 +25641,7 @@ def test_sh7b_chosen_app_resolution_fallbacks(sh1, monkeypatch):
             "categories": [],
             "authentication": {"required": False},
             "actions": [],
-        }
+        },
     )
     # A chosen id the org doesn't have: the newest version of that name.
     state.framework[SH1_ORG_A] = {"edr": {"name": "CrowdEDR", "id": "app-gone"}}
@@ -25670,8 +25711,8 @@ def test_sh7b_value_slot_mapping(sh1, monkeypatch):
                         "credential_id": "",
                         "arguments": "{}",
                     },
-                )
-            ]
+                ),
+            ],
         ),
     )
     assert issues == [] and resolved.nodes[0].inputs["action"] == "lift_containment"
@@ -26189,8 +26230,8 @@ def test_sh10_a_blank_value_is_not_set(sh1, monkeypatch):
                             "arguments": "{}",
                             "arg._value": blank,
                         },
-                    )
-                ]
+                    ),
+                ],
             )
             resolved, issues = _sh5_check(sh1, graph)
             assert "shuffle_category_value_input" not in [i.code for i in issues], (blank, action)
@@ -26215,8 +26256,8 @@ def test_sh10_a_blank_value_is_not_set(sh1, monkeypatch):
                     "arg._value": "WIN-01",
                     "arg.reason": "IR-42",
                 },
-            )
-        ]
+            ),
+        ],
     )
     resolved, issues = _sh5_check(sh1, graph)
     assert _sh7b_errors(issues) == [] and resolved.nodes[0].inputs["arg.hash"] == "WIN-01"
@@ -26338,27 +26379,30 @@ def test_cf7_resolver_meta_paths():
 
 
 def test_cf7_output_schema_and_route():
-    from app.playbooks.domain import outputs as O
+    from app.playbooks.domain import outputs as outputs_mod
     from app.playbooks.routes import playbooks as pr
     from app.playbooks.schema import playbooks as S
 
-    assert [o.path for o in O.BLOCK_OUTPUTS] == ["block_status", "block_error"]
-    assert O.BLOCK_STATUS_VALUES == ("success", "failed", "unknown") and O.BLOCK_TRUSTED_PATHS == ("block_status",)
-    O.check_output_schema(REGISTRY)
-    assert O.description_problems() == []
-    bad_root = dict(O.OUTPUT_SCHEMA)
-    bad_root["format"] = tuple(O.OUTPUT_SCHEMA["format"]) + (O._out("block_status", "string", "A spoofed status."),)
+    assert [o.path for o in outputs_mod.BLOCK_OUTPUTS] == ["block_status", "block_error"]
+    assert outputs_mod.BLOCK_STATUS_VALUES == ("success", "failed", "unknown") and outputs_mod.BLOCK_TRUSTED_PATHS == ("block_status",)
+    outputs_mod.check_output_schema(REGISTRY)
+    assert outputs_mod.description_problems() == []
+    bad_root = dict(outputs_mod.OUTPUT_SCHEMA)
+    bad_root["format"] = tuple(outputs_mod.OUTPUT_SCHEMA["format"]) + (outputs_mod._out("block_status", "string", "A spoofed status."),)
     with pytest.raises(ValueError, match="reserved"):
-        O.check_output_schema(REGISTRY, schema=bad_root)
-    bad_child = dict(O.OUTPUT_SCHEMA)
-    bad_child["format"] = tuple(O.OUTPUT_SCHEMA["format"]) + (
-        O._out("block_error", "object", "A spoofed error."),
-        O._out("block_error.x", "string", "A child."),
+        outputs_mod.check_output_schema(REGISTRY, schema=bad_root)
+    bad_child = dict(outputs_mod.OUTPUT_SCHEMA)
+    bad_child["format"] = tuple(outputs_mod.OUTPUT_SCHEMA["format"]) + (
+        outputs_mod._out("block_error", "object", "A spoofed error."),
+        outputs_mod._out("block_error.x", "string", "A child."),
     )
     with pytest.raises(ValueError, match="reserved"):
-        O.check_output_schema(REGISTRY, schema=bad_child)
+        outputs_mod.check_output_schema(REGISTRY, schema=bad_child)
     with pytest.raises(ValueError, match="reserved"):
-        O.check_output_schema(REGISTRY, foreach=tuple(O.FOREACH_OUTPUTS) + (O._out("block_error", "string", "Spoofed."),))
+        outputs_mod.check_output_schema(
+            REGISTRY,
+            foreach=tuple(outputs_mod.FOREACH_OUTPUTS) + (outputs_mod._out("block_error", "string", "Spoofed."),),
+        )
     assert S.BRANCH_LABELS == ("true", "false", "failure") and S.FAILURE_BRANCH == "failure"
 
     resp = _run(pr.list_node_types(session=None))
@@ -26772,7 +26816,8 @@ def test_cf7_validation():
     for other in (None, "true"):
         src = GraphNode(id="s", type="decision", inputs={"value": "a", "operator": "is_present"}) if other else fmt("s")
         found = codes(
-            [src, fmt("t")], [GraphEdge(source="s", target="t", branch=other), GraphEdge(source="s", target="t", branch="failure")]
+            [src, fmt("t")],
+            [GraphEdge(source="s", target="t", branch=other), GraphEdge(source="s", target="t", branch="failure")],
         )
         assert ("failure_branch_conflict", "s", "error") in found, other
     found = codes(
@@ -26788,7 +26833,10 @@ def test_cf7_validation():
     found = codes([fmt("a"), fmt("b", value1=NodeRef(node="a", path="block_status"))], [])
     assert not [c for c in found if c[2] == "error"]
     fe = GraphNode(
-        id="b", type="format", inputs={"template": "x", "value1": ItemRef(item="v")}, foreach=NodeRef(node="a", path="block_error")
+        id="b",
+        type="format",
+        inputs={"template": "x", "value1": ItemRef(item="v")},
+        foreach=NodeRef(node="a", path="block_error"),
     )
     assert ("invalid_block_meta_path", "b", "error") in codes([fmt("a"), fe], [])
     sp = GraphNode(id="sp", type="subplaybook", inputs={"playbook": "x"})
@@ -26874,7 +26922,7 @@ def test_cf7_taint_of_meta_paths():
                     },
                 ),
                 GraphNode(id="fmt", type="format", inputs={"template": "{{1}}", "value1": NodeRef(node="vt", path=path)}),
-            ]
+            ],
         )
 
     status_graph, error_graph = graph("block_status"), graph("block_error")
@@ -26893,7 +26941,7 @@ def test_cf7_taint_of_meta_paths():
 
 
 def test_cf7_review_may_have_run_is_unknown_never_a_failure():
-    from app.playbooks.domain import outputs as O
+    from app.playbooks.domain import outputs as outputs_mod
     from app.playbooks.domain.errors import node_failure
 
     ex = _cf7_ex()
@@ -26906,11 +26954,14 @@ def test_cf7_review_may_have_run_is_unknown_never_a_failure():
     # The same failure on a block that changes nothing is a plain failure.
     plain = ex._failure_result("c", "velociraptor_collect", exc, "Velociraptor", where="t", change=False)
     assert plain.data is None and read(plain, "block_status") == "failed"
-    assert O.block_status_of("error", {"may_have_run": True}) == "unknown"
-    assert O.block_status_of("error", {"may_have_run": False}) == "failed" and O.block_status_of("error") == "failed"
-    assert O.block_status_of("interrupted", {"may_have_run": True}) == O.BLOCK_STATUS_NOT_ENDED == "skipped"
-    assert "skipped" not in O.BLOCK_STATUS_VALUES and "unknown" in O.BLOCK_STATUS_VALUES
-    assert O.result_may_have_run("error", {"may_have_run": True}) and not O.result_may_have_run("ok", {"may_have_run": True})
+    assert outputs_mod.block_status_of("error", {"may_have_run": True}) == "unknown"
+    assert outputs_mod.block_status_of("error", {"may_have_run": False}) == "failed" and outputs_mod.block_status_of("error") == "failed"
+    assert outputs_mod.block_status_of("interrupted", {"may_have_run": True}) == outputs_mod.BLOCK_STATUS_NOT_ENDED == "skipped"
+    assert "skipped" not in outputs_mod.BLOCK_STATUS_VALUES and "unknown" in outputs_mod.BLOCK_STATUS_VALUES
+    assert outputs_mod.result_may_have_run("error", {"may_have_run": True}) and not outputs_mod.result_may_have_run(
+        "ok",
+        {"may_have_run": True},
+    )
     # Neither path is taken; without a failure edge a plain edge keeps today's rule.
     for change in (False, True):
         assert ex._edge_taken("failure", "error", change, True, outcome_unknown=True) is False
@@ -26980,7 +27031,7 @@ def test_cf7_review_change_that_may_have_run_takes_neither_path(approval_store, 
 
 
 def test_cf7_review_shuffle_change_step_failed_reads_unknown(sh1):
-    from app.playbooks.domain import outputs as O
+    from app.playbooks.domain import outputs as outputs_mod
 
     ex = _cf7_ex()
     inputs = {"app_id": "app-hive", "action": "update_case", "arguments": '{"case_id": "1"}'}
@@ -26988,14 +27039,14 @@ def test_cf7_review_shuffle_change_step_failed_reads_unknown(sh1):
         sh1.fake.stream = _cf_b1_helper_stream("update_case", json.dumps({"status": 404}), status="FAILURE")
         res = _run(_sh1_B.run_action(_sh1_ctx(sh1), inputs, risk))
         assert res.status == "error" and res.error == _sh1_S.STEP_FAILED and res.data["may_have_run"] is True
-        assert O.result_may_have_run(res.status, res.data)
+        assert outputs_mod.result_may_have_run(res.status, res.data)
         results = {"s": dataclasses.replace(res, node_id="s")}
         assert ex._resolve_node_ref(NodeRef(node="s", path="block_status"), results) == "unknown"
         assert ex._edge_taken("failure", res.status, risk == "change", True, outcome_unknown=True) is False
     # The CF-B1 vendor refusal of a helper action never ran: a plain failure, its failure edge taken.
     sh1.fake.stream = _cf_b1_helper_stream("update_case", json.dumps({"success": False, "status": 403}))
     res = _run(_sh1_B.run_action(_sh1_ctx(sh1), inputs, "change"))
-    assert res.status == "error" and not O.result_may_have_run(res.status, res.data)
+    assert res.status == "error" and not outputs_mod.result_may_have_run(res.status, res.data)
     assert ex._resolve_node_ref(NodeRef(node="s", path="block_status"), {"s": res}) == "failed"
 
 
@@ -27027,7 +27078,7 @@ def test_cf7_review_foreach_never_iterates_a_meta_path():
                     "command": NodeRef(node="fmt", path="text"),
                 },
             ),
-        ]
+        ],
     )
     taint = compute_output_taint(graph)
     assert taint["fmt"] is True  # a list path is the block's own data, never the engine's trusted value
@@ -27212,8 +27263,8 @@ def test_cf8_schema_dumps_and_parsing():
                         "value3": {"item": "x", "optional": True},
                     },
                 },
-            ]
-        }
+            ],
+        },
     )
     b = g.nodes[1].inputs
     assert isinstance(b["value1"], NodeRef) and b["value1"].optional == "maybe"
@@ -27357,7 +27408,7 @@ def test_cf8_refused_by_library_save_and_launch():
                 },
             ),
             GraphNode(id="f", type="format", inputs={"template": "{1}", "value1": NodeRef(node="s", path="text", default="x")}),
-        ]
+        ],
     )
     with pytest.raises(GraphValidationError) as exc:
         _validated_graph(graph.model_dump(mode="json"))
@@ -27371,7 +27422,7 @@ def test_cf8_refused_by_library_save_and_launch():
         nodes=[
             GraphNode(id="s", type="format", inputs={"template": "x"}),
             GraphNode(id="f", type="format", inputs={"template": "{1}", "value1": _cf8_opt("s", "text", "none")}),
-        ]
+        ],
     )
     saved, warnings = _validated_graph(good.model_dump(mode="json"))
     assert warnings == [] and saved["nodes"][1]["inputs"]["value1"] == {"node": "s", "path": "text", "optional": True, "default": "none"}
@@ -27695,7 +27746,7 @@ def test_cf8_pending_prompt_defers_then_reads_answer(approval_store):
         nodes=[
             GraphNode(id="p", type="prompt", inputs={"question": "Go?", "options": "Yes,No"}),
             GraphNode(id="f", type="format", inputs={"template": "answer {1}", "value1": _cf8_opt("p", "answer", "none")}),
-        ]
+        ],
     )
     approval_store.add_user("tester")
     res, _run_row, _rows = _launch_on_store("cf8pp", graph, {}, _user(2))
@@ -27891,7 +27942,7 @@ def test_cf8_input_sources_keys_unchanged_for_old_graphs():
                 type="format",
                 inputs={"template": "{1}", "value1": NodeRef(node="a", path="text"), "value2": EntityRef(entity="ip")},
             ),
-        ]
+        ],
     )
     assert node_io.input_sources(graph, "b") == {
         "template": {"kind": "literal", "untrusted": False},
@@ -28067,7 +28118,7 @@ def test_cf8_optional_reaches_change_is_refused():
                     "command": NodeRef(node="g", path="text"),
                 },
             ),
-        ]
+        ],
     )
     assert ("optional_reaches_change", "f", "value1", "error") in _cf8_codes(two_hops)
     flow = PlaybookGraph(
@@ -28104,7 +28155,7 @@ def test_cf8_optional_reaches_change_is_refused():
                     "command": _cf8_opt("s", "text"),
                 },
             ),
-        ]
+        ],
     )
     got = [c for c in _cf8_codes(own) if c[0].startswith("optional_")]
     assert got == [("optional_not_allowed_on_change", "c", "command", "error")]
@@ -28220,7 +28271,7 @@ def test_cf8_status_only_views_fail_closed_on_an_error():
             GraphNode(id="c", type="t_cf8_chg"),
             GraphNode(id="s", type="t_cf8_rd", inputs={"x": _cf8_opt("c", "v", "D")}),
             GraphNode(id="p", type="prompt", inputs={"question": "Go?", "options": "Yes,No"}),
-        ]
+        ],
     )
     by_id = {n.id: n for n in graph.nodes}
     # The real run closed it: the error may have run.
@@ -28235,7 +28286,7 @@ def test_cf8_status_only_views_fail_closed_on_an_error():
             GraphNode(id="m", type="t_cf8_rd", inputs={"x": NodeRef(node="c", path="v")}),
             GraphNode(id="s", type="t_cf8_rd", inputs={"x": _cf8_opt("m", "v", "D")}),
             GraphNode(id="p", type="prompt", inputs={"question": "Go?", "options": "Yes,No"}),
-        ]
+        ],
     )
     assert ex.deferred_skips(chain, {"c": "error", "m": "skipped", "s": "skipped", "p": "awaiting_prompt"}) == set()
     # Contrast: a decided change's optional reader would run with its default, so it is deferred, and not relabelled.
@@ -28266,7 +28317,7 @@ def _cf8r_expiry_graph():
         nodes=[
             GraphNode(id="n", type="t_cf8r_exp"),
             GraphNode(id="w", type="t_cf8r_note", inputs={"x": _cf8_opt("n", "flow_id", "Quarantine: not approved")}),
-        ]
+        ],
     )
     return graph, notes
 
@@ -28390,7 +28441,7 @@ def _sb2_graph(wid, arg_binding, node_type="shuffle_workflow_read", **inputs):
             GraphNode(id="ad", type="alert_details"),
             GraphNode(id="vt", type="virustotal_ioc", inputs={"ioc": NodeRef(node="ad", path="alert_id")}),
             GraphNode(id="wf", type=node_type, inputs={"workflow_id": wid, "arg.ip": arg_binding, **inputs}),
-        ]
+        ],
     )
 
 
@@ -28461,7 +28512,7 @@ def test_sb2_dataflow_destinations_pure():
     assert _sb2_flow({"body": "$exec.b"}).dest_keys == frozenset({"b"})
     # Laundering: another step's output in a destination while the workflow reads the argument.
     laundered = S.workflow_dataflow(
-        {"actions": [_sb2_step({"case_id": "$exec.ip"}, label="Get IP"), _sb2_step({"url": "$get_ip.body"}, label="B")]}
+        {"actions": [_sb2_step({"case_id": "$exec.ip"}, label="Get IP"), _sb2_step({"url": "$get_ip.body"}, label="B")]},
     )
     assert laundered.laundered is True and laundered.whole_exec_to_dest is False and laundered.any_to_dest is True
     assert laundered.routes == ("another step's output or a variable → url (step B)",)
@@ -28489,7 +28540,9 @@ def test_sb2_destination_refusal_pure():
     whole = _sb2_flow({"url": "$exec"})
     # The whole argument in a destination: the block's refusal (no one argument is to blame).
     assert S.destination_refusal(whole, ["note"], False) == S.DestRefusal(
-        None, S.WORKFLOW_ALL_ARGS_TO_DEST, "shuffle_workflow_sends_whole_argument"
+        None,
+        S.WORKFLOW_ALL_ARGS_TO_DEST,
+        "shuffle_workflow_sends_whole_argument",
     )
     assert S.destination_refusal(whole, [], True).input == "execution_argument"
     assert S.destination_refusal(whole, [], False) is None
@@ -28663,7 +28716,7 @@ def test_sb2_whole_exec_to_destination(sh1, monkeypatch):
             GraphNode(id="ad", type="alert_details"),
             GraphNode(id="vt", type="virustotal_ioc", inputs={"ioc": NodeRef(node="ad", path="alert_id")}),
             GraphNode(id="wf", type="shuffle_workflow_read", inputs={"workflow_id": "wf-whole", "execution_argument": NodeRef(node="vt")}),
-        ]
+        ],
     )
     _, issues = _run(_sh1_C.shuffle_launch_graph(graph, "acme", sh1.session, network=True))
     assert "shuffle_workflow_untrusted_destination" not in {i.code for i in issues}
@@ -28692,7 +28745,7 @@ def test_sb2_validate_and_launch_issue(sh1, monkeypatch):
         assert "shuffle_workflow_untrusted_destination" not in {i.code for i in issues}, binding
     # A write block is checked too; a change block is CF-B2's (every fetched argument of a change block is refused).
     _, issues = _run(
-        _sh1_C.shuffle_launch_graph(_sb2_graph("wf-dest", untrusted, "shuffle_workflow_write"), "acme", sh1.session, network=True)
+        _sh1_C.shuffle_launch_graph(_sb2_graph("wf-dest", untrusted, "shuffle_workflow_write"), "acme", sh1.session, network=True),
     )
     assert "shuffle_workflow_untrusted_destination" in {i.code for i in issues}
     change = _sb2_graph("wf-dest", untrusted, "shuffle_workflow_change")
@@ -28898,7 +28951,7 @@ def test_sb2_review_digest_covers_variables_and_trigger_parameters(sh1, approval
     with_var = dict(base, workflow_variables=[{"name": "v", "value": "x"}])
     assert S.workflow_definition_digest(with_var) != digest
     assert S.workflow_definition_digest(dict(base, workflow_variables=[{"name": "v", "value": "y"}])) != S.workflow_definition_digest(
-        with_var
+        with_var,
     )
     assert S.workflow_definition_digest(dict(base, execution_variables=[{"name": "v", "value": "x"}])) != digest
     params = dict(base, triggers=[{"trigger_type": "WEBHOOK", "parameters": [{"name": "p", "value": "1"}]}])
@@ -28970,8 +29023,10 @@ def test_sb2_review_json_value_warning_and_refusal_text(sh1, monkeypatch):
     # A key read from an untrusted bound argument is never named: the input is execution_argument.
     res = _run(
         _sh1_B.run_workflow(
-            _sb2_ctx(sh1, frozenset({"execution_argument"})), {"workflow_id": "wf-json", "execution_argument": '{"ip": "a\\"b"}'}, "read"
-        )
+            _sb2_ctx(sh1, frozenset({"execution_argument"})),
+            {"workflow_id": "wf-json", "execution_argument": '{"ip": "a\\"b"}'},
+            "read",
+        ),
     )
     assert res.error == S.WORKFLOW_JSON_UNSAFE_VALUE and res.data == {"input": "execution_argument"}
     assert not _sh1r_executes(sh1)
@@ -29229,7 +29284,12 @@ def test_sb1_library_search_preview_and_changes_on_a_shared_org(sh7, playbook_db
     async def go():
         async with playbook_db.factory() as s:
             return await sh7.pr.shuffle_library_deactivate(
-                Response(), SH7_WZ, customer_code="acme", force=True, current_user=_user(1, "admin"), session=s
+                Response(),
+                SH7_WZ,
+                customer_code="acme",
+                force=True,
+                current_user=_user(1, "admin"),
+                session=s,
             )
 
     refused = _run(go())
@@ -29587,7 +29647,8 @@ def test_sb4_execute_429_is_not_sent(sh1):
     assert _sh1_client.runs_blocked_noted(target) is False  # a rate limit is not the app-run limit
     # The app-run limit on a 429 is still HARD_LIMIT (and remembered).
     sh1.fake.execute_answer = lambda org, wid, body: _sh1_httpx.Response(
-        429, json={"success": False, "reason": "exceeded app runs hard limit"}
+        429,
+        json={"success": False, "reason": "exceeded app runs hard limit"},
     )
     res = _run(_sh1_B.run_action(_sh1_ctx(sh1), dict(_SB4_WRITE), "write"))
     assert res.status == "error" and res.error == S.HARD_LIMIT and _sh1_client.runs_blocked_noted(target)
@@ -29742,7 +29803,7 @@ def test_sb4_approve_refused_while_blocked_and_nothing_spent(sh1, approval_store
             acknowledge_drift=False,
             drift_fingerprint=None,
             current_user=_user(1, "boss"),
-        )
+        ),
     )
     body = json.loads(resp.body)
     assert resp.status_code == 409
@@ -29838,7 +29899,7 @@ def test_sb4_shared_refused_before_blocked_at_approval(sh1, approval_store, monk
             acknowledge_drift=False,
             drift_fingerprint=None,
             current_user=_user(1, "boss"),
-        )
+        ),
     )
     body = json.loads(resp.body)
     assert resp.status_code == 409 and body["code"] == "shuffle_org_shared" and body["success"] is False
@@ -30002,7 +30063,15 @@ def _sb3_shuffle(sh1, monkeypatch):
     """Shuffle's executions listing (v2 by cursor, v1), the abort call and failing results reads, on the SH1 fake. Every
     listing returns every record, whatever workflow it is asked for (so a mismatched entry can be served)."""
     state = types.SimpleNamespace(
-        records={}, v2=200, v1=200, page_size=50, aborts=[], abort_status=200, results_status=200, cursor_for=None, endless=False
+        records={},
+        v2=200,
+        v1=200,
+        page_size=50,
+        aborts=[],
+        abort_status=200,
+        results_status=200,
+        cursor_for=None,
+        endless=False,
     )
 
     def handler(request):
@@ -30162,7 +30231,8 @@ def test_sb3_pure_records_and_texts():
     # outcome_open: interrupted that may have run, error that may have run; never a restarted read, an ok row or one settled.
     assert S.outcome_open("interrupted", {"may_have_run": True}) and S.outcome_open("interrupted", {"timed_out": True})
     assert not S.outcome_open("interrupted", {"restarted": True}) and S.outcome_open(
-        "interrupted", {"restarted": True, "may_have_run": True}
+        "interrupted",
+        {"restarted": True, "may_have_run": True},
     )
     assert S.outcome_open("error", {"may_have_run": True}) and not S.outcome_open("error", {}) and not S.outcome_open("ok", {})
     assert not S.outcome_open("error", {"may_have_run": True, S.SHUFFLE_OUTCOME_KEY: {"checked_by": "x"}})
@@ -30261,7 +30331,9 @@ def test_sb3_checkable_is_pure_and_strict():
 
     def row(status="error", data=None, node_type="shuffle_action_write"):
         return types.SimpleNamespace(
-            node_type=node_type, status=status, data=data if data is not None else {"may_have_run": True, "shuffle_run": rec}
+            node_type=node_type,
+            status=status,
+            data=data if data is not None else {"may_have_run": True, "shuffle_run": rec},
         )
 
     live = types.SimpleNamespace(status="completed", dry_run=False)
@@ -30294,7 +30366,7 @@ def test_sb3_record_shuffle_start_guard(approval_store):
             await s.execute(
                 update(ResponsePlaybookNodeRun)
                 .where(ResponsePlaybookNodeRun.run_uuid == "rsb3rec", ResponsePlaybookNodeRun.node_id == "s")
-                .values(data={"pending_inputs": {"k": "v"}})
+                .values(data={"pending_inputs": {"k": "v"}}),
             )
             await s.commit()
         written = await R.record_shuffle_start("rsb3rec", "s", rec)
@@ -30313,7 +30385,7 @@ def test_sb3_record_shuffle_start_guard(approval_store):
                 await s.execute(
                     update(ResponsePlaybookNodeRun)
                     .where(ResponsePlaybookNodeRun.run_uuid == "rsb3rec", ResponsePlaybookNodeRun.node_id == "s")
-                    .values(**values)
+                    .values(**values),
                 )
                 await s.commit()
             return await R.record_shuffle_start("rsb3rec", "s", rec)
@@ -30651,7 +30723,10 @@ def test_sb3_blocks_own_final_data_is_never_offered(sh1, approval_store, monkeyp
     state = _sb3_setup(sh1, approval_store, monkeypatch)
     _sb3_fakes()
     rows, rec = _sb3_unknown_run(
-        sh1, approval_store, "rsb3stepf", stream=lambda e: {"status": "FINISHED", "results": [_sb3_step(status="FAILURE")]}
+        sh1,
+        approval_store,
+        "rsb3stepf",
+        stream=lambda e: {"status": "FINISHED", "results": [_sb3_step(status="FAILURE")]},
     )
     s = rows["s"]
     assert s.status == "error" and s.error == _sh1_S.STEP_FAILED and s.data["may_have_run"] is True
@@ -30729,7 +30804,7 @@ def test_sb3_restart_cut_write_keeps_its_record_and_settles_an_interrupted_run(s
             await s.execute(
                 update(ResponsePlaybookRun)
                 .where(ResponsePlaybookRun.run_uuid == "rsb3cut")
-                .values(heartbeat_at=datetime(2020, 1, 1), created_at=datetime(2020, 1, 1))
+                .values(heartbeat_at=datetime(2020, 1, 1), created_at=datetime(2020, 1, 1)),
             )
             await s.commit()
         loaded = await R.load_run("rsb3cut", reap=False)
@@ -31058,7 +31133,7 @@ def test_sb3_a_failed_settle_is_written_once(sh1, approval_store, monkeypatch, a
             await db.execute(
                 update(ResponsePlaybookNodeRun)
                 .where(ResponsePlaybookNodeRun.run_uuid == run_uuid, ResponsePlaybookNodeRun.node_id == node_id)
-                .values(error=_sh1_S.RECORDED_FAILED, data={"shuffle_run": rec, "shuffle_outcome": {"checked_by": "bob"}})
+                .values(error=_sh1_S.RECORDED_FAILED, data={"shuffle_run": rec, "shuffle_outcome": {"checked_by": "bob"}}),
             )
             await db.commit()
         return await real_load(run_uuid, node_id)
@@ -31227,7 +31302,7 @@ class _Sb5Store:
                 "headers": dict(request.headers),
                 "json": body,
                 "query": request.url.query.decode(),
-            }
+            },
         )
         assert request.headers.get("Org-Id") == org, "the path's org is always the Org-Id's"
         assert body is None or body.get("org_id") == org, "the body's org is always the path's"
@@ -31527,7 +31602,7 @@ def test_sb5_write_budget_counts_each_datastore_write(sh1, monkeypatch, playbook
                 inputs={"key": ItemRef(item="k"), "value": "seen"},
                 foreach=NodeRef(node="l", path="items"),
             ),
-        ]
+        ],
     )
     res, _run_row, _rows = _launch_on_store("rsb5budget", graph, {}, _user(2), customer_code="acme")
     assert len(store.entries) == 25 and len(store.calls("set_cache")) == 25
@@ -31575,7 +31650,7 @@ def test_sb5_category_list(sh1, monkeypatch):
     for inputs in ({}, {"key": ""}, {"mode": "key", "key": "  ", "category": "copilot"}):
         graph = _sh1_graph(("shuffle_datastore_read", inputs))
         assert [(i.code, i.input, i.message) for i in validate_graph(graph)] == [
-            ("shuffle_datastore_needs_key", "key", _sh1_S.DATASTORE_NEEDS_KEY + ".")
+            ("shuffle_datastore_needs_key", "key", _sh1_S.DATASTORE_NEEDS_KEY + "."),
         ], inputs
     assert validate_graph(_sh1_graph(("shuffle_datastore_read", {"mode": "list", "key": ""}))) == []
     assert "select_value_not_allowed" in [i.code for i in validate_graph(_sh1_graph(("shuffle_datastore_read", {"mode": "all"})))]
@@ -31609,7 +31684,7 @@ def test_sb5_untrusted_key_refused_at_validate_and_run(sh1, monkeypatch, playboo
             nodes=[
                 GraphNode(id="vt", type="virustotal_ioc", inputs={"ioc": "203.0.113.9"}),
                 GraphNode(id="d", type=t, inputs={"key": fetched, **extra}),
-            ]
+            ],
         )
         found = [(i.code, i.node_id, i.input, i.severity) for i in untrusted_command_issues(graph)]
         assert found == [("untrusted_command_input", "d", "key", "error")], t
@@ -31618,7 +31693,7 @@ def test_sb5_untrusted_key_refused_at_validate_and_run(sh1, monkeypatch, playboo
             nodes=[
                 GraphNode(id="vt", type="virustotal_ioc", inputs={"ioc": "203.0.113.9"}),
                 GraphNode(id="d", type=t, inputs={"key": EntityRef(entity="host"), **({"value": fetched} if extra else {})}),
-            ]
+            ],
         )
         assert untrusted_command_issues(ok) == [], t
         # A category is a typed value or an entity, never another block's output.
@@ -31626,14 +31701,14 @@ def test_sb5_untrusted_key_refused_at_validate_and_run(sh1, monkeypatch, playboo
             nodes=[
                 GraphNode(id="vt", type="virustotal_ioc", inputs={"ioc": "203.0.113.9"}),
                 GraphNode(id="d", type=t, inputs={"key": "k", "category": NodeRef(node="vt", path="ioc"), **extra}),
-            ]
+            ],
         )
         assert ("literal_or_entity_only", "category") in [(i.code, i.input) for i in validate_graph(bound)], t
     # At run time: the read is refused inline and the delete before it is queued; Shuffle is asked nothing.
     fake_node("t_sb5_fetch", result={"ioc": "isolated:WIN-01"}, taint="untrusted", output_fields=["ioc"])
     for t in ("shuffle_datastore_read", "shuffle_datastore_delete"):
         graph = PlaybookGraph(
-            nodes=[GraphNode(id="f", type="t_sb5_fetch"), GraphNode(id="d", type=t, inputs={"key": NodeRef(node="f", path="ioc")})]
+            nodes=[GraphNode(id="f", type="t_sb5_fetch"), GraphNode(id="d", type=t, inputs={"key": NodeRef(node="f", path="ioc")})],
         )
         res, _run_row, rows = _launch_on_store(f"rsb5taint{t[-4:]}", graph, {}, _user(2), customer_code="acme")
         assert res["d"].status == "error" and res["d"].error.startswith("Refused for safety"), (t, res["d"].error)
@@ -31648,7 +31723,7 @@ def test_sb5_write_outside_copilot_categories_refused(sh1, monkeypatch):
     for t, extra in (("shuffle_datastore_write", {"value": "v"}), ("shuffle_datastore_delete", {})):
         issues = validate_graph(_sh1_graph((t, {"key": "k", "category": "workflow_cache", **extra})))
         assert [(i.code, i.input, i.message) for i in issues] == [
-            ("shuffle_datastore_category_refused", "category", _sh1_S.DATASTORE_CATEGORY_REFUSED + ".")
+            ("shuffle_datastore_category_refused", "category", _sh1_S.DATASTORE_CATEGORY_REFUSED + "."),
         ], t
         assert validate_graph(_sh1_graph((t, {"key": "k", "category": "copilot_seen", **extra}))) == [], t
     assert validate_graph(_sh1_graph(("shuffle_datastore_read", {"key": "k", "category": "workflow_cache"}))) == []
@@ -31916,7 +31991,7 @@ def test_sb5_foreach_rules(sh1, monkeypatch, playbook_db):
             nodes=[
                 GraphNode(id="l", type="t_sb5_hosts"),
                 GraphNode(id="d", type=t, inputs={"key": ItemRef(item="k"), **(extra or {})}, foreach=NodeRef(node="l", path="items")),
-            ]
+            ],
         )
 
     def codes(g):
@@ -31957,7 +32032,7 @@ def _sb5_answering(sh1, monkeypatch, answers):
                     "headers": dict(request.headers),
                     "json": json.loads(request.content) if request.content else None,
                     "query": request.url.query.decode(),
-                }
+                },
             )
             return _sh1_httpx.Response(status, json=body)
         return store.handler(request)
@@ -31997,7 +32072,7 @@ def test_sb5_restricted_categories_never_read(sh1, monkeypatch):
         for inputs in ({"key": "secret", "category": category}, {"mode": "list", "category": category}):
             issues = validate_graph(_sh1_graph(("shuffle_datastore_read", inputs)))
             assert [(i.code, i.input, i.message) for i in issues] == [
-                ("shuffle_datastore_category_restricted", "category", _sh1_S.DATASTORE_CATEGORY_RESTRICTED + ".")
+                ("shuffle_datastore_category_restricted", "category", _sh1_S.DATASTORE_CATEGORY_RESTRICTED + "."),
             ], inputs
             res = _sb5_read(sh1, **inputs)
             assert res.status == "error" and res.error == _sh1_S.DATASTORE_CATEGORY_RESTRICTED, inputs
@@ -32025,7 +32100,7 @@ def test_sb5_bound_key_resolving_blank_never_lists(sh1, monkeypatch, playbook_db
     store = _sb5(sh1, monkeypatch)
     store.put("a", "1", category="copilot_seen")
     graph = PlaybookGraph(
-        nodes=[GraphNode(id="d", type="shuffle_datastore_read", inputs={"key": EntityRef(entity="hostname"), "category": "copilot_seen"})]
+        nodes=[GraphNode(id="d", type="shuffle_datastore_read", inputs={"key": EntityRef(entity="hostname"), "category": "copilot_seen"})],
     )
     res, _run_row, rows = _launch_on_store("rsb5blank", graph, {}, _user(2), customer_code="acme")
     assert res["d"].status == "error" and res["d"].error == _sh1_S.DATASTORE_KEY_EMPTY and rows["d"].status == "error"
@@ -32041,7 +32116,7 @@ def test_sb5_bound_key_resolving_blank_never_lists(sh1, monkeypatch, playbook_db
                 inputs={"key": ItemRef(item="k"), "category": "copilot_seen"},
                 foreach=NodeRef(node="l", path="items"),
             ),
-        ]
+        ],
     )
     res, _run_row, _rows = _launch_on_store("rsb5blankfe", graph, {}, _user(2), customer_code="acme")
     assert res["d"].data["ok"] == 1 and res["d"].data["failed"] == 1, res["d"].data
@@ -32102,7 +32177,7 @@ def test_sb5_untrusted_write_key_refused_at_run(sh1, monkeypatch, playbook_db):
             nodes=[
                 GraphNode(id="f", type="t_sb5_fetch2"),
                 GraphNode(id="d", type=t, inputs={"key": NodeRef(node="f", path="ioc"), **extra}),
-            ]
+            ],
         )
         res, _run_row, rows = _launch_on_store(f"rsb5tw{t[-5:]}", graph, {}, _user(2), customer_code="acme")
         assert res["d"].status == "error" and res["d"].error == _sh1_S.DATASTORE_UNTRUSTED_REFUSED, (t, res["d"].error)
@@ -32129,7 +32204,7 @@ def test_sb5_validate_route_untrusted_key_and_valid_read(sh1, monkeypatch):
         nodes=[
             GraphNode(id="f", type="t_sb5_fetch3"),
             GraphNode(id="d", type="shuffle_datastore_read", inputs={"key": NodeRef(node="f", path="ioc")}),
-        ]
+        ],
     )
     resp = _run(pr.validate_graph_route(RunRequest(graph=bad, customer_code="acme"), current_user=_user(2), session=sh1.session))
     assert resp.valid is False
@@ -32240,7 +32315,7 @@ def test_sb8_new_credential_shows_after_recheck(sh1, monkeypatch):
     before = _sh1_catalogue_route(sh1, monkeypatch)
     assert [c.id for c in next(a for a in before.apps if a.app_id == "app-hive").credentials] == ["cred-hive"]
     sh1.fake.creds[SH1_ORG_A].append(
-        {"id": "cred-new", "label": "Hive new", "app": {"id": "app-hive", "name": "TheHive_5"}, "active": True, "fields": []}
+        {"id": "cred-new", "label": "Hive new", "app": {"id": "app-hive", "name": "TheHive_5"}, "active": True, "fields": []},
     )
     sh1.fake.requests.clear()
     still = _sh1_catalogue_route(sh1, monkeypatch)  # cached: the TTL alone would keep the old list
@@ -32277,7 +32352,7 @@ def test_sb8_recheck_clears_credential_needed(sh1, monkeypatch):
     target = _sb8_target(sh1)
     assert _sh1_C._app_readiness(_sh1_C.cached_catalogue(target))["TheHive_5"] is False
     sh1.fake.creds[SH1_ORG_A].append(
-        {"id": "cred-added", "label": "Added now", "app": {"id": "app-hive", "name": "TheHive_5"}, "active": True, "fields": []}
+        {"id": "cred-added", "label": "Added now", "app": {"id": "app-hive", "name": "TheHive_5"}, "active": True, "fields": []},
     )
     resp = _sb8_route(sh1, monkeypatch)
     hive = _sb8_app(resp, "app-hive")
@@ -32467,7 +32542,7 @@ def test_sb8_no_catalogue_cached(sh1, monkeypatch):
     resp = _sb8_route(sh1, monkeypatch)
     assert resp.catalogue_updated is False
     assert [(a.app_id, a.name, a.credential_required, a.ready, a.credential_setup_url) for a in resp.apps] == [
-        ("app-hive", "TheHive_5", None, None, None)
+        ("app-hive", "TheHive_5", None, None, None),
     ]
     assert [c.id for c in resp.apps[0].credentials] == ["cred-hive"]  # the inactive one left out
     assert _sb8_paths(sh1) == [("GET", _SB8_AUTH)]
@@ -32549,7 +32624,7 @@ def test_sb8_recheck_matches_credentials_by_the_raw_app_name(sh1, monkeypatch):
     # the full read did (raw), not the cleaned one the catalogue shows.
     for app_id, raw in (("app-zw", "Zero​Width"), ("app-nb", "Spaced ")):
         sh1.fake.apps[SH1_ORG_A].append(
-            {"id": app_id, "name": raw, "app_version": "1.0.0", "categories": [], "authentication": {"required": True}, "actions": []}
+            {"id": app_id, "name": raw, "app_version": "1.0.0", "categories": [], "authentication": {"required": True}, "actions": []},
         )
     sh1.fake.creds[SH1_ORG_A] += [
         {"id": "c-zw-raw", "label": "ZW raw", "app": {"id": "app-zw-old", "name": "Zero​Width"}, "active": True},
@@ -32622,7 +32697,7 @@ def test_sb8_recheck_makes_the_templates_library_ready(sh1, monkeypatch):
     assert state is not None and state.available is True and state.apps["TheHive_5"] is False
     apps_reads = len([r for r in sh1.fake.requests if r["method"] == "GET" and r["path"] == "/api/v1/apps"])
     sh1.fake.creds[SH1_ORG_A].append(
-        {"id": "cred-added", "label": "Added now", "app": {"id": "app-hive", "name": "TheHive_5"}, "active": True}
+        {"id": "cred-added", "label": "Added now", "app": {"id": "app-hive", "name": "TheHive_5"}, "active": True},
     )
     assert _run(_sh1_C.library_shuffle_state(sh1.session, "acme")).apps["TheHive_5"] is False  # the TTL alone
     _sb8_route(sh1, monkeypatch)
@@ -32696,7 +32771,7 @@ def _sb7_graph(block="shuffle_action_read", inputs=None, list_type="t_sb7_list",
             GraphNode(id="l", type=list_type),
             GraphNode(id="s", type=block, inputs=dict(inputs or _SB7_READ), foreach=NodeRef(node="l", path="items")),
             *extra,
-        ]
+        ],
     )
 
 
@@ -32743,7 +32818,7 @@ def test_sb7_validate_read_allowed_write_change_refused():
             nodes=[
                 GraphNode(id="v", type="virustotal_ioc", inputs={"ioc": "1.2.3.4"}),
                 GraphNode(id="s", type=t, inputs=dict(inputs), foreach=NodeRef(node="v", path="tags")),
-            ]
+            ],
         )
         return {(i.code, i.severity) for i in validate_graph(graph) if i.node_id == "s"}
 
@@ -32769,7 +32844,7 @@ def test_sb7_items_never_pick_select_inputs():
             nodes=[
                 GraphNode(id="v", type="virustotal_ioc", inputs={"ioc": "1.2.3.4"}),
                 GraphNode(id="s", type="shuffle_action_read", inputs=inputs, foreach=NodeRef(node="v", path="tags")),
-            ]
+            ],
         )
         return {(i.code, i.input) for i in validate_graph(graph) if i.node_id == "s"}
 
@@ -32851,7 +32926,7 @@ def test_sb7_launch_weight(sh1):
     assert shuffle_run_weight(graph) == 10 and not [c for c in found if c[0] == "shuffle_foreach_run_budget"]
     graph, found = issues(inline)
     assert shuffle_run_weight(graph) == 11 and [c for c in found if c[0] == "shuffle_foreach_run_budget"] == [
-        ("shuffle_foreach_run_budget", "s")
+        ("shuffle_foreach_run_budget", "s"),
     ]
     three = GraphNode(id="l", type="merge", inputs={"source1": json.dumps(["c00", "c01", "c02"])})
     graph, found = issues(*[inline] * 7, src=three)
@@ -32874,7 +32949,7 @@ def test_sb7_launch_weight(sh1):
 
 
 def test_sb7_runtime_list_of_15_cut_to_10_with_note(sh1, playbook_db):
-    from app.playbooks.domain import outputs as O
+    from app.playbooks.domain import outputs as outputs_mod
 
     S = _sh1_S
     _sb7_blocks(sh1)
@@ -32888,7 +32963,7 @@ def test_sb7_runtime_list_of_15_cut_to_10_with_note(sh1, playbook_db):
     assert "cut to the first 10 of 15 items (a Shuffle block runs over at most 10 items)" in rows["s"].summary
     assert [r["index"] for r in data["runs"]] == list(range(10)) and {r["status"] for r in data["runs"]} == {"ok"}
     assert data["not_sent"] == 0 and [r["item"] for r in data["runs"]] == [f"c{i:02d}" for i in range(10)]
-    assert _d13_problems("foreach", _sb7_foreach_data(data), "ok", outputs=O.FOREACH_OUTPUTS) == []
+    assert _d13_problems("foreach", _sb7_foreach_data(data), "ok", outputs=outputs_mod.FOREACH_OUTPUTS) == []
     # Each item's output is a single block's own output.
     assert set(data["items"][0]) == {"status", "execution_id", "app_id", "app", "action", "result", "steps"}
     assert data["runs"][0]["execution_id"] == data["items"][0]["execution_id"]
@@ -33076,7 +33151,7 @@ def test_sb7_record_shuffle_start_item_guard(playbook_db):
             await s.execute(
                 update(ResponsePlaybookNodeRun)
                 .where(ResponsePlaybookNodeRun.run_uuid == "rsb7r", ResponsePlaybookNodeRun.node_id == "s")
-                .values(status="ok")
+                .values(status="ok"),
             )
             await s.commit()
         return await R.record_shuffle_start("rsb7r", "s", rec("exec-8"), item=2)
@@ -33190,7 +33265,7 @@ def test_sb7_runtime_refuses_non_read_in_foreach(sh1, playbook_db):
 
 
 def test_sb7_output_shape_and_texts():
-    from app.playbooks.domain import outputs as O
+    from app.playbooks.domain import outputs as outputs_mod
     from app.playbooks.domain.errors import is_safe_text
 
     S = _sh1_S
@@ -33205,12 +33280,12 @@ def test_sb7_output_shape_and_texts():
     assert unsent["status"] == "not_sent" and unsent["error"] == S.FOREACH_STOPPED and "hunter2secret" not in unsent["item"]
     assert len(S.foreach_item_row(4, "x" * 5000, "ok")["item"]) == S.FOREACH_ITEM_TEXT_MAX
     assert S.foreach_item_row(5, "‮c06", "weird")["status"] == "error"
-    by_path = {o.path: o for o in O.FOREACH_OUTPUTS}
+    by_path = {o.path: o for o in outputs_mod.FOREACH_OUTPUTS}
     for path in ("runs", "not_sent", "item_cap"):
         assert by_path[path].optional, path
     assert by_path["runs"].item_fields == ("index", "item", "status", "result", "error", "execution_id")
     assert [p for p in by_path if p.startswith("item_cap.")] == ["item_cap.limit", "item_cap.total", "item_cap.note"]
-    assert O.description_problems() == []
+    assert outputs_mod.description_problems() == []
     for text in (S.FOREACH_NOT_READ, S.FOREACH_ITEMS_CUT, S.RUN_CAP_REACHED, S.FOREACH_STOPPED, S.FOREACH_NOT_CHECKABLE):
         assert text in S.FIXED_TEXTS and is_safe_text(text), text
     assert S.RUN_CAP_REACHED.startswith(S.NOT_SENT_PREFIX) and S.FOREACH_STOPPED.startswith(S.NOT_SENT_PREFIX)
@@ -33334,7 +33409,7 @@ def test_sb7_resume_of_an_interrupted_foreach_read_stays_within_the_cap(sh1, app
         nodes=[
             _sb7_merge(items[:3]),
             GraphNode(id="s", type="shuffle_action_read", inputs=dict(_SB7_READ), foreach=NodeRef(node="l", path="items")),
-        ]
+        ],
     )
     _run_row, rows = _sb7_crashed_resume(sh1, approval_store, graph, "merge", {"items": items[:3], "count": 3}, 2, "rsb7resume3")
     s = rows["s"]
@@ -33345,9 +33420,9 @@ def test_sb7_resume_of_an_interrupted_foreach_read_stays_within_the_cap(sh1, app
 
 
 def _sb7_outputs():
-    from app.playbooks.domain import outputs as O
+    from app.playbooks.domain import outputs as outputs_mod
 
-    return O.FOREACH_OUTPUTS
+    return outputs_mod.FOREACH_OUTPUTS
 
 
 def test_sb7_run_cancel_mid_loop_aborts_the_item(sh1, approval_store, monkeypatch, audit_rows):
@@ -33446,7 +33521,10 @@ def test_sb7_orphan_settled_by_a_cancel_keeps_its_item_runs(playbook_db):
         assert await R.record_shuffle_start("rsb7orph", "w", _sb7_rec("exec-3", action="post_case"))
         cancelled = NodeResult("s", "shuffle_action_read", "cancelled", summary="Cancelled while it ran")
         interrupted = NodeResult(
-            "w", "shuffle_action_write", "interrupted", data={"may_have_run": True, "cancelled": True, "orphaned": True}
+            "w",
+            "shuffle_action_write",
+            "interrupted",
+            data={"may_have_run": True, "cancelled": True, "orphaned": True},
         )
         assert await R.settle_orphaned_running("rsb7orph", "s", cancelled)
         assert await R.settle_orphaned_running("rsb7orph", "w", interrupted)
@@ -33573,7 +33651,7 @@ def _sb6_codes(issues):
 
 
 def test_sb6_registry():
-    from app.playbooks.domain import outputs as O
+    from app.playbooks.domain import outputs as outputs_mod
 
     S = _sh1_S
     nt = REGISTRY[_SB6_TYPE]
@@ -33588,7 +33666,7 @@ def test_sb6_registry():
     assert _SB6_TYPE in S.SHUFFLE_RUNS_TYPES and _SB6_TYPE in S.SHUFFLE_ANY_TYPES and _SB6_TYPE in S.SHUFFLE_WORKFLOW_REF_TYPES
     for not_in in (S.SHUFFLE_TYPES, S.SHUFFLE_FOREACH_TYPES, S.SHUFFLE_SNAPSHOT_TYPES, S.SHUFFLE_DATASTORE_TYPES):
         assert _SB6_TYPE not in not_in
-    rows = {o.path: o for o in O.OUTPUT_SCHEMA[_SB6_TYPE]}
+    rows = {o.path: o for o in outputs_mod.OUTPUT_SCHEMA[_SB6_TYPE]}
     assert set(nt.output_fields) == {"workflow_name", "count", "runs", "more"} and set(nt.output_fields) <= set(rows)
     assert rows["runs"].item_fields == (
         "execution_id",
@@ -33605,7 +33683,7 @@ def test_sb6_registry():
         "result_truncated",
     )
     assert rows["dropped"].optional and rows["listing_truncated"].optional and not rows["more"].optional
-    assert O.description_problems() == []
+    assert outputs_mod.description_problems() == []
     assert "list a workflow's recent runs" in _d03_N.APPS["shuffle"].description
 
 
@@ -33657,7 +33735,6 @@ def test_sb6_pure_rules():
 
 
 def test_sb6_lists_newest_first_and_limit(sh1, monkeypatch):
-    S = _sh1_S
     state = _sb3_shuffle(sh1, monkeypatch)
     entries = [_sb6_entry(f"exec-{i:02d}", _SB6_T0 + i * 60) for i in range(12)]  # oldest first
     entries.insert(3, _sb6_entry("exec-other-1", _SB6_T0 + 9999, wid="wf-destr"))
@@ -33807,7 +33884,7 @@ def test_sb6_scrubbing(sh1, monkeypatch):
                 "whole": argument,
                 "url": "https://h.example/x?apikey=QUERY-SECRET-sb6",
                 "api_key": "NAMED-SECRET-sb6",
-            }
+            },
         ),
     )
     step["action"]["parameters"] = [{"name": "x", "value": "PARAM-VALUE-NEVER-sb6"}]
@@ -33955,7 +34032,7 @@ def test_sb6_taint_untrusted():
         nodes=[
             GraphNode(id="h", type=_SB6_TYPE, inputs={"workflow_id": "wf-read"}),
             GraphNode(id="cmd", type="velociraptor_command", inputs={"hostname": "h1", "command": NodeRef(node="h", path="runs.0.result")}),
-        ]
+        ],
     )
     assert compute_output_taint(graph)["h"] is True
     for path in ("runs", "runs.0.result", "runs.0.steps", "workflow_name", "count"):
@@ -33979,7 +34056,7 @@ def test_sb6_validate(sh1, monkeypatch):
         nodes=[
             GraphNode(id="m", type="merge", inputs={"source1": json.dumps(["wf-read"])}),
             GraphNode(id="s0", type=_SB6_TYPE, inputs={"workflow_id": NodeRef(node="m", path="items.0")}),
-        ]
+        ],
     )
     assert ("select_must_be_literal", "s0", "workflow_id") in codes(bound)
     for number in (0, 11, True, 2.5):
@@ -33993,7 +34070,7 @@ def test_sb6_validate(sh1, monkeypatch):
         nodes=[
             _sb7_merge(["a", "b", "c"]),
             GraphNode(id="s0", type=_SB6_TYPE, inputs={"workflow_id": "wf-read"}, foreach=NodeRef(node="l", path="items")),
-        ]
+        ],
     )
     found = codes(looped)
     assert found == [(S.RUNS_ISSUE_FOREACH, "s0", None)], found
@@ -34079,7 +34156,7 @@ def test_sb6_engine(sh1, monkeypatch, playbook_db):
         nodes=[
             _sb7_merge(["a", "b"]),
             GraphNode(id="s", type=_SB6_TYPE, inputs={"workflow_id": "wf-read"}, foreach=NodeRef(node="l", path="items")),
-        ]
+        ],
     )
     _res, _run_row, rows = _launch_on_store("rsb6fe", looped, {}, _user(2), customer_code="acme")
     assert rows["s"].status == "error" and rows["s"].error == S.RUNS_NOT_IN_FOREACH
@@ -34126,7 +34203,7 @@ def test_sb6_node_types_route(monkeypatch):
     outputs = {o.path: o for o in out.outputs}
     assert {"workflow_id", "workflow_name", "runs", "count", "limit", "more"} <= set(outputs)
     assert {"execution_id", "status", "started_at", "completed_at", "steps", "result", "result_truncated"} <= set(
-        outputs["runs"].item_fields
+        outputs["runs"].item_fields,
     )
     assert out.output_fields == ["workflow_name", "count", "runs", "more"]
 
@@ -34309,7 +34386,7 @@ def test_sb6_review_blank_limit_is_unset(sh1, monkeypatch):
         assert [i.code for i in validate_graph(_sb6_graph(workflow_id="wf-read", limit=blank))] == [], repr(blank)
         assert _sb6_run(sh1, workflow_id="wf-read", limit=blank).data["count"] == 5
     assert [(i.code, i.input) for i in validate_graph(_sb6_graph(workflow_id="wf-read", limit="0"))] == [
-        ("select_value_not_allowed", "limit")
+        ("select_value_not_allowed", "limit"),
     ]
     # Only the Recent-runs limit: another block's blank choice is still not one of its options.
     other = PlaybookGraph(nodes=[GraphNode(id="v", type="velociraptor_command", inputs={"hostname": "h1", "command": "x", "shell": ""})])
@@ -34446,7 +34523,10 @@ def test_sb9_list_mode_backstop_in_executor(sh1, monkeypatch, playbook_db):
     assert store.calls() == []
     # A mode an item could pick (an old snapshot: validation refuses a bound select) is refused the same way.
     fake_node(
-        "t_sb9_modes", result={"items": [{"k": "h00", "m": "key"}, {"k": "h01", "m": "list"}]}, taint="propagate", output_fields=["items"]
+        "t_sb9_modes",
+        result={"items": [{"k": "h00", "m": "key"}, {"k": "h01", "m": "list"}]},
+        taint="propagate",
+        output_fields=["items"],
     )
     bound = _sb9_graph(inputs={"mode": ItemRef(item="m"), "key": ItemRef(item="k")}, list_type="t_sb9_modes")
     res, _run_row, _rows = _launch_on_store("rsb9listref", bound, {}, _user(2), customer_code="acme")
@@ -34600,7 +34680,10 @@ def test_sb9_write_budget_still_counted(sh1, monkeypatch, playbook_db):
         foreach=NodeRef(node="l", path="items"),
     )
     graph = _sb9_graph(
-        "shuffle_datastore_write", {"key": ItemRef(item="k"), "value": "seen"}, extra=(second,), edges=(GraphEdge(source="d", target="w2"),)
+        "shuffle_datastore_write",
+        {"key": ItemRef(item="k"), "value": "seen"},
+        extra=(second,),
+        edges=(GraphEdge(source="d", target="w2"),),
     )
     res, _run_row, rows = _launch_on_store("rsb9budget", graph, {}, _user(2), customer_code="acme")
     assert len(store.calls("set_cache")) == 25
@@ -34711,7 +34794,7 @@ def test_sb9_item_unused_backstop_in_executor(sh1, monkeypatch, playbook_db):
         (
             ("shuffle_datastore_read", {"key": "h00"}),
             ("shuffle_datastore_write", {"key": "seen", "value": "1"}),
-        )
+        ),
     ):
         res, _run_row, rows = _launch_on_store(f"rsb9same{n}", _sb9_graph(block, inputs), {}, _user(2), customer_code="acme")
         assert res["d"].status == "error" and res["d"].error == S.DATASTORE_SAME_EVERY_ITEM, (block, res["d"].status, res["d"].error)
@@ -34785,7 +34868,7 @@ def test_sb9_loop_without_access_sends_nothing(sh1, monkeypatch, playbook_db):
         (
             ("shuffle_datastore_read", {"key": ItemRef(item="k")}),
             ("shuffle_datastore_write", {"key": ItemRef(item="k"), "value": "seen"}),
-        )
+        ),
     ):
         _res, _run_row, rows = _launch_on_store(f"rsb9noacc{n}", _sb9_graph(block, inputs), {}, _user(2), customer_code="acme")
         assert store.calls() == [], block
@@ -35458,7 +35541,7 @@ def test_sb12_inline_read_on_the_engines_real_session(sh1, playbook_db, monkeypa
 
     monkeypatch.setitem(REGISTRY, "shuffle_action_read", dataclasses.replace(REGISTRY["shuffle_action_read"], run=run))
     graph = PlaybookGraph(
-        nodes=[GraphNode(id="s", type="shuffle_action_read", inputs={"app_id": "app-hive", "action": "get_case", "arg.case_id": "42"})]
+        nodes=[GraphNode(id="s", type="shuffle_action_read", inputs={"app_id": "app-hive", "action": "get_case", "arg.case_id": "42"})],
     )
     res, run_row, rows = _launch_on_store("rsb12real", graph, {}, _user(2, "alice"), customer_code="acme")
     assert res["s"].status == "ok", res["s"].error
@@ -35575,7 +35658,7 @@ def _sb13_stream(extra=None, refused=False):
                     "action": {"label": a.get("label"), "app_name": a.get("app_name"), "name": a.get("name")},
                     "status": "SUCCESS",
                     "result": result,
-                }
+                },
             )
         return {"status": "FINISHED", "results": rows}
 
@@ -35614,7 +35697,10 @@ def test_sb13_pure_builder():
         assert own == S.scrub_secrets(base, auth, arg, every_value=False), (auth, arg)
     # CoPilot's own runs (every_value=False): the whole argument and values under a secret-named key, never the others.
     own = S.scrub_secrets(
-        base, "AUTH-1", '{"ip": "185.220.101.4", "api_token": "TOKEN-VALUE-LONG-1", "x": {"password": "PASSWORD-VAL-9"}}', every_value=False
+        base,
+        "AUTH-1",
+        '{"ip": "185.220.101.4", "api_token": "TOKEN-VALUE-LONG-1", "x": {"password": "PASSWORD-VAL-9"}}',
+        every_value=False,
     )
     assert "185.220.101.4" not in own and {"TOKEN-VALUE-LONG-1", "PASSWORD-VAL-9", "AUTH-1", SH1_KEY, SH1_ORG_A} <= set(own)
     assert '{"ip": "185.220.101.4", "api_token": "TOKEN-VALUE-LONG-1", "x": {"password": "PASSWORD-VAL-9"}}' in own
@@ -35719,7 +35805,10 @@ def test_sb13_outcome_check_scrubbed(sh1, approval_store, monkeypatch, audit_row
     _sb3_fakes()
     _rows, started = _sb3_unknown_run(sh1, approval_store, "rsb13oc")
     state.records[started["execution_id"]] = _sb3_entry(
-        started["execution_id"], started["workflow_id"], "FINISHED", [_sb3_step(result=echo)]
+        started["execution_id"],
+        started["workflow_id"],
+        "FINISHED",
+        [_sb3_step(result=echo)],
     )
     out = _sb3_route("rsb13oc", "s", _user(2, "alice"))
     assert out.shuffle_outcome == "ok"
@@ -35755,7 +35844,13 @@ def test_sb13_datastore_read_list_snapshot_scrubbed(sh1, approval_store, monkeyp
     snap = _run(_sb5_D.datastore_now(target, {"key": "k1"}))
     assert snap["value_preview"] == f"org {S.REDACTED} key {S.REDACTED}" and SH1_ORG_A not in json.dumps(snap)
     old = S.datastore_snapshot(
-        org_id=SH1_ORG_A, key="k1", category="copilot", value_text=value, edited=None, now_iso="t", secrets=(SH1_KEY,)
+        org_id=SH1_ORG_A,
+        key="k1",
+        category="copilot",
+        value_text=value,
+        edited=None,
+        now_iso="t",
+        secrets=(SH1_KEY,),
     )
     assert old["value_digest"] == snap["value_digest"] and S.datastore_pin_matches(old, snap)
     # An approved delete still runs against its scrubbed pin (no false drift).
@@ -35831,7 +35926,7 @@ def _sb13_echo_values(names, label=None):
                     "action": {"label": label or a.get("label"), "app_name": a.get("app_name"), "name": a.get("name")},
                     "status": "SUCCESS",
                     "result": json.dumps(body),
-                }
+                },
             )
         return {"status": "FINISHED", "results": rows}
 
@@ -35890,7 +35985,7 @@ def test_sb13_refused_step_label_and_app_scrubbed():
                 "action": {"label": f"Ask {SH1_ORG_A}", "app_name": f"App-{SH1_ORG_A}", "name": "get"},
                 "status": "SUCCESS",
                 "result": json.dumps({"success": False, "status": 404}),
-            }
+            },
         ],
     }
     refused = S.refused_steps(stream, secrets)
@@ -36233,17 +36328,17 @@ def test_sb15_recent_runs_show_waiting_as_is():
 
 
 def test_sb15_transient_and_outputs():
-    from app.playbooks.domain import outputs as O
+    from app.playbooks.domain import outputs as outputs_mod
     from app.playbooks.services import runs as R
 
     S = _sh1_S
     assert S.SHUFFLE_WAITING_KEY in R._TRANSIENT_KEYS
     for kind in ("action", "workflow"):
         for risk in ("read", "write", "change"):
-            fields = {f.path: f for f in O.OUTPUT_SCHEMA[f"shuffle_{kind}_{risk}"]}
+            fields = {f.path: f for f in outputs_mod.OUTPUT_SCHEMA[f"shuffle_{kind}_{risk}"]}
             assert "shuffle_waiting" in fields and fields["shuffle_waiting"].optional is True, (kind, risk)
             assert fields["shuffle_stopped_at_input"].optional is True and fields["shuffle_stopped_at_input"].type == "boolean"
-    O.check_output_schema(REGISTRY)
+    outputs_mod.check_output_schema(REGISTRY)
 
 
 def test_sb15_normal_runs_unchanged(sh1, monkeypatch):
@@ -37246,7 +37341,8 @@ def test_sb14_opt_in_unconfirmed_datastore_is_unconfirmed_at_validate(sh1, monke
     _sb14_cold()
     sh1.fake.info_status[SH1_ORG_A] = 500
     graph = _sh1_graph(
-        ("shuffle_datastore_read", {"key": "k"}), ("shuffle_action_read", {"app_id": "app-tools", "action": "get_timestamp"})
+        ("shuffle_datastore_read", {"key": "k"}),
+        ("shuffle_action_read", {"app_id": "app-tools", "action": "get_timestamp"}),
     )
     _, issues = _run(_sh1_C.shuffle_launch_graph(graph, "acme", sh1.session, network=True))
     errors = [(i.code, i.node_id) for i in issues if i.severity == "error"]
@@ -37277,7 +37373,7 @@ def _sb16_text(obj):
 
 
 def test_sb16_step_key_rules():
-    from app.playbooks.domain import outputs as O
+    from app.playbooks.domain import outputs as outputs_mod
     from app.playbooks.domain import validate as V
 
     S = _sh1_S
@@ -37297,8 +37393,8 @@ def test_sb16_step_key_rules():
     every = S.assign_step_keys([S.step_key_base(S._step_text(label, ())) for label in labels])
     assert len({k for k, _d in every}) == len(labels)
     for key, _dup in every:
-        assert S.STEP_KEY.fullmatch(key) and O._SEGMENT.fullmatch(key) and not O._INDEX.fullmatch(key), key
-        assert V._NODEREF_PATH.fullmatch(f"step_results.{key}.result.x") and O.valid_path(f"step_results.{key}.result"), key
+        assert S.STEP_KEY.fullmatch(key) and outputs_mod._SEGMENT.fullmatch(key) and not outputs_mod._INDEX.fullmatch(key), key
+        assert V._NODEREF_PATH.fullmatch(f"step_results.{key}.result.x") and outputs_mod.valid_path(f"step_results.{key}.result"), key
         assert len(key) <= 60, key
     # A label holding the Shuffle key is scrubbed before it makes a key.
     secret_label = f"Look up {SH1_KEY}"
@@ -37491,7 +37587,7 @@ def test_sb16_step_results_untrusted():
             nodes=[
                 GraphNode(id="w", type=block, inputs={"workflow_id": "wf-read"}),
                 GraphNode(id="cmd", type="velociraptor_command", inputs={"hostname": "h", "command": NodeRef(node="w", path=path)}),
-            ]
+            ],
         )
         assert compute_output_taint(direct)["w"] is True
         assert ref_is_untrusted(direct, NodeRef(node="w", path=path)), block
@@ -37502,7 +37598,7 @@ def test_sb16_step_results_untrusted():
                 GraphNode(id="w", type=block, inputs={"workflow_id": "wf-read"}),
                 GraphNode(id="f", type="format", inputs={"template": "{{1}}", "value1": NodeRef(node="w", path=path)}),
                 GraphNode(id="cmd", type="velociraptor_command", inputs={"hostname": "h", "command": NodeRef(node="f", path="text")}),
-            ]
+            ],
         )
         assert unsafe_command_inputs(via_format, "cmd") == {"command": "w"}, block
         # Exactly as binding the run's result is.
@@ -37510,34 +37606,34 @@ def test_sb16_step_results_untrusted():
             nodes=[
                 GraphNode(id="w", type=block, inputs={"workflow_id": "wf-read"}),
                 GraphNode(id="cmd", type="velociraptor_command", inputs={"hostname": "h", "command": NodeRef(node="w", path="result.id")}),
-            ]
+            ],
         )
         assert unsafe_command_inputs(as_result, "cmd") == unsafe_command_inputs(direct, "cmd")
 
 
 def test_sb16_outputs_declared():
-    from app.playbooks.domain import outputs as O
+    from app.playbooks.domain import outputs as outputs_mod
 
     for block in ("shuffle_workflow_read", "shuffle_workflow_write", "shuffle_workflow_change"):
-        rows = {o.path: o for o in O.OUTPUT_SCHEMA[block]}
-        paths = [o.path for o in O.OUTPUT_SCHEMA[block]]
+        rows = {o.path: o for o in outputs_mod.OUTPUT_SCHEMA[block]}
+        paths = [o.path for o in outputs_mod.OUTPUT_SCHEMA[block]]
         at = paths.index("steps")
         assert paths[at + 1 : at + 3] == ["step_results", "step_results_truncated"], block
         assert rows["step_results"].type == "object" and rows["step_results"].optional is True
         assert rows["step_results_truncated"].type == "boolean" and rows["step_results_truncated"].optional is True
         assert "step_results" not in REGISTRY[block].output_fields
         assert list(REGISTRY[block].output_fields) == ["status", "execution_id", "result", "steps"]
-    others = [t for t in O.OUTPUT_SCHEMA if t.startswith("shuffle_") and not t.startswith("shuffle_workflow_")]
-    others += ["shuffle_workflow_runs"] if "shuffle_workflow_runs" in O.OUTPUT_SCHEMA else []
+    others = [t for t in outputs_mod.OUTPUT_SCHEMA if t.startswith("shuffle_") and not t.startswith("shuffle_workflow_")]
+    others += ["shuffle_workflow_runs"] if "shuffle_workflow_runs" in outputs_mod.OUTPUT_SCHEMA else []
     assert others
     for block in others:
-        paths = {o.path for o in O.OUTPUT_SCHEMA[block]}
+        paths = {o.path for o in outputs_mod.OUTPUT_SCHEMA[block]}
         assert "step_results" not in paths and "step_results_truncated" not in paths, block
-    runs_row = next(o for o in O.FOREACH_OUTPUTS if o.path == "runs")
+    runs_row = next(o for o in outputs_mod.FOREACH_OUTPUTS if o.path == "runs")
     assert runs_row.item_fields == ("index", "item", "status", "result", "error", "execution_id")
     assert "step_results" in runs_row.description
-    assert O.description_problems() == []
-    O.check_output_schema(REGISTRY)
+    assert outputs_mod.description_problems() == []
+    outputs_mod.check_output_schema(REGISTRY)
 
 
 def test_sb16_action_block_unchanged(sh1):
@@ -37698,7 +37794,7 @@ def _sb16_subflow(tag="child"):
             "authorization": _SB16_CHILD_AUTH,
             "result": f"see /api/v1/streams/results?authorization={_SB16_CHILD_AUTH} done",
             "result_set": [{"note": f"auth {_SB16_CHILD_AUTH}", "Authorization": f"Bearer {_SB16_CHILD_AUTH}"}],
-        }
+        },
     )
 
 
@@ -37830,7 +37926,7 @@ class _Sb17Store(_Sb5Store):
                 "headers": dict(request.headers),
                 "json": None,
                 "query": request.url.query.decode(),
-            }
+            },
         )
         assert request.headers.get("Org-Id") == org, "the path's org is always the Org-Id's"
         self.list_calls.append(
@@ -37839,7 +37935,7 @@ class _Sb17Store(_Sb5Store):
                 "cursor": params.get("cursor"),
                 "category": params.get("category"),
                 "params": sorted(params.keys()),
-            }
+            },
         )
         if "list_cache" in self.raise_on:
             raise self.raise_on["list_cache"]("lost", request=request)
@@ -37938,8 +38034,14 @@ def _sb17_keys(pr, sh1, code="acme", category="copilot", cursor=None, limit=25, 
     response = Response()
     out = _run(
         pr.shuffle_datastore_keys(
-            response, customer_code=code, category=category, cursor=cursor, limit=limit, current_user=user or _user(2), session=sh1.session
-        )
+            response,
+            customer_code=code,
+            category=category,
+            cursor=cursor,
+            limit=limit,
+            current_user=user or _user(2),
+            session=sh1.session,
+        ),
     )
     return out
 
@@ -38782,7 +38884,7 @@ def _sb22_graph():
         nodes=[
             GraphNode(id="c", type="shuffle_action_change", inputs=dict(_SH7B_ISOLATE)),
             GraphNode(id="p", type="shuffle_action_read", inputs={"app_id": "app-tools", "action": "get_timestamp"}),
-        ]
+        ],
     )
 
 
@@ -39452,7 +39554,7 @@ def _sb25_many_apps(sh1, n):
                 "categories": [],
                 "authentication": {"required": False},
                 "actions": [{"name": "get_thing", "description": "x", "parameters": [_sh1_param("q", required=True)]}],
-            }
+            },
         )
         fake.tools[app_id] = [[_sh1_tool("get_thing", _SH1_RO, {"q": {"type": "string"}}, ["q"])]]
     _sh1_C._reset_caches()
@@ -40484,7 +40586,11 @@ def test_sb28_shuffle_made_notifications_read_their_ids_from_the_link(sh1, monke
     items = [
         _sb28_shuffle_made(3, "Error in Workflow Isolate host", "CRITICAL", "action_failure", link),
         _sb28_shuffle_made(
-            2, "Bad Status code in Workflow Isolate host: 500", "CRITICAL", "workflow_execution", link + "&authorization=zz"
+            2,
+            "Bad Status code in Workflow Isolate host: 500",
+            "CRITICAL",
+            "workflow_execution",
+            link + "&authorization=zz",
         ),
         _sb28_shuffle_made(
             1,
@@ -40823,8 +40929,13 @@ def _sb26_call(pr, sh1, code="acme", namespace=None, limit=20, user=None):
 
     return _run(
         pr.shuffle_files(
-            Response(), customer_code=code, namespace=namespace, limit=limit, current_user=user or _user(2), session=sh1.session
-        )
+            Response(),
+            customer_code=code,
+            namespace=namespace,
+            limit=limit,
+            current_user=user or _user(2),
+            session=sh1.session,
+        ),
     )
 
 
@@ -40852,7 +40963,7 @@ def _sb26_lines(n_bytes):
 
 
 def test_sb26_node_registered():
-    from app.playbooks.domain import outputs as O
+    from app.playbooks.domain import outputs as outputs_mod
     from app.playbooks.domain import taint as T
 
     S = _sh1_S
@@ -40872,11 +40983,11 @@ def test_sb26_node_registered():
     assert SB26_TYPE in S.SHUFFLE_ANY_TYPES and S.SHUFFLE_FILE_TYPES == frozenset({SB26_TYPE}) and S.SHUFFLE_FILE_TYPE == SB26_TYPE
     for not_in in (S.SHUFFLE_TYPES, S.SHUFFLE_DATASTORE_TYPES, S.SHUFFLE_RUNS_TYPES, S.SHUFFLE_FOREACH_TYPES, S.SHUFFLE_SNAPSHOT_TYPES):
         assert SB26_TYPE not in not_in
-    rows = {o.path: o for o in O.OUTPUT_SCHEMA[SB26_TYPE]}
+    rows = {o.path: o for o in outputs_mod.OUTPUT_SCHEMA[SB26_TYPE]}
     assert set(nt.output_fields) <= set(rows)
     assert not rows["found"].optional and not rows["content"].optional and rows["content_unavailable_reason"].optional
     assert rows["content"].contains == ("text",) and rows["sha256"].contains == ("hash",)
-    assert (SB26_TYPE, "file_id") in O.ANY_VALUE_INPUTS and O.description_problems() == []
+    assert (SB26_TYPE, "file_id") in outputs_mod.ANY_VALUE_INPUTS and outputs_mod.description_problems() == []
     assert T.FILE_ID_INPUTS == {SB26_TYPE: ["file_id"]}
     # Kept apart from the datastore table the builder mirrors (its drift test reads that dict).
     assert SB26_TYPE not in T.DATASTORE_ID_INPUTS and set(T.DATASTORE_ID_INPUTS) == set(S.SHUFFLE_DATASTORE_TYPES)
@@ -41467,7 +41578,7 @@ def test_sb26_untrusted_id_refused():
         nodes=[
             GraphNode(id="vt", type="virustotal_ioc", inputs={"ioc": "8.8.8.8"}),
             GraphNode(id="f", type=SB26_TYPE, inputs={"file_id": NodeRef(node="vt", path="id")}),
-        ]
+        ],
     )
     issues = untrusted_command_issues(graph)
     assert [(i.code, i.node_id, i.input) for i in issues] == [("untrusted_command_input", "f", "file_id")]
@@ -41481,7 +41592,7 @@ def test_sb26_untrusted_id_refused():
         nodes=[
             GraphNode(id="f", type=SB26_TYPE, inputs={"file_id": SB26_FID}),
             GraphNode(id="cmd", type="velociraptor_command", inputs={"hostname": "h1", "command": NodeRef(node="f", path="content")}),
-        ]
+        ],
     )
     assert T.compute_output_taint(reader)["f"] is True
     assert [(i.code, i.node_id) for i in untrusted_command_issues(reader)] == [("untrusted_command_input", "cmd")]
@@ -41495,7 +41606,7 @@ def test_sb26_untrusted_id_refused_at_run(sh1, monkeypatch, playbook_db):
         nodes=[
             GraphNode(id="g", type="t_sb26_fetch"),
             GraphNode(id="f", type=SB26_TYPE, inputs={"file_id": NodeRef(node="g", path="fid")}),
-        ]
+        ],
     )
     res, _run_row, rows = _launch_on_store("rsb26tw", graph, {}, _user(2), customer_code="acme")
     assert res["f"].status == "error" and res["f"].error == S.FILE_UNTRUSTED_REFUSED and rows["f"].status == "error"
@@ -41510,7 +41621,7 @@ def test_sb26_never_in_foreach(sh1, monkeypatch, playbook_db):
         nodes=[
             _sb7_merge([SB26_FID, SB26_FID2]),
             GraphNode(id="s", type=SB26_TYPE, inputs={"file_id": SB26_FID}, foreach=NodeRef(node="l", path="items")),
-        ]
+        ],
     )
     issues = validate_graph(looped)
     assert [(i.code, i.node_id) for i in issues] == [(S.FILE_ISSUE_FOREACH, "s")]
@@ -42666,7 +42777,7 @@ def test_sb27_shuffle_templates_valid_when_categories_chosen(sh1, monkeypatch):
             "categories": ["Intel"],
             "authentication": {"required": False},
             "actions": [_sh7b_action("get_ioc", ["Get IOC"], ["ioc"], configuration=False)],
-        }
+        },
     )
     sh1.fake.tools["app-intel"] = [[_sh1_tool("get_ioc", _SH1_RO, {"ioc": {"type": "string"}}, ["ioc"])]]
     _sh1_seed_isolated()
@@ -42697,7 +42808,7 @@ def test_sb27_one_template_per_recipe_and_neutral_case_comment():
                 _sb27_item("Notify C", "siem", "communication"),
             ],
             "listed": 4,
-        }
+        },
     )
     assert [t["id"] for t in built["templates"]] == ["shuffle-usecase:notify", "shuffle-usecase:case"]
     notify = built["templates"][0]
@@ -42728,8 +42839,8 @@ def test_sb27_not_offered_cuts_and_suggested_template():
                 _sb27_item("Disable", "siem", "iam", last_cut=False),
                 _sb27_item("Assets", "siem", "assets"),
                 _sb27_item("Odd", "x" * 40, "cases", type_cut=True),
-            ]
-        }
+            ],
+        },
     )
     rows = {n["name"]: n for n in built["not_offered"]}
     for name, slug in (
@@ -43728,7 +43839,10 @@ def test_rb5_crash_in_a_prompt_resume_settles_the_run(approval_store, monkeypatc
     after = fake_node("t_rb5b_after", inputs=[NodeInput("x", "X", "literal")])
     chg = fake_node("t_rb5b_chg", "change")
     rid = approval_store.seed(
-        graph=_rb5b_graph("t_rb5b_after", "t_rb5b_chg"), node_id="p", prompt=("Go?", ["Yes", "No"]), created_by="alice"
+        graph=_rb5b_graph("t_rb5b_after", "t_rb5b_chg"),
+        node_id="p",
+        prompt=("Go?", ["Yes", "No"]),
+        created_by="alice",
     )
     _run(_r18_set_node(f, rid, "c", status="awaiting_approval", data={"pending_inputs": {}}))
     _rb5_raise(monkeypatch)
@@ -43759,7 +43873,10 @@ def test_rb5_crash_in_a_deny_resume_settles_the_run(approval_store, monkeypatch)
     after = fake_node("t_rb5d_after", inputs=[NodeInput("x", "X", "literal")])
     chg = fake_node("t_rb5d_chg", "change")
     rid = approval_store.seed(
-        graph=_rb5b_graph("t_rb5d_after", "t_rb5d_chg"), node_id="p", prompt=("Go?", ["Yes", "No"]), created_by="alice"
+        graph=_rb5b_graph("t_rb5d_after", "t_rb5d_chg"),
+        node_id="p",
+        prompt=("Go?", ["Yes", "No"]),
+        created_by="alice",
     )
     _run(_r18_set_node(f, rid, "c", status="awaiting_approval", data={"pending_inputs": {}}))
     _run(_r18_set_run(f, rid, status="awaiting_approval"))
@@ -43987,10 +44104,10 @@ def _rb7_mods():
     from app.playbooks.domain import budgets as B
     from app.playbooks.domain import errors as E
     from app.playbooks.domain import nodes as N
-    from app.playbooks.domain import outputs as O
+    from app.playbooks.domain import outputs as outputs_mod
     from app.playbooks.services import executor as ex
 
-    return B, E, N, O, ex
+    return B, E, N, outputs_mod, ex
 
 
 def _rb7_stub(type_name, answer=None):
@@ -44026,7 +44143,7 @@ def _rb7_exec(graph, run_uuid="rrb7", dry_run=False, user=None, seed_results=Non
             session_factory=_null_session,
             seed_results=seed_results,
             seed_attempts=seed_attempts,
-        )
+        ),
     )
 
 
@@ -44191,7 +44308,7 @@ def test_rb7_bounded_loops_unchanged(monkeypatch):
             (S.RATE_LIMITED, S.RATE_LIMITED),
             (E.node_failure("rate_limited", N.upstream_label("shuffle_action_read")), None),
             (E.node_failure("not_configured", N.upstream_label("shuffle_action_read")), None),
-        )
+        ),
     ):
         stop = expect or error
         calls = []
@@ -44262,7 +44379,7 @@ def test_rb7_lookup_budget_across_blocks(monkeypatch):
             GraphNode(id="p", type="rb7_l40"),
             _rb7_loop("virustotal_ioc", "rb7_l40", node_id="v"),
             _rb7_loop("opencti_ioc", "rb7_l40", node_id="o"),
-        ]
+        ],
     )
     res = _rb7_exec(both, "rrb7two")
     assert len(vt) + len(octi) == 50
@@ -44317,7 +44434,7 @@ def test_rb7_lookup_budget_seeded_on_resume(monkeypatch):
             by_id["i"],
             by_id["c"],
             GraphNode(id="e", type="virustotal_ioc", inputs={"ioc": ItemRef(item="v")}, foreach=NodeRef(node="p", path="items")),
-        ]
+        ],
     )
     res = _rb7_exec(graph, "rrb7seed", seed_results=dict(seed))
     assert len(vt) == 1 and res["e"].data["count"] == 1
@@ -44376,7 +44493,7 @@ def test_rb7_dry_run_shows_lookup_budget(monkeypatch):
             GraphNode(id="p", type="rb7_dl"),
             _rb7_loop("socfortress_intel", "rb7_dl"),
             GraphNode(id="k", type="rb7_plain"),
-        ]
+        ],
     )
     res = _rb7_exec(graph, "rrb7dry", dry_run=True)
     assert vt == [] and sf == [] and plain == []
@@ -44412,7 +44529,7 @@ def test_rb7_launch_audit_names_lookups(playbook_db, monkeypatch, audit_rows):
             GraphNode(id="c", type="format", inputs={"template": "z"}),
             GraphNode(id="d", type="opencti_ioc", inputs={"ioc": ItemRef(item="")}, foreach=NodeRef(node="c", path="items")),
             GraphNode(id="t", type="alert_tag", inputs={"tag": "x"}),
-        ]
+        ],
     )
 
     async def launch():
@@ -44952,7 +45069,7 @@ def test_rb8_cancel_settles_queued_blocks(rb8_caps, approval_store, monkeypatch)
     b_calls = fake_node("t_rb8_cb")
     c_calls = fake_node("t_rb8_cc")
     graph = PlaybookGraph(
-        nodes=[GraphNode(id="a", type="t_rb8_ca"), GraphNode(id="b", type="t_rb8_cb"), GraphNode(id="c", type="t_rb8_cc")]
+        nodes=[GraphNode(id="a", type="t_rb8_ca"), GraphNode(id="b", type="t_rb8_cb"), GraphNode(id="c", type="t_rb8_cc")],
     )
     alice = _user(2, "alice")
 
@@ -44993,7 +45110,7 @@ def test_rb8_crash_settles_queued_blocks(rb8_caps, approval_store, monkeypatch):
     b_calls = fake_node("t_rb8_xb")
     c_calls = fake_node("t_rb8_xc")
     graph = PlaybookGraph(
-        nodes=[GraphNode(id="a", type="t_rb8_xa"), GraphNode(id="b", type="t_rb8_xb"), GraphNode(id="c", type="t_rb8_xc")]
+        nodes=[GraphNode(id="a", type="t_rb8_xa"), GraphNode(id="b", type="t_rb8_xb"), GraphNode(id="c", type="t_rb8_xc")],
     )
     real_save = ex.save_node_result
 
@@ -45610,7 +45727,7 @@ def test_rb10_withdraw_stores_and_audits_the_reason(approval_store, audit_rows):
     assert "RB10" not in (rows["d"].error or "")
     assert not after
     assert [r.new_value for r in audit_rows if r.action == "playbook.withdraw"] == [
-        {"node_id": "c", "node_type": "t_chg_rb10", "reason": "wrong host RB10-WLOG"}
+        {"node_id": "c", "node_type": "t_chg_rb10", "reason": "wrong host RB10-WLOG"},
     ]
     assert not any("RB10-WLOG" in line for line in lines)
     # No reason: no error, the audit reason None.
@@ -45768,7 +45885,7 @@ def test_rb12_validate_says_shuffle_once(sh1, monkeypatch):
     # Shuffle answers for this customer but the deployment's own check says not configured: said once, as a warning.
     resp = _rb12_validate(graph, customer_code="acme", session=sh1.session)
     assert [(i.code, i.node_id, i.severity) for i in resp.issues if i.code == "block_unavailable"] == [
-        ("block_unavailable", "s0", "warning")
+        ("block_unavailable", "s0", "warning"),
     ]
 
 
@@ -45844,7 +45961,8 @@ def test_rb12_library_check_comes_before_any_row_is_loaded(approval_store, monke
     # Not computed: null on every row, never [] ("nothing unavailable").
     assert vt_id in {p.id for p in saved} and all(p.unavailable_types is None for p in saved + templates)
     assert lib._unavailable_types(
-        {"nodes": [{"type": "virustotal_ioc"}, {"type": "virustotal_ioc"}, "x", {"type": 3}]}, {"virustotal_ioc": "r"}
+        {"nodes": [{"type": "virustotal_ioc"}, {"type": "virustotal_ioc"}, "x", {"type": 3}]},
+        {"virustotal_ioc": "r"},
     ) == ["virustotal_ioc"]
     assert lib._unavailable_types(None, {"virustotal_ioc": "r"}) == []
 
@@ -45943,7 +46061,8 @@ def test_rb17_destination_inputs_are_the_engine_own_judgement():
     assert "email" in S.destination_input_names("send_email", ["email", "subject"])
     assert "subject" not in S.destination_input_names("send_email", ["email", "subject"])
     assert S.destination_input_names("send_email", {"email": 1, "subject": 2}) == S.destination_input_names(
-        "send_email", ["email", "subject"]
+        "send_email",
+        ["email", "subject"],
     )
     assert S.destination_input_names("http_request", ["url", "url", 5]) == ["url"]
     assert S.destination_input_names("x", "url") == [] and S.destination_input_names("x", None) == []
@@ -47504,8 +47623,12 @@ def test_rb26_deny_while_executor_finalizes(approval_store, audit_rows, monkeypa
     recorded = _rb26_finalize_recorder(ex, monkeypatch)
     outcome, reached = _run(
         _rb26_interleave(
-            ex, monkeypatch, "rb26deny", _rb26_graph("t_rb26d"), lambda: ex.deny_run_node("rb26deny", "c", _user(1, "bob"), "no")
-        )
+            ex,
+            monkeypatch,
+            "rb26deny",
+            _rb26_graph("t_rb26d"),
+            lambda: ex.deny_run_node("rb26deny", "c", _user(1, "bob"), "no"),
+        ),
     )
     assert outcome is None and not reached
     assert not d_calls and len(o_calls) == 1 and o_calls[0]["inputs"]["x"] == "dflt"
@@ -47522,7 +47645,7 @@ def test_rb26_withdraw_while_executor_finalizes(approval_store, audit_rows, monk
     d_calls, o_calls = _rb26_nodes("t_rb26w")
     recorded = _rb26_finalize_recorder(ex, monkeypatch)
     outcome, reached = _run(
-        _rb26_interleave(ex, monkeypatch, "rb26wd", _rb26_graph("t_rb26w"), lambda: ex.withdraw_run_node("rb26wd", "c", _user(2, "alice")))
+        _rb26_interleave(ex, monkeypatch, "rb26wd", _rb26_graph("t_rb26w"), lambda: ex.withdraw_run_node("rb26wd", "c", _user(2, "alice"))),
     )
     assert outcome is None and not reached
     assert not d_calls and len(o_calls) == 1 and o_calls[0]["inputs"]["x"] == "dflt"
@@ -47552,7 +47675,7 @@ def test_rb26_expiry_inside_an_approval_while_executor_finalizes(approval_store,
             _rb26_graph("t_rb26e"),
             lambda: ex.approve_node("rb26exp", "c", _user(1, "bob")),
             before_decision=stale,
-        )
+        ),
     )
     assert isinstance(outcome, HTTPException) and outcome.status_code == 409 and not reached
     assert not d_calls and len(o_calls) == 1 and o_calls[0]["inputs"]["x"] == "dflt"
@@ -47578,8 +47701,13 @@ def test_rb26_listing_expiry_folds_into_the_active_executor(approval_store, monk
 
     outcome, reached = _run(
         _rb26_interleave(
-            ex, monkeypatch, "rb26lst", _rb26_graph("t_rb26l"), lambda: ex.expire_stale_approvals("rb26lst"), before_decision=stale
-        )
+            ex,
+            monkeypatch,
+            "rb26lst",
+            _rb26_graph("t_rb26l"),
+            lambda: ex.expire_stale_approvals("rb26lst"),
+            before_decision=stale,
+        ),
     )
     assert outcome is True and not reached and after == []
     assert not d_calls and len(o_calls) == 1
@@ -47660,7 +47788,7 @@ def test_rb26_fold_bookkeeping(approval_store, monkeypatch):
         nodes=[
             GraphNode(id="n", type="t_rb26f2_c"),
             GraphNode(id="o", type="t_rb26f2_o", inputs={"x": NodeRef(node="n", path="v", optional=True, default="dflt")}),
-        ]
+        ],
     )
     idle = approval_store.seed("t_rb26f2_c", created_by="alice", graph=graph2)
 
@@ -48145,7 +48273,10 @@ def test_rb27_schema_bounds_refuse_without_echo(monkeypatch):
     # A literal, located on its block and input.
     ok("/validate", graph([_rb27_fmt("a", value1=pad + "y" * (L.LITERAL_MAX_CHARS - len(pad)))]))
     refused(
-        graph([_rb27_fmt("a"), _rb27_fmt("b", value1=pad + "y" * (L.LITERAL_MAX_CHARS + 1 - len(pad)))]), "literal_too_long", "b", "value1"
+        graph([_rb27_fmt("a"), _rb27_fmt("b", value1=pad + "y" * (L.LITERAL_MAX_CHARS + 1 - len(pad)))]),
+        "literal_too_long",
+        "b",
+        "value1",
     )
     # Inputs per block, and an input name (the name over its bound is never named).
     many = {f"v{i}": "x" for i in range(L.MAX_INPUTS_PER_BLOCK - 1)}
@@ -48540,7 +48671,9 @@ def test_rb27_validate_route_returns_early_on_oversized(monkeypatch):
         "value1",
     )
     _rb27_located(
-        http, {"graph": {"nodes": [sub, _rb27_fmt("f")], "edges": [{"source": "s", "target": "f"}] * (L.MAX_EDGES + 1)}}, "too_many_edges"
+        http,
+        {"graph": {"nodes": [sub, _rb27_fmt("f")], "edges": [{"source": "s", "target": "f"}] * (L.MAX_EDGES + 1)}},
+        "too_many_edges",
     )
     assert tripped == []
 
@@ -48605,7 +48738,12 @@ def test_rb27_edge_index_matches_old_scan(monkeypatch):
             for node in g.nodes:
                 assert ex._branch_skipped(node, g, results, by_id) == ex._branch_skipped(node, g, results, by_id, index=idx)
                 assert ex._branch_skipped(node, g, results, by_id, status_only=True) == ex._branch_skipped(
-                    node, g, results, by_id, status_only=True, index=idx
+                    node,
+                    g,
+                    results,
+                    by_id,
+                    status_only=True,
+                    index=idx,
                 )
                 assert ex._dry_run_skipped(node, g, results) == ex._dry_run_skipped(node, g, results, index=idx)
             status_map = {nid: r.status for nid, r in results.items()}
@@ -48735,7 +48873,7 @@ def test_rb27_reference_index_skips_rows_without_subplaybooks(approval_store):
     sql = str(lib._names_subplaybook(fake).compile(dialect=mysql.dialect(), compile_kwargs={"literal_binds": True}))
     assert "json_contains(json_extract(" in sql.lower() and "$.nodes[*].type" in sql and "LIKE" not in sql
     other = types.SimpleNamespace(
-        sync_session=types.SimpleNamespace(get_bind=lambda: types.SimpleNamespace(dialect=types.SimpleNamespace(name="oracle")))
+        sync_session=types.SimpleNamespace(get_bind=lambda: types.SimpleNamespace(dialect=types.SimpleNamespace(name="oracle"))),
     )
     assert lib._names_subplaybook(other) is lib._TEXT_NAMES_SUBPLAYBOOK
 
@@ -48829,8 +48967,9 @@ def test_rb27_expanded_weight_counts_only_what_inlining_adds():
     with pytest.raises(SubPlaybookError) as exc:
         _run(
             expand_graph(
-                {"nodes": [{"id": f"s{i}", "type": "subplaybook", "inputs": {"playbook": "H"}} for i in range(8)], "edges": []}, heavy.get
-            )
+                {"nodes": [{"id": f"s{i}", "type": "subplaybook", "inputs": {"playbook": "H"}} for i in range(8)], "edges": []},
+                heavy.get,
+            ),
         )
     assert str(exc.value) == L.EXPANDED_TOO_LARGE
 
@@ -48975,7 +49114,8 @@ def test_rb27_validate_reports_a_sub_playbook_the_launch_refuses(monkeypatch):
 
     monkeypatch.setattr(pr, "subplaybook_reference_issues", _unavailable)
     resp = http.post(
-        "/validate", json={"graph": {"nodes": [{"id": "s", "type": "subplaybook", "inputs": {"playbook": "missing"}}], "edges": []}}
+        "/validate",
+        json={"graph": {"nodes": [{"id": "s", "type": "subplaybook", "inputs": {"playbook": "missing"}}], "edges": []}},
     )
     assert [i["code"] for i in resp.json()["issues"]] == ["subplaybook_unavailable"]
     assert reached == []
@@ -49107,7 +49247,12 @@ def test_rb28_tag_hidden_alert_refused_to_responder(approval_store, monkeypatch,
     calls = fake_node("t_change", "change", result=NodeResult("", "", "ok", summary="done", data={"done": True}))
     secret = 3  # ACME's alert tagged secret-op: rex (a responder with ACME, no tags) can't see it
     change = approval_store.seed(
-        "t_change", pending_inputs={"hostname": "h1"}, created_by="admin", customer_code="ACME", alert_id=secret, launcher_account=False
+        "t_change",
+        pending_inputs={"hostname": "h1"},
+        created_by="admin",
+        customer_code="ACME",
+        alert_id=secret,
+        launcher_account=False,
     )
     prompt = approval_store.seed(
         graph=PlaybookGraph(nodes=[GraphNode(id="p", type="prompt")]),
@@ -49295,7 +49440,12 @@ def test_rb28_launcher_lost_customer(approval_store, monkeypatch, rb28_real_acce
     ana = u("ana")
     fake_node("t_change", "change")
     change = approval_store.seed(
-        "t_change", pending_inputs={"hostname": "h1"}, created_by="ana", customer_code="ACME", alert_id=1, launcher_account=False
+        "t_change",
+        pending_inputs={"hostname": "h1"},
+        created_by="ana",
+        customer_code="ACME",
+        alert_id=1,
+        launcher_account=False,
     )
     prompt = approval_store.seed(
         graph=PlaybookGraph(nodes=[GraphNode(id="p", type="prompt")]),
@@ -49311,7 +49461,8 @@ def test_rb28_launcher_lost_customer(approval_store, monkeypatch, rb28_real_acce
         out = set()
         for scope in (None, "mine"):
             hist = _rb28_in_session(
-                approval_store, lambda s: pr.run_history(limit=30, scope=scope, before=None, current_user=ana, session=s)
+                approval_store,
+                lambda s: pr.run_history(limit=30, scope=scope, before=None, current_user=ana, session=s),
             )
             out |= {("history", scope, r.run_id) for r in hist.runs}
         q = _rb28_in_session(approval_store, lambda s: ap.list_approvals(ana, s, "mine"))
@@ -49866,7 +50017,8 @@ def test_rb28f_reads_never_expire_a_run_their_reader_may_not_view(approval_store
     _rb28_in_session(approval_store, lambda s: ex.decidable_runs_page(rex, s))
     for scope in ("decidable", "mine", None):
         _rb28_in_session(
-            approval_store, lambda s, scope=scope: pr.run_history(limit=30, scope=scope, before=None, current_user=rex, session=s)
+            approval_store,
+            lambda s, scope=scope: pr.run_history(limit=30, scope=scope, before=None, current_user=rex, session=s),
         )
     assert status() == "awaiting_approval"
 
@@ -49953,7 +50105,8 @@ def test_rb28f_unasserted_refusals(approval_store, monkeypatch, rb28_real_access
 
     def decidable_history(user):
         hist = _rb28_in_session(
-            approval_store, lambda s: pr.run_history(limit=30, scope="decidable", before=None, current_user=user, session=s)
+            approval_store,
+            lambda s: pr.run_history(limit=30, scope="decidable", before=None, current_user=user, session=s),
         )
         return [r.run_id for r in hist.runs]
 
@@ -50060,7 +50213,8 @@ def test_rb28f_tag_rbac_off_keeps_alert_runs_visible(approval_store, monkeypatch
         assert _run(pr.run_status(run_uuid, current_user=rex)).run_id == run_uuid
     for scope in (None, "mine"):
         hist = _rb28_in_session(
-            approval_store, lambda s, scope=scope: pr.run_history(limit=30, scope=scope, before=None, current_user=ana, session=s)
+            approval_store,
+            lambda s, scope=scope: pr.run_history(limit=30, scope=scope, before=None, current_user=ana, session=s),
         )
         assert {change, prompt} <= {r.run_id for r in hist.runs}
     q = _rb28_in_session(approval_store, lambda s: ap.list_approvals(rex, s, "decidable"))
@@ -50981,7 +51135,7 @@ def _rb34_expiry_graph(holder):
         nodes=[
             GraphNode(id="n", type="t_rb34_chg"),
             GraphNode(id="w", type="t_rb34_note", inputs={"x": _cf8_opt("n", "flow_id", "Quarantine: not approved")}),
-        ]
+        ],
     )
     return graph, notes
 
@@ -51434,7 +51588,7 @@ def test_rb34_halt_stops_a_foreach_between_items(approval_store):
         nodes=[
             GraphNode(id="l", type="t_rb34_list"),
             GraphNode(id="fe", type="t_rb34_fe", inputs={"x": ItemRef(item="ip")}, foreach=NodeRef(node="l", path="items")),
-        ]
+        ],
     )
 
     async def scenario():
@@ -51765,7 +51919,7 @@ def _rb34_foreach_graph(item_fn, type_name):
         nodes=[
             GraphNode(id="l", type="t_rb34_list2"),
             GraphNode(id="fe", type=type_name, inputs={"x": ItemRef(item="ip")}, foreach=NodeRef(node="l", path="items")),
-        ]
+        ],
     )
     return graph, calls
 
@@ -51923,7 +52077,8 @@ def test_rb35_save_refuses_a_child_scoped_to_another_customer(approval_store):
     pid = save(st.ann, st.a, "acme").id
     with pytest.raises(GraphValidationError) as exc:
         _r20_call(
-            f, lambda s: update_playbook(pid, PlaybookSaveRequest(name="pb", graph=_r20_sub(st.a), customer_code="globex"), st.ann, s)
+            f,
+            lambda s: update_playbook(pid, PlaybookSaveRequest(name="pb", graph=_r20_sub(st.a), customer_code="globex"), st.ann, s),
         )
     assert [i.code for i in exc.value.issues] == ["subplaybook_other_customer"]
     row = _r20_row(f, pid)
@@ -51932,7 +52087,8 @@ def test_rb35_save_refuses_a_child_scoped_to_another_customer(approval_store):
     # A playbook naming itself, moved to globex, isn't flagged (recursion is the launch's refusal).
     qid = save(st.ann, "", "acme").id
     moved = _r20_call(
-        f, lambda s: update_playbook(qid, PlaybookSaveRequest(name="pb", graph=_r20_sub(qid), customer_code="globex"), st.ann, s)
+        f,
+        lambda s: update_playbook(qid, PlaybookSaveRequest(name="pb", graph=_r20_sub(qid), customer_code="globex"), st.ann, s),
     )
     assert moved.graph == _r20_sub(qid) and _r20_row(f, qid).customer_code == "globex"
 
@@ -51940,7 +52096,9 @@ def test_rb35_save_refuses_a_child_scoped_to_another_customer(approval_store):
     resp = _r20_call(
         f,
         lambda s: pr.create_playbook(
-            PlaybookSaveRequest(name="pb", graph=_r20_sub(st.a), customer_code="globex"), current_user=st.ann, session=s
+            PlaybookSaveRequest(name="pb", graph=_r20_sub(st.a), customer_code="globex"),
+            current_user=st.ann,
+            session=s,
         ),
     )
     assert resp.status_code == 400
@@ -52026,7 +52184,8 @@ def test_rb35_validate_reports_the_run_customer(approval_store, monkeypatch):
 
     def check(graph, code, who=None):
         return _r20_call(
-            f, lambda s: pr.validate_graph_route(RunRequest(graph=graph, customer_code=code), current_user=who or st.ann, session=s)
+            f,
+            lambda s: pr.validate_graph_route(RunRequest(graph=graph, customer_code=code), current_user=who or st.ann, session=s),
         )
 
     out = check(_r20_sub(st.a), "globex")
@@ -52219,8 +52378,9 @@ def test_rb35_single_terminal_unchanged():
     # A multi-terminal sub-graph nobody reads keeps the old rule (no refusal).
     out = _run(
         expand_graph(
-            {"nodes": [{"id": "sp", "type": "subplaybook", "inputs": {"playbook": "s"}}], "edges": []}, lambda pid: _rb35_decision_sub()
-        )
+            {"nodes": [{"id": "sp", "type": "subplaybook", "inputs": {"playbook": "s"}}], "edges": []},
+            lambda pid: _rb35_decision_sub(),
+        ),
     )
     assert {n["id"] for n in out["nodes"]} == {"sp/d", "sp/q", "sp/c"}
 
@@ -52381,7 +52541,7 @@ def test_rb35f_validate_locates_the_ambiguity_and_keeps_other_refusals_graph_lev
     assert issues(_rb35_outer({"value1": {"node": "sp", "path": "text"}})) == [("subplaybook_not_expandable", "o", "value1")]
     # Recursion (no code): graph-level, as before.
     assert issues({"nodes": [{"id": "r", "type": "subplaybook", "inputs": {"playbook": "A"}}], "edges": []}) == [
-        ("subplaybook_not_expandable", None, None)
+        ("subplaybook_not_expandable", None, None),
     ]
 
 
@@ -52395,7 +52555,7 @@ def _rb35f_join_sub(after=False):
                 "id": "z",
                 "type": "format",
                 "inputs": {"template": "z {1}", "value1": {"node": "q", "path": "text", "optional": True, "default": "-"}},
-            }
+            },
         )
         sub["edges"].append({"source": "j", "target": "z"})
     return sub
@@ -53730,7 +53890,7 @@ def _sb26b_graph(source_type, source_inputs=None, path="result.file_id", **sourc
         nodes=[
             GraphNode(id="wf", type=source_type, inputs=dict(source_inputs or {}), **source_fields),
             GraphNode(id="f", type=SB26_TYPE, inputs={"file_id": NodeRef(node="wf", path=path)}),
-        ]
+        ],
     )
 
 
@@ -53828,7 +53988,9 @@ def test_sb26b_other_sources_refused(case):
     elif case == "laundering":
         vt = GraphNode(id="vt", type="virustotal_ioc", inputs={"ioc": "8.8.8.8"})
         echo = GraphNode(
-            id="wf", type="shuffle_action_read", inputs={"action": "repeat_back_to_me", "arg.text": NodeRef(node="vt", path="id")}
+            id="wf",
+            type="shuffle_action_read",
+            inputs={"action": "repeat_back_to_me", "arg.text": NodeRef(node="vt", path="id")},
         )
         nodes = [vt, echo, reader(NodeRef(node="wf", path="result.file_id"))]
     else:  # fake_fetch
@@ -53855,10 +54017,10 @@ def test_sb26b_texts():
     assert S.FILE_ID_SOURCE_REFUSED in S.FIXED_TEXTS and S.FILE_UNTRUSTED_REFUSED in S.FIXED_TEXTS
     help_text = REGISTRY[SB26_TYPE].inputs[0].help
     assert "a Shuffle block that runs earlier in this playbook" in help_text and "chosen while building the playbook" in help_text
-    from app.playbooks.domain import outputs as O
+    from app.playbooks.domain import outputs as outputs_mod
 
-    rows = {o.path: o for o in O.OUTPUT_SCHEMA[SB26_TYPE]}
-    assert rows["file_id_from"].optional and rows["file_id_from"].type == "string" and O.description_problems() == []
+    rows = {o.path: o for o in outputs_mod.OUTPUT_SCHEMA[SB26_TYPE]}
+    assert rows["file_id_from"].optional and rows["file_id_from"].type == "string" and outputs_mod.description_problems() == []
 
 
 def _sb26b_expanded(sub, reader_ref="result.file_id"):
@@ -53925,7 +54087,7 @@ def test_sb26b_layers_agree():
             nodes=[
                 GraphNode(id="vt", type="virustotal_ioc", inputs={"ioc": "1.1.1.1"}),
                 GraphNode(id="f", type=SB26_TYPE, inputs={"file_id": NodeRef(node="vt", path="id")}),
-            ]
+            ],
         ),
         _sb26b_graph("shuffle_workflow_read", path="block_error"),
         _sb26b_graph("shuffle_datastore_read", {"key": "k", "category": "c"}, path="value"),
@@ -53934,7 +54096,7 @@ def test_sb26b_layers_agree():
                 GraphNode(id="wf", type="shuffle_workflow_read", inputs={"workflow_id": "wf-1"}),
                 GraphNode(id="m", type="format", inputs={"template": "{{1}}", "value1": NodeRef(node="wf", path="result")}),
                 GraphNode(id="f", type=SB26_TYPE, inputs={"file_id": NodeRef(node="m", path="text")}),
-            ]
+            ],
         ),
         PlaybookGraph(nodes=[GraphNode(id="f", type=SB26_TYPE, inputs={"file_id": SB26_FID})]),
     ]
@@ -54074,7 +54236,9 @@ def test_sb26b_refused_sources_at_run(sh1, monkeypatch, playbook_db):
         "rsb26b_r3": [
             GraphNode(id="vt", type="t_sb26b_vt"),
             GraphNode(
-                id="wf", type="shuffle_action_read", inputs={"action": "repeat_back_to_me", "arg.text": NodeRef(node="vt", path="id")}
+                id="wf",
+                type="shuffle_action_read",
+                inputs={"action": "repeat_back_to_me", "arg.text": NodeRef(node="vt", path="id")},
             ),
             GraphNode(id="f", type=SB26_TYPE, inputs={"file_id": NodeRef(node="wf", path="result.file_id")}),
         ],
@@ -54136,7 +54300,7 @@ def test_sb26bfix_shuffle_refusal_reason():
         nodes=[
             GraphNode(id="vt", type="virustotal_ioc", inputs={"ioc": "8.8.8.8"}),
             GraphNode(id="f", type=SB26_TYPE, inputs={"file_id": NodeRef(node="vt", path="id")}),
-        ]
+        ],
     )
     assert T.file_id_shuffle_refusal(vt, "f", "file_id") is None
     fmt = PlaybookGraph(
@@ -54144,7 +54308,7 @@ def test_sb26bfix_shuffle_refusal_reason():
             GraphNode(id="wf", type="shuffle_workflow_read", inputs={"workflow_id": "wf-1"}),
             GraphNode(id="m", type="format", inputs={"template": "{{1}}", "value1": NodeRef(node="wf", path="result")}),
             GraphNode(id="f", type=SB26_TYPE, inputs={"file_id": NodeRef(node="m", path="text")}),
-        ]
+        ],
     )
     assert T.file_id_shuffle_refusal(fmt, "f", "file_id") is None
     # Fetched data reaches the Shuffle block's own inputs: "fed", naming where that data began.
@@ -54161,7 +54325,7 @@ def test_sb26bfix_shuffle_refusal_reason():
                 inputs={"file_id": NodeRef(node="wf", path="result.file_id")},
                 foreach=NodeRef(node="l", path="items"),
             ),
-        ]
+        ],
     )
     assert T.file_id_shuffle_refusal(reader_loops, "f", "file_id") == ("looped", "wf", None)
     # Never another input or block, and an odd graph names no reason.
@@ -54224,7 +54388,7 @@ def test_sb26bfix_engine_refusal_names_why():
                 nodes=[
                     GraphNode(id="vt", type="virustotal_ioc", inputs={"ioc": "8.8.8.8"}),
                     GraphNode(id="f", type=SB26_TYPE, inputs={"file_id": NodeRef(node="vt", path="id")}),
-                ]
+                ],
             ),
             S.FILE_UNTRUSTED_REFUSED,
         ),
@@ -54249,7 +54413,7 @@ def test_sb26bfix_optional_default_reads_the_default(sh1, monkeypatch, playbook_
         nodes=[
             GraphNode(id="wf", type="shuffle_workflow_read", inputs={"workflow_id": "wf-1"}),
             GraphNode(id="f", type=SB26_TYPE, inputs={"file_id": _cf8_opt("wf", "result.file_id", SB26_FID)}),
-        ]
+        ],
     )
     # /validate and a dry run accept it, as the real run does.
     issues, unsafe, dry = _sb26b_verdicts(graph)
@@ -54278,7 +54442,7 @@ def test_sb26bfix_supplier_ran_empty_still_refused_with_the_new_text(sh1, monkey
         nodes=[
             GraphNode(id="wf", type="shuffle_workflow_read", inputs={"workflow_id": "wf-1"}),
             GraphNode(id="f", type=SB26_TYPE, inputs={"file_id": _cf8_opt("wf", "result.file_id", SB26_FID)}),
-        ]
+        ],
     )
     # "empty" is not a "didn't run": the optional binding reads its source, which gave nothing; nothing is read.
     res, _run_row, rows = _launch_on_store("rsb26bfix_empty", graph, {}, _user(2), customer_code="acme")
@@ -55020,7 +55184,11 @@ def test_pb2_virustotal_is_never_sent_a_url(approval_store, monkeypatch):
         sent.clear()
         url = "https://good.example@evil.example.net/x"
         rows, bodies = _pb1_launch(
-            slug, approval_store, monkeypatch, entities={**TEMPLATE_ENTITIES, "url": url}, results={"virustotal_ioc": recorder}
+            slug,
+            approval_store,
+            monkeypatch,
+            entities={**TEMPLATE_ENTITIES, "url": url},
+            results={"virustotal_ioc": recorder},
         )
         url_bodies = [b for b in bodies if url in (b or "")]
         assert rows["url_note"].status == "ok" and len(url_bodies) == 1, (slug, url, bodies)
@@ -55029,7 +55197,11 @@ def test_pb2_virustotal_is_never_sent_a_url(approval_store, monkeypatch):
         sent.clear()
         url = "https://203.0.113.9/update.zip"
         rows, bodies = _pb1_launch(
-            slug, approval_store, monkeypatch, entities={**TEMPLATE_ENTITIES, "url": url}, results={"virustotal_ioc": recorder}
+            slug,
+            approval_store,
+            monkeypatch,
+            entities={**TEMPLATE_ENTITIES, "url": url},
+            results={"virustotal_ioc": recorder},
         )
         assert rows["vt_url"].status == "skipped" and rows["url_note"].status == "skipped", (slug, rows["vt_url"].status)
         assert "update.zip" not in sent and not [x for x in sent if "203.0.113.9" in str(x)], (slug, sent)
@@ -55497,7 +55669,7 @@ def test_pb4_alert_details_severity_known(monkeypatch):
     from app.incidents.services import db_operations
     from app.incidents.services.alert_severity import default_severity
     from app.middleware.customer_access import customer_access_handler
-    from app.playbooks.domain import outputs as O
+    from app.playbooks.domain import outputs as outputs_mod
     from app.playbooks.services.executor import _scalar_str
 
     alert = types.SimpleNamespace(
@@ -55527,7 +55699,7 @@ def test_pb4_alert_details_severity_known(monkeypatch):
     res = _run(REGISTRY["alert_details"].run(ctx, {}))
     assert res.data["severity_known"] is True and res.data["severity"] == "Critical"
     assert "severity_known" in REGISTRY["alert_details"].output_fields
-    assert {o.path: o.type for o in O.OUTPUT_SCHEMA["alert_details"]}["severity_known"] == "boolean"
+    assert {o.path: o.type for o in outputs_mod.OUTPUT_SCHEMA["alert_details"]}["severity_known"] == "boolean"
     # A Decision reads it as "true" / "false".
     assert _scalar_str(False) == "false"
     dec = _run(REGISTRY["decision"].run(ctx, {"value": _scalar_str(False), "operator": "equals", "compare": "false"}))
@@ -56138,7 +56310,11 @@ def test_pb5_answer_after_expiry_is_409_and_changes_nothing(approval_store, audi
 
     async def expired_first(run_uuid, node_id):
         await _r18_set_node(
-            approval_store.db.factory, run_uuid, node_id, status="expired", summary="Expired — not answered within 24 hours"
+            approval_store.db.factory,
+            run_uuid,
+            node_id,
+            status="expired",
+            summary="Expired — not answered within 24 hours",
         )
         return False
 
@@ -57409,7 +57585,7 @@ def test_pb7_detection_template_is_not_suggested_when_its_shuffle_step_cannot_ru
             source="wazuh",
             assets=[types.SimpleNamespace(os="Microsoft Windows 11 Pro")],
             alert_name="rundll32 executed a DLL from a user-writable path.",
-        )
+        ),
     }
 
     async def build(alert_id, user, session):
@@ -58552,7 +58728,7 @@ def test_pb10_ioc_was_dropped_counts_only_read_types_with_a_value():
 _PB7_EVERY_HINT.extend(
     [
         (("host", "hash"), "wazuh", _PB7_WIN, "Sysmon - Event 1: Process creation Unapproved Software Google LLC", "hash-triage"),
-    ]
+    ],
 )
 
 _REAL_LAB_TITLES = [
@@ -58846,7 +59022,7 @@ def test_pb12_literal_parameter_plan_is_pure_and_narrow():
     assert needs_defaults(art, {"Other": escaped}, held=True) is True
     assert literal_parameter_plan(art, {"Other": escaped}, True, {"Other": escaped}) == ({}, None)
     assert literal_parameter_plan(art, {"Other": escaped}, True, {"Other": "C:Windows*.evtx"})[1] == LITERAL_DEFAULT_REFUSAL.format(
-        name="Other"
+        name="Other",
     )
     assert literal_parameter_plan(art, {"Other": escaped}, True, {})[1] == LITERAL_DEFAULT_REFUSAL.format(name="Other")
     # A None default reads as the empty value, and a non-string value is core's to judge.
@@ -58973,7 +59149,7 @@ def test_pb12_host_cases_leaves_out_the_runs_own_case(monkeypatch):
     res = _run(N._run_host_cases(NodeContext(user=_user(2), session=None, alert_id=7), {"hostname": "WIN-01"}))
     assert res.data["count"] == 2 and res.data["other_count"] == 1
     res = _run(
-        N._run_host_cases(NodeContext(user=_user(2), session=None, alert_id=7, run_case_ids=frozenset({12})), {"hostname": "WIN-01"})
+        N._run_host_cases(NodeContext(user=_user(2), session=None, alert_id=7, run_case_ids=frozenset({12})), {"hostname": "WIN-01"}),
     )
     assert res.data["count"] == 2 and res.data["other_count"] == 0
     res = _run(N._run_host_cases(NodeContext(user=_user(2), session=None), {"hostname": "WIN-01"}))
@@ -58988,7 +59164,7 @@ def test_pb12_repeat_offender_reads_other_count(approval_store, monkeypatch):
     assert nodes["summary"]["inputs"]["value2"] == {"node": "cases", "path": "other_count"}
     assert "never the case this alert is already in" in _pb1_template("repeat-offender-check")["description"]
     own_only = {
-        "host_cases": lambda inputs: NodeResult("", "", "ok", data={"hostname": "WIN-01", "count": 1, "other_count": 0, "cases": []})
+        "host_cases": lambda inputs: NodeResult("", "", "ok", data={"hostname": "WIN-01", "count": 1, "other_count": 0, "cases": []}),
     }
     rows, bodies = _pb1_launch("repeat-offender-check", approval_store, monkeypatch, results=own_only)
     assert rows["repeat"].status == "blocked" and rows["tag"].status == "skipped" and bodies == []
@@ -59279,7 +59455,11 @@ def test_pb12_url_triage_sends_no_internal_host_to_virustotal(approval_store, mo
     for url in ("https://fileserver.corp.local/share/x.docx", "https://portal.internal/login"):
         entities = {**TEMPLATE_ENTITIES, "url": url}
         rows, _bodies = _pb1_launch(
-            "domain-url-triage", approval_store, monkeypatch, entities=entities, results={"virustotal_ioc": recorder}
+            "domain-url-triage",
+            approval_store,
+            monkeypatch,
+            entities=entities,
+            results={"virustotal_ioc": recorder},
         )
         assert rows["url_domain"].status == "empty" and rows["vt_url"].status == "skipped", url
     assert not [x for x in sent if "corp" in str(x) or "internal" in str(x)], sent

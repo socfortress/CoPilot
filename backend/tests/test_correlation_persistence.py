@@ -11,20 +11,19 @@ from datetime import datetime
 
 from app.correlation.domain.engine import correlate
 from app.correlation.domain.entities import AlertFacts
+from app.correlation.domain.followup import FollowupCandidate
+from app.correlation.domain.followup import Priority
 from app.correlation.domain.linking import Link
 from app.correlation.domain.linking import LinkType
 from app.correlation.domain.linking import Strength
 from app.correlation.domain.scoring import score_incident
 from app.correlation.domain.serialize import SCHEMA_VERSION
 from app.correlation.domain.serialize import group_record
-from app.correlation.domain.serialize import incident_record
 from app.correlation.domain.serialize import incident_copilot_alert_ids
 from app.correlation.domain.serialize import incident_record
 from app.correlation.domain.serialize import incident_summary
 from app.correlation.domain.serialize import link_record
 from app.correlation.domain.serialize import score_record
-from app.correlation.domain.followup import FollowupCandidate
-from app.correlation.domain.followup import Priority
 from app.correlation.services.followup import FollowupResult
 from app.correlation.services.followup import FollowupRun
 from app.correlation.services.persistence import CorrelationStore
@@ -61,6 +60,7 @@ def _run(coro):
 
 
 # --- pure serialization ----------------------------------------------------
+
 
 def test_incident_record_is_json_safe_and_carries_the_core_fields():
     result = _two_alert_correlation()
@@ -172,9 +172,20 @@ def test_incident_copilot_alert_ids_are_deduplicated_and_sorted():
 
 # --- follow-up projection --------------------------------------------------
 
+
 def _followup_run(incident_id=0):
     hit = FollowupResult(
-        FollowupCandidate("enrichment:s:all-sysmon", "All Sysmon on host", "data_win_system_eventID:*", "authored", Priority.ENRICHMENT, False, "enrichment", ("host",), "2h"),
+        FollowupCandidate(
+            "enrichment:s:all-sysmon",
+            "All Sysmon on host",
+            "data_win_system_eventID:*",
+            "authored",
+            Priority.ENRICHMENT,
+            False,
+            "enrichment",
+            ("host",),
+            "2h",
+        ),
         '(data_win_system_eventID:*) AND (agent_name:"ws-01")',
         5,
         [{"_index": "wazuh-alerts", "agent_name": "ws-01"}],
@@ -198,6 +209,7 @@ def test_followup_run_record_projects_each_search_and_counts_hits():
 
 
 # --- the store (over an in-memory object store) -----------------------------
+
 
 def test_save_run_round_trips_each_incident_and_writes_a_manifest():
     result = _two_alert_correlation()
@@ -245,7 +257,17 @@ def test_save_run_embeds_the_followup_hunt_in_its_incident():
 
 def test_runs_are_tenant_isolated():
     a = _fact(301, "A", at(0), "s-a", 8001, technique="T1003")
-    b = AlertFacts(302, "beta", "B", at(0), wazuh_event(host="SRV-9", technique="T1003"), asset_name="SRV-9", severity="High", search_id="s-b", copilot_alert_id=8002)
+    b = AlertFacts(
+        302,
+        "beta",
+        "B",
+        at(0),
+        wazuh_event(host="SRV-9", technique="T1003"),
+        asset_name="SRV-9",
+        severity="High",
+        search_id="s-b",
+        copilot_alert_id=8002,
+    )
     result = correlate([a, b], {})
     store = CorrelationStore(InMemoryObjectStore())
 

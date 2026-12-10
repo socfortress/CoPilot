@@ -23,9 +23,12 @@ def resolver(mitre_ids):
 
 def raw_rule(rid, query="data_win_system_eventID:1", story=None, mitre=None, product=None, correlation=None, data_source=None):
     return {
-        "id": rid, "name": rid.upper(), "graylog": {"query": query},
+        "id": rid,
+        "name": rid.upper(),
+        "graylog": {"query": query},
         "tags": {"analytic_story": story or [], "mitre_attack_id": mitre or [], "product": product or []},
-        "data_source": data_source or [], "correlation": correlation,
+        "data_source": data_source or [],
+        "correlation": correlation,
     }
 
 
@@ -90,9 +93,11 @@ class _FakeES:
 
 def test_run_followups_runs_authored_enrichment_searches_scoped_to_the_incident():
     seed = raw_rule("s1", product=["windows"], data_source=["Sysmon EventID 1"])
-    seed["correlation"] = {"enrichment_searches": [
-        {"name": "All Sysmon on this host", "query": 'data_win_system_eventID:*', "pivot_on": ["host"], "window": "2h"},
-    ]}
+    seed["correlation"] = {
+        "enrichment_searches": [
+            {"name": "All Sysmon on this host", "query": "data_win_system_eventID:*", "pivot_on": ["host"], "window": "2h"},
+        ],
+    }
     corpus = build_corpus([seed], resolver)
     incident = _incident_from("s1", host="WS-01")
     es = _FakeES(hits=5)
@@ -109,9 +114,11 @@ def test_run_followups_runs_authored_enrichment_searches_scoped_to_the_incident(
 
 def test_enrichment_search_is_skipped_when_the_incident_lacks_its_pivot_entity():
     seed = raw_rule("s1", product=["windows"])
-    seed["correlation"] = {"enrichment_searches": [
-        {"name": "By user", "query": "data_office365_Operation:*", "pivot_on": ["user"]},
-    ]}
+    seed["correlation"] = {
+        "enrichment_searches": [
+            {"name": "By user", "query": "data_office365_Operation:*", "pivot_on": ["user"]},
+        ],
+    }
     corpus = build_corpus([seed], resolver)
     incident = _incident_from("s1", host="WS-01")  # a host, but no user
     run = asyncio.run(run_followups(_FakeES(), incident, corpus))
@@ -124,11 +131,21 @@ def test_run_followups_runs_a_tetragon_enrichment_search_scoped_to_the_linux_hos
     from tests.correlation_fixtures import tetragon_exec_event
 
     seed = raw_rule("tetra-rule-001", query="data_process_exec_process_binary:*", product=["linux"], data_source=["Tetragon"])
-    seed["correlation"] = {"enrichment_searches": [
-        {"name": "All process exec on this host", "query": "data_process_exec_process_binary:*", "pivot_on": ["host"], "window": "2h"},
-    ]}
+    seed["correlation"] = {
+        "enrichment_searches": [
+            {"name": "All process exec on this host", "query": "data_process_exec_process_binary:*", "pivot_on": ["host"], "window": "2h"},
+        ],
+    }
     corpus = build_corpus([seed], resolver)
-    facts = AlertFacts(1, "acme", "TETRAGON EXEC", datetime(2026, 10, 1, 10), tetragon_exec_event(), asset_name="k8s-node-1", search_id="tetra-rule-001")
+    facts = AlertFacts(
+        1,
+        "acme",
+        "TETRAGON EXEC",
+        datetime(2026, 10, 1, 10),
+        tetragon_exec_event(),
+        asset_name="k8s-node-1",
+        search_id="tetra-rule-001",
+    )
     incident = correlate([facts], {}).incidents[0]
     es = _FakeES(hits=6)
 

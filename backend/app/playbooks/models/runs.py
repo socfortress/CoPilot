@@ -59,8 +59,8 @@ class ResponsePlaybookRun(SQLModel, table=True):
     evidence_sha256: Optional[str] = Field(default=None, max_length=64)
     undo_of: Optional[str] = Field(default=None, max_length=64)
     #: The graph that ran and the entities it read, snapshotted so the run record is self-contained.
-    graph_snapshot: Dict[str, Any] = Field(default_factory=dict, sa_column=Column(JSON))
-    entities_snapshot: Dict[str, Any] = Field(default_factory=dict, sa_column=Column(JSON))
+    graph_snapshot: Dict[str, Any] = Field(default_factory=dict, sa_column=Column(JSON, nullable=False))
+    entities_snapshot: Dict[str, Any] = Field(default_factory=dict, sa_column=Column(JSON, nullable=False))
 
 
 class ResponsePlaybookNodeRun(SQLModel, table=True):
@@ -72,7 +72,7 @@ class ResponsePlaybookNodeRun(SQLModel, table=True):
     node_type: str = Field(max_length=100)
     #: pending | running | ok | empty | error | awaiting_approval | denied.
     status: str = Field(default="pending", max_length=20)
-    summary: str = Field(default="", sa_column=Column(Text))
+    summary: str = Field(default="", sa_column=Column(Text, nullable=False))
     data: Optional[Dict[str, Any]] = Field(default=None, sa_column=Column(JSON))
     error: Optional[str] = Field(default=None, sa_column=Column(Text))
     started_at: Optional[datetime] = Field(default=None)

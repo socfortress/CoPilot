@@ -772,7 +772,7 @@ class ShuffleClient:
                     "app_name": app.get("name"),
                     "active": row.get("active") is True,
                     "valid": S.credential_valid(row),
-                }
+                },
             )
         return out
 

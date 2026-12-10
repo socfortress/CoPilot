@@ -35,7 +35,18 @@ def test_triage_rows_carry_identity_and_headline():
     queue = triage_queue(_three_incidents())
     top = queue[0]
     assert top["fingerprint"].startswith("corr-")
-    assert {"incident_id", "customer_code", "band", "score", "headline", "subjects", "detection_count", "alert_count", "first_seen", "last_seen"} <= set(top)
+    assert {
+        "incident_id",
+        "customer_code",
+        "band",
+        "score",
+        "headline",
+        "subjects",
+        "detection_count",
+        "alert_count",
+        "first_seen",
+        "last_seen",
+    } <= set(top)
     assert top["headline"].startswith("[")  # banded headline
 
 

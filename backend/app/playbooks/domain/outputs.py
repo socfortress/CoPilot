@@ -325,7 +325,10 @@ OUTPUT_SCHEMA: Dict[str, Tuple[OutputField, ...]] = {
         ),
         _out("sources_unread", "list", "Named sources the flow wrote that could not be read; absent when every one was.", optional=True),
         _out(
-            "flow_state", "string", "How Velociraptor ended the flow (FINISHED or ERROR); absent when it could not be read.", optional=True
+            "flow_state",
+            "string",
+            "How Velociraptor ended the flow (FINISHED or ERROR); absent when it could not be read.",
+            optional=True,
         ),
         _out("simulated", "boolean", _SIMULATED, optional=True),
     ),
@@ -418,7 +421,10 @@ OUTPUT_SCHEMA: Dict[str, Tuple[OutputField, ...]] = {
         _out("results", "list", "The command's output rows, at most 100; absent when simulated.", optional=True),
         *_TRUNCATED,
         _out(
-            "flow_state", "string", "How Velociraptor ended the flow (FINISHED or ERROR); absent when it could not be read.", optional=True
+            "flow_state",
+            "string",
+            "How Velociraptor ended the flow (FINISHED or ERROR); absent when it could not be read.",
+            optional=True,
         ),
         _out("command", "string", "The command; present only when simulated.", optional=True),
         _out("output", "string", "A note that nothing ran; present only when simulated.", optional=True),

@@ -54,6 +54,7 @@ QUERY_TIMEOUT_SECONDS = _positive_int_from_env("VELOCIRAPTOR_QUERY_TIMEOUT", 30)
 # (the flow completed server-side; only CoPilot gave up), which is what this splits.
 FLOW_TIMEOUT_SECONDS = _positive_int_from_env("VELOCIRAPTOR_FLOW_TIMEOUT", 300)
 
+
 def reads_flow_state(client_id: Optional[str], org_id: Optional[str]) -> bool:
     """Whether ``watch_flow_completion`` reads the flow's state for this client (else it awaits the completion event,
     as it always did). Only where ``flows(client_id=…)`` is known to match the id CoPilot holds: the root org, or an id

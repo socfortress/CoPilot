@@ -1418,7 +1418,12 @@ async def deny_node(run_uuid: str, node_id: str, approver: str, reason: str) -> 
                 ResponsePlaybookNodeRun.status == "awaiting_approval",
             )
             .values(
-                status="denied", summary="Denied", error=reason or None, finished_at=now_utc(), decided_by=approver, decided_at=now_utc()
+                status="denied",
+                summary="Denied",
+                error=reason or None,
+                finished_at=now_utc(),
+                decided_by=approver,
+                decided_at=now_utc(),
             ),
         )
         await s.commit()

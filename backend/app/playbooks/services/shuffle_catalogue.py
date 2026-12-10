@@ -723,7 +723,7 @@ def _recheck_rows(raw: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
                 "app_name": cred.get("app_name"),
                 "active": True,
                 "valid": valid if isinstance(valid, bool) else None,
-            }
+            },
         )
     return out
 
@@ -823,7 +823,7 @@ def recheck_listing(target: ShuffleTarget, entry: CredentialRecheck) -> List[Dic
                     ],
                     "ready": (not app.credential_required) or bool(app.credentials),
                     "credential_setup_url": credential_setup_url(target, app),
-                }
+                },
             )
         return out
     grouped: "OrderedDict[str, Dict[str, Any]]" = OrderedDict()
@@ -1058,7 +1058,7 @@ def _project_org_apps(listed: List[Dict[str, Any]]) -> List[OrgApp]:
                 credential_required=auth.get("required") is True,
                 actions_count=len(actions) if isinstance(actions, list) else None,
                 version=S.clean(app.get("app_version"), 64),
-            )
+            ),
         )
     return out
 
@@ -1495,7 +1495,7 @@ async def _fresh_for_launch(
             a
             for a in (_literal((n.inputs or {}).get("app_id")) for n in actions)
             if a and a in catalogue.apps and not catalogue.apps[a].actions_error and not catalogue.apps[a].actions_unread
-        }
+        },
     )
     wids: List[str] = []
     for node in workflows:
@@ -2048,7 +2048,12 @@ async def shuffle_launch_graph(
     try:
         if network and catalogue is not None and len(blocks) <= S.MAX_SHUFFLE_BLOCKS_PER_RUN:
             fresh_tools, fresh_workflows, fresh_flows = await _fresh_for_launch(
-                target, catalogue, actions, workflows, listed, reuse=reuse_fresh
+                target,
+                catalogue,
+                actions,
+                workflows,
+                listed,
+                reuse=reuse_fresh,
             )
     except ShuffleError:
         return graph, issues + [_issue("shuffle_unreachable", node_id=anchor)]
@@ -2190,7 +2195,7 @@ def category_listing(catalogue: Catalogue, framework: Dict[str, Tuple[str, str]]
                 "app_installed": app is not None,
                 "actions_unavailable": app is not None and (app.actions_error or app.actions_unread),
                 "labels": labels,
-            }
+            },
         )
     return out
 

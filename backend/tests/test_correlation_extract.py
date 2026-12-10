@@ -48,7 +48,14 @@ def test_a_catch_all_title_is_told_apart_by_its_rule_but_a_copilot_search_is_not
 
 def test_a_copilot_search_is_identified_by_its_rule_id_whatever_its_title():
     renamed = AlertFacts(1, "acme", "testing for copilot alerts", BASE, wazuh_event(), search_id="rdp-file-created-001")
-    original = AlertFacts(2, "acme", ".RDP - FILE - CREATED - BY - UNCOMMON - APPLICATION", BASE, wazuh_event(), search_id="rdp-file-created-001")
+    original = AlertFacts(
+        2,
+        "acme",
+        ".RDP - FILE - CREATED - BY - UNCOMMON - APPLICATION",
+        BASE,
+        wazuh_event(),
+        search_id="rdp-file-created-001",
+    )
     assert extract(renamed).detection.key == extract(original).detection.key == "search:rdp-file-created-001"
     assert extract(renamed).detection.title == "testing for copilot alerts"  # kept for display
 

@@ -936,7 +936,11 @@ async def _run_agent_packages(ctx: NodeContext, inputs: Dict[str, Any]) -> NodeR
     tail = f" matching '{search}'" if search else ""
     if not count:
         return NodeResult(
-            "", "", "empty", summary=f"No installed software{tail} on {hostname}", data={"hostname": hostname, "search": search}
+            "",
+            "",
+            "empty",
+            summary=f"No installed software{tail} on {hostname}",
+            data={"hostname": hostname, "search": search},
         )
     slim = [
         {"name": p.get("name"), "version": p.get("version"), "vendor": p.get("vendor")}
@@ -998,7 +1002,7 @@ async def _run_host_cases(ctx: NodeContext, inputs: Dict[str, Any]) -> NodeResul
                 "severity": d.get("severity"),
                 "created": str(d.get("case_creation_time") or ""),
                 "assigned_to": d.get("assigned_to"),
-            }
+            },
         )
     count = len(cases or [])
     # PB-12: the cases neither this run's alert nor this run is linked to. The alert's own case (escalated before the
@@ -1091,7 +1095,7 @@ async def _literal_collect_parameters(
                 }
         except Exception as exc:  # fails closed: no defaults, so the escaped value is refused
             logger.warning(
-                f"Response Builder block velociraptor_collect: the artifact's defaults were not read: {exception_chain_names(exc)}"
+                f"Response Builder block velociraptor_collect: the artifact's defaults were not read: {exception_chain_names(exc)}",
             )
             defaults = None
     kept, refusal = literal_parameter_plan(artifact, requested, held, defaults)
@@ -1137,7 +1141,9 @@ async def read_flow_outcome(client_id: Optional[str], org_id: Optional[str], flo
 
         service = await UniversalService.create("Velociraptor")
         answer = await service.execute_query_async(
-            VQL_FLOW_OUTCOME, org_id=org_id or "root", env={"ClientId": client_id, "FlowId": flow_id}
+            VQL_FLOW_OUTCOME,
+            org_id=org_id or "root",
+            env={"ClientId": client_id, "FlowId": flow_id},
         )
     except Exception as exc:
         logger.warning(f"Response Builder: the state of flow {flow_id} was not read: {exception_chain_names(exc)}")
@@ -1917,7 +1923,11 @@ async def _run_case_from_alert(ctx: NodeContext, inputs: Dict[str, Any]) -> Node
     link = d.get("case_alert_link")
     case_id = link.get("case_id") if isinstance(link, dict) else None
     return NodeResult(
-        "", "", "ok", summary=f"Opened a case from alert #{ctx.alert_id}", data={"alert_id": ctx.alert_id, "case_id": case_id}
+        "",
+        "",
+        "ok",
+        summary=f"Opened a case from alert #{ctx.alert_id}",
+        data={"alert_id": ctx.alert_id, "case_id": case_id},
     )
 
 
@@ -2083,7 +2093,11 @@ async def _run_alert_assign(ctx: NodeContext, inputs: Dict[str, Any]) -> NodeRes
 
     await update_assigned_to_endpoint(AssignedToAlert(alert_id=ctx.alert_id, assigned_to=assignee), ctx.user, ctx.session)
     return NodeResult(
-        "", "", "ok", summary=f"Assigned alert #{ctx.alert_id} to {assignee}", data={"alert_id": ctx.alert_id, "assigned_to": assignee}
+        "",
+        "",
+        "ok",
+        summary=f"Assigned alert #{ctx.alert_id} to {assignee}",
+        data={"alert_id": ctx.alert_id, "assigned_to": assignee},
     )
 
 
@@ -2235,7 +2249,11 @@ async def _run_velociraptor_quarantine(ctx: NodeContext, inputs: Dict[str, Any])
         await _enforce_host(ctx, hostname)
         verb = "Released" if act is ActionEnum.remove_quarantine else "Quarantined"
         return NodeResult(
-            "", "", "ok", summary=f"{verb} {hostname} (SIMULATED)", data={"simulated": True, "hostname": hostname, "action": act.value}
+            "",
+            "",
+            "ok",
+            summary=f"{verb} {hostname} (SIMULATED)",
+            data={"simulated": True, "hostname": hostname, "action": act.value},
         )
 
     resolved = await require_host(ctx, hostname)
@@ -2522,9 +2540,9 @@ _register(
                 "IOC (IP / domain / hash)",
                 "entity",
                 help="A URL is not supported by VirusTotal — use OpenCTI or event search for URLs.",
-            )
+            ),
         ],
-    )
+    ),
 )
 _register(
     NodeType(
@@ -2539,7 +2557,7 @@ _register(
         egress_to=("OpenCTI",),
         output_fields=["score", "indicators_count", "reports_count"],
         inputs=[NodeInput("ioc", "Observable value", "entity")],
-    )
+    ),
 )
 _register(
     NodeType(
@@ -2574,7 +2592,7 @@ _register(
                 ),
             ),
         ],
-    )
+    ),
 )
 _register(
     NodeType(
@@ -2589,7 +2607,7 @@ _register(
         egress_to=("FIRST.org (EPSS)",),
         output_fields=["cve", "epss"],
         inputs=[NodeInput("cve", "CVE", "entity", entity_type="cve")],
-    )
+    ),
 )
 _register(
     NodeType(
@@ -2604,7 +2622,7 @@ _register(
         egress_to=("SOCFortress",),
         output_fields=["data"],
         inputs=[NodeInput("ioc", "IOC", "entity")],
-    )
+    ),
 )
 _register(
     NodeType(
@@ -2617,7 +2635,7 @@ _register(
         taint="untrusted",
         output_fields=["hostname", "ip_address", "os", "customer_code", "agent_id", "velociraptor_id", "quarantined", "critical_asset"],
         inputs=[NodeInput("hostname", "Host", "entity", entity_type="host")],
-    )
+    ),
 )
 _register(
     NodeType(
@@ -2633,7 +2651,7 @@ _register(
             NodeInput("hostname", "Host", "entity", entity_type="host"),
             NodeInput("severity", "Severity", "select", options=["Critical", "High", "Medium", "Low", "All"]),
         ],
-    )
+    ),
 )
 _register(
     NodeType(
@@ -2646,7 +2664,7 @@ _register(
         taint="untrusted",
         output_fields=["count", "truncated"],
         inputs=[NodeInput("hostname", "Host", "entity", entity_type="host")],
-    )
+    ),
 )
 _register(
     NodeType(
@@ -2662,7 +2680,7 @@ _register(
             NodeInput("hostname", "Host", "entity", entity_type="host"),
             NodeInput("search", "Filter by name (optional)", "literal", required=False, placeholder="e.g. openssl"),
         ],
-    )
+    ),
 )
 _register(
     NodeType(
@@ -2688,7 +2706,7 @@ _register(
             "asset_list",
         ],
         inputs=[],
-    )
+    ),
 )
 _register(
     NodeType(
@@ -2701,7 +2719,7 @@ _register(
         taint="untrusted",
         output_fields=["count", "comments", "truncated"],
         inputs=[],
-    )
+    ),
 )
 _register(
     NodeType(
@@ -2714,7 +2732,7 @@ _register(
         taint="untrusted",
         output_fields=["count", "other_count", "truncated"],
         inputs=[NodeInput("hostname", "Host", "entity", entity_type="host")],
-    )
+    ),
 )
 _register(
     NodeType(
@@ -2734,7 +2752,7 @@ _register(
             NodeInput("artifact_name", "Artifact", "select", help="Pick a read-only artifact to collect."),
             NodeInput("parameters", "Parameters (advanced)", "literal", required=False, placeholder='{"env":[{"key":"…","value":"…"}]}'),
         ],
-    )
+    ),
 )
 _register(
     NodeType(
@@ -2755,7 +2773,7 @@ _register(
             NodeInput("operator", "Condition", "select", options=DECISION_OPS),
             NodeInput("compare", "Compare to", "literal", required=False, placeholder="value to compare (when the condition needs one)"),
         ],
-    )
+    ),
 )
 _register(
     NodeType(
@@ -2772,7 +2790,7 @@ _register(
             NodeInput("value", "Source", "entity", help="Bind an upstream node's output (or a field) to extract from."),
             NodeInput("kind", "Extract", "select", options=list(_EXTRACTORS.keys())),
         ],
-    )
+    ),
 )
 _register(
     NodeType(
@@ -2814,7 +2832,7 @@ _register(
                 help="Optional: written in place of a value that is empty (a lookup that found nothing or failed).",
             ),
         ],
-    )
+    ),
 )
 _register(
     NodeType(
@@ -2833,7 +2851,7 @@ _register(
             NodeInput("operator", "Keep where", "select", options=DECISION_OPS),
             NodeInput("compare", "Compare to", "literal", required=False, placeholder="value"),
         ],
-    )
+    ),
 )
 _register(
     NodeType(
@@ -2854,7 +2872,7 @@ _register(
             NodeInput("question", "Question", "literal", placeholder="Proceed with containment?"),
             NodeInput("options", "Options (comma-separated)", "literal", required=False, placeholder="Yes, No"),
         ],
-    )
+    ),
 )
 _register(
     NodeType(
@@ -2879,7 +2897,7 @@ _register(
                 help="Type a note, or bind an upstream node's output to record its finding (any value is written as text).",
             ),
         ],
-    )
+    ),
 )
 _register(
     NodeType(
@@ -2893,7 +2911,7 @@ _register(
         taint="propagate",
         output_fields=["status"],
         inputs=[NodeInput("status", "Status", "select", options=["OPEN", "IN_PROGRESS", "CLOSED"])],
-    )
+    ),
 )
 _register(
     NodeType(
@@ -2907,7 +2925,7 @@ _register(
         taint="propagate",
         output_fields=["tag"],
         inputs=[NodeInput("tag", "Tag", "literal", placeholder="e.g. triaged")],
-    )
+    ),
 )
 _register(
     NodeType(
@@ -2921,7 +2939,7 @@ _register(
         taint="propagate",
         output_fields=["case_id"],
         inputs=[],
-    )
+    ),
 )
 _register(
     NodeType(
@@ -2935,7 +2953,7 @@ _register(
         taint="propagate",
         output_fields=["assigned_to"],
         inputs=[NodeInput("assigned_to", "Assign to", "literal", required=False, placeholder="username (blank = you)")],
-    )
+    ),
 )
 _register(
     NodeType(
@@ -2962,7 +2980,7 @@ _register(
                 help="Type a note, or bind an upstream node's output to record its finding (any value is written as text).",
             ),
         ],
-    )
+    ),
 )
 _register(
     NodeType(
@@ -2982,7 +3000,7 @@ _register(
             NodeInput("case_id", "Case", "entity", help="Bind the 'Create case from alert' output (path case_id), or type a case id."),
             NodeInput("status", "Status", "select", options=["OPEN", "IN_PROGRESS", "CLOSED"]),
         ],
-    )
+    ),
 )
 _register(
     NodeType(
@@ -2999,7 +3017,7 @@ _register(
             NodeInput("ioc_value", "IOC value", "entity", help="Bind an upstream node's output (e.g. Extract indicator), or type a value."),
             NodeInput("ioc_type", "IOC type", "select", options=["IP", "DOMAIN", "HASH", "URL"]),
         ],
-    )
+    ),
 )
 _register(
     NodeType(
@@ -3017,7 +3035,7 @@ _register(
             NodeInput("hostname", "Host", "entity", entity_type="host"),
             NodeInput("action", "Action", "select", options=["quarantine", "remove_quarantine"]),
         ],
-    )
+    ),
 )
 _register(
     NodeType(
@@ -3036,7 +3054,7 @@ _register(
             NodeInput("shell", "Shell", "select", options=["Windows.System.PowerShell", "Windows.System.CmdShell", "Linux.Sys.BashShell"]),
             NodeInput("command", "Command", "literal", placeholder="the command to run"),
         ],
-    )
+    ),
 )
 _register(
     NodeType(
@@ -3056,7 +3074,7 @@ _register(
             NodeInput("action_name", "CoPilot Action", "select", help="Pick a remediation/response action from the catalogue."),
             NodeInput("parameters", "Parameters (advanced)", "literal", required=False, placeholder='{"ProcessName":"…"}'),
         ],
-    )
+    ),
 )
 _register(
     NodeType(
@@ -3074,7 +3092,7 @@ _register(
         taint="propagate",
         output_fields=[],
         inputs=[],
-    )
+    ),
 )
 _register(
     NodeType(
@@ -3093,7 +3111,7 @@ _register(
             NodeInput("source4", "List 4", "entity", required=False),
             NodeInput("dedup", "De-duplicate", "select", required=False, options=["off", "on"], help="Drop exact-duplicate items."),
         ],
-    )
+    ),
 )
 _register(
     NodeType(
@@ -3118,7 +3136,7 @@ _register(
                 help="The saved playbook (or starter template) to run here. Its blocks run inline on this run's entities; wire flow edges in/out as usual.",
             ),
         ],
-    )
+    ),
 )
 
 
@@ -3195,7 +3213,7 @@ for _risk in SHUFFLE_RISKS:
                     help="A JSON object of the action's inputs. Bind one input to another block's output with an arg.<input> binding.",
                 ),
             ],
-        )
+        ),
     )
     _register(
         NodeType(
@@ -3227,7 +3245,7 @@ for _risk in SHUFFLE_RISKS:
                     help="A JSON object the workflow receives as its execution argument.",
                 ),
             ],
-        )
+        ),
     )
 
 
@@ -3308,7 +3326,7 @@ _register(
                 ),
             ),
         ],
-    )
+    ),
 )
 _register(
     NodeType(
@@ -3338,7 +3356,7 @@ _register(
             ),
             NodeInput("category", "Category", "literal", required=False, placeholder="copilot", help=_DATASTORE_WRITE_CATEGORY_HELP),
         ],
-    )
+    ),
 )
 _register(
     NodeType(
@@ -3359,7 +3377,7 @@ _register(
             NodeInput("key", "Key", "entity", placeholder="isolated:WIN-01", help=_DATASTORE_WRITE_KEY_HELP),
             NodeInput("category", "Category", "literal", required=False, placeholder="copilot", help=_DATASTORE_WRITE_CATEGORY_HELP),
         ],
-    )
+    ),
 )
 
 
@@ -3407,7 +3425,7 @@ _register(
                 help="1 to 10, newest first (5 when empty).",
             ),
         ],
-    )
+    ),
 )
 
 
@@ -3474,7 +3492,7 @@ _register(
                 ),
             ),
         ],
-    )
+    ),
 )
 
 SHUFFLE_TYPES = SHUFFLE_BLOCK_TYPES

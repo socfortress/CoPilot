@@ -29,8 +29,8 @@ from typing import Sequence
 
 from loguru import logger
 
-from app.correlation.domain.entities import AlertFacts
 from app.correlation.domain.engine import correlate
+from app.correlation.domain.entities import AlertFacts
 from app.correlation.domain.followup import CorpusRule
 from app.correlation.domain.identity import IdentityGraph
 from app.correlation.domain.noise import NoiseModel
@@ -117,7 +117,9 @@ async def run_tick(
     hunted = len(followups)
     with_hits = sum(1 for run in followups.values() if run.with_hits)
     customers = sorted({i.customer_code for i in correlation.incidents})
-    logger.info(f"correlation tick {rid}: {len(correlation.incidents)} incidents, hunted {hunted}, {with_hits} with hits, customers {customers}")
+    logger.info(
+        f"correlation tick {rid}: {len(correlation.incidents)} incidents, hunted {hunted}, {with_hits} with hits, customers {customers}",
+    )
     return TickResult(rid, len(correlation.incidents), hunted, with_hits, customers, handoffs)
 
 

@@ -8,6 +8,7 @@ from typing import Sequence
 from typing import Union
 
 import sqlalchemy as sa
+
 from alembic import op
 
 revision: str = "a1316c2d3e4f"

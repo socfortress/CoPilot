@@ -1530,7 +1530,11 @@ def _failure_result(
 
 
 async def _bound_data_async(
-    data: Any, cap: int, list_field: Optional[str] = None, restamp: bool = True, note: str = RESULT_CUT_NOTE
+    data: Any,
+    cap: int,
+    list_field: Optional[str] = None,
+    restamp: bool = True,
+    note: str = RESULT_CUT_NOTE,
 ) -> Tuple[Any, bool]:
     """RB-29: ``(data bounded to cap bytes, whether it was cut)`` (``domain.result_bounds.bound_data``). A result of at
     most ``RESULT_QUICK_BYTES`` is measured on the event loop (the walk stops early, so that never costs more); a heavier
@@ -3330,7 +3334,8 @@ async def execute_run(
                                 # RB-7: any loop stops on its app's 429 or not-configured text (every later item would
                                 # get it too); a block with no app label never does.
                                 kind = loop_stop_kind(r.error, upstream_label(graph_node.type)) or loop_stop_text_kind(
-                                    graph_node.type, r.error
+                                    graph_node.type,
+                                    r.error,
                                 )
                                 if kind is not None:
                                     stop_reason, stop_kind = r.error, kind
@@ -6753,7 +6758,7 @@ async def launch_run(
         },
     )
     task = asyncio.create_task(
-        _execute_run_safe(run_uuid, graph, entities, user, customer_code, dry_run, alert_id, lookup_limit=lookup_limit)
+        _execute_run_safe(run_uuid, graph, entities, user, customer_code, dry_run, alert_id, lookup_limit=lookup_limit),
     )
     _RUNNING_TASKS.add(task)
     task.add_done_callback(_RUNNING_TASKS.discard)

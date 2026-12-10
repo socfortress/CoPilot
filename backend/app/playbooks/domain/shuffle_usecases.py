@@ -242,7 +242,7 @@ def project_usecases(raw: Any, secrets: Tuple[str, ...]) -> Dict[str, Any]:
                     "description_cut": bool(description_cut),
                     "type_cut": type_cut,
                     "last_cut": last_cut,
-                }
+                },
             )
         if truncated:
             break

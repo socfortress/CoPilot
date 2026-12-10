@@ -21,8 +21,9 @@ from typing import Sequence
 from typing import Union
 
 import sqlalchemy as sa
-from alembic import op
 from sqlalchemy.dialects import mysql
+
+from alembic import op
 
 revision: str = "a1316d3e4f5a"
 down_revision: Union[str, Sequence[str], None] = "a1316c2d3e4f"
@@ -53,8 +54,7 @@ def upgrade() -> None:
     # changes nothing (no DDL has run yet).
     dupes = bind.execute(
         sa.text(
-            "SELECT run_uuid, node_id FROM response_playbook_node_run "
-            "GROUP BY run_uuid, node_id HAVING COUNT(*) > 1",
+            "SELECT run_uuid, node_id FROM response_playbook_node_run " "GROUP BY run_uuid, node_id HAVING COUNT(*) > 1",
         ),
     ).fetchall()
     if dupes:

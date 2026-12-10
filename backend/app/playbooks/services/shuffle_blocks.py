@@ -551,7 +551,7 @@ async def _run_and_poll(
                         "shuffle_status": marked[refusal["index"]].get("status", ""),
                         "refused": True,
                         "http_status": code,
-                    }
+                    },
                 )
         res_obj, cut = S.result_object(first["raw"], secrets)
         data: Dict[str, Any] = (
@@ -562,7 +562,7 @@ async def _run_and_poll(
                 "refused_steps": [{k: r[k] for k in ("index", "label", "app", "http_status")} for r in refused],
                 "result": res_obj,
                 "vendor_refused": True,
-            }
+            },
         )
         if cut:
             data["result_truncated"] = True
@@ -856,7 +856,10 @@ async def _prepare_workflow(
 
 
 def _destination_refusal(
-    state: Dict[str, Any], inputs: Dict[str, Any], merged: Dict[str, Any], untrusted: Optional[FrozenSet[str]]
+    state: Dict[str, Any],
+    inputs: Dict[str, Any],
+    merged: Dict[str, Any],
+    untrusted: Optional[FrozenSet[str]],
 ) -> Optional[Tuple[str, Optional[str]]]:
     """SB-2: ``(fixed text, input name)`` when fetched data would choose where a read or write workflow sends data: an
     untrusted ``arg.<key>`` (or the whole untrusted argument) that its steps put into a destination, any untrusted
@@ -905,7 +908,12 @@ async def run_workflow(ctx: NodeContext, inputs: Dict[str, Any], declared_risk: 
     try:
         async with asyncio.timeout(_left(send_by)):
             prepared = await _prepare_workflow(
-                target, workflow_id, inputs, declared_risk, _pin_of(ctx, S.SNAPSHOT_KIND_WORKFLOW), untrusted=ctx.untrusted_inputs
+                target,
+                workflow_id,
+                inputs,
+                declared_risk,
+                _pin_of(ctx, S.SNAPSHOT_KIND_WORKFLOW),
+                untrusted=ctx.untrusted_inputs,
             )
     except TimeoutError:
         return _error(S.NOT_SENT_TIMEOUT)

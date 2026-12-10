@@ -172,7 +172,7 @@ _PATTERNS: List[Tuple["re.Pattern[str]", Callable[[str], Callable[["re.Match[str
     (
         re.compile(
             r"(?i)\b(authorization[\"']?\s{0,3}[:=]\s{0,3}[\"']?(?:bearer|basic|digest|ntlm|negotiate)\s{1,3})"
-            r"[A-Za-z0-9._~+/=-]{4,4096}"
+            r"[A-Za-z0-9._~+/=-]{4,4096}",
         ),
         _keep1,
     ),
@@ -182,7 +182,7 @@ _PATTERNS: List[Tuple["re.Pattern[str]", Callable[[str], Callable[["re.Match[str
     (
         re.compile(
             r"(?i)(?<![\w-])(--?(?:password|passwd|pwd|token|secret|api-?key)(?:\s{1,3}|=))"
-            r"(\"[^\"\n]{0,512}\"|'[^'\n]{0,512}'|[^\s\"'\x00]{1,512})"
+            r"(\"[^\"\n]{0,512}\"|'[^'\n]{0,512}'|[^\s\"'\x00]{1,512})",
         ),
         _keep1,
     ),
@@ -192,14 +192,14 @@ _PATTERNS: List[Tuple["re.Pattern[str]", Callable[[str], Callable[["re.Match[str
     (
         re.compile(
             r"(?im)(?:(?<=;)|(?<=;\s)|(?<=;\s\s))((?:password|pwd|accountkey)\s{0,3}=\s{0,3})"
-            r"(\{[^}\n]{0,512}\}|[^;\n\x00{][^;\n\x00]{0,511})(?=;|[ \t]*$)"
+            r"(\{[^}\n]{0,512}\}|[^;\n\x00{][^;\n\x00]{0,511})(?=;|[ \t]*$)",
         ),
         _keep1,
     ),
     (
         re.compile(
             r"(?im)^(\s{0,3}(?:password|pwd|accountkey)\s{0,3}=\s{0,3})"
-            r"(\{[^}\n]{0,512}\}|[^;\n\x00{][^;\n\x00]{0,511})(?=;\s{0,3}[A-Za-z][\w ]{0,40}=)"
+            r"(\{[^}\n]{0,512}\}|[^;\n\x00{][^;\n\x00]{0,511})(?=;\s{0,3}[A-Za-z][\w ]{0,40}=)",
         ),
         _keep1,
     ),
@@ -211,7 +211,7 @@ _PATTERNS: List[Tuple["re.Pattern[str]", Callable[[str], Callable[["re.Match[str
         re.compile(
             r"(?i)(?<![\w.-])((?:[\w.-]{0,40}[_.-])?(?:password|passwd|passphrase|pwd|secret|token|api[_-]?key|apikey|access[_-]?key"
             r"|account[_-]?key|private[_-]?key)(?:[_.-][\w.-]{0,40})?)(\s{0,3}[\"']?\s{0,3}[:=]\s{0,3})"
-            r"(\"(?:[^\"\\\n]|\\.){0,512}\"|'[^'\n]{0,512}'|\{[^}\n]{0,512}\}|[^\s\"',;&<>\x00]{1,512})"
+            r"(\"(?:[^\"\\\n]|\\.){0,512}\"|'[^'\n]{0,512}'|\{[^}\n]{0,512}\}|[^\s\"',;&<>\x00]{1,512})",
         ),
         _keep12_secretish,
     ),

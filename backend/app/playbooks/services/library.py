@@ -1587,7 +1587,12 @@ async def _in_use(user: User, parents: List[_IndexRow], session: AsyncSession, *
 
 
 async def _reference_issues(
-    graph: Any, user: User, session: AsyncSession, *, scope: Any = ANY_SCOPE, self_id: Optional[int] = None
+    graph: Any,
+    user: User,
+    session: AsyncSession,
+    *,
+    scope: Any = ANY_SCOPE,
+    self_id: Optional[int] = None,
 ) -> List[Issue]:
     """The sub-playbook blocks of a graph being saved that name a playbook the caller can't use: a saved row that
     doesn't exist or that the caller can't see, an unknown template, or a reference no row can have (bad, zero,
@@ -1651,7 +1656,12 @@ def _overlong_ref_blocks(graph: Any) -> FrozenSet[str]:
 
 
 async def subplaybook_reference_issues(
-    graph: Any, user: User, session: AsyncSession, *, scope: Any = ANY_SCOPE, self_id: Optional[int] = None
+    graph: Any,
+    user: User,
+    session: AsyncSession,
+    *,
+    scope: Any = ANY_SCOPE,
+    self_id: Optional[int] = None,
 ) -> List[Issue]:
     """``POST /validate``'s view of the same check a save makes, so the issues panel and Save agree (R20). RB-35: with
     the scope the graph will be saved under (``scope``, already normalized: None for shared) and the row being updated

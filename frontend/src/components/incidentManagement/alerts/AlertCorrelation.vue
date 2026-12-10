@@ -629,18 +629,20 @@ const layout = computed(() => {
 	const parent = new Map<number, { id: number; type: string }>()
 	groups.forEach((g, myIdx) => {
 		let best: { id: number; type: string; prio: number; idx: number } | null = null
-		groups.forEach((other, oIdx) => {
-			if (other.id === g.id || oIdx >= myIdx) return
+		// A loop, not forEach: TypeScript doesn't see assignments made inside a callback, and would
+		// read `best` as never below.
+		for (const [oIdx, other] of groups.entries()) {
+			if (other.id === g.id || oIdx >= myIdx) continue
 			const k = g.id < other.id ? `${g.id}:${other.id}` : `${other.id}:${g.id}`
 			const link = bestLink.get(k)
-			if (!link) return
+			if (!link) continue
 			const prio = LINK_META[link.type]?.priority ?? 0
 			// Prefer the strongest link; among equals attach to the EARLIEST such node, so a hub
 			// detection collects its related ones as siblings (flat) rather than a deep chain.
 			if (!best || prio > best.prio || (prio === best.prio && oIdx < best.idx)) {
 				best = { id: other.id, type: link.type, prio, idx: oIdx }
 			}
-		})
+		}
 		if (best) parent.set(g.id, { id: best.id, type: best.type })
 	})
 

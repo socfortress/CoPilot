@@ -45,7 +45,7 @@ def groups_of(*facts, identities=None, is_noisy=None):
 
 
 def kinds(links):
-    return sorted((l.type, l.a, l.b) for l in links)
+    return sorted((lk.type, lk.a, lk.b) for lk in links)
 
 
 def test_repeats_group_until_the_gap_or_the_span_closes():
@@ -70,9 +70,21 @@ def test_background_signatures_fold_with_the_long_window():
 
 def test_lineage_links_a_parent_and_child_but_not_siblings_or_a_continuation():
     parent = alert(wazuh_event(data_win_eventdata_processGuid=guid(1)), title="A", when=at())
-    child = alert(wazuh_event(data_win_eventdata_processGuid=guid(2), data_win_eventdata_parentProcessGuid=guid(1)), title="B", when=at(minutes=5))
-    sibling_1 = alert(wazuh_event(data_win_eventdata_processGuid=guid(3), data_win_eventdata_parentProcessGuid=guid(9)), title="C", when=at(minutes=6))
-    sibling_2 = alert(wazuh_event(data_win_eventdata_processGuid=guid(4), data_win_eventdata_parentProcessGuid=guid(9)), title="D", when=at(minutes=7))
+    child = alert(
+        wazuh_event(data_win_eventdata_processGuid=guid(2), data_win_eventdata_parentProcessGuid=guid(1)),
+        title="B",
+        when=at(minutes=5),
+    )
+    sibling_1 = alert(
+        wazuh_event(data_win_eventdata_processGuid=guid(3), data_win_eventdata_parentProcessGuid=guid(9)),
+        title="C",
+        when=at(minutes=6),
+    )
+    sibling_2 = alert(
+        wazuh_event(data_win_eventdata_processGuid=guid(4), data_win_eventdata_parentProcessGuid=guid(9)),
+        title="D",
+        when=at(minutes=7),
+    )
     later_same = alert(wazuh_event(data_win_eventdata_processGuid=guid(1)), title="A", when=at(hours=30))
     groups = groups_of(parent, child, sibling_1, sibling_2, later_same)
     group_of = {g.alerts[0].facts.alert_id: g.id for g in groups}
@@ -80,7 +92,7 @@ def test_lineage_links_a_parent_and_child_but_not_siblings_or_a_continuation():
     def pair(x, y):
         return tuple(sorted((group_of[x.alert_id], group_of[y.alert_id])))
 
-    links = {(l.a, l.b) for l in strong_links(groups, Quiet()) if l.type is LinkType.PROCESS_LINEAGE}
+    links = {(lk.a, lk.b) for lk in strong_links(groups, Quiet()) if lk.type is LinkType.PROCESS_LINEAGE}
     assert pair(parent, child) in links
     assert pair(sibling_1, sibling_2) not in links  # sharing a parent is not lineage
     assert pair(parent, later_same) not in links  # the same detection on the same process again
@@ -89,12 +101,12 @@ def test_lineage_links_a_parent_and_child_but_not_siblings_or_a_continuation():
 def test_a_logon_session_links_different_detections():
     session = {"data_win_eventdata_subjectLogonId": "0x5a5a5a"}
     groups = groups_of(alert(wazuh_event(**session), title="A"), alert(wazuh_event(**session), title="B", when=at(hours=5)))
-    assert [l.type for l in strong_links(groups, Quiet())] == [LinkType.LOGON_SESSION]
+    assert [lk.type for lk in strong_links(groups, Quiet())] == [LinkType.LOGON_SESSION]
 
 
 def test_co_occurrence_needs_the_window_and_is_never_drawn_from_background():
     near = groups_of(alert(wazuh_event(), title="A"), alert(wazuh_event(), title="B", when=at(minutes=30)))
-    assert [l.type for l in co_occurrence_links(near, Quiet(), LinkPolicy())] == [LinkType.ASSET_WINDOW]
+    assert [lk.type for lk in co_occurrence_links(near, Quiet(), LinkPolicy())] == [LinkType.ASSET_WINDOW]
     assert co_occurrence_links(near, Loud(), LinkPolicy()) == []
     far = groups_of(alert(wazuh_event(), title="A"), alert(wazuh_event(), title="B", when=at(hours=2)))
     assert co_occurrence_links(far, Quiet(), LinkPolicy()) == []
@@ -104,19 +116,24 @@ def test_an_edr_and_wazuh_on_one_asset_are_cross_source():
     b = IdentityBuilder()
     b.device(source="wazuh", hosts=["WS-01"], edr_ids=["wazuh:017"])
     b.device(source="sophos", hosts=["WS-01"], edr_ids=["sophos:abc"])
-    sophos = AlertFacts(99, "acme", "SOPHOS THREAT", at(minutes=20),
-                        {"sophos_endpoint_name": "WS-01", "sophos_endpoint_id": "abc", "event_type": "Event::Endpoint::CoreDetection"})
+    sophos = AlertFacts(
+        99,
+        "acme",
+        "SOPHOS THREAT",
+        at(minutes=20),
+        {"sophos_endpoint_name": "WS-01", "sophos_endpoint_id": "abc", "event_type": "Event::Endpoint::CoreDetection"},
+    )
     groups = groups_of(alert(wazuh_event(), title="A"), sophos, identities={"acme": b.build()})
     assert {g.subject for g in groups} == {"host:ws-01"}
-    assert [l.type for l in co_occurrence_links(groups, Quiet(), LinkPolicy())] == [LinkType.CROSS_SOURCE]
+    assert [lk.type for lk in co_occurrence_links(groups, Quiet(), LinkPolicy())] == [LinkType.CROSS_SOURCE]
 
 
 def test_one_signature_on_several_assets_is_a_campaign():
     hosts = [alert(wazuh_event(host=h, agent_id=str(i)), title="X", when=at(hours=i)) for i, h in enumerate(("WS-A", "WS-B", "WS-C"))]
     groups = groups_of(*hosts)
     links = campaign_links(groups, Quiet(), LinkPolicy())
-    assert {l.type for l in links} == {LinkType.CAMPAIGN}
-    assert len({g for l in links for g in (l.a, l.b)}) == 3
+    assert {lk.type for lk in links} == {LinkType.CAMPAIGN}
+    assert len({g for lk in links for g in (lk.a, lk.b)}) == 3
     assert campaign_links(groups, Loud(), LinkPolicy()) == []
 
 
@@ -133,18 +150,22 @@ def test_assembly_refuses_a_link_that_would_stretch_an_incident_past_its_cap():
 
 def test_one_account_on_two_hosts_is_reported_but_joins_only_when_asked():
     user = {"data_win_eventdata_user": "CORP\\jdoe"}
-    groups = groups_of(alert(wazuh_event(host="WS-A", agent_id="1", **user), title="A"),
-                       alert(wazuh_event(host="WS-B", agent_id="2", **user), title="B", when=at(minutes=20)))
+    groups = groups_of(
+        alert(wazuh_event(host="WS-A", agent_id="1", **user), title="A"),
+        alert(wazuh_event(host="WS-B", agent_id="2", **user), title="B", when=at(minutes=20)),
+    )
     links = co_occurrence_links(groups, Quiet(), LinkPolicy())
-    assert [l.type for l in links] == [LinkType.USER_WINDOW]
+    assert [lk.type for lk in links] == [LinkType.USER_WINDOW]
     assert len(assemble(groups, links, LinkPolicy())[0]) == 2
     assert len(assemble(groups, links, LinkPolicy(join_weak=True))[0]) == 1
 
 
 def test_shared_accounts_relate_nothing():
     admin = {"data_win_eventdata_user": "CORP\\Administrator"}
-    groups = groups_of(alert(wazuh_event(host="WS-A", agent_id="1", **admin), title="A"),
-                       alert(wazuh_event(host="WS-B", agent_id="2", **admin), title="B", when=at(minutes=20)))
+    groups = groups_of(
+        alert(wazuh_event(host="WS-A", agent_id="1", **admin), title="A"),
+        alert(wazuh_event(host="WS-B", agent_id="2", **admin), title="B", when=at(minutes=20)),
+    )
     assert co_occurrence_links(groups, Quiet(), LinkPolicy()) == []
 
 

@@ -40,8 +40,28 @@ def _corpus():
 
 
 def _two_alerts():
-    f1 = AlertFacts(101, "acme", "CRED DUMP", at(0), wazuh_event(technique="T1003", tactics="Credential Access"), asset_name="WS-01", severity="High", search_id="cred-dump-001", copilot_alert_id=5001)
-    f2 = AlertFacts(102, "acme", "LATERAL RDP", at(minutes=10), wazuh_event(technique="T1021", tactics="Lateral Movement", rule_id="92000"), asset_name="WS-01", severity="High", search_id="lateral-rdp-001", copilot_alert_id=5002)
+    f1 = AlertFacts(
+        101,
+        "acme",
+        "CRED DUMP",
+        at(0),
+        wazuh_event(technique="T1003", tactics="Credential Access"),
+        asset_name="WS-01",
+        severity="High",
+        search_id="cred-dump-001",
+        copilot_alert_id=5001,
+    )
+    f2 = AlertFacts(
+        102,
+        "acme",
+        "LATERAL RDP",
+        at(minutes=10),
+        wazuh_event(technique="T1021", tactics="Lateral Movement", rule_id="92000"),
+        asset_name="WS-01",
+        severity="High",
+        search_id="lateral-rdp-001",
+        copilot_alert_id=5002,
+    )
     return [f1, f2]
 
 
@@ -66,7 +86,15 @@ def test_tick_correlates_hunts_and_persists():
     store = CorrelationStore(InMemoryObjectStore())
 
     async def go():
-        result = await run_tick(facts=_two_alerts(), identities={}, corpus=_corpus(), es=es, store=store, policy=_ALL_BANDS, run_id="tick-1")
+        result = await run_tick(
+            facts=_two_alerts(),
+            identities={},
+            corpus=_corpus(),
+            es=es,
+            store=store,
+            policy=_ALL_BANDS,
+            run_id="tick-1",
+        )
         assert result.incident_count == 1
         assert result.hunted == 1 and result.with_hits == 1
         assert result.customers == ["acme"]
@@ -83,7 +111,16 @@ def test_tick_correlates_hunts_and_persists():
 
 def test_tick_skips_the_hunt_for_low_band_incidents():
     # a lone benign alert with no tactics scores Low -> default policy does not hunt it
-    f = AlertFacts(301, "acme", "NOISE", at(0), wazuh_event(level=3, tactics="", technique=""), asset_name="WS-01", severity="Low", search_id="noise-001")
+    f = AlertFacts(
+        301,
+        "acme",
+        "NOISE",
+        at(0),
+        wazuh_event(level=3, tactics="", technique=""),
+        asset_name="WS-01",
+        severity="Low",
+        search_id="noise-001",
+    )
     es = _FakeES()
     store = CorrelationStore(InMemoryObjectStore())
 
@@ -105,7 +142,15 @@ def test_tick_fails_open_when_the_indexer_errors():
     store = CorrelationStore(InMemoryObjectStore())
 
     async def go():
-        result = await run_tick(facts=_two_alerts(), identities={}, corpus=_corpus(), es=es, store=store, policy=_ALL_BANDS, run_id="tick-err")
+        result = await run_tick(
+            facts=_two_alerts(),
+            identities={},
+            corpus=_corpus(),
+            es=es,
+            store=store,
+            policy=_ALL_BANDS,
+            run_id="tick-err",
+        )
         # the hunt was attempted but every search errored -> no hits, yet the run still persisted
         assert result.incident_count == 1 and result.hunted == 1 and result.with_hits == 0
         incident = await store.load_incident("acme", "tick-err", 0)
@@ -120,7 +165,16 @@ def test_tick_builds_talon_handoffs_when_asked():
     store = CorrelationStore(InMemoryObjectStore())
 
     async def go():
-        result = await run_tick(facts=_two_alerts(), identities={}, corpus=_corpus(), es=_FakeES(hits=4), store=store, policy=_ALL_BANDS, run_id="tick-h", build_handoffs=True)
+        result = await run_tick(
+            facts=_two_alerts(),
+            identities={},
+            corpus=_corpus(),
+            es=_FakeES(hits=4),
+            store=store,
+            policy=_ALL_BANDS,
+            run_id="tick-h",
+            build_handoffs=True,
+        )
         assert result.incident_count == 1 and result.hunted == 1
         assert len(result.handoffs) == 1
         handoff = result.handoffs[0]
@@ -128,7 +182,15 @@ def test_tick_builds_talon_handoffs_when_asked():
         assert handoff["run_id"] == "tick-h"
         assert handoff["followup"]["searches_with_hits"] == 1
         # default: no hand-offs built
-        plain = await run_tick(facts=_two_alerts(), identities={}, corpus=_corpus(), es=_FakeES(), store=store, policy=_ALL_BANDS, run_id="tick-h2")
+        plain = await run_tick(
+            facts=_two_alerts(),
+            identities={},
+            corpus=_corpus(),
+            es=_FakeES(),
+            store=store,
+            policy=_ALL_BANDS,
+            run_id="tick-h2",
+        )
         assert plain.handoffs == []
 
     asyncio.run(go())

@@ -216,4 +216,8 @@ class IdentityGraph:
 
     def stats(self) -> Dict[str, int]:
         kinds = Counter(kind for kind, _ in self._asset_of)
-        return {"assets": len(self.assets), **{f"{kind}_keys": count for kind, count in kinds.items()}, "shared_macs": len(self.shared_macs)}
+        return {
+            "assets": len(self.assets),
+            **{f"{kind}_keys": count for kind, count in kinds.items()},
+            "shared_macs": len(self.shared_macs),
+        }

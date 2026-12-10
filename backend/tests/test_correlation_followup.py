@@ -28,6 +28,7 @@ def corpus(*rules):
 
 # --- tactic ordering
 
+
 def test_canonical_tactic_accepts_any_spelling():
     assert canonical_tactic("command-and-control") == "Command and Control"
     assert canonical_tactic("CredentialAccess") == "Credential Access"
@@ -42,6 +43,7 @@ def test_forward_tactics_look_from_the_earliest_stage_onward():
 
 
 # --- selection
+
 
 def test_explicit_related_rules_win_and_the_seed_is_excluded():
     seed = rule("seed", correlation={"related_rules": ["r1"]})
@@ -83,10 +85,15 @@ def test_related_rules_accept_both_bare_ids_and_authored_dicts():
 
 
 def test_enrichment_searches_become_candidates_carrying_their_own_query():
-    seed = rule("seed", correlation={"enrichment_searches": [
-        {"name": "All Sysmon on host", "query": 'data_win_system_eventID:*', "pivot_on": ["host"], "window": "1h"},
-        {"name": "missing query is dropped", "pivot_on": ["host"]},
-    ]})
+    seed = rule(
+        "seed",
+        correlation={
+            "enrichment_searches": [
+                {"name": "All Sysmon on host", "query": "data_win_system_eventID:*", "pivot_on": ["host"], "window": "1h"},
+                {"name": "missing query is dropped", "pivot_on": ["host"]},
+            ],
+        },
+    )
     cands = enrichment_candidates([seed])
     assert len(cands) == 1
     c = cands[0]
@@ -109,9 +116,10 @@ def test_expensive_rules_are_dropped_unless_allowed_and_results_are_capped():
 
 # --- pivot / scoping
 
+
 def test_scope_matches_a_value_across_every_source_field_and_ands_the_types():
     clause = scope_clause({EntityType.HOST: ["ws-01"], EntityType.USER: ["jdoe"]})
-    assert ' AND ' in clause
+    assert " AND " in clause
     assert 'agent_name:"ws-01"' in clause
     assert 'data_win_system_computer:"ws-01"' in clause  # Sysmon's field for the same host
     assert 'sophos_endpoint_name:"ws-01"' in clause  # Sophos's field
@@ -127,15 +135,15 @@ def test_scope_is_empty_when_nothing_pivotable_is_present():
 def test_followup_query_confines_the_rule_to_the_scope():
     assert followup_query('data_win_system_eventID:"11"', 'agent_name:"ws-01"') == '(data_win_system_eventID:"11") AND (agent_name:"ws-01")'
     assert followup_query("*", 'agent_name:"ws-01"') == 'agent_name:"ws-01"'  # a match-all rule becomes just the scope
-    assert followup_query('rule_id:5503', "") == "rule_id:5503"  # no scope, no change
+    assert followup_query("rule_id:5503", "") == "rule_id:5503"  # no scope, no change
 
 
 def test_lucene_values_are_escaped():
-    clause = scope_clause({EntityType.USER: ['corp\\jdoe']})
-    assert 'corp\\\\jdoe' in clause  # the backslash is escaped
+    clause = scope_clause({EntityType.USER: ["corp\\jdoe"]})
+    assert "corp\\\\jdoe" in clause  # the backslash is escaped
     # inside a quoted phrase only backslash and double-quote are escaped; a hyphen stays literal
     assert escape_lucene('a"b') == 'a\\"b'
-    assert escape_lucene('a\\b') == 'a\\\\b'
+    assert escape_lucene("a\\b") == "a\\\\b"
     assert escape_lucene("ws-01") == "ws-01"
 
 

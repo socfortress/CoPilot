@@ -25,8 +25,28 @@ from tests.correlation_support import wazuh_event
 
 
 def _two_alert_correlation():
-    f1 = AlertFacts(101, "acme", "CRED DUMP", at(0), wazuh_event(technique="T1003", tactics="Credential Access"), asset_name="WS-01", severity="High", search_id="cred-dump-001", copilot_alert_id=5001)
-    f2 = AlertFacts(102, "acme", "LATERAL RDP", at(minutes=10), wazuh_event(technique="T1021", tactics="Lateral Movement", rule_id="92000"), asset_name="WS-01", severity="High", search_id="lateral-rdp-001", copilot_alert_id=5002)
+    f1 = AlertFacts(
+        101,
+        "acme",
+        "CRED DUMP",
+        at(0),
+        wazuh_event(technique="T1003", tactics="Credential Access"),
+        asset_name="WS-01",
+        severity="High",
+        search_id="cred-dump-001",
+        copilot_alert_id=5001,
+    )
+    f2 = AlertFacts(
+        102,
+        "acme",
+        "LATERAL RDP",
+        at(minutes=10),
+        wazuh_event(technique="T1021", tactics="Lateral Movement", rule_id="92000"),
+        asset_name="WS-01",
+        severity="High",
+        search_id="lateral-rdp-001",
+        copilot_alert_id=5002,
+    )
     return correlate([f1, f2], {})
 
 
@@ -97,10 +117,20 @@ def test_coverage_endpoint_summarizes_the_corpus():
     app.dependency_overrides[_scope_read] = lambda: None
     corpus = build_corpus(
         [
-            {"id": "r1", "name": "R1", "graylog": {"query": "data_win_system_eventID:1"}, "tags": {},
-             "correlation": {"enrichment_searches": [{"name": "s", "query": "q", "pivot_on": ["host"]}]}},
-            {"id": "r2", "name": "R2", "graylog": {"query": "data_win_system_eventID:1"}, "tags": {},
-             "correlation": {"related_rules": [{"id": "r1"}]}},
+            {
+                "id": "r1",
+                "name": "R1",
+                "graylog": {"query": "data_win_system_eventID:1"},
+                "tags": {},
+                "correlation": {"enrichment_searches": [{"name": "s", "query": "q", "pivot_on": ["host"]}]},
+            },
+            {
+                "id": "r2",
+                "name": "R2",
+                "graylog": {"query": "data_win_system_eventID:1"},
+                "tags": {},
+                "correlation": {"related_rules": [{"id": "r1"}]},
+            },
         ],
         lambda ids: [],
     )

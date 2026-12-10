@@ -16,8 +16,28 @@ from tests.correlation_support import wazuh_event
 
 
 def _incident_and_score():
-    f1 = AlertFacts(101, "acme", "CRED DUMP", at(0), wazuh_event(technique="T1003", tactics="Credential Access"), asset_name="WS-01", severity="High", search_id="cred-001", copilot_alert_id=5001)
-    f2 = AlertFacts(102, "acme", "LATERAL RDP", at(minutes=10), wazuh_event(technique="T1021", tactics="Lateral Movement", rule_id="92000"), asset_name="WS-01", severity="High", search_id="lat-001", copilot_alert_id=5002)
+    f1 = AlertFacts(
+        101,
+        "acme",
+        "CRED DUMP",
+        at(0),
+        wazuh_event(technique="T1003", tactics="Credential Access"),
+        asset_name="WS-01",
+        severity="High",
+        search_id="cred-001",
+        copilot_alert_id=5001,
+    )
+    f2 = AlertFacts(
+        102,
+        "acme",
+        "LATERAL RDP",
+        at(minutes=10),
+        wazuh_event(technique="T1021", tactics="Lateral Movement", rule_id="92000"),
+        asset_name="WS-01",
+        severity="High",
+        search_id="lat-001",
+        copilot_alert_id=5002,
+    )
     result = correlate([f1, f2], {})
     incident = result.incidents[0]
     return incident, result.scores[incident.id]
@@ -25,7 +45,17 @@ def _incident_and_score():
 
 def _followup_run(incident_id=0):
     hit = FollowupResult(
-        FollowupCandidate("enrichment:cred-001:all-sysmon", "All Sysmon on host", "data_win_system_eventID:*", "authored", Priority.ENRICHMENT, False, "enrichment", ("host",), "2h"),
+        FollowupCandidate(
+            "enrichment:cred-001:all-sysmon",
+            "All Sysmon on host",
+            "data_win_system_eventID:*",
+            "authored",
+            Priority.ENRICHMENT,
+            False,
+            "enrichment",
+            ("host",),
+            "2h",
+        ),
         '(data_win_system_eventID:*) AND (agent_name:"ws-01")',
         7,
         [{"_index": "wazuh-alerts", "agent_name": "ws-01"}],

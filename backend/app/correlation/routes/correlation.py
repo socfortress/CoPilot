@@ -22,6 +22,7 @@ from fastapi import APIRouter
 from fastapi import Depends
 from fastapi import HTTPException
 from fastapi import Security
+from loguru import logger
 
 from app.auth.utils import AuthHandler
 from app.correlation.domain.coverage import corpus_coverage
@@ -35,7 +36,6 @@ from app.correlation.services.followup import build_corpus
 from app.correlation.services.persistence import CorrelationStore
 from app.correlation.services.persistence import MinioObjectStore
 from app.middleware.customer_access import verify_customer_code_access
-from loguru import logger
 
 correlation_router = APIRouter()
 
@@ -55,8 +55,12 @@ async def get_corpus() -> Dict[str, CorpusRule]:
     cache via the auth-scope sidestep. Deployment-wide; degrades to an empty corpus if the cache
     is unavailable. Overridden in tests."""
     try:
-        from app.integrations.copilot_searches.services.copilot_searches import rules_cache
-        from app.integrations.copilot_searches.services.detection_catalog import _resolve_tactics_for_mitre_ids
+        from app.integrations.copilot_searches.services.copilot_searches import (
+            rules_cache,
+        )
+        from app.integrations.copilot_searches.services.detection_catalog import (
+            _resolve_tactics_for_mitre_ids,
+        )
 
         await rules_cache.ensure_fresh_nonblocking()
         return build_corpus(rules_cache.get_all_rules(), _resolve_tactics_for_mitre_ids)

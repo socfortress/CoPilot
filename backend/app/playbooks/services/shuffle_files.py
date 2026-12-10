@@ -186,7 +186,7 @@ def _shown(row: Dict[str, Any], fid: str) -> Dict[str, Any]:
             "shuffle_md5": row["shuffle_md5"],
             "shuffle_sha256": row["shuffle_sha256"],
             "run_note": S.FILE_NO_RUN_NOTE,
-        }
+        },
     )
     if row["truncated"]:
         data["details_truncated"] = True
@@ -204,7 +204,10 @@ def _name(row: Dict[str, Any]) -> str:
 async def _content(client: ShuffleClient, fid: str, row: Dict[str, Any], data: Dict[str, Any], secrets: Tuple[str, ...]) -> str:
     """Read the content of an active file of this org into ``data``; the block's summary."""
     read = await client.file_content(
-        fid, keep=S.FILE_TEXT_MAX_BYTES + S.FILE_SCRUB_MARGIN, hash_max=S.FILE_HASH_MAX_BYTES, known_size=row["size"]
+        fid,
+        keep=S.FILE_TEXT_MAX_BYTES + S.FILE_SCRUB_MARGIN,
+        hash_max=S.FILE_HASH_MAX_BYTES,
+        known_size=row["size"],
     )
     more = (not read.finished) or read.bytes_read > len(read.kept)
     sniff = read.kept[: S.FILE_SNIFF_BYTES]

@@ -18,12 +18,9 @@ from dataclasses import dataclass
 from datetime import datetime
 from datetime import timedelta
 from typing import Dict
-from typing import FrozenSet
 from typing import Iterable
 from typing import List
 from typing import Mapping
-from typing import Optional
-from typing import Sequence
 from typing import Tuple
 
 from app.correlation.domain.entities import EntityType
@@ -36,11 +33,26 @@ PIVOTABLE: Tuple[EntityType, ...] = (EntityType.HOST, EntityType.IP, EntityType.
 
 #: Extra raw fields not named in a profile's entity rules but worth matching a value against.
 _EXTRA_FIELDS: Dict[EntityType, Tuple[str, ...]] = {
-    EntityType.HOST: ("agent_name", "data_win_system_computer", "data_win_eventdata_workstationName",
-                      "sophos_endpoint_name", "MachineName", "host", "hostname"),
+    EntityType.HOST: (
+        "agent_name",
+        "data_win_system_computer",
+        "data_win_eventdata_workstationName",
+        "sophos_endpoint_name",
+        "MachineName",
+        "host",
+        "hostname",
+    ),
     EntityType.IP: ("agent_ip", "data_srcip", "data_dstip", "srcip", "dstip"),
-    EntityType.USER: ("data_win_eventdata_user", "data_win_eventdata_targetUserName", "data_win_eventdata_subjectUserName",
-                      "data_office365_UserId", "sophos_username", "UserName", "data_srcuser", "data_dstuser"),
+    EntityType.USER: (
+        "data_win_eventdata_user",
+        "data_win_eventdata_targetUserName",
+        "data_win_eventdata_subjectUserName",
+        "data_office365_UserId",
+        "sophos_username",
+        "UserName",
+        "data_srcuser",
+        "data_dstuser",
+    ),
     EntityType.HASH: ("data_win_eventdata_hashes", "sha256", "md5", "sha1"),
 }
 
@@ -53,6 +65,7 @@ def _fields_for(entity_type: EntityType) -> Tuple[str, ...]:
 
 #: Field list per pivotable entity type, computed once.
 ENTITY_FIELDS: Dict[EntityType, Tuple[str, ...]] = {t: _fields_for(t) for t in PIVOTABLE}
+
 
 def escape_lucene(value: str) -> str:
     """Escape a value for use inside a Lucene ``field:"..."`` phrase.
@@ -112,8 +125,15 @@ class PivotWindow:
         and without it a query against a mixed set fails to parse the bound (seen on real
         clusters). ``%`` strftime is deliberately not used -- these are Java date patterns.
         """
-        return {"range": {"timestamp": {"gte": self.start.strftime("%Y-%m-%d %H:%M:%S.000"),
-                                        "lte": self.end.strftime("%Y-%m-%d %H:%M:%S.999"), "format": fmt}}}
+        return {
+            "range": {
+                "timestamp": {
+                    "gte": self.start.strftime("%Y-%m-%d %H:%M:%S.000"),
+                    "lte": self.end.strftime("%Y-%m-%d %H:%M:%S.999"),
+                    "format": fmt,
+                },
+            },
+        }
 
 
 def pivot_window(first_seen: datetime, last_seen: datetime, policy: PivotPolicy = PivotPolicy()) -> PivotWindow:

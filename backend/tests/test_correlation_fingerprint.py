@@ -14,8 +14,28 @@ _FP = re.compile(r"^corr-[0-9a-f]{16}$")
 
 def _incident(host, s1, s2, *, base_minute, ids, actor=None):
     extra = {"data_win_eventdata_image": actor} if actor else {}
-    f1 = AlertFacts(ids[0], "acme", "A", at(minutes=base_minute), wazuh_event(host=host, **extra), asset_name=host, severity="High", search_id=s1, copilot_alert_id=ids[0])
-    f2 = AlertFacts(ids[1], "acme", "B", at(minutes=base_minute + 10), wazuh_event(host=host, rule_id="92000", **extra), asset_name=host, severity="High", search_id=s2, copilot_alert_id=ids[1])
+    f1 = AlertFacts(
+        ids[0],
+        "acme",
+        "A",
+        at(minutes=base_minute),
+        wazuh_event(host=host, **extra),
+        asset_name=host,
+        severity="High",
+        search_id=s1,
+        copilot_alert_id=ids[0],
+    )
+    f2 = AlertFacts(
+        ids[1],
+        "acme",
+        "B",
+        at(minutes=base_minute + 10),
+        wazuh_event(host=host, rule_id="92000", **extra),
+        asset_name=host,
+        severity="High",
+        search_id=s2,
+        copilot_alert_id=ids[1],
+    )
     result = correlate([f1, f2], {})
     return max(result.incidents, key=lambda inc: len(inc.groups))
 

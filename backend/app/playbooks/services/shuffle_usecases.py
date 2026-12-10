@@ -289,7 +289,7 @@ def build(projected: Dict[str, Any]) -> Dict[str, Any]:
                 "code": code,
                 "reason": reason,
                 "suggested_template": suggested,
-            }
+            },
         )
     return {
         "templates": list(by_recipe.values()),

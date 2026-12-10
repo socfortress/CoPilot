@@ -59,10 +59,13 @@ def _parse_duration(value: str) -> int:
         return 0
     return int(match.group(1)) * {"": 1, "s": 1, "m": 60, "h": 3600, "d": 86400}[match.group(2)]
 
+
 #: The alert indices a follow-up searches: everything but the system/internal indices. The
 #: same wildcard+exclusion pattern CoPilot Searches' firing-stats cache uses (one short
 #: string ES resolves server-side -- never a long index list, which overflows the HTTP line).
-ALERT_INDEX_PATTERN = "*,-.*,-_*,-gl-events*,-wazuh-monitoring-*,-wazuh-statistics-*,-wazuh-states-*,-wazuh-vulnerabilities-*,-security-auditlog-*"
+ALERT_INDEX_PATTERN = (
+    "*,-.*,-_*,-gl-events*,-wazuh-monitoring-*,-wazuh-statistics-*,-wazuh-states-*,-wazuh-vulnerabilities-*,-security-auditlog-*"
+)
 
 #: A sample hit keeps its whole matched document now (flattened, each value length-bounded), so a
 #: follow-up hunt's hits are inspectable as real logs rather than a handful of fields. Bounded by
@@ -213,7 +216,10 @@ async def run_followups(
         if candidate.pivot_on:
             types = tuple(_PIVOT_NAMES[p] for p in candidate.pivot_on if p in _PIVOT_NAMES)
             if types:
-                cand_scope = scope_clause(values, PivotPolicy(pivot_types=types, window=pivot.window, max_values_per_type=pivot.max_values_per_type))
+                cand_scope = scope_clause(
+                    values,
+                    PivotPolicy(pivot_types=types, window=pivot.window, max_values_per_type=pivot.max_values_per_type),
+                )
         cand_window = window
         if candidate.window and (secs := _parse_duration(candidate.window)):
             cand_window = pivot_window(incident.first_seen, incident.last_seen, PivotPolicy(window=timedelta(seconds=secs)))

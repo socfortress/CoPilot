@@ -598,7 +598,7 @@ async def validate_graph_route(
                     "error",
                     not_expandable.node_id[:128] if located else None,
                     not_expandable.input[:64] if located and not_expandable.input else None,
-                )
+                ),
             )
     elif checked is not None and no_customer:
         # RB-35: a context with no customer (an author's draft) is checked for visibility above; the launch with that same
@@ -612,7 +612,7 @@ async def validate_graph_route(
                     node_id=refusal.node_id[:128] if refusal.node_id else None,
                     input=refusal.input[:64] if refusal.node_id and refusal.input else None,
                     severity="warning",
-                )
+                ),
             )
     # RB-35: a block reading the result of a sub-playbook that ends in a Join reads nothing (a Join has no result).
     if checked is not None:

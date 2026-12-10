@@ -1,8 +1,8 @@
 """Noise classification for Linux/Tetragon security tooling (pure, no I/O)."""
 
 from app.correlation.domain.engine import correlate
-from app.correlation.domain.noise import NoiseClass
 from app.correlation.domain.noise import SECURITY_TOOL_PATH
+from app.correlation.domain.noise import NoiseClass
 from tests.correlation_fixtures import facts
 from tests.correlation_fixtures import tetragon_exec_event
 

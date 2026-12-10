@@ -2346,7 +2346,7 @@ def step_rows(stream: Any) -> List[Dict[str, str]]:
                 "name": str(action.get("name") or ""),
                 "label": str(action.get("label") or ""),
                 "status": str(row.get("status") or "").upper(),
-            }
+            },
         )
     return out
 
@@ -2473,13 +2473,6 @@ def workflow_step_keys(workflow: Any, key_secrets: Tuple[str, ...] = ()) -> List
     agree. Pure."""
     rows = _definition_keys(workflow, key_secrets)[:MAX_STEPS]
     return [{"key": key, "label": label, "duplicate_label": dup} for _aid, label, key, dup in rows]
-
-
-def _json_size(value: Any) -> int:
-    try:
-        return len(json.dumps(value, separators=(",", ":"), default=str).encode("utf-8"))
-    except (TypeError, ValueError, RecursionError):
-        return 0
 
 
 def _mapped_key(mapping: Dict[Any, Any], aid: Optional[str]) -> Optional[Tuple[str, bool]]:
@@ -2712,7 +2705,7 @@ def refused_steps(stream: Any, secrets: Tuple[str, ...] = ()) -> List[Dict[str, 
                 "app": _step_text(action.get("app_name"), secrets),
                 "http_status": refusal.http_status,
                 "raw": raw,
-            }
+            },
         )
         if len(out) >= MAX_STEPS:
             break
@@ -2778,7 +2771,7 @@ def start_record(
                 "app_id": clean(base.get("app_id"), NAME_MAX),
                 "app": clean(base.get("app"), NAME_MAX),
                 "action": clean(base.get("action"), NAME_MAX),
-            }
+            },
         )
     else:
         record["workflow_name"] = clean(base.get("workflow_name"), NAME_MAX)
@@ -3038,7 +3031,7 @@ def workflow_steps(workflow: Any, lookup: Callable[[str, str], Optional[str]]) -
                 "app": clean(action.get("app_name"), NAME_MAX),
                 "action": clean(name, NAME_MAX),
                 "risk": risk if risk in RISK_RANK else "change",
-            }
+            },
         )
     return out
 
@@ -3071,7 +3064,7 @@ def workflow_definition_digest(workflow: Any) -> str:
                 str(a.get("environment") or ""),
                 str(a.get("authentication_id") or ""),
                 params,
-            ]
+            ],
         )
     steps.sort(key=lambda s: s[0])
     triggers = sorted(
@@ -4569,7 +4562,11 @@ def recent_run_row(entry: Dict[str, Any], secrets: Tuple[str, ...]) -> Dict[str,
 
 
 def project_recent_runs(
-    entries: Any, workflow_id: str, org_id: str, base_secrets: Tuple[str, ...], limit: int
+    entries: Any,
+    workflow_id: str,
+    org_id: str,
+    base_secrets: Tuple[str, ...],
+    limit: int,
 ) -> Tuple[List[Dict[str, Any]], int, int]:
     """``(rows, dropped, kept)`` from the executions listing's entries: the entries with an execution id in Shuffle's form,
     each id once, of this org and workflow (``execution_belongs``) are ``kept``; every other entry is ``dropped`` (counted,
@@ -4952,7 +4949,7 @@ _URL_QUERY = re.compile(r"(?i)(https?://[^\s?#\"'<>]+)[?#][^\s\"'<>]*")
 _PATH_QUERY = re.compile(r"([^\s?#\"'<>]*/[^\s?#\"'<>]*)[?#][^\s\"'<>]*")
 #: A credential-named parameter written as ``name=value`` anywhere in text (a query with no path before it).
 _CRED_PARAM = re.compile(
-    r"(?i)\b(authorization|authorisation|auth|bearer|token|access_token|apikey|api_key|api-key|secret|password|passwd)=[^\s&\"'<>#]+"
+    r"(?i)\b(authorization|authorisation|auth|bearer|token|access_token|apikey|api_key|api-key|secret|password|passwd)=[^\s&\"'<>#]+",
 )
 #: A ``user_id`` / ``modified_by`` of the item is scrubbed as a secret only when it looks like an id (at least 6
 #: characters, a digit among them): a plain username such as ``admin`` would otherwise blank every word it is part of.
@@ -5204,7 +5201,7 @@ def project_notifications(
                 "failure_reason": text(item.get("failure_reason"), NOTIFICATION_TEXT_MAX),
                 "reference_url": notification_reference_url(item.get("reference_url"), ui_base, item_secrets, allowed_hosts),
                 "truncated": cut,
-            }
+            },
         )
     return {
         "notifications": rows,
@@ -5264,7 +5261,7 @@ FILE_SNIFF_BYTES = 8192
 FILE_LOSSY_PERCENT_MAX = 1
 #: A content type that names a text format (``text/*``, JSON, XML, CSV, NDJSON, YAML, ``+json`` / ``+xml``).
 FILE_TEXT_CONTENT_TYPE = re.compile(
-    r"(?i)\s*(?:text/[A-Za-z0-9.+_-]+|[A-Za-z0-9.+_-]+/(?:[A-Za-z0-9._-]+\+)?(?:json|xml|csv|x-ndjson|ndjson|yaml|x-yaml))\s*(?:;.*)?"
+    r"(?i)\s*(?:text/[A-Za-z0-9.+_-]+|[A-Za-z0-9.+_-]+/(?:[A-Za-z0-9._-]+\+)?(?:json|xml|csv|x-ndjson|ndjson|yaml|x-yaml))\s*(?:;.*)?",
 )
 #: The longest summary a "Read a Shuffle file" block writes (a 255-character name with every suffix fits whole).
 FILE_SUMMARY_MAX = 500

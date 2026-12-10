@@ -18,9 +18,6 @@ from app.cloud_assessment.models.cloud_assessment import CloudAssessmentScan
 from app.connectors.models import Connectors
 from app.connectors.talon.models.talon_v2 import TalonActionRequest
 from app.connectors.talon.models.talon_v2 import TalonConnectorSettings
-from app.playbooks.models.runs import ResponsePlaybookNodeRun
-from app.playbooks.models.runs import ResponsePlaybookRun
-from app.playbooks.models.saved import ResponsePlaybook
 from app.connectors.wazuh_indexer.models.sigma import SigmaQuery
 from app.connectors.wazuh_indexer.models.snapshot_and_restore import SnapshotSchedule
 
@@ -76,6 +73,9 @@ from app.network_connectors.models.network_connectors import NetworkConnectorsSe
 from app.network_connectors.models.network_connectors import (
     NetworkConnectorsSubscription,
 )
+from app.playbooks.models.runs import ResponsePlaybookNodeRun
+from app.playbooks.models.runs import ResponsePlaybookRun
+from app.playbooks.models.saved import ResponsePlaybook
 from app.schedulers.models.scheduler import JobMetadata
 from app.siem.models.event_search import EventSearchColumns
 from app.siem.models.event_search import EventSearchColumnTemplate

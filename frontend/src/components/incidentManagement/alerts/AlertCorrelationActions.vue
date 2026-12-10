@@ -23,7 +23,6 @@
 import type { ApiError } from "@/types/common"
 import { NButton, useDialog, useMessage } from "naive-ui"
 import { computed, ref } from "vue"
-import { useRouter } from "vue-router"
 import Api from "@/api"
 import Icon from "@/components/common/Icon.vue"
 import { useNavigation } from "@/composables/useNavigation"
@@ -48,7 +47,6 @@ const emit = defineEmits<{
 const message = useMessage()
 const dialog = useDialog()
 const authStore = useAuthStore()
-const router = useRouter()
 const { routeIncidentManagementCases } = useNavigation()
 
 const count = computed(() => props.alertIds.length)
@@ -91,7 +89,9 @@ async function doCreateCase() {
 		}
 		message.success(`Case #${caseId} created from ${count.value} ${plural(count.value)}`)
 		emit("updated")
-		router.push(routeIncidentManagementCases(caseId))
+		// navigate(), not router.push(): the helper returns an EntityRoute, which router.push reads
+		// as the current page, so the analyst stayed on the alert instead of opening the new case.
+		routeIncidentManagementCases(caseId).navigate()
 	} catch (err) {
 		message.error(getApiErrorMessage(err as ApiError) || "Couldn't create the case")
 	} finally {

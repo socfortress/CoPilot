@@ -75,6 +75,7 @@ from app.routers import connectors
 from app.routers import copilot_action
 from app.routers import copilot_mcp
 from app.routers import copilot_searches
+from app.routers import correlation
 from app.routers import cortex
 from app.routers import crowdstrike
 from app.routers import customer_knowledge
@@ -107,6 +108,7 @@ from app.routers import nuclei
 from app.routers import office365
 from app.routers import opencti
 from app.routers import performance
+from app.routers import playbooks
 from app.routers import portainer
 from app.routers import sap_siem
 from app.routers import scheduler
@@ -119,8 +121,6 @@ from app.routers import status
 from app.routers import sublime
 from app.routers import talon
 from app.routers import threat_intel
-from app.routers import correlation
-from app.routers import playbooks
 from app.routers import uba
 from app.routers import velociraptor
 from app.routers import version

@@ -13,10 +13,19 @@ from app.incidents.services.alert_collection import _parse_hits_tolerant
 
 def _source(with_origin_context: bool = True) -> dict:
     s = {
-        "id": "ev-1", "event_definition_type": "aggregation-v1", "event_definition_id": "def-1",
-        "timestamp": "2026-11-05T12:00:00.000Z", "timestamp_processing": "2026-11-05T12:00:00.000Z",
-        "streams": ["s1"], "source_streams": ["s1"], "message": "m", "source": "host-a",
-        "key_tuple": [], "key": "k", "priority": 2, "alert": True,
+        "id": "ev-1",
+        "event_definition_type": "aggregation-v1",
+        "event_definition_id": "def-1",
+        "timestamp": "2026-11-05T12:00:00.000Z",
+        "timestamp_processing": "2026-11-05T12:00:00.000Z",
+        "streams": ["s1"],
+        "source_streams": ["s1"],
+        "message": "m",
+        "source": "host-a",
+        "key_tuple": [],
+        "key": "k",
+        "priority": 2,
+        "alert": True,
         "fields": {"COPILOT_ALERT_ID": "NONE"},
     }
     if with_origin_context:  # a filter event references the exact source message

@@ -16,6 +16,7 @@ from typing import Sequence
 from typing import Union
 
 import sqlalchemy as sa
+
 from alembic import op
 
 revision: str = "a1316a0b1c2d"

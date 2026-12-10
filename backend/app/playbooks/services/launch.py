@@ -108,7 +108,11 @@ class ExpansionRefusal:
 
 
 async def expand_for_checks(
-    graph: PlaybookGraph, user: User, session: AsyncSession, *, run_customer: Any
+    graph: PlaybookGraph,
+    user: User,
+    session: AsyncSession,
+    *,
+    run_customer: Any,
 ) -> Tuple[Optional[PlaybookGraph], Optional[ExpansionRefusal]]:
     """``graph`` with its sub-playbooks inlined exactly as a launch inlines them (SH1: ``/validate`` checks the Shuffle
     blocks a sub-playbook brings in too), and why it couldn't be: ``(expanded, None)``, or ``(None, refusal)`` with the

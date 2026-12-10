@@ -17,8 +17,22 @@ def _corpus(*rules):
 
 def test_coverage_counts_related_enrichment_both_and_neither():
     corpus = _corpus(
-        _rule("r1", correlation={"related_rules": [{"id": "a"}, {"id": "b"}], "enrichment_searches": [{"name": "s", "query": "q", "pivot_on": ["host"], "window": "2h"}]}),
-        _rule("r2", correlation={"enrichment_searches": [{"name": "u", "query": "q", "pivot_on": ["user"]}, {"name": "hi", "query": "q", "pivot_on": ["host", "ip"], "window": "1h"}]}),
+        _rule(
+            "r1",
+            correlation={
+                "related_rules": [{"id": "a"}, {"id": "b"}],
+                "enrichment_searches": [{"name": "s", "query": "q", "pivot_on": ["host"], "window": "2h"}],
+            },
+        ),
+        _rule(
+            "r2",
+            correlation={
+                "enrichment_searches": [
+                    {"name": "u", "query": "q", "pivot_on": ["user"]},
+                    {"name": "hi", "query": "q", "pivot_on": ["host", "ip"], "window": "1h"},
+                ],
+            },
+        ),
         _rule("r3", correlation={"related_rules": [{"id": "x"}]}),
         _rule("r4", correlation=None, expensive=True),
     )
@@ -36,7 +50,15 @@ def test_coverage_counts_related_enrichment_both_and_neither():
 def test_coverage_distributes_pivots_and_windows():
     corpus = _corpus(
         _rule("r1", correlation={"enrichment_searches": [{"name": "s", "query": "q", "pivot_on": ["host"], "window": "2h"}]}),
-        _rule("r2", correlation={"enrichment_searches": [{"name": "u", "query": "q", "pivot_on": ["user"]}, {"name": "hi", "query": "q", "pivot_on": ["host", "ip"], "window": "1h"}]}),
+        _rule(
+            "r2",
+            correlation={
+                "enrichment_searches": [
+                    {"name": "u", "query": "q", "pivot_on": ["user"]},
+                    {"name": "hi", "query": "q", "pivot_on": ["host", "ip"], "window": "1h"},
+                ],
+            },
+        ),
     )
     report = corpus_coverage(corpus)
     assert report.pivot_counts == {"host": 2, "ip": 1, "user": 1}

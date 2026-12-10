@@ -27,10 +27,10 @@ class ResponsePlaybook(SQLModel, table=True):
 
     id: Optional[int] = Field(default=None, primary_key=True)
     name: str = Field(max_length=255, index=True)
-    description: str = Field(default="", sa_column=Column(Text))
+    description: str = Field(default="", sa_column=Column(Text, nullable=False))
     #: The canvas graph: ``{"nodes": [{id, type, position, inputs}], "edges": [{source, target}]}``.
-    graph: Dict[str, Any] = Field(default_factory=dict, sa_column=Column(JSON))
-    tags: List[str] = Field(default_factory=list, sa_column=Column(JSON))
+    graph: Dict[str, Any] = Field(default_factory=dict, sa_column=Column(JSON, nullable=False))
+    tags: List[str] = Field(default_factory=list, sa_column=Column(JSON, nullable=False))
     #: NULL = shared with every customer; a value scopes it to that tenant.
     customer_code: Optional[str] = Field(default=None, max_length=50)
     enabled: bool = Field(default=True)

@@ -15,8 +15,13 @@ def gl_event(copilot_id="1651", rule_id="rdp-file-created-001", customer="00001"
         "message": message,
         "timestamp": "2026-10-28 10:07:44.000",
         "origin_context": "urn:graylog:message:es:new-wazuh_104:abc123",
-        "fields": {"ALERT_ID": "abc123", "ALERT_SOURCE": "WINDOWS_SYSMON", "CUSTOMER_CODE": customer,
-                   "RULE_ID": rule_id, "COPILOT_ALERT_ID": copilot_id},
+        "fields": {
+            "ALERT_ID": "abc123",
+            "ALERT_SOURCE": "WINDOWS_SYSMON",
+            "CUSTOMER_CODE": customer,
+            "RULE_ID": rule_id,
+            "COPILOT_ALERT_ID": copilot_id,
+        },
     }
 
 

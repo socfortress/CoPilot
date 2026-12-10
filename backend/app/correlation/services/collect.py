@@ -36,9 +36,12 @@ from app.correlation.services.ingest import copilot_alert_id
 Ref = Tuple[str, str]  # (index, document id)
 
 # A processed alert carries a numeric COPILOT_ALERT_ID; NONE and the SKIPPED_* markers do not.
-_PROCESSED = {"bool": {"must": [{"exists": {"field": "fields.COPILOT_ALERT_ID"}}],
-                       "must_not": [{"prefix": {"fields.COPILOT_ALERT_ID": "NONE"}},
-                                    {"prefix": {"fields.COPILOT_ALERT_ID": "SKIPPED"}}]}}
+_PROCESSED = {
+    "bool": {
+        "must": [{"exists": {"field": "fields.COPILOT_ALERT_ID"}}],
+        "must_not": [{"prefix": {"fields.COPILOT_ALERT_ID": "NONE"}}, {"prefix": {"fields.COPILOT_ALERT_ID": "SKIPPED"}}],
+    },
+}
 
 
 def parse_origin_context(origin_context: Optional[str]) -> Optional[Ref]:
@@ -85,8 +88,15 @@ async def collect_alert_facts(
     query = {"query": {"bool": {"must": must}}, "sort": [{"timestamp": {"order": "desc"}}]}
 
     events: List[Tuple[str, Mapping[str, Any]]] = []
-    result = await es.search(index=list(indices), body=query, size=min(2000, max_events), scroll="2m",
-                             request_timeout=120, ignore_unavailable=True, allow_no_indices=True)
+    result = await es.search(
+        index=list(indices),
+        body=query,
+        size=min(2000, max_events),
+        scroll="2m",
+        request_timeout=120,
+        ignore_unavailable=True,
+        allow_no_indices=True,
+    )
     scroll_id = result.get("_scroll_id")
     try:
         while result["hits"]["hits"] and len(events) < max_events:
@@ -107,8 +117,9 @@ async def collect_alert_facts(
     facts = []
     for event_id, source in events:
         ref = refs[event_id]
-        facts.append(build_alert_facts(source, originals.get(ref) if ref else None, event_id=event_id,
-                                       index_name=ref[0] if ref else None))
-    logger.info(f"correlation: collected {len(facts)} alert facts ({sum(1 for e, s in events if copilot_alert_id(s.get('fields') or {}))} processed) "
-                f"from {len(indices)} index pattern(s); {sum(1 for r in refs.values() if r and r in originals)} originals still retained")
+        facts.append(build_alert_facts(source, originals.get(ref) if ref else None, event_id=event_id, index_name=ref[0] if ref else None))
+    logger.info(
+        f"correlation: collected {len(facts)} alert facts ({sum(1 for e, s in events if copilot_alert_id(s.get('fields') or {}))} processed) "
+        f"from {len(indices)} index pattern(s); {sum(1 for r in refs.values() if r and r in originals)} originals still retained",
+    )
     return facts

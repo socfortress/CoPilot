@@ -15,11 +15,20 @@ def factors(result, incident):
 def test_an_account_created_then_added_to_admin_groups_in_one_session_scores_high():
     session = {"data_win_eventdata_subjectLogonId": "0x5a5a5a"}
     story = [
-        alert(wazuh_event(rule_id="60109", level=8, tactics="Persistence", technique="T1136", **session), title="WINDOWS - USER - ACCOUNT - CREATED"),
-        alert(wazuh_event(rule_id="60159", level=12, tactics="Defense Evasion, Privilege Escalation", technique="T1484", **session),
-              title="WAZUH SYSLOG LEVEL ALERT", when=at(minutes=2)),
-        alert(wazuh_event(rule_id="60166", level=12, tactics="Defense Evasion, Privilege Escalation", technique="T1484", **session),
-              title="WAZUH SYSLOG LEVEL ALERT", when=at(minutes=2)),
+        alert(
+            wazuh_event(rule_id="60109", level=8, tactics="Persistence", technique="T1136", **session),
+            title="WINDOWS - USER - ACCOUNT - CREATED",
+        ),
+        alert(
+            wazuh_event(rule_id="60159", level=12, tactics="Defense Evasion, Privilege Escalation", technique="T1484", **session),
+            title="WAZUH SYSLOG LEVEL ALERT",
+            when=at(minutes=2),
+        ),
+        alert(
+            wazuh_event(rule_id="60166", level=12, tactics="Defense Evasion, Privilege Escalation", technique="T1484", **session),
+            title="WAZUH SYSLOG LEVEL ALERT",
+            when=at(minutes=2),
+        ),
     ]
     result = correlate(story, {})
     assert len(result.incidents) == 1
@@ -35,8 +44,11 @@ def test_one_rule_mapped_to_two_tactics_is_not_progression():
 
 def test_the_fleets_background_scores_low_and_says_why():
     noise = [
-        alert(wazuh_event(host=f"WS-{h}", agent_id=str(h), data_win_eventdata_sourceImage="C:\\Windows\\System32\\svchost.exe"),
-              title="WAZUH SYSLOG LEVEL ALERT", when=at(days=d))
+        alert(
+            wazuh_event(host=f"WS-{h}", agent_id=str(h), data_win_eventdata_sourceImage="C:\\Windows\\System32\\svchost.exe"),
+            title="WAZUH SYSLOG LEVEL ALERT",
+            when=at(days=d),
+        )
         for h in range(5)
         for d in range(5)
     ]
@@ -49,8 +61,13 @@ def test_the_fleets_background_scores_low_and_says_why():
 
 
 def test_a_security_agent_doing_its_job_is_tooling():
-    tool = [alert(wazuh_event(host=f"WS-{h}", agent_id=str(h), data_win_eventdata_sourceImage="C:\\Program Files\\Sophos\\Scanner.exe"),
-                  title="WAZUH SYSLOG LEVEL ALERT") for h in range(2)]
+    tool = [
+        alert(
+            wazuh_event(host=f"WS-{h}", agent_id=str(h), data_win_eventdata_sourceImage="C:\\Program Files\\Sophos\\Scanner.exe"),
+            title="WAZUH SYSLOG LEVEL ALERT",
+        )
+        for h in range(2)
+    ]
     result = correlate(tool, {})
     assert {result.noise.classify(g) for g in result.groups} == {NoiseClass.TOOLING}
     assert all("tooling" in factors(result, i) for i in result.incidents)
