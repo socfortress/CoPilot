@@ -194,9 +194,12 @@ async def get_next_run(job_id: str) -> JobsNextRunResponse:
 #: talon-analyst with an admin identity for the job's customer (``identity.job_mirror_identity``), and
 #: pausing them hides investigations' proposals from the people who decide them. The Talon file
 #: collections (AP-6f) store or delete endpoint files: pausing them leaves a file that isn't the one
-#: asked for on the Velociraptor server, or keeps files past their 30 days.
+#: asked for on the Velociraptor server, or keeps files past their 30 days. The correlation engine
+#: (#1316) reads every customer's alerts and fans out searches across the indexer: an analyst must
+#: not set it off at will.
 ADMIN_ONLY_JOBS = frozenset(
     {
+        "invoke_correlation_engine",
         "invoke_talon_ops_notifications",
         "invoke_talon_automation_gate_sweep",
         "invoke_talon_job_card_reads",

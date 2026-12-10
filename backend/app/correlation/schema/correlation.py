@@ -26,6 +26,10 @@ class RunManifestOut(BaseModel):
     created_at: str
     incident_count: int
     incident_ids: List[int]
+    #: The CoPilot alerts the run's incidents hold (runs stored before the alert index have none).
+    alert_count: Optional[int] = None
+    alert_id_min: Optional[int] = None
+    alert_id_max: Optional[int] = None
 
 
 class IncidentSummaryOut(BaseModel):
