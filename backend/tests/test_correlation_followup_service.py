@@ -79,15 +79,21 @@ def test_an_incident_with_no_search_has_no_seeds():
     assert seed_rules(incident, build_corpus([raw_rule("rdp-001")], resolver)) == []
 
 
+#: Stands in for ``document_access.customer_filter_for``'s clause: what keeps a hunt to one customer.
+ACME = {"bool": {"should": [{"terms": {"agent_labels_customer.keyword": ["acme"]}}], "minimum_should_match": 1}}
+
+
 class _FakeES:
-    """Records the query_string of every search and returns a fixed hit count."""
+    """Records the query_string and the filters of every search and returns a fixed hit count."""
 
     def __init__(self, hits=3):
         self.hits = hits
         self.queries = []
+        self.filters = []
 
     async def search(self, index, body, **kw):
         self.queries.append(body["query"]["bool"]["must"][0]["query_string"]["query"])
+        self.filters.append(body["query"]["bool"]["filter"])
         return {"hits": {"total": {"value": self.hits}, "hits": []}}
 
 
@@ -102,7 +108,7 @@ def test_run_followups_runs_authored_enrichment_searches_scoped_to_the_incident(
     incident = _incident_from("s1", host="WS-01")
     es = _FakeES(hits=5)
 
-    run = asyncio.run(run_followups(es, incident, corpus, sample_size=1))
+    run = asyncio.run(run_followups(es, incident, corpus, customer_filter=ACME, sample_size=1))
     enrich = [r for r in run.results if r.candidate.source == "enrichment"]
     assert len(enrich) == 1
     assert enrich[0].hits == 5
@@ -121,7 +127,7 @@ def test_enrichment_search_is_skipped_when_the_incident_lacks_its_pivot_entity()
     }
     corpus = build_corpus([seed], resolver)
     incident = _incident_from("s1", host="WS-01")  # a host, but no user
-    run = asyncio.run(run_followups(_FakeES(), incident, corpus))
+    run = asyncio.run(run_followups(_FakeES(), incident, corpus, customer_filter=ACME))
     enrich = [r for r in run.results if r.candidate.source == "enrichment"]
     assert len(enrich) == 1 and enrich[0].error and enrich[0].hits == 0
 
@@ -149,7 +155,7 @@ def test_run_followups_runs_a_tetragon_enrichment_search_scoped_to_the_linux_hos
     incident = correlate([facts], {}).incidents[0]
     es = _FakeES(hits=6)
 
-    run = asyncio.run(run_followups(es, incident, corpus, sample_size=1))
+    run = asyncio.run(run_followups(es, incident, corpus, customer_filter=ACME, sample_size=1))
     enrich = [r for r in run.results if r.candidate.source == "enrichment"]
     assert len(enrich) == 1 and enrich[0].hits == 6
     assert enrich[0].query.startswith("(data_process_exec_process_binary:*) AND (")
@@ -183,3 +189,106 @@ def test_summarize_keeps_the_whole_matched_document():
     # nested structures stringified (flat, JSON-safe table), pathological values clipped
     assert isinstance(doc["nested"], str) and '"a": 1' in doc["nested"]
     assert len(doc["big"]) == _MAX_SAMPLE_VALUE + 1 and doc["big"].endswith("…")
+
+
+# --- tenancy and the hunt plan (the scheduled engine, #1316) ----------------------------------------
+
+
+def _enrichment_corpus(window="2h"):
+    seed = raw_rule("s1", product=["windows"], data_source=["Sysmon EventID 1"])
+    seed["correlation"] = {
+        "related_rules": ["s2"],
+        "enrichment_searches": [
+            {"name": "All Sysmon on this host", "query": "data_win_system_eventID:*", "pivot_on": ["host"], "window": window},
+        ],
+    }
+    return build_corpus([seed, raw_rule("s2", product=["windows"])], resolver)
+
+
+def test_every_hunt_search_is_filtered_to_the_incidents_customer():
+    # The alert indices hold every customer's logs and a host name is no tenant key: each search carries
+    # the customer's clause beside its time range, so another customer's WS-01 is never a hit.
+    es = _FakeES(hits=2)
+    incident = _incident_from("s1", host="WS-01")
+    run = asyncio.run(run_followups(es, incident, _enrichment_corpus(), customer_filter=ACME))
+    assert len(run.results) == 2 and len(es.filters) == 2
+    for filters in es.filters:
+        assert ACME in filters
+        assert any("range" in clause for clause in filters)
+
+
+def test_a_hunt_without_its_customers_filter_is_refused_before_any_search():
+    es = _FakeES()
+    incident = _incident_from("s1", host="WS-01")
+    for missing in ({}, None):
+        try:
+            asyncio.run(run_followups(es, incident, _enrichment_corpus(), customer_filter=missing))
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("a hunt ran without a customer filter")
+    assert es.queries == []
+
+
+def test_the_hunt_plan_names_what_is_searched_and_when_its_windows_close():
+    from datetime import timedelta
+
+    from app.correlation.services.followup import plan_hunt
+
+    incident = _incident_from("s1", host="WS-01")
+    corpus = _enrichment_corpus(window="2h")
+    plan = plan_hunt(incident, corpus, ACME)
+    assert {s.candidate.rule_id for s in plan.searches} == {"s2", "enrichment:s1:all-sysmon-on-this-host"}
+    # the default pivot window is an hour each side; the enrichment search's own is two
+    assert plan.window_end == incident.last_seen + timedelta(hours=2)
+    # one digest for the same searches...
+    assert plan_hunt(incident, corpus, ACME).inputs == plan.inputs
+    # ...and another as soon as the searches, their window, the customer's filter or the sample size differ
+    assert plan_hunt(incident, _enrichment_corpus(window="3h"), ACME).inputs != plan.inputs
+    assert plan_hunt(incident, corpus, {"term": {"customer_code": "other"}}).inputs != plan.inputs
+    assert plan_hunt(incident, corpus, ACME, sample_size=5).inputs != plan.inputs
+    later = _incident_from("s1", host="WS-02")
+    assert plan_hunt(later, corpus, ACME).inputs != plan.inputs
+
+
+def test_the_hunt_digest_does_not_depend_on_the_order_the_seeds_come_in():
+    # seed_rules builds the seeds from a set: their order differs between processes, the digest must not.
+    from app.correlation.services import followup as followup_module
+    from app.correlation.services.followup import plan_hunt
+
+    seeds_a = raw_rule("a1", story=["Story"], product=["windows"])
+    seeds_b = raw_rule("b1", story=["Story"], product=["windows"])
+    corpus = build_corpus([seeds_a, seeds_b, raw_rule("c1", story=["Story"], product=["windows"])], resolver)
+    f1 = AlertFacts(1, "acme", "A", datetime(2026, 10, 1, 10), wazuh_event(host="WS-01"), search_id="a1", asset_name="WS-01")
+    f2 = AlertFacts(
+        2,
+        "acme",
+        "B",
+        datetime(2026, 10, 1, 10, 5),
+        wazuh_event(host="WS-01", rule_id="92001"),
+        search_id="b1",
+        asset_name="WS-01",
+    )
+    incident = correlate([f1, f2], {}).incidents[0]
+    original = followup_module.seed_rules
+    try:
+        followup_module.seed_rules = lambda inc, cor: list(reversed(sorted(original(inc, cor), key=lambda r: r.id)))
+        reversed_plan = plan_hunt(incident, corpus, ACME)
+        followup_module.seed_rules = lambda inc, cor: sorted(original(inc, cor), key=lambda r: r.id)
+        sorted_plan = plan_hunt(incident, corpus, ACME)
+    finally:
+        followup_module.seed_rules = original
+    assert reversed_plan.seeds == sorted_plan.seeds == ["a1", "b1"]
+    assert reversed_plan.inputs == sorted_plan.inputs
+
+
+def test_a_hunt_records_what_it_searched_and_when():
+    from app.correlation.services.followup import plan_hunt
+
+    incident = _incident_from("s1", host="WS-01")
+    corpus = _enrichment_corpus()
+    started = datetime(2026, 10, 2, 9, 0)
+    run = asyncio.run(run_followups(_FakeES(), incident, corpus, customer_filter=ACME, now=started))
+    plan = plan_hunt(incident, corpus, ACME)
+    assert run.inputs == plan.inputs and run.window_end == plan.window_end
+    assert run.hunted_at == started

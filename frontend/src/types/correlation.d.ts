@@ -7,6 +7,9 @@ export interface CorrelationRunManifest {
 	created_at: string
 	incident_count: number
 	incident_ids: number[]
+	alert_count?: number | null
+	alert_id_min?: number | null
+	alert_id_max?: number | null
 }
 
 export interface CorrelationIncidentSummary {
@@ -146,4 +149,10 @@ export interface CorrelationAlertIncident {
 	found: boolean
 	run_id: string | null
 	incident: CorrelationIncident | null
+	/** Whether the scheduled engine runs on this CoPilot (CORRELATION_ENGINE_ENABLED). Absent from an older backend. */
+	engine_enabled?: boolean
+	/** How many days of alerts each run correlates. */
+	window_days?: number
+	/** How often the engine runs. */
+	interval_minutes?: number
 }

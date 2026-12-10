@@ -151,3 +151,31 @@ def test_every_tenant_route_is_scope_and_tenant_guarded():
         deps = [d.call for d in route.dependant.dependencies]
         assert verify_customer_code_access in deps, f"{route.path} missing tenant check"
         assert _scope_read in deps, f"{route.path} missing scope check"
+
+
+def test_the_alert_lookup_finds_the_incident_and_says_whether_the_engine_runs_here(monkeypatch):
+    client = _client_over(_seeded())
+    monkeypatch.delenv("CORRELATION_ENGINE_ENABLED", raising=False)
+    monkeypatch.delenv("CORRELATION_ENGINE_WINDOW_DAYS", raising=False)
+    found = client.get("/correlation/acme/alert/5002")
+    assert found.status_code == 200
+    body = found.json()
+    assert body["found"] is True and body["run_id"] == "run-1" and body["incident"]["copilot_alert_ids"] == [5001, 5002]
+    assert (body["engine_enabled"], body["window_days"], body["interval_minutes"]) == (False, 7, 60)
+
+    monkeypatch.setenv("CORRELATION_ENGINE_ENABLED", "true")
+    monkeypatch.setenv("CORRELATION_ENGINE_WINDOW_DAYS", "14")
+    assert client.get("/correlation/acme/alert/9999").json() == {
+        "found": False,
+        "run_id": None,
+        "incident": None,
+        "engine_enabled": True,
+        "window_days": 14,
+        "interval_minutes": 60,
+    }
+
+
+def test_a_runs_manifest_carries_its_alert_id_range():
+    client = _client_over(_seeded())
+    run = client.get("/correlation/acme/runs/run-1").json()
+    assert (run["alert_count"], run["alert_id_min"], run["alert_id_max"]) == (2, 5001, 5002)

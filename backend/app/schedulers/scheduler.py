@@ -26,6 +26,7 @@ from app.schedulers.services.invoke_carbonblack import (
 )
 from app.schedulers.services.invoke_cato import invoke_cato_integration_collect
 from app.schedulers.services.invoke_cloud_assessment import invoke_cloud_assessment
+from app.schedulers.services.invoke_correlation_engine import invoke_correlation_engine
 from app.schedulers.services.invoke_darktrace import (
     invoke_darktrace_integration_collect,
 )
@@ -312,6 +313,16 @@ async def initialize_job_metadata():
                 "description": "Runs cloud security assessments (Prowler): scheduled scans, starting and following scans, storing their results, retention.",
             },
             {
+                "job_id": "invoke_correlation_engine",
+                # Hourly (#1316): correlates each customer's last 7 days of CoPilot Searches alerts and hunts
+                # around the incidents worth it, at most 25 new hunts per customer a run; a hunt whose searches
+                # haven't changed is reused. CORRELATION_ENGINE_ENABLED unset: the tick does nothing. One
+                # replica at a time (a named lock).
+                "time_interval": 60,
+                "function": invoke_correlation_engine,
+                "description": "Correlates each customer's recent CoPilot Searches alerts into incidents and hunts around them (off unless CORRELATION_ENGINE_ENABLED).",
+            },
+            {
                 "job_id": "refresh_wazuh_rules_cache",
                 # Shorter than CACHE_TTL_MINUTES (60) so the cache is renewed
                 # before it can expire under a request. A cold load measured
@@ -566,6 +577,7 @@ def get_function_by_name(function_name: str):
         "invoke_talon_job_card_reads": invoke_talon_job_card_reads,
         "invoke_talon_file_collections": invoke_talon_file_collections,
         "invoke_cloud_assessment": invoke_cloud_assessment,
+        "invoke_correlation_engine": invoke_correlation_engine,
         "refresh_wazuh_rules_cache": refresh_wazuh_rules_cache,
         "refresh_catalog_caches": refresh_catalog_caches,
         "refresh_epss_scores": refresh_epss_scores,

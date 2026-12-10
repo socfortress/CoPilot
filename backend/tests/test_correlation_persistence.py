@@ -8,6 +8,7 @@ nothing here touches MinIO or the network — the same rule as the rest of the e
 import asyncio
 import json
 from datetime import datetime
+from datetime import timedelta
 
 from app.correlation.domain.engine import correlate
 from app.correlation.domain.entities import AlertFacts
@@ -30,6 +31,7 @@ from app.correlation.services.persistence import CorrelationStore
 from app.correlation.services.persistence import InMemoryObjectStore
 from app.correlation.services.persistence import followup_run_record
 from app.correlation.services.persistence import new_run_id
+from app.correlation.services.persistence import run_time
 from tests.correlation_support import at
 from tests.correlation_support import wazuh_event
 
@@ -305,3 +307,307 @@ def test_new_run_id_is_chronologically_sortable():
     earlier = new_run_id(datetime(2026, 10, 1, 9, 0, 0))
     later = new_run_id(datetime(2026, 10, 1, 9, 0, 1))
     assert earlier < later
+
+
+# --- the alert index, the run listing and what the scheduler reads back ----------------
+
+
+class _CountingStore(InMemoryObjectStore):
+    """Records what a read touched, to show the alert lookup reads one index, not every summary."""
+
+    def __init__(self):
+        super().__init__()
+        self.reads = []
+        self.listed = []
+
+    async def get_json(self, key):
+        self.reads.append(key)
+        return await super().get_json(key)
+
+    async def list_prefix(self, prefix):
+        self.listed.append(prefix)
+        return await super().list_prefix(prefix)
+
+
+def test_save_run_writes_the_alert_index_and_the_manifests_alert_id_range():
+    mem = InMemoryObjectStore()
+    store = CorrelationStore(mem)
+
+    async def go():
+        await store.save_run(_two_alert_correlation(), run_id="run-5")
+        index = await mem.get_json("acme/runs/run-5/alerts.json")
+        assert index["run_id"] == "run-5" and index["alerts"] == {"5001": 0, "5002": 0}
+        manifest = await store.load_manifest("acme", "run-5")
+        assert (manifest["alert_count"], manifest["alert_id_min"], manifest["alert_id_max"]) == (2, 5001, 5002)
+
+    _run(go())
+
+
+def test_find_incident_for_alert_reads_the_alert_index_not_every_summary():
+    mem = _CountingStore()
+    store = CorrelationStore(mem)
+
+    async def go():
+        await store.save_run(_two_alert_correlation(), run_id="run-6")
+        mem.reads.clear()
+        hit = await store.find_incident_for_alert("acme", 5002)
+        assert hit["run_id"] == "run-6" and hit["incident"]["incident_id"] == 0
+        assert "acme/runs/run-6/alerts.json" in mem.reads
+        assert not any(key.endswith(".sum.json") for key in mem.reads)
+        assert mem.listed == []  # the runs are listed one level deep, never object by object
+
+        # an alert outside the run's id range: the run is skipped without reading its index
+        mem.reads.clear()
+        assert await store.find_incident_for_alert("acme", 9999) is None
+        assert mem.reads == ["acme/runs/run-6/manifest.json"]
+
+    _run(go())
+
+
+def test_find_incident_for_alert_answers_none_for_an_alert_in_range_but_in_no_incident():
+    f1 = _fact(101, "CRED DUMP", at(0), "cred-dump-001", 5001, technique="T1003", tactics="Credential Access")
+    f2 = _fact(102, "LATERAL RDP", at(minutes=10), "lateral-rdp-001", 5005, technique="T1021", tactics="Lateral Movement", rule_id="92000")
+    store = CorrelationStore(InMemoryObjectStore())
+
+    async def go():
+        await store.save_run(correlate([f1, f2], {}), run_id="run-7")
+        assert await store.find_incident_for_alert("acme", 5003) is None
+        assert (await store.find_incident_for_alert("acme", 5005))["run_id"] == "run-7"
+
+    _run(go())
+
+
+def test_find_incident_for_alert_reads_the_summaries_of_a_run_stored_before_the_index():
+    mem = InMemoryObjectStore()
+    store = CorrelationStore(mem)
+
+    async def go():
+        await store.save_run(_two_alert_correlation(), run_id="run-8")
+        # what a run stored by the first release looks like: no index, no alert range
+        await mem.remove("acme/runs/run-8/alerts.json")
+        manifest = await store.load_manifest("acme", "run-8")
+        for key in ("alert_count", "alert_id_min", "alert_id_max"):
+            manifest.pop(key)
+        await mem.put_json("acme/runs/run-8/manifest.json", manifest)
+
+        hit = await store.find_incident_for_alert("acme", 5001)
+        assert hit["run_id"] == "run-8" and hit["incident"]["incident_id"] == 0
+        assert await store.find_incident_for_alert("acme", 5003) is None
+
+    _run(go())
+
+
+def test_find_incident_for_alert_answers_from_the_newest_run():
+    store = CorrelationStore(InMemoryObjectStore())
+    older, newer = new_run_id(at(hours=1)), new_run_id(at(hours=2))
+
+    async def go():
+        await store.save_run(_two_alert_correlation(), run_id=older)
+        await store.save_run(_two_alert_correlation(), run_id=newer)
+        assert (await store.find_incident_for_alert("acme", 5001))["run_id"] == newer
+
+    _run(go())
+
+
+def test_list_runs_leaves_out_a_run_that_never_finished():
+    mem = InMemoryObjectStore()
+    store = CorrelationStore(mem)
+
+    async def go():
+        await store.save_run(_two_alert_correlation(), run_id="run-9")
+        await store.save_run(_two_alert_correlation(), run_id="run-10")
+        await mem.remove("acme/runs/run-10/manifest.json")  # the process died before the manifest
+        assert [m["run_id"] for m in await store.list_runs("acme")] == ["run-9"]
+
+    _run(go())
+
+
+def test_the_in_memory_store_lists_one_level_of_directories():
+    mem = InMemoryObjectStore()
+
+    async def go():
+        await mem.put_json("acme/runs/r1/manifest.json", {})
+        await mem.put_json("acme/runs/r1/incidents/0.json", {})
+        await mem.put_json("acme/runs/r2/incidents/0.json", {})
+        await mem.put_json("acme/other.json", {})
+        await mem.put_json("acmecorp/runs/r9/manifest.json", {})
+        assert await mem.list_dirs("acme/runs/") == ["acme/runs/r1/", "acme/runs/r2/"]
+        assert await mem.list_dirs("acme/") == ["acme/runs/"]
+        assert await mem.list_dirs("nobody/") == []
+
+    _run(go())
+
+
+def _hunt(incident_id=0, inputs="digest-1", hunted_at=None):
+    run = _followup_run(incident_id)
+    return FollowupRun(
+        run.incident_id,
+        run.customer_code,
+        run.scope,
+        run.seeds,
+        run.results,
+        inputs=inputs,
+        window_end=at(hours=1),
+        hunted_at=hunted_at or at(hours=2),
+    )
+
+
+def test_a_hunt_record_carries_what_a_later_run_needs_to_reuse_it():
+    rec = followup_run_record(_hunt(hunted_at=datetime(2026, 10, 1, 11, 0, 0, 123456)))
+    assert rec["inputs"] == "digest-1"
+    assert rec["window_end"] == "2026-10-01T10:00:00"
+    assert rec["hunted_at"] == "2026-10-01T11:00:00"  # whole seconds, like every stored time
+    assert json.loads(json.dumps(rec)) == rec
+
+
+def test_latest_followups_maps_the_newest_runs_hunts_by_what_they_searched():
+    result = _two_alert_correlation()
+    store = CorrelationStore(InMemoryObjectStore())
+
+    async def go():
+        assert await store.latest_followups("acme") == {}
+        await store.save_run(result, run_id=new_run_id(at(hours=1)), followups={0: _hunt(inputs="old")})
+        await store.save_run(result, run_id=new_run_id(at(hours=2)), followups={0: _hunt(inputs="new")})
+        found = await store.latest_followups("acme")
+        assert list(found) == ["new"]  # only the newest run is read
+        assert found["new"]["hunted_at"] == "2026-10-01T11:00:00"
+        # an incident stored without a hunt, or with a hunt from before ``inputs``, gives nothing to reuse
+        await store.save_run(result, run_id=new_run_id(at(hours=3)))
+        assert await store.latest_followups("acme") == {}
+        await store.save_run(result, run_id=new_run_id(at(hours=4)), followups={0: _hunt(inputs="")})
+        assert await store.latest_followups("acme") == {}
+
+    _run(go())
+
+
+def test_save_run_embeds_a_reused_hunt_under_the_new_incident_id():
+    result = _two_alert_correlation()
+    store = CorrelationStore(InMemoryObjectStore())
+    earlier = followup_run_record(_hunt(incident_id=7))
+
+    async def go():
+        await store.save_run(result, run_id="run-11", reused={0: earlier})
+        followup = (await store.load_incident("acme", "run-11", 0))["followup"]
+        assert followup["incident_id"] == 0
+        assert {k: v for k, v in followup.items() if k != "incident_id"} == {k: v for k, v in earlier.items() if k != "incident_id"}
+        assert earlier["incident_id"] == 7  # the earlier record itself is left as it was
+        # a fresh hunt wins over a reused one
+        await store.save_run(result, run_id="run-12", followups={0: _hunt(inputs="fresh")}, reused={0: earlier})
+        assert (await store.load_incident("acme", "run-12", 0))["followup"]["inputs"] == "fresh"
+
+    _run(go())
+
+
+# --- retention ------------------------------------------------------------------------
+
+
+NOW = datetime(2026, 10, 31, 12, 0, 0)
+
+
+async def _runs_at(store, *moments):
+    result = _two_alert_correlation()
+    for moment in moments:
+        await store.save_run(result, run_id=new_run_id(moment), now=moment)
+
+
+async def _kept(store):
+    return sorted((await store._run_ids("acme")), reverse=True)
+
+
+def test_run_time_reads_back_the_time_new_run_id_wrote():
+    moment = datetime(2026, 10, 31, 11, 22, 33, 444555)
+    assert run_time(new_run_id(moment)) == moment
+    assert run_time("run-1") is None and run_time("") is None
+
+
+def test_prune_keeps_the_newest_runs_then_the_newest_run_of_each_day_within_retention():
+    store = CorrelationStore(InMemoryObjectStore())
+    hour = timedelta(hours=1)
+
+    async def go():
+        await _runs_at(
+            store,
+            NOW - hour,  # the newest three, whatever their day
+            NOW - 2 * hour,
+            NOW - 3 * hour,
+            NOW - 4 * hour,  # same day as the three: deleted
+            datetime(2026, 10, 30, 23, 0),  # the newest of its day: kept
+            datetime(2026, 10, 30, 22, 0),  # deleted
+            datetime(2026, 10, 15, 5, 0),  # kept
+            datetime(2026, 9, 25, 5, 0),  # older than 30 days: deleted
+        )
+        pruned = await store.prune_runs("acme", keep_recent=3, keep_days=30, now=NOW)
+        assert pruned == 3
+        assert await _kept(store) == [
+            new_run_id(m) for m in (NOW - hour, NOW - 2 * hour, NOW - 3 * hour, datetime(2026, 10, 30, 23, 0), datetime(2026, 10, 15, 5, 0))
+        ]
+        # a second pass deletes nothing more
+        assert await store.prune_runs("acme", keep_recent=3, keep_days=30, now=NOW) == 0
+
+    _run(go())
+
+
+def test_prune_keeps_the_newest_runs_even_past_the_retention():
+    # the engine was off for weeks: its last runs are still what the alert pages read
+    store = CorrelationStore(InMemoryObjectStore())
+    old = NOW - timedelta(days=60)
+
+    async def go():
+        await _runs_at(store, *(old - timedelta(hours=h) for h in range(5)))
+        assert await store.prune_runs("acme", keep_recent=3, keep_days=30, now=NOW) == 2
+        assert await _kept(store) == [new_run_id(old - timedelta(hours=h)) for h in range(3)]
+
+    _run(go())
+
+
+def test_prune_deletes_a_run_that_never_finished_only_after_the_grace_period():
+    mem = InMemoryObjectStore()
+    store = CorrelationStore(mem)
+    stale, recent = NOW - timedelta(hours=7), NOW - timedelta(minutes=10)
+
+    async def go():
+        await _runs_at(store, stale, recent)
+        for moment in (stale, recent):
+            await mem.remove(f"acme/runs/{new_run_id(moment)}/manifest.json")
+        assert await store.prune_runs("acme", keep_recent=3, keep_days=30, now=NOW) == 1
+        assert await _kept(store) == [new_run_id(recent)]  # may still be being written
+
+    _run(go())
+
+
+def test_prune_never_touches_a_run_it_did_not_name():
+    store = CorrelationStore(InMemoryObjectStore())
+
+    async def go():
+        await store.save_run(_two_alert_correlation(), run_id="replay-2026-09")
+        await _runs_at(store, *(NOW - timedelta(days=d) for d in range(40, 45)))
+        await store.prune_runs("acme", keep_recent=1, keep_days=1, now=NOW)
+        assert "replay-2026-09" in await _kept(store)
+
+    _run(go())
+
+
+def test_prune_is_per_customer():
+    a = _fact(301, "A", at(0), "s-a", 8001, technique="T1003")
+    b = AlertFacts(
+        302,
+        "beta",
+        "B",
+        at(0),
+        wazuh_event(host="SRV-9", technique="T1003"),
+        asset_name="SRV-9",
+        severity="High",
+        copilot_alert_id=8002,
+    )
+    store = CorrelationStore(InMemoryObjectStore())
+
+    async def go():
+        result = correlate([a, b], {})
+        for days in (40, 41, 42, 43):
+            moment = NOW - timedelta(days=days)
+            await store.save_run(result, run_id=new_run_id(moment), now=moment)
+        assert await store.prune_runs("acme", keep_recent=1, keep_days=30, now=NOW) == 3
+        assert len(await store.list_runs("acme")) == 1
+        assert len(await store.list_runs("beta")) == 4  # untouched
+
+    _run(go())
