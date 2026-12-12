@@ -21,6 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.agents.asset_context.utils.criticality import NOT_SET
 from app.agents.asset_context.utils.criticality import normalize_criticality
 from app.auth.models.users import User
+from app.csv_utils import csv_cell
 from app.customer_portal.schema.agents import PortalAgentStats
 from app.db.universal_models import Agents
 from app.middleware.customer_access import customer_access_handler
@@ -146,7 +147,10 @@ async def export_portal_agents_csv(
     filters: AgentFilters,
     customer_codes: Optional[List[str]] = None,
 ) -> str:
-    """Every agent matching the filters (not just one page), as CSV. Timestamps are ISO 8601 UTC."""
+    """Every agent matching the filters (not just one page), as CSV. Timestamps are ISO 8601 UTC.
+
+    Every cell goes through ``csv_cell``: host names, operating systems and versions are what the
+    endpoint reported, and a spreadsheet must never read one as a formula."""
     buffer = io.StringIO()
     writer = csv.writer(buffer)
     writer.writerow(CSV_HEADERS)
@@ -155,18 +159,17 @@ async def export_portal_agents_csv(
     if scope is not None:
         rows = (await session.execute(select(Agents).where(*scope, *_filter_clauses(filters)).order_by(Agents.id))).scalars()
         for agent in rows:
-            writer.writerow(
-                [
-                    agent.hostname,
-                    agent.agent_id,
-                    agent.ip_address,
-                    agent.os,
-                    agent.wazuh_agent_status,
-                    agent.wazuh_last_seen.isoformat() if agent.wazuh_last_seen else "",
-                    "Yes" if agent.critical_asset else "No",
-                    agent.wazuh_agent_version,
-                    agent.customer_code,
-                    normalize_criticality(agent.criticality) or "Not set",
-                ],
+            cells = (
+                agent.hostname,
+                agent.agent_id,
+                agent.ip_address,
+                agent.os,
+                agent.wazuh_agent_status,
+                agent.wazuh_last_seen.isoformat() if agent.wazuh_last_seen else "",
+                "Yes" if agent.critical_asset else "No",
+                agent.wazuh_agent_version,
+                agent.customer_code,
+                normalize_criticality(agent.criticality) or "Not set",
             )
+            writer.writerow([csv_cell(cell) for cell in cells])
     return buffer.getvalue()

@@ -7,9 +7,13 @@ Run with: cd backend && python -m pytest tests/test_customer_portal_agents_and_f
 """
 
 import asyncio
+import csv
+import io
 import os
+from datetime import datetime
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
+from unittest.mock import MagicMock
 from unittest.mock import patch
 
 os.environ.setdefault("JWT_SECRET", "test-only-secret-not-the-compromised-default")
@@ -53,9 +57,54 @@ def test_a_user_who_sees_no_customer_gets_an_empty_page_without_querying():
 def test_export_of_nothing_is_just_the_header():
     session = AsyncMock()
     with patch.object(agents_service.customer_access_handler, "resolve_effective_customers", AsyncMock(return_value=[])):
-        csv = asyncio.run(agents_service.export_portal_agents_csv(USER, session, agents_service.AgentFilters()))
-    assert csv.strip() == ",".join(agents_service.CSV_HEADERS)
+        text = asyncio.run(agents_service.export_portal_agents_csv(USER, session, agents_service.AgentFilters()))
+    assert text.strip() == ",".join(agents_service.CSV_HEADERS)
     session.execute.assert_not_awaited()
+
+
+def _agent(**fields):
+    agent = dict(
+        hostname="web-01",
+        agent_id="014",
+        ip_address="10.0.0.1",
+        os="Ubuntu 22.04",
+        wazuh_agent_status="active",
+        wazuh_last_seen=datetime(2026, 12, 1, 14, 3),
+        critical_asset=False,
+        wazuh_agent_version="v4.12.0",
+        customer_code="ACME",
+        criticality=None,
+    )
+    agent.update(fields)
+    return SimpleNamespace(**agent)
+
+
+def _export(*agents):
+    result = MagicMock()
+    result.scalars.return_value = list(agents)
+    session = AsyncMock()
+    session.execute.return_value = result
+    with patch.object(agents_service.customer_access_handler, "resolve_effective_customers", AsyncMock(return_value=["ACME"])):
+        text = asyncio.run(agents_service.export_portal_agents_csv(USER, session, agents_service.AgentFilters()))
+    return list(csv.reader(io.StringIO(text)))
+
+
+def test_export_writes_every_column_as_it_is():
+    rows = _export(_agent(criticality="High", critical_asset=True))
+    assert rows[0] == agents_service.CSV_HEADERS
+    assert rows[1] == ["web-01", "014", "10.0.0.1", "Ubuntu 22.04", "active", "2026-12-01T14:03:00", "Yes", "v4.12.0", "ACME", "High"]
+
+
+def test_export_writes_no_cell_a_spreadsheet_would_run():
+    """Host names, operating systems and versions are what the endpoint reported."""
+    rows = _export(
+        _agent(hostname='=HYPERLINK("http://example.invalid")', os="+cmd", wazuh_agent_version="@v4"),
+        _agent(hostname="\tcalc", os="-x", ip_address="\r10.0.0.2"),
+    )
+    assert rows[1][:4] == ['\'=HYPERLINK("http://example.invalid")', "014", "10.0.0.1", "'+cmd"]
+    assert rows[1][7] == "'@v4"
+    assert rows[2][:4] == ["'\tcalc", "014", "'\r10.0.0.2", "'-x"]
+    assert rows[1][-1] == rows[2][-1] == "Not set"
 
 
 def test_page_size_is_capped():
