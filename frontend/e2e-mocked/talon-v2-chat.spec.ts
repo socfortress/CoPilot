@@ -245,3 +245,148 @@ test.describe("Talon v2 chat", () => {
 		await expect(page.getByTestId("talon-v2-chat")).toHaveCount(0)
 	})
 })
+
+/**
+ * The composers' keys (#1442), in a real browser: Enter sends and Shift+Enter writes the new line
+ * the browser inserts, the box growing to show every line; Enter in an empty composer writes
+ * nothing; while a reply streams, Enter keeps what was typed for when it ends; Enter that confirms
+ * an input method's composition sends nothing.
+ */
+test.describe("Talon chat composer keys", () => {
+	const SEND_HINT = "Enter to send · Shift+Enter for a new line"
+	const SEND_HINT_STREAMING = "Enter sends once Talon has answered"
+
+	test("v2: Enter sends, Shift+Enter writes a new line, and a reply in progress keeps the next message", async ({
+		context,
+		page
+	}) => {
+		await installMockBackend(context)
+		await installTalonV2Mock(context)
+		// Registered last, so it answers the chat first: each reply waits until the test lets it go.
+		const chats: unknown[] = []
+		let release: () => void = () => {}
+		await context.route(
+			url => url.pathname.startsWith("/api/talon/v2/chat/"),
+			async route => {
+				chats.push(route.request().postDataJSON())
+				const held = new Promise<void>(resolve => {
+					release = resolve
+				})
+				await held
+				await route.fulfill({
+					status: 200,
+					headers: { "content-type": "text/event-stream", "x-vercel-ai-ui-message-stream": "v1" },
+					body: TOOL_STREAM
+				})
+			}
+		)
+		await signIn(page)
+		await page.goto("/ai-analyst")
+		await page.locator(".n-tabs-tab", { hasText: /^\s*Talon Chat\s*$/ }).click()
+
+		const conversation = page.getByTestId("talon-v2-conversation")
+		await expect(conversation).toHaveAttribute("data-thread-id", ACME_THREAD)
+		const textarea = conversation.getByTestId("talon-v2-input").locator("textarea")
+		const hint = conversation.getByTestId("talon-v2-send-hint")
+		await expect(hint).toHaveText(SEND_HINT)
+		await expect(textarea).toHaveAttribute("aria-describedby", (await hint.getAttribute("id")) ?? "")
+
+		// Nothing typed: Enter writes nothing and sends nothing.
+		await textarea.press("Enter")
+		await expect(textarea).toHaveValue("")
+
+		// Shift+Enter: the browser's new line, and the box grows to show every line. Enter: the lines,
+		// sent as typed.
+		await textarea.pressSequentially("check these hosts:")
+		for (const host of ["ws-1", "ws-2", "ws-3"]) {
+			await textarea.press("Shift+Enter")
+			await textarea.pressSequentially(host)
+		}
+		await expect(textarea).toHaveValue("check these hosts:\nws-1\nws-2\nws-3")
+		expect(await textarea.evaluate(el => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(1)
+		expect(chats).toHaveLength(0)
+		await textarea.press("Enter")
+		await expect(textarea).toHaveValue("")
+		await expect.poll(() => chats.length).toBe(1)
+		expect(chats[0]).toMatchObject({ message: "check these hosts:\nws-1\nws-2\nws-3" })
+
+		// The reply is under way: the button stops it, and Enter keeps the next message.
+		await expect(hint).toHaveText(SEND_HINT_STREAMING)
+		await textarea.pressSequentially("now ws-3")
+		await textarea.press("Enter")
+		await expect(textarea).toHaveValue("now ws-3")
+		expect(chats).toHaveLength(1)
+
+		// The reply ends; Enter sends what was kept.
+		release()
+		const reply = conversation.getByTestId("talon-v2-message").nth(-1)
+		await expect(reply).toHaveAttribute("data-status", "completed")
+		await expect(hint).toHaveText(SEND_HINT)
+		await textarea.press("Enter")
+		await expect(textarea).toHaveValue("")
+		await expect.poll(() => chats.length).toBe(2)
+		expect(chats[1]).toMatchObject({ message: "now ws-3" })
+		release()
+		await expect(conversation.getByTestId("talon-v2-message").nth(-1)).toHaveAttribute("data-status", "completed")
+
+		// An input method composing (here through Chromium's own IME hook): Enter confirms the composed
+		// text, and sends nothing, not even the part typed before it.
+		const userTexts = conversation.getByTestId("talon-v2-user-text")
+		const shown = await userTexts.count()
+		await textarea.pressSequentially("office in ")
+		const cdp = await context.newCDPSession(page)
+		await cdp.send("Input.imeSetComposition", { text: "とうきょう", selectionStart: 5, selectionEnd: 5 })
+		await textarea.press("Enter")
+		await expect(textarea).toHaveValue(/^office in とうきょう/)
+		await expect(userTexts).toHaveCount(shown)
+		expect(chats).toHaveLength(2)
+	})
+
+	test("v1: Enter sends and Shift+Enter writes a new line", async ({ context, page }) => {
+		await installMockBackend(context)
+		const messages: string[] = []
+		await context.route(
+			url => url.pathname === "/api/talon/v2/availability",
+			route =>
+				route.fulfill({
+					status: 200,
+					contentType: "application/json",
+					body: JSON.stringify({ success: true, message: "off", enabled: false })
+				})
+		)
+		await context.route(
+			url => url.pathname === "/api/talon/message",
+			route => {
+				messages.push(route.request().postDataJSON().message)
+				return route.fulfill({
+					status: 200,
+					headers: { "content-type": "text/event-stream" },
+					body: 'data: {"type":"text","content":"Looked at both."}\n\ndata: {"type":"done"}\n\n'
+				})
+			}
+		)
+		await signIn(page)
+		await page.goto("/ai-analyst")
+		await page.locator(".n-tabs-tab", { hasText: /^\s*Talon Chat\s*$/ }).click()
+
+		const textarea = page.getByPlaceholder("Ask Talon...")
+		await expect(page.getByTestId("talon-chat-send-hint")).toHaveText(SEND_HINT)
+		await textarea.press("Enter")
+		await expect(textarea).toHaveValue("")
+
+		await textarea.pressSequentially("line one")
+		for (const line of ["line two", "line three", "line four"]) {
+			await textarea.press("Shift+Enter")
+			await textarea.pressSequentially(line)
+		}
+		await expect(textarea).toHaveValue("line one\nline two\nline three\nline four")
+		expect(await textarea.evaluate(el => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(1)
+		expect(messages).toHaveLength(0)
+		await textarea.press("Enter")
+		await expect(page.getByText("Looked at both.")).toBeVisible()
+		await expect(textarea).toHaveValue("")
+		expect(messages).toEqual(["line one\nline two\nline three\nline four"])
+		// The analyst's message shows its lines as typed.
+		await expect(page.locator(".bg-secondary", { hasText: "line one" }).locator("br")).toHaveCount(3)
+	})
+})

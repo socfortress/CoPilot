@@ -70,21 +70,36 @@
 			{{ shownNotice.text }}
 		</n-alert>
 
-		<div class="relative flex flex-col overflow-hidden">
+		<!-- Never squeezed by the messages above: the box grows with its lines (up to maxRows), all of them shown. -->
+		<div class="relative flex shrink-0 flex-col overflow-hidden">
 			<n-input
 				v-model:value="input"
-				class="max-h-full min-h-20 pt-1 pb-9"
+				class="pt-1 pb-9"
 				type="textarea"
 				:placeholder
 				:disabled="composerLocked"
 				:autosize="{ minRows: 3, maxRows: 18 }"
+				:input-props="{ 'aria-describedby': composerLocked ? undefined : hintId }"
 				data-testid="talon-v2-input"
+				@keydown="onKeydown"
 			/>
-			<div class="absolute right-0 bottom-0 flex items-center p-2 pr-3">
+			<!-- The bar spans the box so a long hint is cut short; a click beside the button reaches the box. -->
+			<div
+				class="pointer-events-none absolute right-0 bottom-0 left-0 flex items-center justify-end gap-2.5 p-2 pr-3"
+			>
+				<span
+					v-if="!composerLocked"
+					:id="hintId"
+					class="text-tertiary hidden truncate text-xs sm:block"
+					data-testid="talon-v2-send-hint"
+				>
+					{{ streaming ? SEND_HINT_STREAMING : SEND_HINT }}
+				</span>
 				<n-button
 					circle
 					size="small"
 					secondary
+					class="pointer-events-auto shrink-0"
 					:type="canSend ? 'primary' : undefined"
 					:disabled="!canSend && !streaming"
 					data-testid="talon-v2-send"
@@ -117,7 +132,7 @@ import type { TalonV2ChatMessage, TalonV2Thread } from "@/types/talonV2"
 import axios from "axios"
 import { NAlert, NButton, NInput, NScrollbar, NTag } from "naive-ui"
 import { nanoid } from "nanoid"
-import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue"
+import { computed, nextTick, onBeforeUnmount, ref, useId, watch } from "vue"
 import Api from "@/api"
 import { refusalDetail } from "@/api/endpoints/talonV2"
 import {
@@ -130,6 +145,7 @@ import {
 } from "@/api/talonV2Parser"
 import TalonThreadCost from "@/components/aiAnalyst/usage/TalonThreadCost.vue"
 import Icon from "@/components/common/Icon.vue"
+import { SEND_HINT, SEND_HINT_STREAMING, sendsMessage } from "../composerKeys"
 import { cardsClock, claimResume, knownAction } from "./actionCards"
 import { blocksThread, openApprovals } from "./approvals"
 import { NOTICE_ARCHIVED, NOTICE_BUSY, NOTICE_LOAD_FAILED, NOTICE_PENDING, NOTICE_REVOKED, noticeFor } from "./notices"
@@ -163,6 +179,8 @@ const completedTurns = ref(0)
 const input = ref("")
 const streaming = ref(false)
 const scrollbar = ref<ScrollbarInst | null>(null)
+// The send hint describes the composer, for screen readers too (it is hidden on narrow screens).
+const hintId = `talon-v2-send-hint-${useId()}`
 
 let readController: AbortController | null = null
 let streamController: AbortController | null = null
@@ -311,6 +329,16 @@ function send() {
 	if (!text || !canSend.value) return
 	input.value = ""
 	runTurn(text)
+}
+
+/**
+ * Enter sends, Shift+Enter writes a new line (#1442, `composerKeys`). While a reply streams the
+ * button stops it, but Enter doesn't: nothing is sent, and the text stays for when it ends.
+ */
+function onKeydown(event: KeyboardEvent) {
+	if (!sendsMessage(event)) return
+	event.preventDefault()
+	send()
 }
 
 /**
