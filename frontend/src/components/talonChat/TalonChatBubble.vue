@@ -34,7 +34,8 @@
 		<template v-if="msg.sender === 'user'">
 			<div class="flex items-end justify-end gap-3 pl-6">
 				<div class="bg-secondary **:text-default rounded-lg px-2 py-1 text-sm [&_*:last-child]:mb-0!">
-					<Markdown :source="msg.body" class="overflow-hidden" />
+					<!-- `breaks`: the lines the analyst wrote (Shift+Enter, or pasted) stay lines. -->
+					<Markdown :source="msg.body" breaks class="overflow-hidden" />
 				</div>
 			</div>
 		</template>
