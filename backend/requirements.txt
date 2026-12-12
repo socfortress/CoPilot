@@ -26,7 +26,7 @@ click==8.3.3
 cortex4py==2.1.0
 cryptography==50.0.2
 dnspython==2.9.1
-docxtpl==0.20.2
+docform==1.1.0
 elasticsearch7==7.10.1
 email-validator==2.3.0
 environs==15.0.1

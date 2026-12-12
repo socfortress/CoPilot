@@ -3,7 +3,7 @@ from tempfile import NamedTemporaryFile
 from typing import Dict
 from typing import Optional
 
-from docxtpl import DocxTemplate
+from docform import DocxTemplate
 from fastapi.responses import FileResponse
 from jinja2.sandbox import SandboxedEnvironment
 

@@ -19,7 +19,7 @@ bcrypt
 boto3  # the AWS integration's credential check (app/integrations/aws/services/validate.py)
 cortex4py
 cryptography
-docxtpl
+docform
 elasticsearch7==7.10.1
 environs
 fastapi
