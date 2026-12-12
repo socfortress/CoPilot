@@ -44,6 +44,12 @@ describe("agentToolbar's selection", () => {
 		expect(w.find("[data-testid='agents-too-many']").exists()).toBe(false)
 	})
 
+	it("imports an asset list, whatever is selected (#1430)", async () => {
+		const { w } = render({ selectedCount: 0, canSelectAll: false })
+		await w.find("[data-testid='agents-import']").trigger("click")
+		expect(w.emitted("import")).toHaveLength(1)
+	})
+
 	it("says how many agents an edit can take when more are selected", () => {
 		const { w } = render({ selectedCount: MAX_AGENTS + 1, canSelectAll: false })
 		expect(w.find("[data-testid='agents-bulk-edit']").attributes("disabled")).toBeDefined()

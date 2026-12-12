@@ -4,7 +4,8 @@
 agent is left out. ``services/bulk.py`` reads the agents, shows the plans as a review, and writes exactly
 them: ``review_token`` stands for what was reviewed, so an edit of agents that changed since is refused.
 
-Each agent is planned on its own, with its own ``Changes``: one edit gives every agent the same ones.
+Each agent is planned on its own, with its own ``Changes``: one edit gives every agent the same ones, an
+imported asset list (``utils/asset_import.py``) each agent its own row's, and ``rows_token`` stands for those.
 """
 
 import hashlib
@@ -12,8 +13,10 @@ import json
 import unicodedata
 from dataclasses import dataclass
 from dataclasses import field
+from typing import Any
 from typing import Dict
 from typing import Iterable
+from typing import List
 from typing import Optional
 from typing import Tuple
 
@@ -79,6 +82,10 @@ class Changes:
     remove_tags: Tuple[TagPair, ...] = ()
     #: Keep the criticality, role, owner and business unit an agent already has.
     only_missing: bool = False
+    #: A level a rule gave stays the rule's when it is asked for again: only another level is set by hand. An
+    #: asset list sent back as its template wrote it (#1430's import) changes nothing. In the edit dialog,
+    #: choosing a level is a person's choice, the rule's own included.
+    keep_rule_level: bool = False
 
     @property
     def customer_texts(self) -> bool:
@@ -176,9 +183,12 @@ def plan(held: Held, changes: Changes) -> Plan:
     fields = {}
     for name, value in changes.fields.items():
         current = getattr(held, name)
-        # A rule's level set by hand is a change, the same level included. Clearing it isn't: Not set hands an
-        # agent to the rules.
-        same = value is None if name == CRITICALITY and held.rule else value == current
+        if name == CRITICALITY and held.rule and not changes.keep_rule_level:
+            # A rule's level set by hand is a change, the same level included. Clearing it isn't: Not set hands
+            # an agent to the rules.
+            same = value is None
+        else:
+            same = value == current
         if same or (changes.only_missing and current):
             continue
         fields[name] = value
@@ -191,27 +201,42 @@ def plan(held: Held, changes: Changes) -> Plan:
     return Plan(held, fields=fields, services=services, add_tags=add_tags, remove_tags=remove_tags)
 
 
+def _asked(changes: Changes) -> List[Any]:
+    return [
+        sorted(changes.fields.items()),
+        [changes.add_services, changes.remove_services, changes.add_tags, changes.remove_tags],
+        changes.only_missing,
+    ]
+
+
+def _held(agent: Held) -> List[Any]:
+    return [
+        agent.row_id,
+        agent.agent_id,
+        agent.hostname,
+        agent.customer_code,
+        agent.rule,
+        *(getattr(agent, name) for name in FIELDS),
+        agent.services,
+        sorted((tag.key, tag.value) for tag in agent.tags),
+    ]
+
+
+def _digest(value: Any) -> str:
+    return hashlib.sha256(json.dumps(value, separators=(",", ":")).encode()).hexdigest()
+
+
 def review_token(changes: Changes, plans: Iterable[Plan]) -> str:
     """Stands for what was reviewed: the changes asked for, the agents and what each of them held.
 
     The bulk form of a context's ``expected_version``. It guards against a stale review, not against the
     caller, who may ask for any change they like."""
-    asked = [
-        sorted(changes.fields.items()),
-        [changes.add_services, changes.remove_services, changes.add_tags, changes.remove_tags],
-        changes.only_missing,
-    ]
-    held = [
-        [
-            agent.row_id,
-            agent.agent_id,
-            agent.hostname,
-            agent.customer_code,
-            agent.rule,
-            *(getattr(agent, name) for name in FIELDS),
-            agent.services,
-            sorted((tag.key, tag.value) for tag in agent.tags),
-        ]
-        for agent in sorted((planned.held for planned in plans), key=lambda agent: agent.row_id)
-    ]
-    return hashlib.sha256(json.dumps([asked, held], separators=(",", ":")).encode()).hexdigest()
+    held = [_held(agent) for agent in sorted((planned.held for planned in plans), key=lambda agent: agent.row_id)]
+    return _digest([_asked(changes), held])
+
+
+def rows_token(planned: Iterable[Tuple[Changes, Plan]]) -> str:
+    """``review_token`` for an imported asset list (#1430), where each agent has its own row: every agent the
+    list covers, what it held and what its row asks of it."""
+    by_agent = sorted(planned, key=lambda pair: pair[1].held.row_id)
+    return _digest([[_held(plan.held), _asked(changes)] for changes, plan in by_agent])

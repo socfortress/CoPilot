@@ -212,7 +212,7 @@ function fieldRow(review: BulkFieldReview): ReviewRow {
 	}
 }
 
-function itemRow({ field, action, value, changed, unchanged }: BulkItemReview): ReviewRow {
+export function itemRow({ field, action, value, changed, unchanged }: BulkItemReview): ReviewRow {
 	const add = action === "add"
 	return {
 		key: `${field}:${action}:${value}`,
@@ -223,7 +223,7 @@ function itemRow({ field, action, value, changed, unchanged }: BulkItemReview): 
 }
 
 /** What the criticality rules make of the agents once they are edited (#1434). */
-function ruleRow(rules: BulkEditReview["rules"]): ReviewRow {
+export function ruleRow(rules: BulkEditReview["rules"]): ReviewRow {
 	const lines = rules.map(({ criticality, rule, agents }) => {
 		const [gets, goes] = agents === 1 ? ["gets", "goes"] : ["get", "go"]
 		return `${agentsText(agents)} ${criticality ? `${gets} ${criticality} from “${rule}”` : `${goes} back to Not set`}`
