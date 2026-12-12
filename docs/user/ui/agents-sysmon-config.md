@@ -90,7 +90,7 @@ Why this matters:
 The Windows installer puts its tools (Chainsaw, the Sysinternals binaries) in `C:\Program Files\<InstallDirName>\`, and the default's exclusions for them name that folder with `__INSTALLDIRNAME__`. CoPilot fills the placeholder in with the first of these that is set:
 
 1. **The customer's own install folder**: set it under **Install folder**, above the customer's config in the editor (**Change**, then **Save**; empty clears it).
-2. **This CoPilot's install folder**, `SYSMON_INSTALL_DIR_NAME` in `.env`: for an installer built with one folder for every customer, such as an MSP whose installer always uses `C:\Program Files\<MSP name>\`. Restart the backend after changing it.
+2. **This CoPilot's install folder**, `SYSMON_INSTALL_DIR_NAME` in `.env`: for an installer built with one folder for every customer, such as an MSP whose installer always uses `C:\Program Files\<MSP name>\`. Recreate the backend container after changing it (`docker compose up -d copilot-backend`): a restart keeps the old value.
 3. **The customer code**, as SOCFortress's installer is built once per customer, its folder named after the customer.
 
 Each must be a folder name the installer accepts: letters, digits, `.`, `_` and `-`, at most 64 characters, not only dots. A value that isn't is ignored, and the page says so.
