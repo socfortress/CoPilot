@@ -1,5 +1,6 @@
 """The Sysmon noise statistics' two tables: the models and migration d7a4c2e91b3f agree, the customer FK cascades, and
-the migration hangs off the previous head (tests/test_alembic_single_head.py keeps the head single).
+the migration hangs off the previous head (tests/test_alembic_single_head.py keeps the head single). The install folder
+hint it created moved to sysmon_config_customer_settings in e1444a0b1c2d (tests/test_sysmon_install_dir.py).
 
 Run with: cd backend && python -m pytest tests/test_sysmon_stats_models.py
 """
@@ -15,6 +16,8 @@ from app.db.universal_models import SysmonStatsCustomerSettings  # noqa: E402
 from app.db.universal_models import SysmonStatsIdentity  # noqa: E402
 
 MIGRATION = Path(__file__).resolve().parents[1] / "alembic" / "versions" / "d7a4c2e91b3f_add_sysmon_stats_tables.py"
+# Columns a later migration dropped: e1444a0b1c2d moved the install folder to sysmon_config_customer_settings
+DROPPED_LATER = {"sysmon_stats_customer_settings": {"install_dir_name"}}
 
 
 def _migration_tables():
@@ -41,6 +44,7 @@ def test_the_migration_matches_the_models():
     for model in (SysmonStatsCustomerSettings, SysmonStatsIdentity):
         table = model.__table__
         columns, _ = created[table.name]
+        columns = [c for c in columns if c.name not in DROPPED_LATER.get(table.name, set())]
         assert {c.name for c in columns} == {c.name for c in table.columns}, table.name
         for column in columns:
             assert column.nullable == table.columns[column.name].nullable or column.primary_key, (table.name, column.name)

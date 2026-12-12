@@ -78,12 +78,26 @@ Why this matters:
 
 **Add new Configuration** pre-fills the editor with this CoPilot's **default Sysmon config**, when one is set, instead of an empty skeleton.
 
-- The default is the installer's template: its install-folder paths read `C:\Program Files\__INSTALLDIRNAME__\...`. When you pick a customer, CoPilot replaces `__INSTALLDIRNAME__` with the customer's code, so the editor shows `C:\Program Files\<customer code>\...`.
-- A message says the editor was pre-filled, and which install folder it used. If this customer's installer uses a different install folder (its `InstallDirName`), change those paths before uploading.
+- The default is the installer's template: its install-folder paths read `C:\Program Files\__INSTALLDIRNAME__\...`. When you pick a customer, CoPilot replaces `__INSTALLDIRNAME__` with the customer's **install folder** (see [The customer's install folder](#the-customers-install-folder)), so the editor shows `C:\Program Files\<install folder>\...`.
+- A message says the editor was pre-filled, which install folder it used and where that folder comes from. If this customer's installer uses another folder, set it under **Install folder** above the editor: a new configuration you haven't edited yet is filled in again with it.
 - If the default has no `__INSTALLDIRNAME__` placeholder, nothing is filled in: the editor gets the default as stored, and a warning says so. Its install-folder paths may name another customer's folder, so check them before uploading.
 - The pre-filled config is **unsaved**: **Upload** stores it for the customer, and **Deploy** stays disabled until you do.
 - When no default is set, or it could not be loaded, the editor starts from the empty skeleton as before, and a message says so.
-- Customer codes that aren't valid folder names (letters, digits, `.`, `_`, `-`) are never written into the XML: the `__INSTALLDIRNAME__` placeholder stays in, and you replace it with the customer's install folder before uploading.
+- A folder name the installer would refuse is never written into the XML. When the customer has no usable install folder (none set, and its code isn't a valid folder name), the `__INSTALLDIRNAME__` placeholder stays in: set its install folder, or replace the placeholder before uploading.
+
+### The customer's install folder
+
+The Windows installer puts its tools (Chainsaw, the Sysinternals binaries) in `C:\Program Files\<InstallDirName>\`, and the default's exclusions for them name that folder with `__INSTALLDIRNAME__`. CoPilot fills the placeholder in with the first of these that is set:
+
+1. **The customer's own install folder**: set it under **Install folder**, above the customer's config in the editor (**Change**, then **Save**; empty clears it).
+2. **This CoPilot's install folder**, `SYSMON_INSTALL_DIR_NAME` in `.env`: for an installer built with one folder for every customer, such as an MSP whose installer always uses `C:\Program Files\<MSP name>\`. Restart the backend after changing it.
+3. **The customer code**, as SOCFortress's installer is built once per customer, its folder named after the customer.
+
+Each must be a folder name the installer accepts: letters, digits, `.`, `_` and `-`, at most 64 characters, not only dots. A value that isn't is ignored, and the page says so.
+
+- The line above the editor shows the folder in use and where it comes from, for a stored config too. Changing it never changes a stored config: it fills in new configurations from the default, and an edited new configuration keeps its paths (a message says so).
+- The weekly noise statistics send this folder as `__INSTALLDIRNAME__`, so it never reaches SOCFortress. It replaces the **Install folder name** field the statistics dialog had: a folder set there moves here when CoPilot is upgraded.
+- Setting it is for admins only, and each change is recorded in the audit log as `response.sysmon_install_dir_update`, with the old and the new folder.
 
 The default, **Save as default** and the SOCFortress sync status are for admins only. The default normally comes from SOCFortress (see [The default comes signed from SOCFortress](#the-default-comes-signed-from-socfortress-sync)).
 
@@ -91,7 +105,7 @@ The default, **Save as default** and the SOCFortress sync status are for admins 
 
 **Save as default** (next to **Upload** and **Deploy**) replaces this CoPilot's default with the editor's content, after a confirmation.
 
-- If the editor was pre-filled from the default (**Add new Configuration**), the customer's install-folder paths (exactly `\Program Files\<customer code>\`) are turned back into the `__INSTALLDIRNAME__` placeholder, so each new customer gets their own folder again. Any other content (a stored config, or XML you pasted) is saved exactly as it is.
+- If the editor was pre-filled from the default (**Add new Configuration**), the paths of the install folder it was pre-filled with (exactly `\Program Files\<install folder>\`) are turned back into the `__INSTALLDIRNAME__` placeholder, so each new customer gets their own folder again. Any other content (a stored config, or XML you pasted) is saved exactly as it is. To keep one folder for every customer, set `SYSMON_INSTALL_DIR_NAME` rather than saving a default with the folder written in: the SOCFortress default sync keeps updating a default that still has the placeholder.
 - Saving the default does **not** change the customer's stored config, and the editor keeps its unsaved changes, if any. Upload separately if this customer should get the same config.
 - CoPilot checks the default like an upload (valid XML, at least one event filter), except that it keeps `__INSTALLDIRNAME__`. It also refuses a default over 5 MiB, the most a Wazuh group file can be.
 - If the saved default has no placeholder, CoPilot warns you: every new configuration will get exactly those install-folder paths.

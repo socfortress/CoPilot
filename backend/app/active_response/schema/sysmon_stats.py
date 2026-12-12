@@ -7,7 +7,10 @@ from typing import Optional
 from typing import Union
 
 from pydantic import BaseModel
+from pydantic import ConfigDict
 from pydantic import Field
+
+from app.active_response.schema.sysmon_config import InstallDirSource
 
 
 class SharingMode(str, Enum):
@@ -196,7 +199,18 @@ class StatsCustomerStatus(BaseModel):
     customer_name: Optional[str] = None
     pseudonym: Optional[str] = Field(None, description="The customer's id in this CoPilot's reports (cust_ + 32 hex).")
     sharing: bool = True
-    install_dir_name: Optional[str] = None
+    install_dir_name: Optional[str] = Field(
+        None,
+        description="The customer's own install folder (set on the Sysmon Config page, PUT /sysmon_config/install-dir/{code}).",
+    )
+    install_dir: Optional[str] = Field(
+        None,
+        description=(
+            "The install folder the reports send as __INSTALLDIRNAME__: the customer's own, SYSMON_INSTALL_DIR_NAME, else its "
+            "code. Folders found in its stored config are sent that way too."
+        ),
+    )
+    install_dir_source: Optional[InstallDirSource] = None
     own_domains: List[str] = Field(default_factory=list)
     withdraw: StatsWithdrawStatus = Field(default_factory=StatsWithdrawStatus)
     due_at: Optional[str] = Field(None, description="When this CoPilot sends the target week's report (UTC).")
@@ -227,11 +241,11 @@ class StatsStatusResponse(BaseModel):
 
 
 class StatsSharingRequest(BaseModel):
+    # The customer's install folder is no longer set here (#1444: PUT /sysmon_config/install-dir/{code}); a request that
+    # still sends it is refused rather than half applied.
+    model_config = ConfigDict(extra="forbid")
+
     sharing: bool
-    install_dir_name: Optional[str] = Field(
-        None,
-        description="The customer's installer InstallDirName, when it is not its code. null clears it.",
-    )
     own_domains: Optional[List[str]] = Field(None, description="The customer's own DNS domains (at most 20). null or [] clears them.")
 
 

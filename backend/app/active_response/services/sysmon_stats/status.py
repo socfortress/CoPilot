@@ -11,6 +11,9 @@ from app.active_response.schema.sysmon_stats import StatsState
 from app.active_response.schema.sysmon_stats import StatsStatus
 from app.active_response.schema.sysmon_stats import StatsWithdrawStatus
 from app.active_response.services.sysmon_default_sync import _utc_text
+from app.active_response.services.sysmon_install_dir import (
+    resolve as resolve_install_dir,
+)
 from app.active_response.services.sysmon_stats import runner
 from app.active_response.services.sysmon_stats import settings
 from app.active_response.services.sysmon_stats import state as store
@@ -34,12 +37,15 @@ def _customer_status(
 ) -> StatsCustomerStatus:
     pseudonym = customer_pseudonym(secret, customer.code) if secret else None
     request = queued.get(pseudonym) if pseudonym else None
+    install = resolve_install_dir(customer.code, customer.install_dir_name)
     out = StatsCustomerStatus(
         customer_code=customer.code,
         customer_name=customer.name,
         pseudonym=pseudonym,
         sharing=customer.sharing,
         install_dir_name=customer.install_dir_name,
+        install_dir=install.name,
+        install_dir_source=install.source,
         own_domains=customer.own_domains,
         withdraw=StatsWithdrawStatus(
             queued=pseudonym in queued if pseudonym else False,
