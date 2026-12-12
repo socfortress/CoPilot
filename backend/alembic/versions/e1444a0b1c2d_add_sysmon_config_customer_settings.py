@@ -16,7 +16,7 @@ customer's own, else this CoPilot's (SYSMON_INSTALL_DIR_NAME), else its code.
 
 Nothing else changes, and no stored Sysmon config: the folder only fills in new configurations from the default.
 The drop asks MySQL for an in-place rebuild of the small stats table (one row per customer an admin changed), never
-INSTANT, which MySQL 8.0.29 withdrew for corrupting tables.
+INSTANT: MySQL withdrew 8.0.29 for INSTANT column changes that corrupted tables.
 
 The downgrade puts the column back with the folders copied into it (a customer without a stats row gets one that shares,
 as no row did), then drops the table.
