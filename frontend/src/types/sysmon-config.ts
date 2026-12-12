@@ -20,6 +20,32 @@ export interface DeployConfigResponse {
 	sysmon_health_warning?: string | null
 }
 
+/**
+ * Where a customer's install folder comes from: its own (set on the Sysmon Config page), this CoPilot's
+ * (SYSMON_INSTALL_DIR_NAME), or, with neither set, its customer code.
+ */
+export type InstallDirSource = "customer" | "deployment" | "customer_code"
+
+/** The folder __INSTALLDIRNAME__ stands for in one customer's paths (C:\Program Files\<folder>\), and where it comes from. */
+export interface SysmonInstallDir {
+	customer_code: string
+	/** The folder each placeholder is filled with. Null: none is usable, and the placeholder stays in. */
+	install_dir: string | null
+	source: InstallDirSource | null
+	/** The customer's own install folder, as stored. Null: it has none. */
+	customer_value: string | null
+	/** This CoPilot's install folder (SYSMON_INSTALL_DIR_NAME), when it is set and usable. */
+	deployment_value: string | null
+	/** Folders that are set but ignored, because the installer would refuse them. */
+	warnings: string[]
+}
+
+export interface SysmonInstallDirResponse {
+	install_dir: SysmonInstallDir
+	/** Whether the request changed the customer's own install folder. */
+	changed: boolean
+}
+
 /** This CoPilot's default Sysmon config, which pre-fills "Add new Configuration". */
 export interface DefaultConfigResponse {
 	/** Whether a default is set on this CoPilot. */
@@ -27,10 +53,17 @@ export interface DefaultConfigResponse {
 	/** The default, rendered for `rendered_for` when a customer code was given. */
 	config_content: string | null
 	/**
-	 * The customer code that replaced each __INSTALLDIRNAME__ placeholder. Null when no customer code was given, or when
-	 * the default has no placeholder: then it comes back as stored.
+	 * The customer the default was rendered for: each __INSTALLDIRNAME__ placeholder was replaced with `install_dir`.
+	 * Null when no customer code was given, when the default has no placeholder (it comes back as stored), or when the
+	 * customer has no usable install folder (the placeholders stay in).
 	 */
 	rendered_for: string | null
+	/** The install folder that replaced each placeholder. Set with `rendered_for`. */
+	install_dir?: string | null
+	/** Where `install_dir` comes from. Set with `rendered_for`. */
+	install_dir_source?: InstallDirSource | null
+	/** Install folders that are set but were ignored, because the installer would refuse them. */
+	install_dir_warnings?: string[]
 	/** How many times __INSTALLDIRNAME__ occurs in the stored default. Each was replaced when `rendered_for` is set. */
 	placeholders: number
 }
@@ -231,7 +264,11 @@ export interface StatsCustomer {
 	/** The customer's id in this CoPilot's reports (cust_ + 32 hex). */
 	pseudonym: string | null
 	sharing: boolean
+	/** The customer's own install folder (set on the Sysmon Config page). Null: it has none. */
 	install_dir_name: string | null
+	/** The install folder the reports send as __INSTALLDIRNAME__: its own, SYSMON_INSTALL_DIR_NAME, else its code. */
+	install_dir?: string | null
+	install_dir_source?: InstallDirSource | null
 	own_domains: string[]
 	withdraw: { queued: boolean; requested_at: string | null; withdrawn_at: string | null; last_status: number | null }
 	/** When the target week's report is sent (UTC). */
@@ -262,9 +299,9 @@ export interface StatsStatusResponse {
 	status: StatsStatus
 }
 
+/** The customer's install folder is set on the Sysmon Config page (setInstallDir), never here. */
 export interface StatsSharingBody {
 	sharing: boolean
-	install_dir_name?: string | null
 	own_domains?: string[] | null
 }
 

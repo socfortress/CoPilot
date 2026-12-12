@@ -23,12 +23,15 @@ from app.active_response.schema.sysmon_config import SysmonConfigUploadResponse
 from app.active_response.schema.sysmon_config import SysmonDefaultConfigResponse
 from app.active_response.schema.sysmon_config import SysmonDefaultConfigSaveRequest
 from app.active_response.schema.sysmon_config import SysmonDefaultConfigSaveResponse
+from app.active_response.schema.sysmon_config import SysmonInstallDirResponse
+from app.active_response.schema.sysmon_config import SysmonInstallDirUpdate
 from app.active_response.schema.sysmon_default_sync import SysmonDefaultSyncRunResponse
 from app.active_response.schema.sysmon_default_sync import (
     SysmonDefaultSyncStatusResponse,
 )
 from app.active_response.schema.sysmon_health import SysmonHealthApplyResult
 from app.active_response.services.sysmon_config import INSTALL_DIR_PLACEHOLDER
+from app.active_response.services.sysmon_config import INSTALL_DIR_RULE
 from app.active_response.services.sysmon_config import MAX_SYSMON_CONFIG_BYTES
 from app.active_response.services.sysmon_config import check_config_exists
 from app.active_response.services.sysmon_config import deploy_sysmon_config_to_worker
@@ -46,6 +49,12 @@ from app.active_response.services.sysmon_health import RELOAD_TAG
 from app.active_response.services.sysmon_health import SYSMON_HEALTH_LOCK
 from app.active_response.services.sysmon_health import apply_sysmon_health
 from app.active_response.services.sysmon_health import get_sysmon_health_status
+from app.active_response.services.sysmon_install_dir import (
+    describe as describe_install_dir,
+)
+from app.active_response.services.sysmon_install_dir import ensure_customer
+from app.active_response.services.sysmon_install_dir import install_dir_for
+from app.active_response.services.sysmon_install_dir import set_customer_install_dir
 from app.audit.models.audit import AuditAction
 from app.audit.models.audit import AuditResult
 from app.audit.services.audit import record_audit_event
@@ -112,7 +121,8 @@ async def upload_customer_sysmon_config(
 
 # This CoPilot's default Sysmon config, which pre-fills "Add new Configuration". It is the installer's template: its
 # install-folder paths keep the __INSTALLDIRNAME__ placeholder, which the editor gets replaced with the new customer's
-# code. It lives in a bucket of its own, so deploys (which read the customer's stored copy) never see it.
+# install folder (its own, SYSMON_INSTALL_DIR_NAME, else its code: services/sysmon_install_dir.py). It lives in a
+# bucket of its own, so deploys (which read the customer's stored copy) never see it.
 # Admin only, like uploading a customer's config. These routes must come before the /{customer_code} route, which
 # would otherwise take "default-config" for a customer code.
 NO_DEFAULT_MESSAGE = 'No default Sysmon config is set on this CoPilot. An admin can set one with "Save as default".'
@@ -126,8 +136,12 @@ NO_DEFAULT_MESSAGE = 'No default Sysmon config is set on this CoPilot. An admin 
 async def get_sysmon_default_config(
     customer_code: Optional[str] = Query(
         None,
-        description=f"Render the default for this customer: its code replaces each {INSTALL_DIR_PLACEHOLDER} placeholder.",
+        description=(
+            f"Render the default for this customer: its install folder (its own, SYSMON_INSTALL_DIR_NAME, else its code) "
+            f"replaces each {INSTALL_DIR_PLACEHOLDER} placeholder."
+        ),
     ),
+    session: AsyncSession = Depends(get_db),
 ):
     """This CoPilot's default Sysmon config, rendered for a customer when a customer code is given."""
     try:
@@ -167,40 +181,47 @@ async def get_sysmon_default_config(
             config_content=template,
             placeholders=0,
         )
-    # Customer codes have no format rule; one that is not a valid folder name is never written into the XML. The
-    # placeholder stays, and Upload refuses it until the admin puts the customer's install folder in.
-    if not usable_as_install_dir(customer_code):
+    install = await install_dir_for(session, customer_code)
+    # Customer codes have no format rule; one that is not a valid folder name is never written into the XML. Without an
+    # install folder of its own or this CoPilot's, the placeholder stays, and Upload refuses it until the admin puts the
+    # customer's install folder in.
+    if install.name is None:
         return SysmonDefaultConfigResponse(
             success=True,
             message=(
-                f"Retrieved this CoPilot's default Sysmon config. {customer_code!r} cannot be used as an install folder name, so its "
-                f"{placeholders} {INSTALL_DIR_PLACEHOLDER} placeholder{'' if placeholders == 1 else 's'} {'was' if placeholders == 1 else 'were'} left in place."
+                f"Retrieved this CoPilot's default Sysmon config. {customer_code!r} cannot be used as an install folder name and no "
+                f"install folder is set for it, so its {placeholders} {INSTALL_DIR_PLACEHOLDER} "
+                f"placeholder{'' if placeholders == 1 else 's'} {'was' if placeholders == 1 else 'were'} left in place."
             ),
             present=True,
             config_content=template,
+            install_dir_warnings=install.warnings,
             placeholders=placeholders,
         )
     return SysmonDefaultConfigResponse(
         success=True,
-        message=f"Retrieved this CoPilot's default Sysmon config, rendered for {customer_code}",
+        message=f"Retrieved this CoPilot's default Sysmon config, rendered for {customer_code}. {describe_install_dir(customer_code, install)}",
         present=True,
-        config_content=render_default_config(template, customer_code),
+        config_content=render_default_config(template, install.name),
         rendered_for=customer_code,
+        install_dir=install.name,
+        install_dir_source=install.source,
+        install_dir_warnings=install.warnings,
         placeholders=placeholders,
     )
 
 
-def _default_saved_message(placeholders: int, restored: int, customer_code: Optional[str]) -> str:
+def _default_saved_message(placeholders: int, restored: int, install_dir: Optional[str]) -> str:
     if not placeholders:
         return (
             f"Saved this CoPilot's default Sysmon config. It has no {INSTALL_DIR_PLACEHOLDER} placeholder, so every new "
             "configuration will get these exact install-folder paths."
         )
-    turned_back = f', {restored} of them turned back from "{customer_code}"' if restored else ""
+    turned_back = f', {restored} of them turned back from "{install_dir}"' if restored else ""
     return (
         f"Saved this CoPilot's default Sysmon config: {placeholders} {INSTALL_DIR_PLACEHOLDER} "
         f"placeholder{'' if placeholders == 1 else 's'}{turned_back}. \"Add new Configuration\" fills them in with each new "
-        "customer's code."
+        "customer's install folder."
     )
 
 
@@ -217,10 +238,15 @@ async def save_sysmon_default_config(
     """
     Replace this CoPilot's default Sysmon config. No customer's stored config changes.
 
-    With customer_code, the content is the editor's copy for that customer: its install-folder paths
-    (\\Program Files\\<customer_code>\\) are turned back into the placeholder first, so each new customer gets their own.
+    With install_dir (or, from an older client, customer_code alone), the content is the editor's copy pre-filled for a
+    customer: its install-folder paths (\\Program Files\\<install_dir>\\) are turned back into the placeholder first,
+    so each new customer gets their own.
     """
-    content, restored = templatize_install_dir(body.config_content, body.customer_code)
+    # The folder the editor was pre-filled with; an older client sends only the customer, whose code was that folder
+    if body.install_dir and not usable_as_install_dir(body.install_dir):
+        raise HTTPException(status_code=400, detail=f"install_dir must be a folder name the Windows installer accepts: {INSTALL_DIR_RULE}.")
+    install_dir = body.install_dir or body.customer_code
+    content, restored = templatize_install_dir(body.config_content, install_dir)
     try:
         data = content.encode("utf-8")
     except UnicodeEncodeError:
@@ -244,6 +270,7 @@ async def save_sysmon_default_config(
         "placeholders": placeholders,
         "restored": restored,
         "customer_code": body.customer_code,
+        "install_dir": install_dir if usable_as_install_dir(install_dir) else None,
     }
     audit = {
         "action": AuditAction.SYSMON_CONFIG_DEFAULT_SAVE,
@@ -266,10 +293,55 @@ async def save_sysmon_default_config(
 
     return SysmonDefaultConfigSaveResponse(
         success=True,
-        message=_default_saved_message(placeholders, restored, body.customer_code),
+        message=_default_saved_message(placeholders, restored, install_dir),
         placeholders=placeholders,
         restored=restored,
     )
+
+
+# A customer's install folder: the folder __INSTALLDIRNAME__ stands for in its paths (services/sysmon_install_dir.py).
+# Admin only, like the default it fills in. A customer's stored config never changes here.
+
+
+@sysmon_config_router.get(
+    "/install-dir/{customer_code}",
+    response_model=SysmonInstallDirResponse,
+    dependencies=[Security(AuthHandler().require_any_scope("admin")), Depends(verify_customer_code_access)],
+)
+async def get_sysmon_install_dir(customer_code: str, session: AsyncSession = Depends(get_db)):
+    """The install folder __INSTALLDIRNAME__ stands for in this customer's paths: its own, this CoPilot's
+    (SYSMON_INSTALL_DIR_NAME), else its code; and where it comes from."""
+    await ensure_customer(session, customer_code)
+    install = await install_dir_for(session, customer_code)
+    return SysmonInstallDirResponse(
+        success=True,
+        message=describe_install_dir(customer_code, install),
+        install_dir=install.out(customer_code),
+    )
+
+
+@sysmon_config_router.put(
+    "/install-dir/{customer_code}",
+    response_model=SysmonInstallDirResponse,
+    dependencies=[Security(AuthHandler().require_any_scope("admin")), Depends(verify_customer_code_access)],
+)
+async def put_sysmon_install_dir(
+    customer_code: str,
+    body: SysmonInstallDirUpdate,
+    request: Request,
+    current_user: User = Depends(AuthHandler().get_current_user),
+    session: AsyncSession = Depends(get_db),
+):
+    """Set the customer's own install folder, or clear it (null or ""). New configurations from the default use it;
+    stored configs are not changed. Audited when it changes."""
+    install, changed = await set_customer_install_dir(session, customer_code, body.install_dir_name, actor=current_user, request=request)
+    summary = describe_install_dir(customer_code, install)
+    message = (
+        f"{summary} Stored configs are not changed: new configurations from the default use it."
+        if changed
+        else f"Nothing changed. {summary}"
+    )
+    return SysmonInstallDirResponse(success=True, message=message, install_dir=install.out(customer_code), changed=changed)
 
 
 # The SOCFortress default sync (services/sysmon_default_sync.py): this CoPilot pulls the signed default from
