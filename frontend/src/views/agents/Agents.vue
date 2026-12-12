@@ -21,11 +21,14 @@
 					:selection-mode
 					:selected-count="selectedAgents.length"
 					:can-select-all
+					:can-export
+					:exporting
 					@run="runCommand($event)"
 					@click="routeAgent($event.agent_id).navigate()"
 					@bulk-edit="showBulkEditModal = true"
 					@bulk-delete="showBulkDeleteModal = true"
 					@import="showImportModal = true"
+					@export="exportAgents()"
 					@update:selection-mode="selectionMode = $event"
 					@select-all="selectAll"
 					@clear-selection="clearSelection"
@@ -99,6 +102,7 @@ import type { AgentsSort, CriticalityFilterValue } from "@/components/agents/ass
 import type { Agent, AssetContextOptions, AssetContextSummary } from "@/types/agents"
 import type { ApiError } from "@/types/common"
 import axios from "axios"
+import { saveAs } from "file-saver"
 import _countBy from "lodash/countBy"
 import _debounce from "lodash/debounce"
 import _split from "lodash/split"
@@ -106,11 +110,13 @@ import { NEmpty, NPagination, NScrollbar, NSpin, useMessage } from "naive-ui"
 import { computed, onBeforeUnmount, ref, watch } from "vue"
 import Api from "@/api"
 import AgentCard from "@/components/agents/AgentCard.vue"
+import { agentsCsv, exportFileName } from "@/components/agents/agentsExport/agentsExport"
 import AgentToolbar from "@/components/agents/AgentToolbar.vue"
 import { summariesByAgent, summaryKey } from "@/components/agents/assetContext/assetContext"
 import { sortAgents } from "@/components/agents/assetContext/criticality"
 import AssetImportModal from "@/components/agents/assetImport/AssetImportModal.vue"
 import BulkDeleteModal from "@/components/agents/BulkDeleteModal.vue"
+import { agentsText } from "@/components/agents/bulkEdit/bulkEdit"
 import BulkEditModal from "@/components/agents/bulkEdit/BulkEditModal.vue"
 import { matchesSearch } from "@/components/agents/utils"
 import { useNavigation } from "@/composables/useNavigation"
@@ -145,6 +151,7 @@ const selectedAgents = computed(() => [...selection.value.values()])
 const showBulkEditModal = ref(false)
 const showBulkDeleteModal = ref(false)
 const showImportModal = ref(false)
+const exporting = ref(false)
 
 const textFilterDebounced = ref("")
 let abortController: AbortController | null = null
@@ -210,6 +217,7 @@ const uniqueCustomers = computed(() => {
 const canSelectAll = computed(
 	() => !loadingAgents.value && agentsFiltered.value.some(agent => !selection.value.has(summaryKey(agent)))
 )
+const canExport = computed(() => !loadingAgents.value && agentsFiltered.value.length > 0)
 
 function toggleAgentSelection(agent: Agent) {
 	if (!selection.value.delete(summaryKey(agent))) selection.value.set(summaryKey(agent), agent)
@@ -237,6 +245,29 @@ function handleAgentClick(agent: Agent) {
 function onBulkComplete() {
 	clearSelection()
 	getAgents()
+}
+
+/**
+ * Every agent the search and filters match, on all pages, in the page's order, as a CSV (#1440). Their roles
+ * and tags are read again for it: the cards' copy is an extra that a failed read leaves empty, and a list
+ * written from it would say those agents have none.
+ */
+async function exportAgents() {
+	const listed = agentsFiltered.value
+	const codes = [...customerCodesFilter.value]
+	if (!listed.length || exporting.value) return
+	exporting.value = true
+	let contexts: Map<string, AssetContextSummary>
+	try {
+		contexts = summariesByAgent((await Api.agents.getAssetContextSummaries(codes)).data.summaries || [])
+	} catch {
+		message.error("Couldn't read the agents' roles and tags, so nothing was exported: try again")
+		return
+	} finally {
+		exporting.value = false
+	}
+	saveAs(new Blob([agentsCsv(listed, contexts)], { type: "text/csv;charset=utf-8" }), exportFileName(codes))
+	message.success(`Exported ${agentsText(listed.length)}`)
 }
 
 function runCommand(command: string) {

@@ -1,0 +1,137 @@
+{
+	"_comment": "The Agents page's export (#1440) read back by an import of an asset list (#1430). The frontend writes `csv` from `agents`, in their order, and `summaries`; imported back into the same agents, it changes nothing: `rules` names the agents whose level a criticality rule gave. Copies: backend/tests/fixtures/agents_export_cases.json, frontend/src/components/agents/agentsExport/__tests__/fixtures/agents-export-cases.json. Keep them identical: backend/tests/test_agents_export.py checks.",
+	"agents": [
+		{
+			"customer_code": "ACME",
+			"hostname": "web-01",
+			"agent_id": "001",
+			"ip_address": "10.0.0.5",
+			"os": "Microsoft Windows Server 2022 Datacenter",
+			"wazuh_agent_status": "active",
+			"wazuh_last_seen": "2026-12-10T09:30:00",
+			"criticality": "High"
+		},
+		{
+			"customer_code": "ACME",
+			"hostname": "dc01",
+			"agent_id": "002",
+			"ip_address": "10.0.0.2",
+			"os": "Microsoft Windows Server 2019 Standard",
+			"wazuh_agent_status": "active",
+			"wazuh_last_seen": "2026-12-10T09:31:05",
+			"criticality": "Critical"
+		},
+		{
+			"customer_code": "ACME",
+			"hostname": "dup-host",
+			"agent_id": "004",
+			"ip_address": "10.0.0.4",
+			"os": "Ubuntu 24.04.1 LTS",
+			"wazuh_agent_status": "disconnected",
+			"wazuh_last_seen": "2026-11-02T23:59:59",
+			"criticality": null
+		},
+		{
+			"customer_code": "ACME",
+			"hostname": "DUP-HOST",
+			"agent_id": "005",
+			"ip_address": "10.0.0.6",
+			"os": "Ubuntu 24.04.1 LTS",
+			"wazuh_agent_status": "active",
+			"wazuh_last_seen": "2026-12-10T09:00:00",
+			"criticality": "Low"
+		},
+		{
+			"customer_code": "ACME",
+			"hostname": "=HYPERLINK(\"http://x\")",
+			"agent_id": "014",
+			"ip_address": "any",
+			"os": "+cmd",
+			"wazuh_agent_status": "never_connected",
+			"wazuh_last_seen": "1970-01-01T00:00:00",
+			"criticality": null
+		}
+	],
+	"summaries": [
+		{
+			"agent_id": "001",
+			"hostname": "web-01",
+			"customer_code": "ACME",
+			"criticality": "High",
+			"role": "Web server",
+			"services": ["IIS", "a;b"],
+			"owner": "Web team",
+			"business_unit": "Sales",
+			"tags": [
+				{
+					"key": "env",
+					"value": "prod"
+				},
+				{
+					"key": "PCI",
+					"value": ""
+				}
+			],
+			"automatic_tags": [
+				{
+					"key": "web-server",
+					"value": "IIS",
+					"evidence": "IIS: W3SVC is running",
+					"found_at": "2026-12-10T09:00:00",
+					"missing_days": 0
+				}
+			],
+			"inventory": null
+		},
+		{
+			"agent_id": "002",
+			"hostname": "dc01",
+			"customer_code": "ACME",
+			"criticality": "Critical",
+			"role": "Domain controller",
+			"services": ["AD DS", "DNS"],
+			"owner": "IT",
+			"business_unit": "Corp",
+			"tags": [],
+			"automatic_tags": [
+				{
+					"key": "domain-controller",
+					"value": "",
+					"evidence": "Active Directory: NTDS is running",
+					"found_at": "2026-12-10T09:00:00",
+					"missing_days": 0
+				},
+				{
+					"key": "dns-server",
+					"value": "",
+					"evidence": "DNS Server: DNS is running",
+					"found_at": "2026-12-10T09:00:00",
+					"missing_days": 0
+				}
+			],
+			"inventory": null
+		},
+		{
+			"agent_id": "014",
+			"hostname": "=HYPERLINK(\"http://x\")",
+			"customer_code": "ACME",
+			"criticality": null,
+			"role": "-Infra",
+			"services": ["+svc"],
+			"owner": "@finance",
+			"business_unit": null,
+			"tags": [
+				{
+					"key": "@risk",
+					"value": "high"
+				}
+			],
+			"automatic_tags": [],
+			"inventory": null
+		}
+	],
+	"rules": {
+		"web-01": "Web servers"
+	},
+	"csv": "\ufeffCustomer Code,Hostname,Agent ID,IP Address,Operating System,Wazuh Status,Wazuh Last Seen,Criticality,Role,Services,Owner,Business Unit,Tags,Automatic Tags\r\nACME,web-01,001,10.0.0.5,Microsoft Windows Server 2022 Datacenter,active,2026-12-10T09:30:00Z,High,Web server,\"IIS\na;b\",Web team,Sales,env=prod; PCI,web-server=IIS\r\nACME,dc01,002,10.0.0.2,Microsoft Windows Server 2019 Standard,active,2026-12-10T09:31:05Z,Critical,Domain controller,AD DS; DNS,IT,Corp,,dns-server; domain-controller\r\nACME,dup-host,004,10.0.0.4,Ubuntu 24.04.1 LTS,disconnected,2026-11-02T23:59:59Z,,,,,,,\r\nACME,DUP-HOST,005,10.0.0.6,Ubuntu 24.04.1 LTS,active,2026-12-10T09:00:00Z,Low,,,,,,\r\nACME,\"'=HYPERLINK(\"\"http://x\"\")\",014,any,'+cmd,never_connected,,,'-Infra,'+svc,'@finance,,'@risk=high,\r\n"
+}
