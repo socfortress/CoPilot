@@ -10,18 +10,26 @@
 						Agents
 					</div>
 
-					<n-dropdown
-						v-if="enableSyncVulnerabilitiesDropdown"
-						placement="bottom-start"
-						trigger="click"
-						:options="syncDropdownOptions"
-						@select="emit('run', $event)"
-					>
-						<n-button :loading="syncing" secondary size="small" @click="load()">Sync</n-button>
-					</n-dropdown>
-					<n-button v-else :loading="syncing" secondary size="small" @click="emit('run', 'sync-agents')">
-						Sync
-					</n-button>
+					<div class="flex items-center gap-2">
+						<n-button secondary size="small" data-testid="agents-import" @click="emit('import')">
+							<template #icon>
+								<Icon :name="ImportIcon" />
+							</template>
+							Import
+						</n-button>
+						<n-dropdown
+							v-if="enableSyncVulnerabilitiesDropdown"
+							placement="bottom-start"
+							trigger="click"
+							:options="syncDropdownOptions"
+							@select="emit('run', $event)"
+						>
+							<n-button :loading="syncing" secondary size="small" @click="load()">Sync</n-button>
+						</n-dropdown>
+						<n-button v-else :loading="syncing" secondary size="small" @click="emit('run', 'sync-agents')">
+							Sync
+						</n-button>
+					</div>
 				</div>
 				<n-input v-model:value="textFilter" placeholder="Search for an agent" clearable>
 					<template #prefix>
@@ -276,6 +284,8 @@ const emit = defineEmits<{
 	(e: "click", value: Agent): void
 	(e: "bulk-edit"): void
 	(e: "bulk-delete"): void
+	/** Import an asset list (#1430). */
+	(e: "import"): void
 	(e: "update:selection-mode", value: boolean): void
 	(e: "select-all"): void
 	(e: "clear-selection"): void
@@ -298,6 +308,7 @@ const {
 
 const SearchIcon = "carbon:search"
 const EditIcon = "carbon:edit"
+const ImportIcon = "carbon:document-import"
 const DeleteIcon = "carbon:trash-can"
 const message = useMessage()
 const { applyGlobalCustomerPrefill, onGlobalCustomerFilterChange } = useGlobalCustomerFilter()

@@ -7,6 +7,7 @@ import { enableAutoUnmount, flushPromises, mount } from "@vue/test-utils"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import AgentCard from "@/components/agents/AgentCard.vue"
 import AgentToolbar from "@/components/agents/AgentToolbar.vue"
+import AssetImportModal from "@/components/agents/assetImport/AssetImportModal.vue"
 import BulkDeleteModal from "@/components/agents/BulkDeleteModal.vue"
 import BulkEditModal from "@/components/agents/bulkEdit/BulkEditModal.vue"
 import { matchesSearch } from "@/components/agents/utils"
@@ -49,7 +50,15 @@ const SERVER = agent("1", "globex", "db-01", "Ubuntu 24.04")
 
 async function open() {
 	const w = mount(Agents, {
-		global: { stubs: { AgentToolbar: true, AgentCard: true, BulkEditModal: true, BulkDeleteModal: true } }
+		global: {
+			stubs: {
+				AgentToolbar: true,
+				AgentCard: true,
+				BulkEditModal: true,
+				BulkDeleteModal: true,
+				AssetImportModal: true
+			}
+		}
 	})
 	await flushPromises()
 	const toolbar = w.findComponent(AgentToolbar)
@@ -120,6 +129,24 @@ describe("selecting agents (#1430)", () => {
 		await flushPromises()
 		expect(selected()).toEqual([])
 		expect(getAgents).toHaveBeenCalledTimes(2)
+	})
+})
+
+describe("importing an asset list (#1430)", () => {
+	it("opens on the page's customer, when it shows one, and reads the list again after", async () => {
+		const { w, say } = await open()
+		const dialog = () => w.findComponent(AssetImportModal)
+		await say("import")
+		expect(dialog().props()).toMatchObject({ show: true, customer: null })
+		await say("update:customerCodes", ["acme"])
+		expect(dialog().props("customer")).toBe("acme")
+		await say("update:customerCodes", ["acme", "globex"])
+		expect(dialog().props("customer")).toBeNull()
+
+		const reads = getAgents.mock.calls.length
+		dialog().vm.$emit("updated")
+		await flushPromises()
+		expect(getAgents).toHaveBeenCalledTimes(reads + 1)
 	})
 })
 

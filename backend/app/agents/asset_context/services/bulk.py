@@ -27,9 +27,11 @@ Locks (MySQL, REPEATABLE READ):
 
 from collections import Counter
 from collections import defaultdict
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from dataclasses import field
 from typing import Any
+from typing import AsyncIterator
 from typing import Dict
 from typing import Iterable
 from typing import List
@@ -100,6 +102,9 @@ LOCK_WAIT_SECONDS = 5
 LOWERED_SHOWN = 50
 REPLACED_SHOWN = 20
 
+#: How an edit's audit rows begin, before its id: ``Bulk edit 4f1c09ab72de of 3 agent(s): dc01``.
+EDIT_LABEL = "Bulk edit"
+
 ONE_CUSTOMER = "Role, services, owner and business unit can be changed for one customer's agents at a time"
 CHANGED = "One of these agents changed after the review, so nothing was saved. Review the changes again"
 BUSY = "One of these agents is in use by a response action or another edit, so nothing was saved. Try again in a few minutes"
@@ -109,7 +114,7 @@ _HIGH = criticality_rank("High")
 
 
 @dataclass(frozen=True)
-class _Found:
+class Found:
     """An agent the request names, as first read."""
 
     id: int
@@ -119,7 +124,7 @@ class _Found:
 
 
 @dataclass
-class _Read:
+class Reading:
     """The agents as read for the review, or under their locks for the edit."""
 
     held: List[Held] = field(default_factory=list)
@@ -133,19 +138,19 @@ class _Read:
 # ── reading ──────────────────────────────────────────────────────────────────────────────────────
 
 
-async def _find(targets: List[AgentToEdit], user: User, session: AsyncSession) -> Tuple[List[_Found], List[LeftOutAgent]]:
+async def _find(targets: List[AgentToEdit], user: User, session: AsyncSession) -> Tuple[List[Found], List[LeftOutAgent]]:
     """The agents the request names, each once and in id order, and those it names that aren't one agent
     the caller can see."""
     scope = await scoped_customer_codes(user, None, session)
-    by_agent_id: Dict[str, List[_Found]] = defaultdict(list)
+    by_agent_id: Dict[str, List[Found]] = defaultdict(list)
     if scope != []:
         query = select(Agents.id, Agents.agent_id, Agents.customer_code, Agents.hostname)
         query = query.where(Agents.agent_id.in_(sorted({target.agent_id for target in targets})))
         if scope is not None:
             query = query.where(Agents.customer_code.in_(scope))
         for row in (await session.execute(query)).all():
-            by_agent_id[row.agent_id].append(_Found(*row))
-    found: Dict[int, _Found] = {}
+            by_agent_id[row.agent_id].append(Found(*row))
+    found: Dict[int, Found] = {}
     left_out = []
     for target in targets:
         matches = [agent for agent in by_agent_id.get(target.agent_id, ()) if _answers(agent, target)]
@@ -156,7 +161,7 @@ async def _find(targets: List[AgentToEdit], user: User, session: AsyncSession) -
     return [found[row_id] for row_id in sorted(found)], left_out
 
 
-def _answers(agent: _Found, target: AgentToEdit) -> bool:
+def _answers(agent: Found, target: AgentToEdit) -> bool:
     return (target.customer_code is None or same_customer(agent.customer_code, target.customer_code)) and (
         target.hostname is None or (agent.hostname or "").casefold() == target.hostname.casefold()
     )
@@ -172,19 +177,20 @@ def _left_out(agent: Any, reason: str) -> LeftOutAgent:
     )
 
 
-async def _read(found: List[_Found], changes: Changes, session: AsyncSession, *, lock: bool = False) -> _Read:
-    """What the agents hold, their rows locked when ``lock``. A 409 when one is gone, renamed or another
+async def read_agents(found: List[Found], session: AsyncSession, *, rules: bool, context: bool, lock: bool = False) -> Reading:
+    """What the agents (in id order) hold: the rules behind their levels when ``rules``, their context and
+    tags when ``context``; their rows locked when ``lock``. A 409 when one is gone, renamed or another
     customer's since it was found."""
-    read = _Read()
+    read = Reading()
     row_ids = [agent.id for agent in found]
     query = select(Agents.id, Agents.agent_id, Agents.customer_code, Agents.hostname, Agents.criticality, Agents.critical_asset)
     query = query.where(Agents.id.in_(row_ids)).order_by(Agents.id)
     agents = (await session.execute(query.with_for_update() if lock else query)).all()
-    if [_Found(*agent[:4]) for agent in agents] != found:
+    if [Found(*agent[:4]) for agent in agents] != found:
         raise HTTPException(status_code=409, detail=CHANGED)
-    rules = await rules_behind(row_ids, session) if CRITICALITY in changes.fields else {}
+    given = await rules_behind(row_ids, session) if rules else {}
     tags: Dict[int, List[HeldTag]] = defaultdict(list)
-    if changes.needs_customer:
+    if context:
         customers = {agent.id: agent.customer_code for agent in agents}
         for row in await _context_rows(row_ids, session, lock):
             if same_customer(row.customer_code, customers[row.agent_row_id]):
@@ -208,7 +214,7 @@ async def _read(found: List[_Found], changes: Changes, session: AsyncSession, *,
                 customer_code=agent.customer_code,
                 criticality=normalize_criticality(agent.criticality),
                 critical_asset=bool(agent.critical_asset),
-                rule=rules.get((agent.id, normalize_criticality(agent.criticality))),
+                rule=given.get((agent.id, normalize_criticality(agent.criticality))),
                 role=context.role if context else None,
                 owner=context.owner if context else None,
                 business_unit=context.business_unit if context else None,
@@ -217,6 +223,11 @@ async def _read(found: List[_Found], changes: Changes, session: AsyncSession, *,
             ),
         )
     return read
+
+
+async def _reading(found: List[Found], changes: Changes, session: AsyncSession, *, lock: bool = False) -> Reading:
+    """``read_agents`` for what ``changes`` touches."""
+    return await read_agents(found, session, rules=CRITICALITY in changes.fields, context=changes.needs_customer, lock=lock)
 
 
 async def _context_rows(row_ids: List[int], session: AsyncSession, lock: bool) -> List[Any]:
@@ -231,7 +242,7 @@ async def _context_rows(row_ids: List[int], session: AsyncSession, lock: bool) -
     return (await session.execute(query.with_for_update())).all()
 
 
-def _planned(read: _Read, changes: Changes) -> List[Plan]:
+def _planned(read: Reading, changes: Changes) -> List[Plan]:
     """A plan per agent. A 400 when what one customer's portal users read would go to two customers."""
     if changes.customer_texts and len({held.customer_code.casefold() for held in read.held if held.customer_code}) > 1:
         raise HTTPException(status_code=400, detail=ONE_CUSTOMER)
@@ -245,11 +256,11 @@ async def preview(body: BulkPreviewBody, user: User, session: AsyncSession) -> B
     """What the edit would do. Writes nothing and locks nothing."""
     changes = body.changes.asked(body.only_missing)
     found, left_out = await _find(body.agents, user, session)
-    plans = _planned(await _read(found, changes, session), changes)
+    plans = _planned(await _reading(found, changes, session), changes)
     covered = [planned for planned in plans if planned.problem is None]
     customers = Counter(planned.held.customer_code for planned in covered)
     followed = await after_edit(covered, session)
-    lowered = _lowered(covered, followed)
+    lowered = lowered_agents(covered, followed)
     return BulkReview(
         agents=len(covered),
         changing=sum(planned.changes for planned in covered),
@@ -258,7 +269,7 @@ async def preview(body: BulkPreviewBody, user: User, session: AsyncSession) -> B
         items=_item_reviews(changes, covered),
         lowered=lowered[:LOWERED_SHOWN],
         lowered_total=len(lowered),
-        rules=_rule_effects(followed.values()),
+        rules=rule_effects(followed.values()),
         left_out=left_out + _unplanned(plans),
         review=review_token(changes, plans),
     )
@@ -316,12 +327,12 @@ def _item_reviews(changes: Changes, plans: List[Plan]) -> List[ItemReview]:
     ]
 
 
-def _rule_effects(outcomes: Iterable[Outcome]) -> List[RuleEffect]:
+def rule_effects(outcomes: Iterable[Outcome]) -> List[RuleEffect]:
     effects = Counter((outcome.level, outcome.rule.name if outcome.rule else None) for outcome in outcomes)
     return [RuleEffect(criticality=level, rule=rule, agents=count) for (level, rule), count in effects.most_common()]
 
 
-def _lowered(plans: List[Plan], followed: Dict[int, Outcome]) -> List[LoweredAgent]:
+def lowered_agents(plans: List[Plan], followed: Dict[int, Outcome]) -> List[LoweredAgent]:
     """The agents that leave Critical or High for a lower level or Not set, once the criticality rules have
     ``followed`` the edit: the most critical first, then by host name."""
     lowered = []
@@ -346,26 +357,14 @@ async def apply(body: BulkEditBody, user: User, session: AsyncSession, request: 
     found, left_out = await _find(body.agents, user, session)
     await session.commit()  # ends the snapshot these reads were made in
     edit_id = uuid4().hex[:12]
-    try:
-        async with lock_wait(session, LOCK_WAIT_SECONDS):
-            read = await _read(found, changes, session, lock=True)
-            plans = _planned(read, changes)
-            if review_token(changes, plans) != body.review:
-                raise HTTPException(status_code=409, detail=CHANGED)
-            changing = [planned for planned in plans if planned.changes]
-            if changing:
-                await _write(changing, read, edit_id, user, request, session)
-        await session.commit()
-    except HTTPException:
-        await session.rollback()
-        raise
-    except DBAPIError as e:
-        await session.rollback()
-        if isinstance(e, IntegrityError):
-            raise HTTPException(status_code=409, detail=TAG_CLASH if changes.add_tags else CHANGED) from None
-        if is_lock_conflict(e):
-            raise HTTPException(status_code=409, detail=BUSY) from None
-        raise
+    async with all_or_nothing(session, adds_tags=bool(changes.add_tags)):
+        read = await _reading(found, changes, session, lock=True)
+        plans = _planned(read, changes)
+        if review_token(changes, plans) != body.review:
+            raise HTTPException(status_code=409, detail=CHANGED)
+        changing = [planned for planned in plans if planned.changes]
+        if changing:
+            await write_plans(changing, read, edit_id, user, request, session)
     if changing:
         logger.info(f"Bulk edit {edit_id} by {user.username}: {len(changing)} agent(s) changed")
         followed = [planned.held.row_id for planned in changing if planned.rules_follow]
@@ -380,8 +379,39 @@ async def apply(body: BulkEditBody, user: User, session: AsyncSession, request: 
     )
 
 
-async def _write(plans: List[Plan], read: _Read, edit_id: str, user: User, request: Optional[Request], session: AsyncSession) -> None:
-    """The plans' changes and their audit rows, in as many statements for one agent as for 2,000."""
+@asynccontextmanager
+async def all_or_nothing(session: AsyncSession, *, adds_tags: bool) -> AsyncIterator[None]:
+    """The block's writes committed together, or none of them. Its statements wait ``LOCK_WAIT_SECONDS`` for
+    a row lock; a lock held longer, or a tag an agent has in another spelling, is a 409 with nothing saved."""
+    try:
+        async with lock_wait(session, LOCK_WAIT_SECONDS):
+            yield
+        await session.commit()
+    except HTTPException:
+        await session.rollback()
+        raise
+    except DBAPIError as e:
+        await session.rollback()
+        if isinstance(e, IntegrityError):
+            raise HTTPException(status_code=409, detail=TAG_CLASH if adds_tags else CHANGED) from None
+        if is_lock_conflict(e):
+            raise HTTPException(status_code=409, detail=BUSY) from None
+        raise
+
+
+async def write_plans(
+    plans: List[Plan],
+    read: Reading,
+    edit_id: str,
+    user: User,
+    request: Optional[Request],
+    session: AsyncSession,
+    *,
+    via: str = VIA_BULK,
+    label: str = EDIT_LABEL,
+) -> None:
+    """The plans' changes and their audit rows, in as many statements for one agent as for 2,000. ``via`` and
+    ``label`` say in the audit rows how they were asked for: an edit, or an imported asset list."""
     levels: Dict[Optional[str], List[int]] = defaultdict(list)
     for planned in plans:
         if CRITICALITY in planned.fields:
@@ -418,10 +448,10 @@ async def _write(plans: List[Plan], read: _Read, edit_id: str, user: User, reque
     ]
     if new_tags:
         await session.execute(insert(tags), new_tags)
-    await add_audit_events(session, _audit_events(plans, read, edit_id, user, _client_ip(request)))
+    await add_audit_events(session, _audit_events(plans, read, edit_id, user, _client_ip(request), via, label))
 
 
-def _context_row(planned: Plan, read: _Read, user: User, now: Any) -> Dict[str, Any]:
+def _context_row(planned: Plan, read: Reading, user: User, now: Any) -> Dict[str, Any]:
     """The agent's whole context row after the edit, its notes as they were."""
     held = planned.held
     before = read.contexts.get(held.row_id)
@@ -439,13 +469,21 @@ def _context_row(planned: Plan, read: _Read, user: User, now: Any) -> Dict[str, 
     }
 
 
-def _audit_events(plans: List[Plan], read: _Read, edit_id: str, user: User, source_ip: Optional[str]) -> List[Dict[str, Any]]:
+def _audit_events(
+    plans: List[Plan],
+    read: Reading,
+    edit_id: str,
+    user: User,
+    source_ip: Optional[str],
+    via: str,
+    label: str,
+) -> List[Dict[str, Any]]:
     """The rows a single edit writes, with only what changed, and one row for all the tags an agent gains
     or loses. The edit's id is in the details, which the audit log's search covers."""
     events = []
     for planned in plans:
         held = planned.held
-        details = f"Bulk edit {edit_id} of {len(plans)} agent(s): {held.hostname}"
+        details = f"{label} {edit_id} of {len(plans)} agent(s): {held.hostname}"
         described = planned.context_changes or planned.tags_change
         if described and (held.row_id in read.stale_contexts or held.row_id in read.stale_tags):
             details = f"{details}; {STALE_DETAILS}"
@@ -459,7 +497,7 @@ def _audit_events(plans: List[Plan], read: _Read, edit_id: str, user: User, sour
                     "entity_type": "agent",
                     "entity_id": held.agent_id,
                     "old_value": old,
-                    "new_value": {**(new or {}), "via": VIA_BULK},
+                    "new_value": {**(new or {}), "via": via},
                     "source_ip": source_ip,
                     "details": details,
                 },

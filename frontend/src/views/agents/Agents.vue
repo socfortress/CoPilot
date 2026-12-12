@@ -25,6 +25,7 @@
 					@click="routeAgent($event.agent_id).navigate()"
 					@bulk-edit="showBulkEditModal = true"
 					@bulk-delete="showBulkDeleteModal = true"
+					@import="showImportModal = true"
 					@update:selection-mode="selectionMode = $event"
 					@select-all="selectAll"
 					@clear-selection="clearSelection"
@@ -76,6 +77,12 @@
 			@updated="onBulkComplete"
 		/>
 
+		<AssetImportModal
+			v-model:show="showImportModal"
+			:customer="customerCodesFilter.length === 1 ? customerCodesFilter[0] : null"
+			@updated="getAgents()"
+		/>
+
 		<!-- Bulk Delete Modal -->
 		<BulkDeleteModal
 			v-model:show="showBulkDeleteModal"
@@ -102,6 +109,7 @@ import AgentCard from "@/components/agents/AgentCard.vue"
 import AgentToolbar from "@/components/agents/AgentToolbar.vue"
 import { summariesByAgent, summaryKey } from "@/components/agents/assetContext/assetContext"
 import { sortAgents } from "@/components/agents/assetContext/criticality"
+import AssetImportModal from "@/components/agents/assetImport/AssetImportModal.vue"
 import BulkDeleteModal from "@/components/agents/BulkDeleteModal.vue"
 import BulkEditModal from "@/components/agents/bulkEdit/BulkEditModal.vue"
 import { matchesSearch } from "@/components/agents/utils"
@@ -136,6 +144,7 @@ const selection = ref(new Map<string, Agent>())
 const selectedAgents = computed(() => [...selection.value.values()])
 const showBulkEditModal = ref(false)
 const showBulkDeleteModal = ref(false)
+const showImportModal = ref(false)
 
 const textFilterDebounced = ref("")
 let abortController: AbortController | null = null

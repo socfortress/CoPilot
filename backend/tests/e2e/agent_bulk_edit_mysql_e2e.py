@@ -1,4 +1,4 @@
-"""E2E for editing many agents at once (#1430) on real MySQL 8.0 and 8.4.
+"""E2E for editing many agents at once, and importing an asset list (#1430), on real MySQL 8.0 and 8.4.
 NOT collected by pytest: run by hand. It needs Docker, starts its own throwaway servers on
 127.0.0.1:13320 and removes them after (the helpers of ``agent_id_keys_mysql_e2e.py``).
 
@@ -19,10 +19,16 @@ What it proves, with CoPilot's own code and 25,000 agents of 10 customers:
 - an agent another transaction holds (as a Talon response action does) stops the edit after 5 seconds,
   with nothing written, and the pooled connection keeps the server's own lock wait;
 - a tag MySQL reads as one the agent already has is not added, and one only MySQL knows to be the same
-  refuses the whole edit.
+  refuses the whole edit;
+- an imported asset list of 2,000 agents takes as many statements as one of 10;
+- an agent a Talon action holds stops an import only if the list changes it; and of an import and an
+  edit of the same agents at once, the second is refused.
 """
 
 import asyncio
+import codecs
+import csv
+import io
 import sys
 import time
 from contextlib import asynccontextmanager
@@ -45,6 +51,7 @@ from app.agents.asset_context.schema.asset_context import AssetContextBody  # no
 from app.agents.asset_context.schema.bulk import BulkEditBody  # noqa: E402
 from app.agents.asset_context.schema.bulk import BulkPreviewBody  # noqa: E402
 from app.agents.asset_context.services import asset_context as single  # noqa: E402
+from app.agents.asset_context.services import asset_import  # noqa: E402
 from app.agents.asset_context.services import bulk  # noqa: E402
 from app.audit.services import audit as audit_service  # noqa: E402
 from app.connectors.talon.services.talon_action_execution import (  # noqa: E402
@@ -90,6 +97,18 @@ class Server:
             try:
                 body = BulkEditBody(agents=agents, changes=changes, review=review)
                 return (await bulk.apply(body, ADMIN, session)).updated
+            except HTTPException as e:
+                return e.detail
+
+    async def import_review(self, customer, data):
+        async with self.sessions() as session:
+            return await asset_import.preview(customer, data, False, session)
+
+    async def import_apply(self, customer, data, review):
+        """How many agents the import changed, or the text it was refused with."""
+        async with self.sessions() as session:
+            try:
+                return (await asset_import.apply(customer, data, False, review, ADMIN, session)).updated
             except HTTPException as e:
                 return e.detail
 
@@ -279,7 +298,7 @@ async def a_save_meanwhile(server):
     changes = {"role": "Workstation"}
     for what, agents, version in (("an existing context", described, 1), ("a first context", bare, 0)):
         review = (await server.review(agents, changes)).review
-        async with paused("_write") as (reached, go_on):  # the agents locked, nothing written
+        async with paused("write_plans") as (reached, go_on):  # the agents locked, nothing written
             edit = asyncio.create_task(server.apply(agents, changes, review))
             await reached.wait()
             save = asyncio.create_task(server.save(agents[50], version, role="Kiosk"))
@@ -343,6 +362,106 @@ async def spellings(server):
     )
 
 
+def asset_list(*rows, header=("hostname", "agent_id", "criticality", "owner", "tags")) -> bytes:
+    """An asset list as Excel's "CSV UTF-8" writes it."""
+    out = io.StringIO()
+    csv.writer(out, lineterminator="\r\n").writerows([header, *rows])
+    return codecs.BOM_UTF8 + out.getvalue().encode()
+
+
+async def an_import_at_scale(server):
+    customer = CUSTOMERS[6]
+    counts = []
+    for number, level in ((10, "Low"), (2000, "High")):
+        data = asset_list(
+            *(
+                [agent["hostname"], "", level, f"Owner {number}", f"site=denver-{number}"]
+                for agent in map(lambda n: name(customer, n), range(number))
+            ),
+        )
+        stop = asyncio.Event()
+        ticker = asyncio.create_task(longest_block(stop))
+        begun = time.perf_counter()
+        review = await server.import_review(customer, data)
+        reviewed = time.perf_counter()
+        server.statements.clear()
+        updated = await server.import_apply(customer, data, review.review)
+        applied = time.perf_counter()
+        counts.append(len(server.statements))
+        stop.set()
+        check(
+            f"an asset list of {number} agents",
+            updated == number == review.changing,
+            f"review {reviewed - begun:.2f} s, import {applied - reviewed:.2f} s, loop busy at most {await ticker} ms, {counts[-1]} statements",
+        )
+    check("2,000 rows take as many statements as 10", counts[0] == counts[1], str(counts))
+    stored = query(
+        "SELECT COUNT(*) FROM agents a JOIN agent_asset_context c ON c.agent_row_id=a.id WHERE a.customer_code=%s AND a.criticality='High' AND c.owner='Owner 2000'",
+        (customer,),
+    )[0][0]
+    audited = query("SELECT COUNT(DISTINCT entity_id) FROM audit_log WHERE new_value->>'$.via'='import' AND customer_code=%s", (customer,))[
+        0
+    ][0]
+    check("...all of it stored, with its audit rows", (stored, audited) == (2000, 2000), f"{stored} stored, {audited} audited")
+
+
+async def an_import_and_a_busy_agent(server):
+    """A Talon action holds one agent of the list: first one the list leaves as it is, then one it changes."""
+    customer = CUSTOMERS[7]
+    agents = [name(customer, n) for n in range(50)]
+    last_ten = asset_list(*([agent["hostname"], "", "High", "", ""] for agent in agents[40:]))
+    await server.import_apply(customer, last_ten, (await server.import_review(customer, last_ten)).review)
+    data = asset_list(*([agent["hostname"], "", "High", "", ""] for agent in agents))  # the last 10 are High already
+    for held in (agents[45], agents[20]):
+        review = (await server.import_review(customer, data)).review
+        async with server.sessions() as talon:
+            for lock in host_lock_queries(held["hostname"], "C.0123456789abcdef"):
+                await talon.execute(lock)
+            begun = time.perf_counter()
+            outcome = await server.import_apply(customer, data, review)
+            waited = time.perf_counter() - begun
+        levels = query("SELECT COUNT(*) FROM agents WHERE customer_code=%s AND criticality IS NOT NULL", (customer,))[0][0]
+        if held is agents[45]:
+            check(
+                "an agent a Talon action holds doesn't stop an import that leaves it as it is",
+                (outcome, levels) == (40, 50) and waited < 2,
+                f"{waited:.1f} s: {outcome}; {levels} with a level",
+            )
+            query("UPDATE agents SET criticality=NULL, critical_asset=0 WHERE customer_code=%s AND agent_id < '00040'", (customer,))
+        else:
+            check(
+                "...one it changes stops it after 5 seconds, with nothing written",
+                outcome == bulk.BUSY and 4.5 < waited < 8 and levels == 10,
+                f"{waited:.1f} s: {outcome}; {levels} with a level",
+            )
+
+
+async def an_import_and_an_edit_at_once(server):
+    customer = CUSTOMERS[8]
+    agents = [name(customer, n) for n in range(300)]
+    data = asset_list(*([agent["hostname"], "", "Critical", "Imported", ""] for agent in agents))
+    imported = (await server.import_review(customer, data)).review
+    changes = {"criticality": "Low", "owner": "Edited"}
+    edited = (await server.review(agents, changes)).review
+    async with paused("add_audit_events") as (reached, go_on):  # the import written, not committed
+        one = asyncio.create_task(server.import_apply(customer, data, imported))
+        await reached.wait()
+        two = asyncio.create_task(server.apply(agents, changes, edited))
+        await asyncio.sleep(1)
+        waited = not two.done()
+        go_on.set()
+        outcome = (await one, await two)
+    stored = query(
+        "SELECT DISTINCT a.criticality, c.owner FROM agents a JOIN agent_asset_context c ON c.agent_row_id=a.id WHERE a.customer_code=%s AND a.agent_id < '00300'",
+        (customer,),
+    )
+    check(
+        "an edit of the agents an import is writing waits, and is refused",
+        waited and outcome == (300, bulk.CHANGED) and stored == (("Critical", "Imported"),),
+        f"{outcome}; {stored}",
+    )
+
+
 async def scenarios():
     server = Server()
 
@@ -351,7 +470,8 @@ async def scenarios():
 
     try:
         with patch.object(audit_service, "_persist", no_audit):
-            for scenario in (size, others_go_on, two_at_once, a_save_meanwhile, a_busy_agent, spellings):
+            scenarios = (size, others_go_on, two_at_once, a_save_meanwhile, a_busy_agent, spellings)
+            for scenario in (*scenarios, an_import_at_scale, an_import_and_a_busy_agent, an_import_and_an_edit_at_once):
                 await scenario(server)
     finally:
         await server.engine.dispose()
