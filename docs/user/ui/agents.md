@@ -234,6 +234,23 @@ Other columns are left alone, and the review names them.
 - **Up to 10,000 rows and 5 MB**, of which up to 2,000 agents can change. An import saves all of them or none, as an edit does: if an agent changes after the review, nothing is saved and you get a new review.
 - **The audit log** has the old and new values of each agent that changed. The details of every entry start with the import's ID (`Import 4f1c09ab72de`).
 
+### Export the list
+
+**Export** downloads the agents the page lists as a CSV file: every agent the search and filters match, on every page, in the page's order. Which agents are ticked doesn't matter. With one customer picked in the **Customer** filter the file is named `agents_<customer code>_<date>.csv`, otherwise `agents_<date>.csv`.
+
+| Column | What it holds |
+|---|---|
+| `Customer Code`, `Hostname`, `Agent ID`, `IP Address`, `Operating System` | As on the page. |
+| `Wazuh Status`, `Wazuh Last Seen` | The agent's status in Wazuh, and when Wazuh last heard from it, in UTC (`2026-12-01T14:03:00Z`). Empty for an agent that never connected. |
+| `Criticality` | `Low`, `Medium`, `High` or `Critical`. Empty for Not set. |
+| `Role`, `Services`, `Owner`, `Business Unit` | The agent's [asset context](#record-what-an-asset-is-asset-context). Services are separated by semicolons, or one per line in the cell when one of them holds a semicolon. |
+| `Tags` | The tags people added, the same way. |
+| `Automatic Tags` | The tags CoPilot found in Wazuh's inventory ([automatic tags](#see-what-an-agent-runs-automatic-tags)). |
+
+- **It opens in Excel as it is**: UTF-8 with the mark Excel looks for. A value a spreadsheet could run as a formula (one starting with `=`, `+`, `-` or `@`) gets an apostrophe in front, as the import's template does.
+- **It can go back through [Import](#import-an-asset-list).** Its columns are the ones the import reads, so a file of one customer's agents, edited, imports the changes and nothing else. The import leaves out the columns it doesn't read, *Automatic Tags* included, and an empty criticality changes nothing.
+- The roles and tags are read again when you click **Export**, so the file holds what is recorded at that moment.
+
 ### Delete many agents
 
 **Delete** removes the selected agents from Wazuh, Velociraptor and CoPilot, which can't be undone: type the number of agents to confirm. They are deleted 10 at a time. Keep the page open until it's done, or click **Stop** to keep the rest.

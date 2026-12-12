@@ -1,4 +1,4 @@
-/** The Agents page's selection buttons (#1430): select all, edit, delete, clear. */
+/** The Agents page's buttons: select all, edit, delete, clear and import (#1430), export (#1440). */
 import { mount } from "@vue/test-utils"
 import { describe, expect, it, vi } from "vitest"
 import AgentToolbar from "../AgentToolbar.vue"
@@ -14,7 +14,7 @@ vi.mock("@/composables/useGlobalCustomerFilter", () => ({
 }))
 vi.mock("@/components/common/Icon.vue", () => ({ default: { props: ["name"], template: "<i :data-icon='name' />" } }))
 
-function render(props: { selectedCount: number; canSelectAll: boolean }) {
+function render(props: { selectedCount: number; canSelectAll: boolean; canExport?: boolean; exporting?: boolean }) {
 	const w = mount(AgentToolbar, { props: { modelValue: "", agentsLength: 30, agentsFilteredLength: 12, ...props } })
 	const button = (text: string) => w.findAll("button").find(b => b.text() === text)
 	return { w, button }
@@ -48,6 +48,20 @@ describe("agentToolbar's selection", () => {
 		const { w } = render({ selectedCount: 0, canSelectAll: false })
 		await w.find("[data-testid='agents-import']").trigger("click")
 		expect(w.emitted("import")).toHaveLength(1)
+	})
+
+	it("exports what the search and filters match, whatever is selected, once there is something (#1440)", async () => {
+		const { w } = render({ selectedCount: 3, canSelectAll: true })
+		const exportButton = () => w.find("[data-testid='agents-export']")
+		expect(exportButton().attributes("disabled")).toBeDefined()
+
+		await w.setProps({ canExport: true })
+		expect(exportButton().attributes("disabled")).toBeUndefined()
+		await exportButton().trigger("click")
+		expect(w.emitted("export")).toHaveLength(1)
+
+		await w.setProps({ exporting: true })
+		expect(exportButton().classes()).toContain("n-button--loading")
 	})
 
 	it("says how many agents an edit can take when more are selected", () => {
