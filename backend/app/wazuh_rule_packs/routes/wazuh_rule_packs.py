@@ -1,7 +1,9 @@
 """The SOCFortress Wazuh rule packs (#1447), under ``/api/wazuh_rule_packs``. The release and the manager are the
-deployment's, so every route is an admin's, by the token and by the role in the database. Nothing here changes the
-Wazuh manager: these routes fetch, verify and compare.
+deployment's, so every route is an admin's, by the token and by the role in the database, and every route but a GET
+refuses the Talon service account. Only ``POST /deploy`` and a deployment's rollback change the Wazuh manager.
 """
+
+from typing import List
 
 from fastapi import APIRouter
 from fastapi import Depends
@@ -20,6 +22,13 @@ from app.connectors.talon.services.talon_service_account import (
     refuse_talon_service_account_dependency,
 )
 from app.wazuh_rule_packs.domain.bundle import MAX_BUNDLE_BYTES
+from app.wazuh_rule_packs.schema.deploy import DEPLOYMENT_ID
+from app.wazuh_rule_packs.schema.deploy import Deployment
+from app.wazuh_rule_packs.schema.deploy import DeploymentSummary
+from app.wazuh_rule_packs.schema.deploy import DeployRequest
+from app.wazuh_rule_packs.schema.deploy import DeploySelection
+from app.wazuh_rule_packs.schema.deploy import DeployStarted
+from app.wazuh_rule_packs.schema.deploy import Preview
 from app.wazuh_rule_packs.schema.manifest import FILE_NAME
 from app.wazuh_rule_packs.schema.manifest import PACK_ID
 from app.wazuh_rule_packs.schema.packs import FileDiff
@@ -27,6 +36,7 @@ from app.wazuh_rule_packs.schema.packs import PacksOverview
 from app.wazuh_rule_packs.schema.packs import SyncCheck
 from app.wazuh_rule_packs.schema.packs import SyncOutcome
 from app.wazuh_rule_packs.schema.packs import SyncStatus
+from app.wazuh_rule_packs.services import deploy as deploy_service
 from app.wazuh_rule_packs.services import packs as packs_service
 from app.wazuh_rule_packs.services import sync
 
@@ -131,3 +141,62 @@ async def get_file_diff(
     file_name: str = Path(..., pattern=FILE_NAME, max_length=255),
 ) -> FileDiff:
     return await packs_service.file_diff(pack_id, file_name)
+
+
+@wazuh_rule_packs_router.post(
+    "/preview",
+    response_model=Preview,
+    dependencies=ADMIN_WRITE,
+    description="What deploying these packs and files would do on the Wazuh manager, read now. Writes nothing.",
+)
+async def preview_deploy(selection: DeploySelection) -> Preview:
+    return await deploy_service.preview(selection)
+
+
+@wazuh_rule_packs_router.post(
+    "/deploy",
+    response_model=DeployStarted,
+    status_code=202,
+    dependencies=ADMIN_WRITE,
+    description=(
+        "Deploy what a preview showed: 409 with a new preview when the manager or the release changed since (review_token), "
+        "or while another ruleset change runs. Runs in the background: poll GET /deployments/{id}."
+    ),
+)
+async def deploy(body: DeployRequest, request: Request, current_user: User = Depends(AuthHandler().get_current_user)):
+    return await deploy_service.start_deploy(body, current_user, request)
+
+
+@wazuh_rule_packs_router.get(
+    "/deployments",
+    response_model=List[DeploymentSummary],
+    dependencies=ADMIN,
+    description="The newest deploys and rollbacks, newest first.",
+)
+async def list_deployments() -> List[DeploymentSummary]:
+    return await deploy_service.list_deployments()
+
+
+@wazuh_rule_packs_router.get(
+    "/deployments/{deployment_id}",
+    response_model=Deployment,
+    dependencies=ADMIN,
+    description="One deploy or rollback, with its steps.",
+)
+async def get_deployment(deployment_id: str = Path(..., pattern=DEPLOYMENT_ID)) -> Deployment:
+    return await deploy_service.get_deployment(deployment_id)
+
+
+@wazuh_rule_packs_router.post(
+    "/deployments/{deployment_id}/rollback",
+    response_model=DeployStarted,
+    status_code=202,
+    dependencies=ADMIN_WRITE,
+    description="Put a deployment's files back as they were before it, and restart the manager on them. Runs in the background.",
+)
+async def rollback_deployment(
+    request: Request,
+    deployment_id: str = Path(..., pattern=DEPLOYMENT_ID),
+    current_user: User = Depends(AuthHandler().get_current_user),
+) -> DeployStarted:
+    return await deploy_service.start_rollback(deployment_id, current_user, request)

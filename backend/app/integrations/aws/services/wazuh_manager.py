@@ -28,6 +28,7 @@ from typing import Optional
 from fastapi import HTTPException
 from loguru import logger
 
+from app.connectors.wazuh_manager.services.ruleset_api import validate_configuration
 from app.connectors.wazuh_manager.utils.universal import send_get_request
 from app.connectors.wazuh_manager.utils.universal import send_put_request
 from app.integrations.aws.schema.provision import AwsConfigNotice
@@ -82,19 +83,16 @@ async def validate_manager_configuration() -> Optional[str]:
     """
     Ask the manager whether the ossec.conf on disk is valid. ``None`` when it is, otherwise why not.
 
-    An unanswered question counts as invalid: restarting onto a configuration nobody has checked is
-    exactly the risk this exists to avoid.
+    The shared validation (``connectors/wazuh_manager/services/ruleset_api.py:validate_configuration``) of the node the
+    API runs on: the aws-s3 wodle and the file written are the master's alone. An unanswered question counts as invalid:
+    restarting onto a configuration nobody has checked is exactly the risk this exists to avoid.
     """
-    response = await send_get_request(endpoint="/manager/configuration/validation")
-    if not response or not response.get("success"):
-        return f"the manager could not validate it ({(response or {}).get('message', 'no response')})"
-    data = (response.get("data") or {}).get("data") or {}
-    if data.get("total_failed_items", 0) or data.get("failed_items"):
-        return f"the manager reported it invalid: {data.get('failed_items')}"
-    statuses = {item.get("status") for item in data.get("affected_items", [])}
-    if statuses and statuses != {"OK"}:
-        return f"the manager reported it invalid: {data.get('affected_items')}"
-    return None
+    valid, why = await validate_configuration(cluster=False)
+    if valid:
+        return None
+    if valid is None:
+        return f"the manager could not validate it ({why})"
+    return f"the manager reported it {why}"
 
 
 async def _write_guarded(original: str, updated: str) -> None:

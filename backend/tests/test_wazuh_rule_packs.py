@@ -584,7 +584,7 @@ def test_every_route_is_an_admins_and_writes_refuse_the_talon_service_account():
     from app.wazuh_rule_packs.routes.wazuh_rule_packs import admin_only
     from app.wazuh_rule_packs.routes.wazuh_rule_packs import wazuh_rule_packs_router
 
-    assert len(wazuh_rule_packs_router.routes) == 7
+    assert len(wazuh_rule_packs_router.routes) == 12
     for route in wazuh_rule_packs_router.routes:
         dependencies = [d.dependency for d in route.dependencies]
         assert admin_only in dependencies, route.path
