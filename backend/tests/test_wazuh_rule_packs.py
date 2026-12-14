@@ -444,6 +444,18 @@ def test_no_trusted_key_fetches_nothing(minio, trusted):
     assert check(github).outcome == SyncOutcome.NOT_CONFIGURED and github.requests == []
 
 
+def test_the_shipped_trust_list_holds_the_socfortress_release_key():
+    """The public half of Wazuh-Rules' release signing key, as in its tools/release-keys.json (the private half lives
+    only in that repository's release environment). Rotation adds the next key here, and there, before the old one
+    expires."""
+    data = json.loads(sync.TRUSTED_KEYS_FILE.read_text())
+    assert [k["key_id"] for k in data["keys"]] == ["wazuh-rules-release-2026-12"]
+    entry = data["keys"][0]
+    assert len(base64.b64decode(entry["public_key"], validate=True)) == 32
+    assert entry["not_after"] == "2028-12-31T23:59:59Z"
+    assert [k.key_id for k in sync.load_trusted_keys()] == ["wazuh-rules-release-2026-12"]
+
+
 def test_a_first_release_is_stored_without_news(minio, trusted, sent, audit_rows):
     github = GitHub(httpx.Response(200, content=EARLY, headers={"ETag": '"early"'}))
     result = check(github)
