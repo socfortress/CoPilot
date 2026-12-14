@@ -4,6 +4,7 @@ from pathlib import Path
 from fastapi import HTTPException
 from loguru import logger
 
+from app.connectors.grafana.schema.dashboards import AcronisDashboard
 from app.connectors.grafana.schema.dashboards import BitdefenderDashboard
 from app.connectors.grafana.schema.dashboards import CarbonBlackDashboard
 from app.connectors.grafana.schema.dashboards import CatoDashboard
@@ -185,6 +186,7 @@ async def provision_dashboards(
         + list(MimecastDashboard)
         + list(SapSiemDashboard)
         + list(HuntressDashboard)
+        + list(AcronisDashboard)
         + list(CarbonBlackDashboard)
         + list(FortinetDashboard)
         + list(CrowdstrikeDashboard)

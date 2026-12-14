@@ -429,6 +429,7 @@ def get_available_integrations_list():
         ("DefenderForEndpoint", "Integrate DefenderForEndpoint with SOCFortress."),
         ("SOCFortress MDR", "Forward alerts to the SOCFortress MDR server for this customer."),
         ("AWS", "Integrate AWS with SOCFortress."),
+        ("Acronis", "Integrate Acronis Cyber Protect Cloud (EDR incidents and security alerts) with SOCFortress."),
         # ... Add more available integrations as needed ...
     ]
 
@@ -582,6 +583,9 @@ async def get_available_integrations_auth_keys_list(session: AsyncSession):
         ("AWS", "BUCKET_NAME"),
         ("AWS", "SERVICES"),
         ("AWS", "ONLY_LOGS_AFTER"),
+        ("Acronis", "BASE_URL"),
+        ("Acronis", "CLIENT_ID"),
+        ("Acronis", "CLIENT_SECRET"),
         # ... Add more available integrations auth keys as needed ...
     ]
     logger.info("Getting available integrations auth keys.")

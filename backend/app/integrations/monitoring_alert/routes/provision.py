@@ -36,6 +36,12 @@ from app.integrations.monitoring_alert.schema.provision import (
     ProvisionWazuhMonitoringAlertResponse,
 )
 from app.integrations.monitoring_alert.services.provision import (
+    provision_acronis_edr_incident_new_alert,
+)
+from app.integrations.monitoring_alert.services.provision import (
+    provision_acronis_protection_compromised_alert,
+)
+from app.integrations.monitoring_alert.services.provision import (
     provision_crowdstrike_monitoring_alert,
 )
 from app.integrations.monitoring_alert.services.provision import provision_custom_alert
@@ -634,6 +640,8 @@ PROVISION_FUNCTIONS = {
     "OFFICE365_EXCHANGE_ONLINE": invoke_provision_office365_exchange_online_alert,
     "OFFICE365_THREAT_INTEL": invoke_provision_office365_threat_intel_alert,
     "CROWDSTRIKE_ALERT": invoke_provision_crowdstrike_monitoring_alert,
+    "ACRONIS_EDR_INCIDENT_NEW": provision_acronis_edr_incident_new_alert,
+    "ACRONIS_PROTECTION_COMPROMISED": provision_acronis_protection_compromised_alert,
     "SOCFORTRESS_WAF_BLOCKED": invoke_provision_socfortress_waf_blocked_alert,
     "SOCFORTRESS_WAF_BRUTE_FORCE": invoke_provision_socfortress_waf_brute_force_alert,
     "FORTINET_SYSTEM": invoke_provision_fortinet_system_monitoring_alert,
@@ -688,8 +696,17 @@ PROVISION_FUNCTIONS = {
 # Alerts pinned to one Graylog regardless of the requested instance. The SOCFortress WAF
 # deployment always ingests on the default Graylog (forwarding creates its inputs through
 # the default connector), so its alerts must live there too — a definition on the
-# network Graylog would search indices that never receive WAF events and never fire.
-PINNED_TO_DEFAULT_GRAYLOG = frozenset({"SOCFORTRESS_WAF_BLOCKED", "SOCFORTRESS_WAF_BRUTE_FORCE"})
+# network Graylog would search indices that never receive WAF events and never fire. The
+# Acronis module's events arrive through the Event Shipper, whose input is on the default
+# Graylog too.
+PINNED_TO_DEFAULT_GRAYLOG = frozenset(
+    {
+        "SOCFORTRESS_WAF_BLOCKED",
+        "SOCFORTRESS_WAF_BRUTE_FORCE",
+        "ACRONIS_EDR_INCIDENT_NEW",
+        "ACRONIS_PROTECTION_COMPROMISED",
+    },
+)
 
 
 def effective_graylog_instance(alert_name: str, requested: GraylogInstance) -> GraylogInstance:

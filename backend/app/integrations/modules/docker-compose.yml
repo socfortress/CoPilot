@@ -26,6 +26,9 @@ services:
     copilot-mimecast-module:
         image: ghcr.io/socfortress/copilot-mimecast-module:latest
 
+    copilot-acronis-module:
+        image: ghcr.io/socfortress/copilot-acronis-module:latest
+
 networks:
     default:
         driver: bridge

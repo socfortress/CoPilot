@@ -187,7 +187,8 @@
               "integrations/carbon-black",
               "integrations/cato-networks",
               "integrations/darktrace",
-              "integrations/sap-siem"
+              "integrations/sap-siem",
+              "integrations/acronis"
             ]
           },
           {

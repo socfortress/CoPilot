@@ -165,6 +165,13 @@ export default {
 			time_interval: 15
 		})
 	},
+	acronisProvision(customerCode: string) {
+		return HttpClient.post<FlaskBaseResponse>(`/acronis/provision`, {
+			customer_code: customerCode,
+			integration_name: "Acronis",
+			time_interval: 5
+		})
+	},
 	darktraceProvision(customerCode: string, integrationName: string) {
 		return HttpClient.post<FlaskBaseResponse>(`/darktrace/provision`, {
 			customer_code: customerCode,

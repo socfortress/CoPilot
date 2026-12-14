@@ -59,6 +59,7 @@ from app.notifications.services.template_seeds import seed_builtin_templates
 from app.performance.services.session_log import session_log
 
 # from app.routers import ask_socfortress
+from app.routers import acronis
 from app.routers import active_response
 from app.routers import agents
 from app.routers import ai_analyst
@@ -337,6 +338,7 @@ api_router.include_router(data_store.router)
 api_router.include_router(customer_portal.router)
 api_router.include_router(active_response.router)
 api_router.include_router(huntress.router)
+api_router.include_router(acronis.router)
 api_router.include_router(license.router)
 api_router.include_router(modules.router)
 api_router.include_router(carbonblack.router)
