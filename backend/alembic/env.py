@@ -20,6 +20,7 @@ from app.connectors.talon.models.talon_v2 import TalonActionRequest
 from app.connectors.talon.models.talon_v2 import TalonConnectorSettings
 from app.connectors.wazuh_indexer.models.sigma import SigmaQuery
 from app.connectors.wazuh_indexer.models.snapshot_and_restore import SnapshotSchedule
+from app.connectors.wazuh_manager.models.rules import DisabledRule
 
 # from app.integrations.sap_siem.models.sap_siem import SapSiemMultipleLogins
 from app.customer_provisioning.models.default_settings import (
@@ -27,7 +28,6 @@ from app.customer_provisioning.models.default_settings import (
 )
 
 # from app.connectors.sublime.models.alerts import SublimeAlerts
-# from app.connectors.wazuh_manager.models.rules import DisabledRule
 from app.db.mysql_compat import install_fk_relaxation
 from app.db.universal_models import Agents
 from app.db.universal_models import Customers

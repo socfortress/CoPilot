@@ -91,6 +91,9 @@ from app.schedulers.services.invoke_talon_job_card_reads import (
 from app.schedulers.services.invoke_talon_ops_notifications import (
     invoke_talon_ops_notifications,
 )
+from app.schedulers.services.reenable_expired_wazuh_rules import (
+    reenable_expired_wazuh_rules,
+)
 from app.schedulers.services.refresh_automatic_tags import refresh_automatic_tags
 from app.schedulers.services.refresh_catalog_caches import refresh_catalog_caches
 from app.schedulers.services.refresh_epss_scores import refresh_epss_scores
@@ -321,6 +324,15 @@ async def initialize_job_metadata():
                 "time_interval": 60,
                 "function": invoke_correlation_engine,
                 "description": "Correlates each customer's recent CoPilot Searches alerts into incidents and hunts around them (off unless CORRELATION_ENGINE_ENABLED).",
+            },
+            {
+                "job_id": "reenable_expired_wazuh_rules",
+                # Every 5 minutes (#1462): a Wazuh rule disabled through CoPilot for a length of time goes
+                # back to its level once that time is up, with one manager restart for every rule due.
+                # Nothing due costs one small query. One replica at a time (a named lock).
+                "time_interval": 5,
+                "function": reenable_expired_wazuh_rules,
+                "description": "Puts Wazuh rules disabled through CoPilot back at their level once their length of time is up, restarting the Wazuh manager once for them.",
             },
             {
                 "job_id": "refresh_wazuh_rules_cache",
@@ -579,6 +591,7 @@ def get_function_by_name(function_name: str):
         "invoke_cloud_assessment": invoke_cloud_assessment,
         "invoke_correlation_engine": invoke_correlation_engine,
         "refresh_wazuh_rules_cache": refresh_wazuh_rules_cache,
+        "reenable_expired_wazuh_rules": reenable_expired_wazuh_rules,
         "refresh_catalog_caches": refresh_catalog_caches,
         "refresh_epss_scores": refresh_epss_scores,
         "refresh_sidebar_health": refresh_sidebar_health,

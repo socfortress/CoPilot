@@ -108,7 +108,7 @@ async def disable_wazuh_rule(
         select(DisabledRule).where(DisabledRule.rule_id == rule.rule_id),
     )
     if result.scalars().first():
-        raise HTTPException(status_code=500, detail="Rule is already disabled")
+        raise HTTPException(status_code=409, detail="Rule is already disabled")
 
     # This should be converted to an async operation if it's not already
     rule_disabled = await disable_rule(rule)
