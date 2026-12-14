@@ -21,6 +21,7 @@ from typing import Tuple
 
 import requests
 from loguru import logger
+from sqlalchemy.exc import SQLAlchemyError
 from sqlmodel import select
 
 from app.blocking import run_blocking
@@ -135,8 +136,17 @@ async def read_file(directory: str, name: str) -> Tuple[str, Optional[bytes]]:
 
 
 async def _disabled_rule_ids() -> FrozenSet[int]:
-    async with AsyncSessionLocal() as session:
-        rows = (await session.execute(select(DisabledRule.rule_id))).scalars().all()
+    """
+    The rules CoPilot's "disable rule" recorded. No migration creates ``disabledrule``, so a database made by Alembic
+    alone has no such table: there, as on any database error, none counts as disabled (an edited file then reads as
+    edited), never a failed read of the whole manager.
+    """
+    try:
+        async with AsyncSessionLocal() as session:
+            rows = (await session.execute(select(DisabledRule.rule_id))).scalars().all()
+    except SQLAlchemyError as e:
+        logger.warning(f"Wazuh rule packs: the disabled rules can't be read ({type(e).__name__}); none counts as disabled")
+        return frozenset()
     return frozenset(int(r) for r in rows if isinstance(r, str) and r.strip().isdigit())
 
 

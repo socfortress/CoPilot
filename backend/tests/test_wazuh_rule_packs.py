@@ -262,6 +262,43 @@ def test_an_edit_on_the_manager_and_a_disabled_rule():
     assert (pack.files[0].reason, pack.files[0].disabled_rules) == ("rules_disabled", [rule_ids[0]])
 
 
+def test_the_disabled_rules_read_without_their_table(monkeypatch):
+    """No migration creates ``disabledrule``: a database made by Alembic alone has none, and that reads as no rule
+    disabled, never as a failed read of the manager (it used to make the whole packs page a 500)."""
+    from sqlalchemy.ext.asyncio import AsyncSession
+    from sqlalchemy.ext.asyncio import create_async_engine
+    from sqlalchemy.orm import sessionmaker
+    from sqlalchemy.pool import StaticPool
+
+    from app.connectors.wazuh_manager.models.rules import DisabledRule
+    from app.wazuh_rule_packs.services import inventory
+
+    async def run():
+        engine = create_async_engine("sqlite+aiosqlite://", poolclass=StaticPool)
+        monkeypatch.setattr(inventory, "AsyncSessionLocal", sessionmaker(engine, class_=AsyncSession, expire_on_commit=False))
+        without_table = await inventory._disabled_rule_ids()
+        async with engine.begin() as conn:
+            await conn.run_sync(DisabledRule.__table__.create)
+        async with AsyncSession(engine) as session:
+            for rule_id in ("100620", " 100621 ", "not-a-rule"):
+                session.add(
+                    DisabledRule(
+                        rule_id=rule_id,
+                        previous_level="5",
+                        new_level="1",
+                        reason_for_disabling="noisy",
+                        length_of_time="1",
+                        disabled_by="admin",
+                    ),
+                )
+            await session.commit()
+        with_rows = await inventory._disabled_rule_ids()
+        await engine.dispose()
+        return without_table, with_rows
+
+    assert asyncio.run(run()) == (frozenset(), frozenset({100620, 100621}))
+
+
 def test_a_file_under_its_earlier_name():
     content = LATER_RELEASE.files["210-b.xml"]
     renamed = on_manager(("etc/rules", "200-b.xml", content), ("etc/decoders", "b_decoders.xml", LATER_RELEASE.files["b_decoders.xml"]))

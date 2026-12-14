@@ -37,6 +37,7 @@ export type NotificationTrigger =
 	| "talon_automation_demoted"
 	| "talon_card_waiting"
 	| "talon_card_expiring"
+	| "wazuh_rule_pack_released"
 	| "temp_password_issued"
 	| PortalTrigger
 
@@ -79,6 +80,9 @@ export const AUTOMATION_TRIGGERS: NotificationTrigger[] = ["talon_automation_ear
 // internal only, and the backend refuses a customer route with either.
 export const CARD_TRIGGERS: NotificationTrigger[] = ["talon_card_waiting", "talon_card_expiring"]
 
+// A stored SOCFortress Wazuh rules release that changed packs (#1447). The backend refuses a customer route with it.
+export const WAZUH_RULES_TRIGGER: NotificationTrigger = "wazuh_rule_pack_released"
+
 export const INTERNAL_TRIGGERS: NotificationTrigger[] = [
 	"alert_assigned",
 	"case_assigned",
@@ -89,7 +93,9 @@ export const INTERNAL_TRIGGERS: NotificationTrigger[] = [
 	"customer_question",
 	OPS_TRIGGER,
 	...AUTOMATION_TRIGGERS,
-	...CARD_TRIGGERS
+	...CARD_TRIGGERS,
+	// A SOCFortress Wazuh rules release that changed packs (#1447): about the deployment, no customer.
+	WAZUH_RULES_TRIGGER
 ]
 
 /** Display names, shared by every list, badge and filter that names a trigger. */
@@ -110,6 +116,7 @@ export const NOTIFICATION_TRIGGER_LABELS: Record<NotificationTrigger, string> = 
 	talon_card_expiring: "Talon card expiring",
 	// Never reachable on a route — the backend rejects it as a route trigger —
 	// but the map is exhaustive over NotificationTrigger, so it needs a label.
+	wazuh_rule_pack_released: "SOCFortress Wazuh rules changed",
 	temp_password_issued: "Temporary password email",
 	portal_alert_created: "Portal email — new alert",
 	portal_waiting_on_you: "Portal email — waiting on you",
