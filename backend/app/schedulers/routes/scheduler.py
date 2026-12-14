@@ -197,10 +197,12 @@ async def get_next_run(job_id: str) -> JobsNextRunResponse:
 #: asked for on the Velociraptor server, or keeps files past their 30 days. The correlation engine
 #: (#1316) reads every customer's alerts and fans out searches across the indexer: an analyst must
 #: not set it off at will.
+#: Re-enabling disabled Wazuh rules (#1462) rewrites rule files on the Wazuh manager and restarts it.
 #: The Wazuh rules release check (#1447) fetches and stores what every admin is offered to install.
 ADMIN_ONLY_JOBS = frozenset(
     {
         "invoke_correlation_engine",
+        "reenable_expired_wazuh_rules",
         "invoke_talon_ops_notifications",
         "invoke_talon_automation_gate_sweep",
         "invoke_talon_job_card_reads",
