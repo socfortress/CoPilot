@@ -35,6 +35,8 @@ from app.connectors.wazuh_manager.services.rules import fetch_file_content
 from app.connectors.wazuh_manager.services.rules import fetch_rule_location
 from app.connectors.wazuh_manager.services.rules import set_rule_level
 from app.connectors.wazuh_manager.services.rules import upload_updated_rule
+from app.connectors.wazuh_manager.services.ruleset_transaction import RulesetBusy
+from app.connectors.wazuh_manager.services.ruleset_transaction import ruleset_lock
 from app.connectors.wazuh_manager.utils.disable_period import expiry
 from app.connectors.wazuh_manager.utils.universal import restart_wazuh_manager_service
 from app.time_utils import now_utc
@@ -52,6 +54,7 @@ class ReenableRun:
     failed: List[str] = field(default_factory=list)
     built_in: List[str] = field(default_factory=list)
     restart_failed: bool = False
+    busy: bool = False  # another ruleset change held the manager: nothing was done
 
 
 async def restore_rule_level(rule_id: str, level: str) -> bool:
@@ -80,11 +83,25 @@ def due_rules(rows: List[DisabledRule], now: datetime) -> Dict[str, List[Disable
 
 
 async def reenable_expired_rules(session: AsyncSession, now: Optional[datetime] = None) -> ReenableRun:
-    """One run: every rule whose time is up back at its level, one restart, then their rows deleted."""
+    """One run: every rule whose time is up back at its level, one restart, then their rows deleted. While another
+    ruleset change holds the manager (a pack deploy), nothing is done and the next run tries again."""
     moment = now or to_naive_utc(now_utc())
     rows = (await session.execute(select(DisabledRule))).scalars().all()
     due = due_rules(list(rows), moment)
     run = ReenableRun(due=list(due))
+    if not due:
+        return run
+    try:
+        async with ruleset_lock("expired rules re-enabled"):
+            return await _reenable(session, due, run)
+    except RulesetBusy as e:
+        logger.info(f"Wazuh rule re-enable: {e} The {len(due)} rule(s) due are tried again at the next run.")
+        run.busy = True
+        run.failed = list(due)
+        return run
+
+
+async def _reenable(session: AsyncSession, due: Dict[str, List[DisabledRule]], run: ReenableRun) -> ReenableRun:
     restored: List[str] = []
     for rule_id, rule_rows in due.items():
         try:

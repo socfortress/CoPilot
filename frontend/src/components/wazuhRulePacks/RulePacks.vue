@@ -27,6 +27,15 @@
 					</div>
 				</div>
 				<div class="flex flex-wrap gap-2">
+					<n-button
+						size="small"
+						type="primary"
+						:disabled="!overview?.packs.length"
+						data-testid="rule-packs-deploy"
+						@click="openWizard()"
+					>
+						Deploy…
+					</n-button>
 					<n-button size="small" :loading="checking" :disabled="status?.running" @click="checkNow()">
 						Check now
 					</n-button>
@@ -135,6 +144,8 @@
 			<n-empty v-else-if="!loading" description="No release stored yet: check now, or upload one" class="py-12" />
 		</n-spin>
 
+		<DeploymentHistory ref="history" @changed="load(true)" />
+
 		<n-drawer v-model:show="drawerOpen" width="min(720px, 100vw)" @after-leave="closePack()">
 			<n-drawer-content v-if="openedPack" :title="openedPack.title" closable :native-scrollbar="false">
 				<div class="flex flex-col gap-4">
@@ -145,6 +156,16 @@
 						<span class="text-secondary font-mono text-xs">
 							{{ openedPack.folder }} · rules {{ openedPack.ranges.join(", ") }}
 						</span>
+						<n-button
+							v-if="openedPack.state !== 'up_to_date'"
+							size="tiny"
+							type="primary"
+							secondary
+							data-testid="pack-deploy"
+							@click="openWizard([openedPack.id])"
+						>
+							Deploy this pack…
+						</n-button>
 						<n-button
 							v-if="openedPack.state === 'update_available'"
 							size="tiny"
@@ -209,6 +230,14 @@
 			</n-drawer-content>
 		</n-drawer>
 
+		<DeployWizard
+			v-model:show="wizardOpen"
+			:packs="overview?.packs ?? []"
+			:initial-packs="wizardPacks"
+			@started="history?.load()"
+			@finished="deployFinished()"
+		/>
+
 		<n-modal v-model:show="diffOpen" preset="card" :title="diffTitle" class="max-w-[1100px]" segmented>
 			<n-spin :show="diffLoading">
 				<div v-if="diff?.truncated" class="text-warning mb-2 text-xs">The diff is cut at 4000 lines.</div>
@@ -249,6 +278,8 @@ import Icon from "@/components/common/Icon.vue"
 import { useSettingsStore } from "@/stores/settings"
 import { getApiErrorMessage } from "@/utils"
 import { formatDate } from "@/utils/format"
+import DeploymentHistory from "./DeploymentHistory.vue"
+import DeployWizard from "./DeployWizard.vue"
 import {
 	diffLines,
 	FILE_STATES,
@@ -289,6 +320,9 @@ const diff = ref<FileDiff | null>(null)
 const diffOpen = ref(false)
 const diffLoading = ref(false)
 const diffTitle = ref("")
+const wizardOpen = ref(false)
+const wizardPacks = ref<string[] | null>(null)
+const history = ref<InstanceType<typeof DeploymentHistory> | null>(null)
 let controller: AbortController | null = null
 
 const release = computed(() => status.value?.release ?? overview.value?.release ?? null)
@@ -311,7 +345,7 @@ const releaseOrigin = computed(() => {
 })
 const managerNote = computed(() => {
 	const parts = [
-		"Nothing on the Wazuh manager changes here: this compares each pack with the manager's own rule and decoder files."
+		"This compares each pack with the manager's own rule and decoder files. Only a deploy or a rollback, each reviewed first, changes them and restarts the manager."
 	]
 	const version = overview.value?.manager.version?.replace(/^v/, "")
 	const tested = overview.value?.wazuh_tested ?? []
@@ -378,6 +412,16 @@ async function upload(event: Event) {
 	} finally {
 		uploading.value = false
 	}
+}
+
+function openWizard(packIds: string[] | null = null) {
+	wizardPacks.value = packIds
+	wizardOpen.value = true
+}
+
+function deployFinished() {
+	history.value?.load()
+	load(true)
 }
 
 function openPack(id: string) {

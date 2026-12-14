@@ -60,12 +60,21 @@ from app.active_response.schema.sysmon_health import SysmonHealthStatus
 from app.active_response.schema.sysmon_health import SysmonHealthStep
 from app.blocking import run_blocking
 from app.connectors.utils import get_connector_info_from_db
+from app.connectors.wazuh_manager.services.ruleset_api import WazuhRulesetApi
+from app.connectors.wazuh_manager.services.ruleset_transaction import RESTART
+from app.connectors.wazuh_manager.services.ruleset_transaction import SNAPSHOT
+from app.connectors.wazuh_manager.services.ruleset_transaction import SYNC
+from app.connectors.wazuh_manager.services.ruleset_transaction import SYNC_WAIT_SECONDS
+from app.connectors.wazuh_manager.services.ruleset_transaction import VALIDATE
+from app.connectors.wazuh_manager.services.ruleset_transaction import WRITE
+from app.connectors.wazuh_manager.services.ruleset_transaction import FileChange
+from app.connectors.wazuh_manager.services.ruleset_transaction import RulesetBusy
+from app.connectors.wazuh_manager.services.ruleset_transaction import TransactionResult
+from app.connectors.wazuh_manager.services.ruleset_transaction import ruleset_lock
+from app.connectors.wazuh_manager.services.ruleset_transaction import run_transaction
 from app.connectors.wazuh_manager.utils.universal import WAZUH_REQUEST_TIMEOUT
 from app.connectors.wazuh_manager.utils.universal import create_wazuh_manager_client
-from app.connectors.wazuh_manager.utils.universal import get_cluster_status
 from app.connectors.wazuh_manager.utils.universal import invalidate_wazuh_token_cache
-from app.connectors.wazuh_manager.utils.universal import restart_wazuh_manager_service
-from app.connectors.wazuh_manager.utils.universal import send_delete_request
 from app.connectors.wazuh_manager.utils.universal import send_get_request
 from app.connectors.wazuh_manager.utils.universal import send_put_request
 from app.db.db_session import AsyncSessionLocal
@@ -95,10 +104,6 @@ MISSING_CODES = {1006, 1415, 1710}
 
 # One rollout at a time: the rules install restarts the manager, and agent.conf writes are read-modify-write.
 SYSMON_HEALTH_LOCK = asyncio.Lock()
-
-RESTART_WAIT_SECONDS = 240
-SYNC_WAIT_SECONDS = 120
-POLL_SECONDS = 10
 
 
 class SysmonHealthAssetError(RuntimeError):
@@ -480,164 +485,60 @@ def _wazuh_message(response: Optional[dict]) -> str:
     return str(response.get("message", "unknown error"))
 
 
-async def _cluster_enabled() -> Optional[bool]:
-    cluster = await get_cluster_status()
-    if not cluster or not cluster.get("success"):
-        return None
-    return ((cluster.get("data") or {}).get("data") or {}).get("enabled") == "yes"
-
-
-async def validate_manager_configuration() -> Tuple[Optional[bool], str]:
+async def install_rules(sleep=asyncio.sleep, api=None) -> SysmonHealthStep:
     """
-    ``(True, "")`` when the manager (every node, when clustered) accepts its configuration and ruleset,
-    ``(False, why)`` when it reports it invalid, ``(None, why)`` when the check itself could not run.
-    """
-    enabled = await _cluster_enabled()
-    endpoint = "/cluster/configuration/validation" if enabled else "/manager/configuration/validation"
-    # wait_for_complete: `-t` of every daemon can exceed the API's own 10 s request timeout on a big ruleset.
-    response = await send_get_request(endpoint=endpoint, params={"wait_for_complete": "true"})
-    if not response or not response.get("success"):
-        return None, f"the validation request failed ({(response or {}).get('message', 'no response')})"
-    data = (response.get("data") or {}).get("data") or {}
-    if data.get("total_failed_items", 0) or data.get("failed_items"):
-        return False, f"invalid: {data.get('failed_items')}"
-    statuses = {item.get("status") for item in data.get("affected_items", [])}
-    if statuses and statuses != {"OK"}:
-        return False, f"invalid: {data.get('affected_items')}"
-    return True, ""
-
-
-async def _upload_rules(content: bytes) -> Optional[dict]:
-    return await send_put_request(
-        endpoint=f"/rules/files/{RULES_FILENAME}",
-        data=content,
-        params={"overwrite": "true", "relative_dirname": RULES_DIRNAME},
-        binary_data=True,
-    )
-
-
-async def _rollback_rules(previous: RawFile) -> Tuple[bool, str]:
-    """Put the previous rules file back (or remove ours when there was none) and say whether that worked."""
-    if previous.state == "ok":
-        response = await _upload_rules(previous.content)
-        action = "restored the previous file"
-    else:
-        response = await send_delete_request(endpoint=f"/rules/files/{RULES_FILENAME}", params={"relative_dirname": RULES_DIRNAME})
-        action = "removed the new file"
-    if _wazuh_ok(response):
-        return True, action
-    return False, (
-        f"could NOT roll back ({_wazuh_message(response)}): the new {RULES_FILENAME} is still on disk unvalidated. "
-        "Do not restart the manager until it is fixed or removed by hand"
-    )
-
-
-async def _analysisd_uptimes() -> Optional[Dict[str, str]]:
-    """``{node: analysisd start time}`` for every node (just the manager when not clustered), or None if unreadable."""
-    enabled = await _cluster_enabled()
-    nodes: List[str] = []
-    if enabled:
-        listing = await send_get_request(endpoint="/cluster/nodes")
-        if not listing or not listing.get("success"):
-            return None
-        items = ((listing.get("data") or {}).get("data") or {}).get("affected_items", [])
-        nodes = [item.get("name") for item in items if item.get("name")]
-    uptimes = {}
-    for node in nodes or [None]:
-        endpoint = f"/cluster/{quote(node, safe='')}/daemons/stats" if node else "/manager/daemons/stats"
-        response = await send_get_request(endpoint=endpoint, params={"daemons_list": "wazuh-analysisd"})
-        if not response or not response.get("success"):
-            return None
-        items = ((response.get("data") or {}).get("data") or {}).get("affected_items") or []
-        if not items or not items[0].get("uptime"):
-            return None
-        uptimes[node or "manager"] = str(items[0]["uptime"])
-    return uptimes
-
-
-async def _wait_for_ruleset_sync(sleep) -> bool:
-    """Clustered: wait until every worker has the uploaded file, so no node restarts without it."""
-    waited = 0
-    while waited <= SYNC_WAIT_SECONDS:
-        response = await send_get_request(endpoint="/cluster/ruleset/synchronization")
-        items = (((response or {}).get("data") or {}).get("data") or {}).get("affected_items") or []
-        if response and response.get("success") and items and all(item.get("synced") for item in items):
-            return True
-        await sleep(POLL_SECONDS)
-        waited += POLL_SECONDS
-    return False
-
-
-async def install_rules(sleep=asyncio.sleep) -> SysmonHealthStep:
-    """
-    Upload the rules file, validate, restart the manager, and confirm every node's analysisd restarted on it.
-
-    Guarded: any failure before the restart rolls the file back (verified) and does not restart. After a confirmed
-    restart, "the current file is on disk" therefore also means "it is loaded".
+    Upload the rules file through the shared ruleset transaction (``connectors/wazuh_manager/services/
+    ruleset_transaction.py``): read back, synced to a cluster's workers, validated before the restart, every node's
+    restart confirmed, and the previous file put back (verified) on any failure, restarting again when the failure
+    came after the restart. After a confirmed restart, "the current file is on disk" therefore also means "it is
+    loaded". It holds the ruleset lock: while another ruleset change runs, the step fails and nothing is changed.
     """
     content = load_asset(RULES_FILENAME)
-    previous = await _get_raw(f"/rules/files/{RULES_FILENAME}", {"relative_dirname": RULES_DIRNAME})
-    if previous.state == "error":
-        return SysmonHealthStep(
-            name="rules",
-            status="failed",
-            detail=f"Could not read the current rules file ({previous.detail}); nothing was changed.",
-        )
-    before = await _analysisd_uptimes()
-    if before is None:
-        return SysmonHealthStep(
-            name="rules",
-            status="failed",
-            detail="Could not read analysisd's start time to confirm a restart later; nothing was changed.",
-        )
+    try:
+        async with ruleset_lock("Sysmon health rules install"):
+            result = await run_transaction(
+                [FileChange(RULES_DIRNAME, RULES_FILENAME, content)],
+                api=api or WazuhRulesetApi(),
+                sleep=sleep,
+            )
+    except RulesetBusy as e:
+        return SysmonHealthStep(name="rules", status="failed", detail=f"{e} Nothing was changed.")
+    return _rules_step(result)
 
-    response = await _upload_rules(content)
-    if not _wazuh_ok(response):
-        return SysmonHealthStep(name="rules", status="failed", detail=f"The manager refused the rules file: {_wazuh_message(response)}")
 
-    if await _cluster_enabled() and not await _wait_for_ruleset_sync(sleep):
-        _, how = await _rollback_rules(previous)
-        return SysmonHealthStep(
-            name="rules",
-            status="failed",
-            detail=f"The workers did not receive the file within {SYNC_WAIT_SECONDS}s; {how}.",
+def _rolled_back(result: TransactionResult) -> str:
+    rollback = result.rollback
+    if rollback is None:
+        return "nothing was changed"
+    if not rollback.ok:
+        return (
+            f"could NOT roll back ({rollback.detail}): the new {RULES_FILENAME} may still be on disk. "
+            "Do not restart the manager until it is fixed or removed by hand"
         )
+    had_one = bool(result.before) and result.before[0].content is not None
+    how = "restored the previous file" if had_one else "removed the new file"
+    return how + (", and analysisd restarted on it" if rollback.restarted else "")
 
-    valid, why = await validate_manager_configuration()
-    if not valid:
-        _, how = await _rollback_rules(previous)
-        kind = "did not validate" if valid is False else "could not be validated"
-        return SysmonHealthStep(
-            name="rules",
-            status="failed",
-            detail=f"The new ruleset {kind} ({why}); {how}; the manager was not restarted.",
-        )
 
-    restart = await restart_wazuh_manager_service()
-    if not restart or not restart.get("success"):
-        _, how = await _rollback_rules(previous)
-        return SysmonHealthStep(
-            name="rules",
-            status="failed",
-            detail=f"The restart request failed ({(restart or {}).get('message', 'no response')}); {how}.",
-        )
-
-    waited = 0
-    after = None
-    while waited <= RESTART_WAIT_SECONDS:
-        await sleep(POLL_SECONDS)
-        waited += POLL_SECONDS
-        after = await _analysisd_uptimes()
-        if after and set(after) == set(before) and all(after[node] != before[node] for node in before):
-            return SysmonHealthStep(name="rules", status="changed", detail=f"Installed; analysisd restarted on {', '.join(sorted(after))}.")
-    return SysmonHealthStep(
-        name="rules",
-        status="failed",
-        detail=(
-            f"The restart was requested but analysisd did not report a new start time on every node within {RESTART_WAIT_SECONDS}s "
-            f"(before {before}, after {after}). The new file is on disk; check the manager before applying to groups."
-        ),
-    )
+def _rules_step(result: TransactionResult) -> SysmonHealthStep:
+    if result.ok:
+        nodes = ", ".join(sorted(result.starts_after or {}))
+        return SysmonHealthStep(name="rules", status="changed", detail=f"Installed; analysisd restarted on {nodes}.")
+    how = _rolled_back(result)
+    if result.step == SNAPSHOT:
+        detail = f"Could not start: {result.why}."
+    elif result.step == WRITE:
+        detail = f"The rules file could not be installed ({result.why}); {how}."
+    elif result.step == SYNC:
+        detail = f"The workers did not receive the file within {SYNC_WAIT_SECONDS}s; {how}."
+    elif result.step == VALIDATE:
+        kind = "did not validate" if result.validation == "invalid" else "could not be validated"
+        detail = f"The new ruleset {kind} ({result.why}); {how}; the manager was not restarted."
+    elif result.step == RESTART:
+        detail = f"The restart request failed ({result.why}); {how}."
+    else:
+        detail = f"The restart was requested but {result.why}; {how}."
+    return SysmonHealthStep(name="rules", status="failed", detail=detail)
 
 
 # aiohttp's ssl= argument: False (encrypted, certificate not verified), an SSLContext (verified), or None (http).

@@ -1,5 +1,6 @@
 /**
- * The SOCFortress packs tab (#1447): what it reads, what it shows, and that it changes nothing on the manager.
+ * The SOCFortress packs tab (#1447): what it reads, what it shows, and that only a reviewed deploy changes the manager
+ * (the wizard and the deployments have their own specs).
  */
 import type { PacksOverview, PackStatus, SyncStatus } from "@/types/wazuh-rule-packs"
 import { enableAutoUnmount, flushPromises, mount } from "@vue/test-utils"
@@ -13,7 +14,12 @@ const api = vi.hoisted(() => ({
 	checkNow: vi.fn(),
 	upload: vi.fn(),
 	setIgnored: vi.fn(),
-	fileDiff: vi.fn()
+	fileDiff: vi.fn(),
+	preview: vi.fn(),
+	deploy: vi.fn(),
+	deployments: vi.fn(),
+	deployment: vi.fn(),
+	rollback: vi.fn()
 }))
 const message = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), warning: vi.fn() }))
 const router = vi.hoisted(() => ({ query: {} as Record<string, string>, push: vi.fn(), replace: vi.fn() }))
@@ -113,6 +119,7 @@ beforeEach(() => {
 	setActivePinia(createPinia())
 	vi.clearAllMocks()
 	router.query = {}
+	api.deployments.mockResolvedValue({ data: [] })
 	api.status.mockResolvedValue({ data: STATUS })
 	api.packs.mockResolvedValue({
 		data: overview([
@@ -149,8 +156,9 @@ describe("the SOCFortress packs tab", () => {
 			/^Published \S.*, fetched from GitHub on \S.* · commit\s*6c283d4cc55d$/
 		)
 		expect(wrapper.find("[data-testid='rule-packs-note']").text()).toBe(
-			"Nothing on the Wazuh manager changes here: this compares each pack with the manager's own rule and " +
-				"decoder files. The manager runs Wazuh 4.14.7. This release was tested on Wazuh 4.14.7."
+			"This compares each pack with the manager's own rule and decoder files. Only a deploy or a rollback, " +
+				"each reviewed first, changes them and restarts the manager. The manager runs Wazuh 4.14.7. " +
+				"This release was tested on Wazuh 4.14.7."
 		)
 		const rows = wrapper.findAll("[data-testid^='pack-']").map(row => row.attributes("data-testid"))
 		expect(rows).toEqual(["pack-windows-sysmon", "pack-misp", "pack-office365"])
@@ -178,6 +186,23 @@ describe("the SOCFortress packs tab", () => {
 		await flushPromises()
 		expect(message.success).toHaveBeenCalledWith("No newer release.", expect.anything())
 		expect(api.packs).toHaveBeenCalledTimes(2)
+	})
+
+	it("lists the deployments, and reviews a deploy before anything is written", async () => {
+		api.preview.mockReturnValue(new Promise(() => {}))
+		const wrapper = mount(RulePacks, { attachTo: document.body })
+		await flushPromises()
+		expect(api.deployments).toHaveBeenCalledTimes(1)
+		expect(wrapper.find("[data-testid='deployment-history']").text()).toContain("No deploy yet")
+		await wrapper.find("[data-testid='rule-packs-deploy']").trigger("click")
+		await flushPromises()
+		const chosen = [...document.querySelectorAll<HTMLElement>("[data-testid^='deploy-choose-']")]
+			.filter(row => row.querySelector(".n-checkbox--checked"))
+			.map(row => row.dataset.testid)
+		expect(chosen).toEqual(["deploy-choose-windows-sysmon"])
+		expect(api.preview).not.toHaveBeenCalled()
+		expect(api.deploy).not.toHaveBeenCalled()
+		document.body.innerHTML = ""
 	})
 
 	it("says why there is nothing to show", async () => {

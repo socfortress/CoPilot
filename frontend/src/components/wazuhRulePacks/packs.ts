@@ -95,7 +95,7 @@ export function rulesText(count: number): string {
 }
 
 /** What a file holds: a decoders file holds no rules. */
-export function fileContents(file: PackFile): string {
+export function fileContents(file: Pick<PackFile, "dir" | "rule_count">): string {
 	return file.dir === "etc/decoders" ? "Decoders" : rulesText(file.rule_count)
 }
 

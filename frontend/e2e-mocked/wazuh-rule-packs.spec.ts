@@ -200,6 +200,7 @@ async function installPacksBackend(context: BrowserContext) {
 				})
 			}
 			if (rest === "/packs") return json(route, overview())
+			if (rest === "/deployments") return json(route, [])
 			if (rest === "/sync" && method === "POST") {
 				state.lastCheck = {
 					checked_at: "2026-12-14T05:30:00Z",
@@ -266,7 +267,7 @@ async function shot(page: Page, name: string) {
 }
 
 test.describe("SOCFortress Wazuh rule packs (#1447)", () => {
-	test("an admin compares the packs with the manager and changes nothing on it", async ({ context, page }) => {
+	test("an admin compares the packs with the manager, and nothing here changes it", async ({ context, page }) => {
 		await installMockBackend(context)
 		const backend = await installPacksBackend(context)
 		await signIn(page)
@@ -280,6 +281,7 @@ test.describe("SOCFortress Wazuh rule packs (#1447)", () => {
 		await expect(page.getByTestId("rule-packs-note")).toContainText(
 			"The manager runs Wazuh 4.14.7. This release was tested on Wazuh 4.14.7."
 		)
+		await expect(page.getByTestId("deployment-history")).toContainText("No deploy yet")
 
 		// Updates first, dismissed ones after them, then the rest by state.
 		const ids = page.locator("[data-testid^='pack-']:is(button)")

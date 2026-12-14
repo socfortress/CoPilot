@@ -21,7 +21,9 @@ Pinned here:
   only then deletes their rows; a rule it can't put back (one the manager lists no more included), or a restart that
   fails, keeps its row for the next run; a rule recorded twice goes back to the level it had before CoPilot first
   lowered it; a built-in rule's row is dropped with nothing written;
-- the job is registered, admin-only in the scheduler routes, and never raises into APScheduler.
+- the job is registered, admin-only in the scheduler routes, and never raises into APScheduler;
+- while another change to the ruleset holds the manager (a rule pack deploy, #1447), a disable, an enable and a manager
+  restart are a 409 and ask the manager nothing, and the job leaves every rule due for its next run.
 
 Run with: cd backend && python -m pytest tests/test_wazuh_disabled_rules.py
 """
@@ -58,11 +60,15 @@ from app.connectors.wazuh_manager.schema.rules import RuleDisableResponse  # noq
 from app.connectors.wazuh_manager.schema.rules import RuleEnableResponse  # noqa: E402
 from app.connectors.wazuh_manager.services import disabled_rules  # noqa: E402
 from app.connectors.wazuh_manager.services import rules as rules_service  # noqa: E402
+from app.connectors.wazuh_manager.services.ruleset_transaction import (  # noqa: E402
+    ruleset_lock,
+)
 from app.connectors.wazuh_manager.utils.disable_period import (  # noqa: E402
     canonical_period,
 )
 from app.connectors.wazuh_manager.utils.disable_period import expiry  # noqa: E402
 from app.connectors.wazuh_manager.utils.disable_period import period_of  # noqa: E402
+from app.db import named_lock  # noqa: E402
 from app.db.db_session import get_db  # noqa: E402
 
 NOW = datetime(2026, 12, 14, 12, 0, 0)
@@ -183,11 +189,12 @@ def call(scenario, seed=(), wazuh=None):
             services = the_manager(wazuh)
         else:
             services = _mocked_services(manager)
+        # The ruleset lock's named lock on the test database (SQLite: no named locks, one process)
         with patch.object(AuthHandler, "decode_token", lambda self, token: (token, SCOPES.get(token, []))), patch.object(
             AuthHandler,
             "_resolve_user",
             resolve_user,
-        ), services:
+        ), patch.object(named_lock, "new_session", factory), services:
             async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
                 result = await scenario(client)
         rows = await _rows(factory)
@@ -292,6 +299,22 @@ def test_the_routes_are_an_admins():
     responses, rows, manager = call(scenario, seed=[disabled("100620")])
     assert all(r.status_code in (401, 403) for r in responses)
     assert manager.disable.await_count == 0 and manager.enable.await_count == 0 and len(rows) == 1
+
+
+def test_nothing_changes_the_ruleset_while_another_change_holds_it():
+    async def scenario(client):
+        async with ruleset_lock("a deploy by admin"):
+            return (
+                await client.post(f"{BASE}/disable", json=disable_body(rule_id="100621"), headers=as_user("admin")),
+                await client.post(f"{BASE}/enable", json={"rule_id": "100620", "reason_for_enabling": "fixed"}, headers=as_user("admin")),
+                await client.post("/wazuh_manager/management/restart", headers=as_user("admin")),
+            )
+
+    answers, rows, manager = call(scenario, seed=[disabled("100620")])
+    assert [a.status_code for a in answers] == [409, 409, 409]
+    assert all("a deploy by admin" in a.json()["detail"] for a in answers)
+    assert manager.disable.await_count == 0 and manager.enable.await_count == 0
+    assert [row.rule_id for row in rows] == ["100620"]
 
 
 # --- the manager's API ----------------------------------------------------------------------------------------------
@@ -579,7 +602,7 @@ def run_job(seed, manager, now=NOW):
         async with factory() as s:
             s.add_all(seed)
             await s.commit()
-        with the_manager(manager):
+        with the_manager(manager), patch.object(named_lock, "new_session", factory):
             async with factory() as s:
                 run = await disabled_rules.reenable_expired_rules(s, now=now)
         rows = await _rows(factory)
@@ -606,6 +629,27 @@ def test_a_rule_whose_time_is_up_goes_back_to_its_level_and_loses_its_row():
     assert manager.level("etc/rules/local_rules.xml", "100620") == "5" and manager.level("etc/rules/local_rules.xml", "100621") == "1"
     assert manager.restarts == 1
     assert sorted(row.rule_id for row in rows) == ["100621", "100700", "100701"]
+
+
+def test_the_job_leaves_every_rule_due_while_another_change_holds_the_ruleset():
+    async def _inner():
+        engine, factory = await _factory()
+        async with factory() as s:
+            s.add_all([disabled("100620", date_disabled=AGO), disabled("100700", date_disabled=AGO)])
+            await s.commit()
+        manager = FakeWazuh(files())
+        with the_manager(manager), patch.object(named_lock, "new_session", factory):
+            async with ruleset_lock("a deploy by admin"):
+                async with factory() as s:
+                    run = await disabled_rules.reenable_expired_rules(s, now=NOW)
+        rows = await _rows(factory)
+        await engine.dispose()
+        return run, rows, manager
+
+    run, rows, manager = asyncio.run(_inner())
+    assert run.busy and run.reenabled == [] and sorted(run.failed) == ["100620", "100700"]
+    assert sorted(row.rule_id for row in rows) == ["100620", "100700"]
+    assert manager.uploads == [] and manager.restarts == 0
 
 
 def test_every_rule_due_is_put_back_with_one_restart():
@@ -701,7 +745,6 @@ def test_the_job_is_registered_and_admin_only():
 
 
 def test_a_failed_run_raises_nothing():
-    from app.db import named_lock
     from app.schedulers.services import reenable_expired_wazuh_rules as job
 
     async def _inner():

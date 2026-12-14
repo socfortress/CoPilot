@@ -19,6 +19,7 @@ from loguru import logger
 from app.audit.models.audit import AuditAction
 from app.audit.models.audit import AuditResult
 from app.audit.services.audit import record_audit_event
+from app.connectors.wazuh_manager.services.ruleset_api import WazuhRulesetApi
 from app.signed_release import parse_utc
 from app.signed_release import utc_text
 from app.wazuh_rule_packs.domain.bundle import BundleRefused
@@ -45,6 +46,11 @@ MAX_DIFF_LINES = 4000
 _verified: dict = {}  # bundle sha256 -> VerifiedRelease (the newest only)
 _manager_cache: dict = {}  # "snapshot": (monotonic time, key, ManagerSnapshot)
 _manager_lock = asyncio.Lock()
+
+
+def manager_api():
+    """The Wazuh manager every read and deploy of the packs goes through (tests give a fake)."""
+    return WazuhRulesetApi()
 
 
 async def stored_release() -> Tuple[Optional[StoredRelease], Optional[VerifiedRelease]]:
@@ -77,7 +83,7 @@ async def _snapshot(release: VerifiedRelease, refresh: bool):
         if not refresh and cached and cached[1] == key and time.monotonic() - cached[0] < MANAGER_TTL_SECONDS:
             return cached[2], cached[3]
         async with asyncio.timeout(MANAGER_DEADLINE_SECONDS):
-            snapshot = await inventory.read_manager(released_names(release.manifest))
+            snapshot = await inventory.read_manager(released_names(release.manifest), api=manager_api())
         read_at = utc_text(_now())
         _manager_cache["snapshot"] = (time.monotonic(), key, snapshot, read_at)
         return snapshot, read_at
@@ -173,7 +179,7 @@ async def file_diff(pack_id: str, file_name: str) -> FileDiff:
     on_manager = status.installed_as or entry.name
     if status.state in (FileState.NEW, FileState.OWNED_ELSEWHERE):
         return FileDiff(name=entry.name, dir=entry.dir, state=status.state, release_content=released)
-    state, content = await inventory.read_one(entry.dir, on_manager)
+    state, content = await inventory.read_one(entry.dir, on_manager, api=manager_api())
     if state != "ok" or content is None:
         raise HTTPException(status_code=502, detail="The Wazuh manager's copy couldn't be read.")
     lines = list(

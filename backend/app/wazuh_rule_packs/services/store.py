@@ -5,7 +5,9 @@ small JSON.
 - ``release/state.json``: the release this CoPilot holds (``StoredRelease``), pointing at its bundle;
 - ``release/bundle-<sha256>.json``: that bundle, as fetched or uploaded, verified again whenever it is read;
 - ``status.json``: the last check (``SyncCheck``);
-- ``ignored.json``: pack id → the ``changed_in`` an admin dismissed its update at, and who.
+- ``ignored.json``: pack id → the ``changed_in`` an admin dismissed its update at, and who;
+- ``deployments/<id>/record.json``: a deploy or a rollback (``Deployment``), written at every step;
+- ``deployments/<id>/before/<dir>/<name>``: what each file it touched held before (absent files have none).
 
 The bundle is stored under its own hash and ``state.json`` is written after it, so a reader never pairs a release's
 record with another release's bundle.
@@ -13,6 +15,7 @@ record with another release's bundle.
 
 import io
 import json
+from typing import List
 from typing import Optional
 
 from loguru import logger
@@ -21,6 +24,7 @@ from pydantic import ValidationError
 
 from app.data_store.data_store_operations import create_bucket_if_not_exists
 from app.data_store.data_store_session import create_session
+from app.wazuh_rule_packs.schema.deploy import Deployment
 from app.wazuh_rule_packs.schema.packs import StoredRelease
 from app.wazuh_rule_packs.schema.packs import SyncCheck
 
@@ -28,6 +32,7 @@ BUCKET = "wazuh-rule-packs"
 STATE_OBJECT = "release/state.json"
 STATUS_OBJECT = "status.json"
 IGNORED_OBJECT = "ignored.json"
+DEPLOYMENTS_PREFIX = "deployments/"
 _MISSING = frozenset({"NoSuchKey", "NoSuchBucket"})
 
 
@@ -132,3 +137,39 @@ async def read_ignored() -> dict:
 
 async def write_ignored(ignored: dict) -> None:
     await write_object(IGNORED_OBJECT, json_bytes(ignored))
+
+
+def deployment_object(deployment_id: str) -> str:
+    return f"{DEPLOYMENTS_PREFIX}{deployment_id}/record.json"
+
+
+def before_object(deployment_id: str, directory: str, name: str) -> str:
+    return f"{DEPLOYMENTS_PREFIX}{deployment_id}/before/{directory}/{name}"
+
+
+async def list_deployment_ids() -> List[str]:
+    """Every deployment's id (one level of ``deployments/``: MinIO answers with the common prefixes)."""
+    await create_bucket_if_not_exists(BUCKET)
+    ids = []
+    async with await create_session() as client:
+        async for obj in client.list_objects(BUCKET, prefix=DEPLOYMENTS_PREFIX, recursive=False):
+            name = getattr(obj, "object_name", None) if obj is not None else None
+            if name and name.endswith("/"):
+                ids.append(name[len(DEPLOYMENTS_PREFIX) : -1])
+    return ids
+
+
+async def read_deployment(deployment_id: str) -> Optional[Deployment]:
+    return await _read_model(deployment_object(deployment_id), Deployment)
+
+
+async def write_deployment(deployment: Deployment) -> None:
+    await write_object(deployment_object(deployment.id), json_bytes(deployment))
+
+
+async def write_before(deployment_id: str, directory: str, name: str, content: bytes) -> None:
+    await write_object(before_object(deployment_id, directory, name), content, content_type="application/xml")
+
+
+async def read_before(deployment_id: str, directory: str, name: str) -> Optional[bytes]:
+    return await read_object(before_object(deployment_id, directory, name))

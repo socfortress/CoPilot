@@ -115,6 +115,11 @@ class AuditAction(str, Enum):
     WAZUH_RULES_RELEASE_SYNC = "wazuh_rules.release_sync"
     # A pack's update dismissed or shown again on the SOCFortress packs tab (until the pack changes again)
     WAZUH_RULES_PACK_IGNORE = "wazuh_rules.pack_ignore"
+    # SOCFortress packs deployed to the Wazuh manager (app/wazuh_rule_packs/services/deploy.py), or a deploy refused:
+    # the release, every file written or deleted with its SHA-256 before and after, the outcome; never a rule file
+    WAZUH_RULES_DEPLOY = "wazuh_rules.deploy"
+    # A deployment rolled back: its files put back as they were before it, and the manager restarted on them
+    WAZUH_RULES_ROLLBACK = "wazuh_rules.rollback"
     # A customer's sharing turned off or on, or its redaction hint (its own domains) changed
     SYSMON_STATS_SHARING = "response.sysmon_stats_sharing"
     # A withdraw request: SOCFortress asked to delete a customer's stored reports
