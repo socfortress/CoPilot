@@ -437,6 +437,11 @@ def sample_event(trigger: str, customer_code: Optional[str]) -> NotificationEven
         from app.notifications.services.event_builders import talon_card_event
 
         return talon_card_event(**_card_sample_fields(parsed.value)).model_copy(update={"dedupe_key": "preview"})
+    elif parsed == NotificationTrigger.WAZUH_RULE_PACK_RELEASED:
+        # A SOCFortress Wazuh rules release (#1447), not an alert: built by the same code as a real one.
+        from app.notifications.services.event_builders import wazuh_rules_sample_event
+
+        return wazuh_rules_sample_event().model_copy(update={"dedupe_key": "preview"})
 
     return NotificationEvent(
         customer_code=customer_code or "ACME",

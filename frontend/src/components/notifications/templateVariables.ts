@@ -1,5 +1,12 @@
 import type { NotificationTrigger } from "@/types/notifications"
-import { AUTOMATION_TRIGGERS, CARD_TRIGGERS, isPortalTrigger, OPS_TRIGGER, SLA_TRIGGERS } from "@/types/notifications"
+import {
+	AUTOMATION_TRIGGERS,
+	CARD_TRIGGERS,
+	isPortalTrigger,
+	OPS_TRIGGER,
+	SLA_TRIGGERS,
+	WAZUH_RULES_TRIGGER
+} from "@/types/notifications"
 
 // The variables a notification template can reference, mirroring
 // `build_context` in app/notifications/services/rendering.py.
@@ -196,6 +203,38 @@ const AUTOMATION_VARIABLES: TemplateVariable[] = [
 	{
 		name: "context.automation.settings_url",
 		description: "Link to the customer's AI Automation section, when COPILOT_URL is set."
+	}
+]
+
+// Set by a stored SOCFortress Wazuh rules release (#1447): the signed manifest's numbers, commit and pack titles.
+const WAZUH_RULES_VARIABLES: TemplateVariable[] = [
+	{
+		name: "context.title",
+		description: "The event's title.",
+		example: "SOCFortress Wazuh rules: release 742 changed 2 packs"
+	},
+	{ name: "context.wazuh_rules.sequence", description: "The release's number.", example: "742" },
+	{ name: "context.wazuh_rules.previous_sequence", description: "The release stored before it.", example: "736" },
+	{
+		name: "context.wazuh_rules.commit",
+		description: "The Wazuh-Rules commit it was built from.",
+		example: "6c283d4c…"
+	},
+	{
+		name: "context.wazuh_rules.created_at",
+		description: "When that commit was made (UTC).",
+		example: "2026-12-14T04:43:18Z"
+	},
+	{ name: "context.wazuh_rules.changed_pack_count", description: "How many packs changed.", example: "2" },
+	{
+		name: "context.wazuh_rules.changed_packs",
+		description: "The changed packs (at most 20), each with id and title.",
+		example: '[{"id": "windows-sysmon", "title": "Windows Sysmon"}]'
+	},
+	{
+		name: "context.wazuh_rules.packs_url",
+		description: "The SOCFortress packs tab in CoPilot.",
+		example: "https://copilot.example.com/agents/detection-rules?tab=packs"
 	}
 ]
 
@@ -416,9 +455,11 @@ export function variablesForTrigger(trigger: NotificationTrigger | null): Templa
 							? AUTOMATION_VARIABLES
 							: CARD_TRIGGERS.includes(trigger)
 								? CARD_VARIABLES
-								: trigger === "ai_report_reviewed"
-									? [...REVIEW_VARIABLES, ...ALERT_VARIABLES, ...AI_REPORT_VARIABLES]
-									: [...ALERT_VARIABLES, ...AI_REPORT_VARIABLES]
+								: trigger === WAZUH_RULES_TRIGGER
+									? WAZUH_RULES_VARIABLES
+									: trigger === "ai_report_reviewed"
+										? [...REVIEW_VARIABLES, ...ALERT_VARIABLES, ...AI_REPORT_VARIABLES]
+										: [...ALERT_VARIABLES, ...AI_REPORT_VARIABLES]
 
 	// First mention wins: with no trigger picked, the assignment and SLA groups both
 	// list `assignee` and `context.title`, and the reference must show each once.

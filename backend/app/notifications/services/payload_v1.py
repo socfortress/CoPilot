@@ -510,6 +510,10 @@ def v1_envelope(event: NotificationEvent, ai_report: Optional[Dict[str, Any]]) -
         # An investigation's card (talon-analyst AP-5-6): its own block, never an AI report.
         envelope["ai_report"] = None
         envelope["talon_card"] = (event.context or {}).get("talon_card")
+    elif event.trigger == NotificationTrigger.WAZUH_RULE_PACK_RELEASED:
+        # A SOCFortress Wazuh rules release (#1447): its own block, never an AI report.
+        envelope["ai_report"] = None
+        envelope["wazuh_rules"] = (event.context or {}).get("wazuh_rules")
     return envelope
 
 

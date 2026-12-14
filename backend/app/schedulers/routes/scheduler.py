@@ -198,6 +198,7 @@ async def get_next_run(job_id: str) -> JobsNextRunResponse:
 #: (#1316) reads every customer's alerts and fans out searches across the indexer: an analyst must
 #: not set it off at will.
 #: Re-enabling disabled Wazuh rules (#1462) rewrites rule files on the Wazuh manager and restarts it.
+#: The Wazuh rules release check (#1447) fetches and stores what every admin is offered to install.
 ADMIN_ONLY_JOBS = frozenset(
     {
         "invoke_correlation_engine",
@@ -208,6 +209,7 @@ ADMIN_ONLY_JOBS = frozenset(
         "invoke_talon_file_collections",
         "sync_sysmon_default",
         "send_sysmon_stats",
+        "sync_wazuh_rule_packs",
     },
 )
 

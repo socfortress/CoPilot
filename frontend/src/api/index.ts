@@ -70,6 +70,7 @@ import users from "./endpoints/users"
 import version from "./endpoints/version"
 import vulnerabilities from "./endpoints/vulnerabilities"
 import wazuh from "./endpoints/wazuh"
+import wazuhRulePacks from "./endpoints/wazuh-rule-packs"
 import indices from "./endpoints/wazuh/indices"
 import webVulnerabilityAssessment from "./endpoints/web-vulnerability-assessment"
 
@@ -83,6 +84,7 @@ export default {
 	connectors,
 	copilotAction,
 	criticalityRules,
+	wazuhRulePacks,
 	graylog,
 	indices,
 	soc,

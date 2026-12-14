@@ -110,6 +110,11 @@ class AuditAction(str, Enum):
     # identifies a report by week, customer pseudonym, payload sha256 and counts; no value, payload or license key.
     # A report POST (the scheduled job, actor "system", or an admin's Send now)
     SYSMON_STATS_SEND = "response.sysmon_stats_send"
+    # A signed SOCFortress Wazuh rules release (app/wazuh_rule_packs/) stored, or refused: by the hourly check (actor
+    # "system") or an admin's Check now or upload. Identified by release number, commit and hashes; no rule file.
+    WAZUH_RULES_RELEASE_SYNC = "wazuh_rules.release_sync"
+    # A pack's update dismissed or shown again on the SOCFortress packs tab (until the pack changes again)
+    WAZUH_RULES_PACK_IGNORE = "wazuh_rules.pack_ignore"
     # A customer's sharing turned off or on, or its redaction hint (its own domains) changed
     SYSMON_STATS_SHARING = "response.sysmon_stats_sharing"
     # A withdraw request: SOCFortress asked to delete a customer's stored reports

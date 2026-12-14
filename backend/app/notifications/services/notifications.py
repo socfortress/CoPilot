@@ -86,6 +86,7 @@ from app.notifications.services.dispatchers import (
 from app.notifications.services.dispatchers import (
     verify_shuffle_org as verify_shuffle_org_client,
 )
+from app.notifications.services.event_builders import wazuh_rules_sample_event
 from app.notifications.services.payload_v1 import ai_report_v1_for_route
 from app.notifications.services.payload_v1 import ai_report_v1_json
 from app.notifications.services.payload_v1 import report_permitted_for_route
@@ -875,6 +876,8 @@ def _format_default_body_core(event: NotificationEvent) -> str:
         return _automation_body(event)
     if trig in CARD_TRIGGERS:
         return _card_body(event)
+    if trig == NotificationTrigger.WAZUH_RULE_PACK_RELEASED.value:
+        return _wazuh_rules_body(event)
 
     if trig in INTERNAL_TRIGGERS:
         what = {
@@ -992,6 +995,24 @@ def _automation_body(event: NotificationEvent) -> str:
     if block.get("model"):
         parts.append(f"Investigation model: `{block['model']}`")
     parts.extend(["", "An admin can now turn auto on." if earned else "Only an admin can turn auto back on."])
+    if event.link_url:
+        parts.extend(["", f"Open in CoPilot: {event.link_url}"])
+    return "\n".join(parts)
+
+
+def _wazuh_rules_body(event: NotificationEvent) -> str:
+    """The default body of a SOCFortress Wazuh rules release (#1447): the signed manifest's own pack titles."""
+    block = (event.context or {}).get("wazuh_rules") or {}
+    count = block.get("changed_pack_count") or 0
+    parts = [
+        f"*SOCFortress Wazuh rules* — release {block.get('sequence')} changed {count} pack{'' if count == 1 else 's'}",
+        "",
+        f"Since release {block.get('previous_sequence')}:",
+    ]
+    parts.extend(f"- {p.get('title')} (`{p.get('id')}`)" for p in block.get("changed_packs") or [])
+    if count > len(block.get("changed_packs") or []):
+        parts.append(f"- and {count - len(block.get('changed_packs') or [])} more")
+    parts.extend(["", "Nothing changes on the Wazuh manager until an admin installs an update."])
     if event.link_url:
         parts.extend(["", f"Open in CoPilot: {event.link_url}"])
     return "\n".join(parts)
@@ -1412,7 +1433,8 @@ def _sample_event_for(route: CustomerNotificationRoute) -> NotificationEvent:
     is_ops = trigger == NotificationTrigger.TALON_OPS_FINDING
     is_automation = trigger.value in AUTOMATION_TRIGGERS
     is_card = trigger.value in CARD_TRIGGERS
-    is_assignment = trigger.value in INTERNAL_TRIGGERS and not is_ops and not is_automation and not is_card
+    is_release = trigger == NotificationTrigger.WAZUH_RULE_PACK_RELEASED
+    is_assignment = trigger.value in INTERNAL_TRIGGERS and not is_ops and not is_automation and not is_card and not is_release
     entity_type = EntityType.ALERT
     # The same context the template editor previews with: a template that previews
     # cleanly must test-send cleanly too.
@@ -1426,6 +1448,9 @@ def _sample_event_for(route: CustomerNotificationRoute) -> NotificationEvent:
     elif is_card:
         entity_type = EntityType.TALON_CARD
         sla_context = card_sample_context(trigger.value)
+    elif is_release:
+        entity_type = EntityType.WAZUH_RULES_RELEASE
+        sla_context = dict(wazuh_rules_sample_event().context)
     elif trigger == NotificationTrigger.CASE_ASSIGNED:
         entity_type = EntityType.CASE
     elif trigger == NotificationTrigger.CASE_TASK_ASSIGNED:

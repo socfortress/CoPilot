@@ -665,6 +665,9 @@ const INTERNAL_TRIGGER_OPTIONS = [
 	// the run was flagged. Internal only: the SOC decides cards.
 	{ label: "Talon card waiting for a decision", value: "talon_card_waiting" },
 	{ label: "Talon card expiring soon", value: "talon_card_expiring" },
+	// A stored SOCFortress Wazuh rules release that changed packs (#1447): once per release, Low. Internal
+	// only: it is about the deployment, and nothing changes on the manager until an admin installs an update.
+	{ label: "SOCFortress Wazuh rules changed", value: "wazuh_rule_pack_released" },
 	REVIEW_TRIGGER_OPTION
 ]
 

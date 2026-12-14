@@ -79,6 +79,7 @@ All of these go to `api.github.com` and `raw.githubusercontent.com`.
 | `mitre/cti` (MITRE ATT&CK, tens of MB) | The Catalog's tactic names and Coverage Gaps | The same job, once a day |
 | `socfortress/CoPilot-Case-Templates` | The library in **Incidents → Case Templates** | On demand |
 | `socfortress/CoPilot-SCA` | **Exposure → SCA Policies** | On demand |
+| `socfortress/Wazuh-Rules` (its signed release, a few MB) | **Detections → Wazuh Rules → SOCFortress packs** | Every hour, and once at startup; an unchanged release is a short answer. `WAZUH_RULE_PACKS_SYNC=off` turns it off (upload the release's `bundle.json` on that tab instead); `SOCFORTRESS_WAZUH_RULES_URL` points it at an internal copy |
 | `redcanaryco/atomic-red-team` | **Detections → Atomic Red Team** | On demand |
 | `socfortress/CoPilot` releases | The new-release notice on the Overview page | When the Overview opens |
 | `socfortress/copilot-announcements` | What's new | At most once an hour. `ANNOUNCEMENTS_ENABLED=false` turns it off; `ANNOUNCEMENTS_FEED_URL` points it at an internal copy of the feed |
@@ -182,6 +183,7 @@ EPSS_ENABLED=false
 TALON_RELEASE_CHECK_ENABLED=false
 SYSMON_DEFAULT_SYNC=off
 SYSMON_STATS_SHARING=off
+WAZUH_RULE_PACKS_SYNC=off
 ```
 
 Then recreate the backend with `docker compose up -d copilot-backend`. `MDR_ENABLED` and `ENRICHMENT_SUBMIT_FILES` stay off unless you turned them on. The Detections Catalog's background refresh and the new-release notice have no switch: offline, they fail without affecting anything else.
