@@ -6,8 +6,9 @@ still reads as the release's. The release says which contents its files had befo
 names (``replaces``), and which files it dropped (``removed``): anything else on the manager is either an edit made
 there or a file of the manager's own, and is never treated as SOCFortress's.
 
-CoPilot's "disable rule" edits the rule's level in the file itself, so a file with a disabled rule reads as changed on
-this manager, with that reason.
+CoPilot's "disable rule" writes the rule's whole file back from the manager API's JSON view, with the level changed and
+the file's comments and layout lost, so a file with a disabled rule reads as changed on this manager, with that reason,
+and as edited once the rule is back.
 """
 
 from dataclasses import dataclass

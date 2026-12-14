@@ -137,9 +137,8 @@ async def read_file(directory: str, name: str) -> Tuple[str, Optional[bytes]]:
 
 async def _disabled_rule_ids() -> FrozenSet[int]:
     """
-    The rules CoPilot's "disable rule" recorded. No migration creates ``disabledrule``, so a database made by Alembic
-    alone has no such table: there, as on any database error, none counts as disabled (an edited file then reads as
-    edited), never a failed read of the whole manager.
+    The rules CoPilot's "disable rule" recorded (``disabledrule``). A database error reading them counts none as
+    disabled (an edited file then reads as edited), never a failed read of the whole manager.
     """
     try:
         async with AsyncSessionLocal() as session:

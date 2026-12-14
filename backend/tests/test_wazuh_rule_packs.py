@@ -263,8 +263,9 @@ def test_an_edit_on_the_manager_and_a_disabled_rule():
 
 
 def test_the_disabled_rules_read_without_their_table(monkeypatch):
-    """No migration creates ``disabledrule``: a database made by Alembic alone has none, and that reads as no rule
-    disabled, never as a failed read of the manager (it used to make the whole packs page a 500)."""
+    """A ``disabledrule`` that can't be read (here: no such table, as on every database Alembic made before migration
+    ``d1462a0b1c2d``) reads as no rule disabled, never as a failed read of the manager (it made the whole packs page a
+    500)."""
     from sqlalchemy.ext.asyncio import AsyncSession
     from sqlalchemy.ext.asyncio import create_async_engine
     from sqlalchemy.orm import sessionmaker
