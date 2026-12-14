@@ -344,6 +344,19 @@ class BuiltInRuleError(HTTPException):
         )
 
 
+class RuleNotFoundError(HTTPException):
+    """The manager lists no rule with this ID: nothing to disable, and nothing to put back."""
+
+    def __init__(self, rule_id: str):
+        super().__init__(
+            status_code=404,
+            detail=(
+                f"Rule {rule_id} not found. Make sure the rule ID is correct within the Wazuh Manager. A rule file uploaded in "
+                "the last 10 seconds isn't listed yet."
+            ),
+        )
+
+
 def _affected_items(response: Optional[Dict[str, Any]]) -> Optional[List[Dict[str, Any]]]:
     """The items of a Wazuh API answer that ``send_get_request`` got, or None when there is no usable answer."""
     if not response or not response.get("success"):
@@ -359,12 +372,12 @@ async def fetch_rule_location(rule_id: str) -> RuleLocation:
     Where the manager defines ``rule_id``.
 
     Raises:
-        HTTPException: 502 when the manager can't be read; 404 when it has no such rule; 409 when the rule has a
-            definition in a built-in file (``BuiltInRuleError``), or is defined in more than one file: Wazuh uses the first
-            it loads, or one marked ``overwrite="yes"``, and CoPilot doesn't tell which. A built-in file excluded in
-            ossec.conf counts too: Wazuh's API marks every file of an excluded name ``disabled`` (4.14.7), so it can't tell
-            which one is loaded. The API also lists a rule file only up to 10 seconds after it is created (its cache of
-            rule file names, ``wazuh.rbac.utils.RESOURCES_CACHE``).
+        HTTPException: 502 when the manager can't be read; 404 when it has no such rule (``RuleNotFoundError``); 409
+            when the rule has a definition in a built-in file (``BuiltInRuleError``), or is defined in more than one
+            file: Wazuh uses the first it loads, or one marked ``overwrite="yes"``, and CoPilot doesn't tell which. A
+            built-in file excluded in ossec.conf counts too: Wazuh's API marks every file of an excluded name
+            ``disabled`` (4.14.7), so it can't tell which one is loaded. The API also lists a rule file only up to 10
+            seconds after it is created (its cache of rule file names, ``wazuh.rbac.utils.RESOURCES_CACHE``).
     """
     response = await send_get_request(endpoint="/rules", params={"rule_ids": rule_id})
     items = _affected_items(response)
@@ -375,13 +388,7 @@ async def fetch_rule_location(rule_id: str) -> RuleLocation:
         logger.error(f"Reading rule {rule_id} from the Wazuh manager failed: {(response or {}).get('message', 'no answer')}")
         raise HTTPException(status_code=502, detail=f"Could not read rule {rule_id} from the Wazuh manager.")
     if not locations:
-        raise HTTPException(
-            status_code=404,
-            detail=(
-                f"Rule {rule_id} not found. Make sure the rule ID is correct within the Wazuh Manager. A rule file uploaded in "
-                "the last 10 seconds isn't listed yet."
-            ),
-        )
+        raise RuleNotFoundError(rule_id)
     for location in locations:
         if location.built_in:
             raise BuiltInRuleError(location)
@@ -581,7 +588,8 @@ async def enable_rule(rule: RuleEnable, previous_level: str) -> RuleEnableRespon
     Returns:
         RuleEnableResponse: The response indicating the success or failure of enabling the rule. A built-in rule is
         answered without writing anything: CoPilot never changes one (``disable_rule`` refuses), so nothing is to be put
-        back, and the caller drops its record.
+        back, and the caller drops its record. So is a rule the manager lists no more (its file deleted, or the rule taken
+        out of it): the re-enable job keeps its record, and an admin's request to enable it is how that record goes.
     """
 
     async def process(fc, rid):
@@ -593,6 +601,11 @@ async def enable_rule(rule: RuleEnable, previous_level: str) -> RuleEnableRespon
         return RuleEnableResponse(
             success=True,
             message=f"Rule {rule.rule_id} is defined in a built-in rule file, which CoPilot never changes: there was nothing to put back.",
+        )
+    except RuleNotFoundError:
+        return RuleEnableResponse(
+            success=True,
+            message=f"The Wazuh manager lists no rule {rule.rule_id}: there was nothing to put back.",
         )
 
 

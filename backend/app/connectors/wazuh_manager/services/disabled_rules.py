@@ -5,11 +5,14 @@
 (the ``reenable_expired_wazuh_rules`` job) puts every rule whose time is up back at that level, restarts the manager
 once for all of them (the whole cluster when there is one), and only then deletes their rows. A rule whose file can't
 be read or written, or a restart that fails, keeps its row and is tried again at the next run: putting a level back
-twice is the same change. A built-in rule's row is dropped without asking the manager to write anything: CoPilot refuses
-to change those (``rules.BuiltInRuleError``), so a row for one holds nothing to put back.
+twice is the same change. So does a rule the manager lists no more (``rules.RuleNotFoundError``): should it come back (a
+rule directory put back in ossec.conf, the API user's rights restored), its row is the only record of its level, and an
+admin's ``POST /rule/enable`` drops it. A built-in rule's row is dropped without asking the manager to write anything:
+CoPilot refuses to change those (``rules.BuiltInRuleError``), so a row for one holds nothing to put back.
 
 A rule recorded more than once (two disable requests at the same moment can both pass the route's check) goes back to
-the level of its oldest row, the one it had before CoPilot first lowered it, and loses every row.
+the level of its oldest row, the one it had before CoPilot first lowered it, and loses every row; ``/rule/enable`` does
+the same.
 """
 
 from dataclasses import dataclass
@@ -26,6 +29,7 @@ from sqlalchemy.future import select
 
 from app.connectors.wazuh_manager.models.rules import DisabledRule
 from app.connectors.wazuh_manager.services.rules import BuiltInRuleError
+from app.connectors.wazuh_manager.services.rules import RuleNotFoundError
 from app.connectors.wazuh_manager.services.rules import convert_to_xml
 from app.connectors.wazuh_manager.services.rules import fetch_file_content
 from app.connectors.wazuh_manager.services.rules import fetch_rule_location
@@ -92,6 +96,11 @@ async def reenable_expired_rules(session: AsyncSession, now: Optional[datetime] 
             logger.warning(f"Wazuh rule re-enable: rule {rule_id} is a built-in rule, which CoPilot never changed; its row is dropped")
             run.built_in.append(rule_id)
             continue
+        except RuleNotFoundError:
+            logger.warning(
+                f"Wazuh rule re-enable: the Wazuh manager lists no rule {rule_id}; its row is kept in case the rule comes "
+                "back, and POST /api/wazuh_manager/rule/enable drops it",
+            )
         except Exception as e:  # noqa: BLE001 - this rule is tried again at the next run, the others go on
             logger.error(f"Wazuh rule re-enable: rule {rule_id} could not be put back: {type(e).__name__}: {getattr(e, 'detail', e)}")
         run.failed.append(rule_id)

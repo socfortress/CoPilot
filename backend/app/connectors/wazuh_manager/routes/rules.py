@@ -151,21 +151,22 @@ async def enable_wazuh_rule(
     Raises:
         HTTPException: If the rule is already enabled or if the rule could not be enabled.
     """
-    # Asynchronously fetch the disabled rule
     logger.info(f"rule: {rule}")
     result = await session.execute(
-        select(DisabledRule).where(DisabledRule.rule_id == rule.rule_id),
+        select(DisabledRule).where(DisabledRule.rule_id == rule.rule_id).order_by(DisabledRule.id),
     )
-    disabled_rule = result.scalars().first()
+    rows = result.scalars().all()
 
-    if not disabled_rule:
+    if not rows:
         raise HTTPException(status_code=404, detail="Rule is already enabled")
 
-    # This should be converted to an async operation if it's not already
-    rule_enabled = await enable_rule(rule, disabled_rule.previous_level)
+    # A rule recorded twice (two disable requests at the same moment) goes back to its oldest row's level, the one it had
+    # before CoPilot first lowered it, and loses every row, as in the re-enable job (services/disabled_rules.py).
+    rule_enabled = await enable_rule(rule, rows[0].previous_level)
 
     if rule_enabled:
-        await session.delete(disabled_rule)
+        for row in rows:
+            await session.delete(row)
         await session.commit()
         return rule_enabled
     else:

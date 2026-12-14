@@ -13,13 +13,14 @@ Pinned here:
   (the helpers add none: without it the request went to ``https://host:55000rules``) and as octet-stream (JSON was a
   415), and the manager (its cluster, if any) is restarted once;
 - a built-in rule (``ruleset/``) is a 409 and nothing is written: Wazuh keeps it over any copy, and its API refuses to
-  change its file; so is a rule defined in two files; enabling a built-in rule writes nothing and drops its row;
+  change its file; so is a rule defined in two files; enabling a built-in rule, or one the manager lists no more,
+  writes nothing and drops its row; enabling a rule recorded twice puts back its oldest row's level and drops every row;
 - the manager not answering, refusing the file, or naming a file without the rule is a 502 and nothing is recorded; a
   failed restart still records the rule, and says the change waits for the manager's next restart;
 - the re-enable job puts every rule whose time is up back at its level, restarts the manager once for all of them, and
-  only then deletes their rows; a rule it can't put back, or a restart that fails, keeps its row for the next run; a
-  rule recorded twice goes back to the level it had before CoPilot first lowered it; a built-in rule's row is dropped
-  with nothing written;
+  only then deletes their rows; a rule it can't put back (one the manager lists no more included), or a restart that
+  fails, keeps its row for the next run; a rule recorded twice goes back to the level it had before CoPilot first
+  lowered it; a built-in rule's row is dropped with nothing written;
 - the job is registered, admin-only in the scheduler routes, and never raises into APScheduler.
 
 Run with: cd backend && python -m pytest tests/test_wazuh_disabled_rules.py
@@ -542,6 +543,33 @@ def test_enabling_a_built_in_rule_writes_nothing_and_drops_its_row():
     assert fake.uploads == [] and fake.restarts == 0
 
 
+def test_enabling_a_rule_the_manager_lists_no_more_writes_nothing_and_drops_its_row():
+    # The re-enable job keeps such a row (the rule may come back); an admin's enable is how it goes.
+    fake = FakeWazuh(files())
+
+    async def scenario(client):
+        return await client.post(f"{BASE}/enable", json={"rule_id": "999999", "reason_for_enabling": "gone"}, headers=as_user("admin"))
+
+    res, rows, _ = call(scenario, seed=[disabled("999999")], wazuh=fake)
+    assert res.status_code == 200 and "lists no rule 999999" in res.json()["message"] and rows == []
+    assert fake.uploads == [] and fake.restarts == 0
+
+
+def test_enabling_a_rule_recorded_twice_puts_back_its_oldest_level_and_drops_every_row():
+    fake = FakeWazuh(custom_rule_at("1"))
+    seed = [
+        disabled("100620", previous_level="5", row_id=1),
+        disabled("100620", previous_level="1", date_disabled=NOW + timedelta(seconds=1), row_id=2),
+    ]
+
+    async def scenario(client):
+        return await client.post(f"{BASE}/enable", json={"rule_id": "100620", "reason_for_enabling": "fixed"}, headers=as_user("admin"))
+
+    res, rows, _ = call(scenario, seed=seed, wazuh=fake)
+    assert res.status_code == 200 and rows == []
+    assert fake.level("etc/rules/local_rules.xml", "100620") == "5" and len(fake.uploads) == 1 and fake.restarts == 1
+
+
 # --- the re-enable job ----------------------------------------------------------------------------------------------
 
 
@@ -600,7 +628,7 @@ def test_a_rule_that_cannot_be_put_back_keeps_its_row_and_the_others_go_on():
         disabled("100620", date_disabled=AGO),
         disabled("100621", date_disabled=AGO),  # the manager doesn't answer for it
         disabled("999998", date_disabled=AGO),  # listed in a file that doesn't hold it
-        disabled("999999", date_disabled=AGO),  # gone from the manager
+        disabled("999999", date_disabled=AGO),  # the manager lists it no more: kept, for /rule/enable to drop
     ]
     manager = FakeWazuh(files())
     manager.unreadable = {"100621"}
