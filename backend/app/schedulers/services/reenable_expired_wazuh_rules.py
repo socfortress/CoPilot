@@ -1,7 +1,7 @@
 """Wazuh rules disabled through CoPilot go back to their level once their time is up (#1462), every 5 minutes.
 
 The work is ``app.connectors.wazuh_manager.services.disabled_rules.reenable_expired_rules``: the rules whose
-``length_of_time`` has run out back at the level they had, one manager restart for all of them, then their
+``length_of_time`` has run out back at the level they had, one restart for all of them (the cluster's, if any), then their
 ``disabledrule`` rows deleted. Nothing due costs one small query. One replica at a time (a MySQL named lock), so the
 manager is never restarted twice for the same rules. Admin-only in the scheduler routes: it rewrites rule files on the
 manager and restarts it.
@@ -35,5 +35,6 @@ async def reenable_expired_wazuh_rules() -> None:
     if run.due:
         logger.info(
             f"Wazuh rule re-enable: {len(run.due)} rule(s) due, back at their level: {run.reenabled or 'none'}"
+            + (f"; built-in, so nothing to put back: {run.built_in}" if run.built_in else "")
             + (f"; tried again at the next run: {run.failed}" if run.failed else ""),
         )

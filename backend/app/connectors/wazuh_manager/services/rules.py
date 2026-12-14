@@ -1,3 +1,4 @@
+from dataclasses import dataclass
 from typing import Any
 from typing import Dict
 from typing import List
@@ -22,7 +23,7 @@ from app.connectors.wazuh_manager.schema.rules import WazuhRuleFileContentRespon
 from app.connectors.wazuh_manager.schema.rules import WazuhRuleFilesResponse
 from app.connectors.wazuh_manager.schema.rules import WazuhRuleFileUploadResponse
 from app.connectors.wazuh_manager.schema.rules import WazuhRulesResponse
-from app.connectors.wazuh_manager.utils.universal import restart_service
+from app.connectors.wazuh_manager.utils.universal import restart_wazuh_manager_service
 from app.connectors.wazuh_manager.utils.universal import send_get_request
 from app.connectors.wazuh_manager.utils.universal import send_put_request
 
@@ -304,51 +305,118 @@ async def update_wazuh_rule_file(
         raise HTTPException(status_code=500, detail=f"Error uploading rule file: {str(e)}")
 
 
-async def fetch_filename(rule_id: str) -> str:
+# Wazuh's own rules live under ruleset/. Its API refuses to change them (error 1210), and a copy of one written
+# elsewhere changes nothing while the built-in file is loaded: Wazuh keeps the first definition of a rule ID it loads, and
+# it loads ruleset/rules first.
+# So CoPilot disables only rules in custom rule files (#1462, checked on a Wazuh 4.14.7 manager).
+BUILT_IN_DIR = "ruleset"
+
+
+@dataclass(frozen=True)
+class RuleLocation:
+    """Where a rule is defined on the manager: its file, and that file's directory relative to Wazuh's (``etc/rules``)."""
+
+    rule_id: str
+    filename: str
+    relative_dirname: str
+
+    @property
+    def path(self) -> str:
+        return f"{self.relative_dirname}/{self.filename}"
+
+    @property
+    def built_in(self) -> bool:
+        return self.relative_dirname.split("/")[0] == BUILT_IN_DIR
+
+
+class BuiltInRuleError(HTTPException):
+    """A rule of Wazuh's own ruleset: CoPilot refuses to disable it, and has nothing of its own to put back."""
+
+    def __init__(self, location: RuleLocation):
+        super().__init__(
+            status_code=409,
+            detail=(
+                f"Rule {location.rule_id} is defined in a built-in rule file ({location.path}), and CoPilot disables only "
+                "rules in custom rule files: Wazuh's API won't change a built-in file, and a copy of the rule elsewhere changes "
+                'nothing while that file is loaded. To lower the rule, copy it into a file in etc/rules with overwrite="yes" '
+                "and the new level."
+            ),
+        )
+
+
+def _affected_items(response: Optional[Dict[str, Any]]) -> Optional[List[Dict[str, Any]]]:
+    """The items of a Wazuh API answer that ``send_get_request`` got, or None when there is no usable answer."""
+    if not response or not response.get("success"):
+        return None
+    data = (response.get("data") or {}).get("data")
+    if not isinstance(data, dict) or not isinstance(data.get("affected_items"), list):
+        return None
+    return data["affected_items"]
+
+
+async def fetch_rule_location(rule_id: str) -> RuleLocation:
     """
-    Fetches the filename associated with a given rule ID from the Wazuh Manager.
-
-    Args:
-        rule_id (str): The ID of the rule.
-
-    Returns:
-        str: The filename associated with the rule ID.
+    Where the manager defines ``rule_id``.
 
     Raises:
-        HTTPException: If the rule ID is not found in the Wazuh Manager.
+        HTTPException: 502 when the manager can't be read; 404 when it has no such rule; 409 when the rule has a
+            definition in a built-in file (``BuiltInRuleError``), or is defined in more than one file: Wazuh uses the first
+            it loads, or one marked ``overwrite="yes"``, and CoPilot doesn't tell which. A built-in file excluded in
+            ossec.conf counts too: Wazuh's API marks every file of an excluded name ``disabled`` (4.14.7), so it can't tell
+            which one is loaded. The API also lists a rule file only up to 10 seconds after it is created (its cache of
+            rule file names, ``wazuh.rbac.utils.RESOURCES_CACHE``).
     """
-    endpoint = "rules"
-    params = {"rule_ids": rule_id}
-    filename_data = await send_get_request(endpoint=endpoint, params=params)
-    if filename_data["data"]["data"]["total_affected_items"] == 0:
+    response = await send_get_request(endpoint="/rules", params={"rule_ids": rule_id})
+    items = _affected_items(response)
+    locations = [
+        RuleLocation(rule_id=rule_id, filename=item.get("filename"), relative_dirname=item.get("relative_dirname")) for item in items or []
+    ]
+    if items is None or any(not loc.filename or not loc.relative_dirname for loc in locations):
+        logger.error(f"Reading rule {rule_id} from the Wazuh manager failed: {(response or {}).get('message', 'no answer')}")
+        raise HTTPException(status_code=502, detail=f"Could not read rule {rule_id} from the Wazuh manager.")
+    if not locations:
         raise HTTPException(
             status_code=404,
-            detail=f"Rule {rule_id} not found. Make sure the rule ID is correct within the Wazuh Manager.",
+            detail=(
+                f"Rule {rule_id} not found. Make sure the rule ID is correct within the Wazuh Manager. A rule file uploaded in "
+                "the last 10 seconds isn't listed yet."
+            ),
         )
-    return filename_data["data"]["data"]["affected_items"][0]["filename"]
+    for location in locations:
+        if location.built_in:
+            raise BuiltInRuleError(location)
+    if len(locations) > 1:
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                f"Rule {rule_id} is defined in more than one file ({', '.join(loc.path for loc in locations)}), and CoPilot "
+                "can't tell which one Wazuh uses, so it changes none of them."
+            ),
+        )
+    return locations[0]
 
 
-async def fetch_file_content(filename: str) -> str:
+async def fetch_file_content(location: RuleLocation) -> Any:
     """
-    Fetches the content of a file from the Wazuh Manager.
-
-    Args:
-        filename (str): The name of the file to fetch.
-
-    Returns:
-        str: The content of the file.
+    The rule file that holds ``location``'s rule, as the manager's API reads it (its ``group`` blocks).
 
     Raises:
-        HTTPException: If the file is not found in the Wazuh Manager.
+        HTTPException: 502 when the manager can't be read; 404 when it has no such file.
     """
-    endpoint = f"rules/files/{filename}"
-    file_content_data = await send_get_request(endpoint=endpoint)
-    if file_content_data["data"]["data"]["total_affected_items"] == 0:
+    response = await send_get_request(
+        endpoint=f"/rules/files/{location.filename}",
+        params={"relative_dirname": location.relative_dirname},
+    )
+    items = _affected_items(response)
+    if items is None:
+        logger.error(f"Reading {location.path} from the Wazuh manager failed: {(response or {}).get('message', 'no answer')}")
+        raise HTTPException(status_code=502, detail=f"Could not read {location.path} from the Wazuh manager.")
+    if not items or "group" not in items[0]:
         raise HTTPException(
             status_code=404,
-            detail=f"File {filename} not found. Make sure the file name is correct within the Wazuh Manager.",
+            detail=f"File {location.path} not found. Make sure the file name is correct within the Wazuh Manager.",
         )
-    return file_content_data["data"]["data"]["affected_items"][0]["group"]
+    return items[0]["group"]
 
 
 async def set_rule_level(
@@ -418,75 +486,68 @@ async def convert_to_xml(
     return xml_content
 
 
-async def upload_updated_rule(filename: str, xml_content: str):
+async def upload_updated_rule(location: RuleLocation, xml_content: str) -> Dict[str, Any]:
     """
-    Uploads an updated rule to the Wazuh Manager.
-
-    Args:
-        filename (str): The name of the rule file.
-        xml_content (str): The content of the rule file in XML format.
-
-    Returns:
-        dict: The response from the Wazuh Manager API.
+    Writes the rule file back where it is (``relative_dirname``: without it the API writes ``etc/rules``). The API takes a
+    rule file only as ``application/octet-stream`` (JSON was a 415) and only from Wazuh 4.6 on with ``relative_dirname``.
 
     Raises:
-        HTTPException: If the upload fails.
+        HTTPException: 502 when the manager doesn't accept the file, with its reason when it gives one.
     """
     response = await send_put_request(
-        endpoint=f"rules/files/{filename}",
-        data=xml_content,
-        params={"overwrite": "true"},
+        endpoint=f"/rules/files/{location.filename}",
+        data=xml_content.encode("utf-8"),
+        params={"overwrite": "true", "relative_dirname": location.relative_dirname},
+        binary_data=True,
     )
-    logger.info(response)
-    if response["data"]["data"]["total_affected_items"] == 0:
-        raise HTTPException(
-            status_code=500,
-            detail="Failed to upload updated rule to Wazuh Manager.",
-        )
-    return response
+    data = ((response or {}).get("data") or {}).get("data") or {}
+    if response and response.get("success") and data.get("total_affected_items"):
+        logger.info(f"Uploaded {location.path} to the Wazuh manager")
+        return response
+    # Wazuh's own words for a refusal; never a transport error's text, which names the manager's address.
+    failed = (data.get("failed_items") or [{}])[0] or {}
+    reason = ((failed.get("error") or {}).get("message") or (response or {}).get("error_detail") or "")[:300]
+    logger.error(f"Uploading {location.path} to the Wazuh manager failed: {(response or {}).get('message') or reason or 'no answer'}")
+    raise HTTPException(
+        status_code=502,
+        detail=f"The Wazuh manager did not accept the updated {location.path}." + (f" Wazuh: {reason}" if reason else ""),
+    )
 
 
 async def process_rule(rule, rule_action_func, ResponseModel):
     """
-    Process a rule by fetching its filename and content, applying a rule action function,
-    converting the updated content to XML, uploading the updated rule, and restarting the service.
+    Changes a rule in its file on the manager and restarts it (the whole cluster when there is one).
 
     Args:
         rule: The rule to be processed.
-        rule_action_func: The function to apply to the rule's content.
+        rule_action_func: Changes the rule in the file's content; answers the rule's level before, None when not found.
         ResponseModel: The response model class.
 
     Returns:
-        An instance of ResponseModel with the previous level, success status, and a message.
+        An instance of ResponseModel with the previous level, success status, and a message. The change is made even
+        when the restart fails, so that is said in the message rather than raised: the rule is in its new level from
+        the manager's next restart.
     """
-    filename, file_content = await fetch_filename_and_content(rule.rule_id)
-    previous_level, updated_file_content = await rule_action_func(
-        file_content,
-        rule.rule_id,
-    )
+    location = await fetch_rule_location(rule.rule_id)
+    file_content = await fetch_file_content(location)
+    previous_level, updated_file_content = await rule_action_func(file_content, rule.rule_id)
+    if previous_level is None:
+        raise HTTPException(
+            status_code=502,
+            detail=f"The Wazuh manager lists rule {rule.rule_id} in {location.path}, but that file has no such rule. Nothing was changed.",
+        )
     xml_content = await convert_to_xml(updated_file_content)
-    await upload_updated_rule(filename, xml_content)
-    await restart_service()
+    await upload_updated_rule(location, xml_content)
+    message = f"Rule {rule.rule_id} successfully processed in file {location.path}."
+    restart = await restart_wazuh_manager_service()
+    if not (restart or {}).get("success"):
+        logger.error(f"Wazuh manager restart after changing rule {rule.rule_id} failed: {(restart or {}).get('message', 'no answer')}")
+        message += " The Wazuh manager did not restart: the change takes effect at its next restart."
     return ResponseModel(
         previous_level=previous_level,
         success=True,
-        message=f"Rule {rule.rule_id} successfully processed in file {filename}.",
+        message=message,
     )
-
-
-async def fetch_filename_and_content(rule_id: str) -> Tuple[str, str]:
-    """
-    Fetches the filename and content of a rule based on the given rule ID.
-
-    Args:
-        rule_id (str): The ID of the rule.
-
-    Returns:
-        Tuple[str, str]: A tuple containing the filename and content of the rule.
-    """
-    filename = await fetch_filename(rule_id)
-    file_content = await fetch_file_content(filename)
-    return filename, file_content
 
 
 async def disable_rule(rule: RuleDisable) -> RuleDisableResponse:
@@ -498,6 +559,9 @@ async def disable_rule(rule: RuleDisable) -> RuleDisableResponse:
 
     Returns:
         RuleDisableResponse: The response indicating the success or failure of the operation.
+
+    Raises:
+        HTTPException: 409 for a built-in rule (``BuiltInRuleError``): CoPilot doesn't change those.
     """
 
     async def process(fc, rid):
@@ -515,13 +579,21 @@ async def enable_rule(rule: RuleEnable, previous_level: str) -> RuleEnableRespon
         previous_level (str): The previous level of the rule.
 
     Returns:
-        RuleEnableResponse: The response indicating the success or failure of enabling the rule.
+        RuleEnableResponse: The response indicating the success or failure of enabling the rule. A built-in rule is
+        answered without writing anything: CoPilot never changes one (``disable_rule`` refuses), so nothing is to be put
+        back, and the caller drops its record.
     """
 
     async def process(fc, rid):
         return await set_rule_level(fc, rid, previous_level)
 
-    return await process_rule(rule, process, RuleEnableResponse)
+    try:
+        return await process_rule(rule, process, RuleEnableResponse)
+    except BuiltInRuleError:
+        return RuleEnableResponse(
+            success=True,
+            message=f"Rule {rule.rule_id} is defined in a built-in rule file, which CoPilot never changes: there was nothing to put back.",
+        )
 
 
 ################# ! EXCLUDE RULE ! #################
