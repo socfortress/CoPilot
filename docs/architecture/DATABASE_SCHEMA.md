@@ -204,6 +204,7 @@ When tag access control is enabled, alert visibility is constrained by the tag I
 | `custom_alert_creation_event_config` | `id` | `event_order_id`, `event_id`, `field`, `value` | `event_order_id -> custom_alert_creation_event_order.id` | `backend/app/integrations/alert_creation_settings/models/alert_creation_settings.py` |
 | `monitoring_alerts` | `id` | `alert_id`, `alert_index`, `customer_code`, `alert_source` | None | `backend/app/integrations/monitoring_alert/models/monitoring_alert.py` |
 | `sigma_queries` | `id` | `rule_name`, `rule_query`, `active`, `time_interval`, execution timestamps | None | `backend/app/connectors/wazuh_indexer/models/sigma.py` |
+| `disabledrule` | `id` | `rule_id` (indexed), `previous_level`, `new_level`, `reason_for_disabling`, `length_of_time`, `date_disabled`, `disabled_by` | None | `backend/app/connectors/wazuh_manager/models/rules.py` (`DisabledRule`) |
 
 ### Incident Management (Alerts, Cases, Tags, Comments)
 
@@ -253,7 +254,6 @@ The following SQLModel tables are defined in code but do **not** appear in `back
 | `triggeredaction` | `backend/app/connectors/sublime/models/alerts.py` (`TriggeredAction`) |
 | `sender` | `backend/app/connectors/sublime/models/alerts.py` (`Sender`) |
 | `recipient` | `backend/app/connectors/sublime/models/alerts.py` (`Recipient`) |
-| `disabledrule` | `backend/app/connectors/wazuh_manager/models/rules.py` (`DisabledRule`) |
 | `sap_siem_multiple_logins` | `backend/app/integrations/sap_siem/models/sap_siem.py` (`SapSiemMultipleLogins`) |
 
 ## Where To Change Schema
