@@ -101,6 +101,7 @@ from app.schedulers.services.refresh_sidebar_indicators import (
 from app.schedulers.services.refresh_wazuh_rules_cache import refresh_wazuh_rules_cache
 from app.schedulers.services.send_sysmon_stats import send_sysmon_stats
 from app.schedulers.services.sync_sysmon_default import sync_sysmon_default
+from app.schedulers.services.sync_wazuh_rule_packs import sync_wazuh_rule_packs
 from app.schedulers.services.wazuh_index_resize import resize_wazuh_index_fields
 from app.schedulers.utils.universal import record_job_success
 from app.soc_management.services.notifier import notify_sla_transitions
@@ -432,6 +433,14 @@ async def initialize_job_metadata():
                 "description": "Pulls SOCFortress's signed default Sysmon config into this CoPilot's default, unless it was changed here.",
             },
             {
+                "job_id": "sync_wazuh_rule_packs",
+                # Hourly: checks for a newer signed SOCFortress Wazuh rules release and stores it (#1447). Changes nothing
+                # on the Wazuh manager. WAZUH_RULE_PACKS_SYNC=off: the tick fetches nothing.
+                "time_interval": 60,
+                "function": sync_wazuh_rule_packs,
+                "description": "Checks for a newer signed SOCFortress Wazuh rules release and stores it. The Wazuh manager is not changed.",
+            },
+            {
                 "job_id": "send_sysmon_stats",
                 # Every 6 hours: sends each customer's report of the previous ISO week once, after its jittered send time
                 # (Monday 01:00 to Tuesday 24:00 UTC). Ticking often matters: the scheduler first runs a job one interval
@@ -589,6 +598,7 @@ def get_function_by_name(function_name: str):
         "invoke_alert_asset_matching": invoke_alert_asset_matching,
         "refresh_automatic_tags": refresh_automatic_tags,
         "sync_sysmon_default": sync_sysmon_default,
+        "sync_wazuh_rule_packs": sync_wazuh_rule_packs,
         "send_sysmon_stats": send_sysmon_stats,
         # Add other function mappings here
     }

@@ -52,6 +52,8 @@ class EntityType:
     # An automatic investigation's card (talon-analyst AP-5-6): `entity_id` is the card's alert; the
     # dedupe key names the card. Not ALERT, so no AI report is ever attached to it.
     TALON_CARD = "talon_card"
+    # A SOCFortress Wazuh rules release (#1447): `entity_id` is the release's number (its sequence).
+    WAZUH_RULES_RELEASE = "wazuh_rules_release"
 
 
 class NotificationEvent(BaseModel):

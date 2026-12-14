@@ -221,6 +221,13 @@ class WebhookChannel(ChannelProvider):
             structured_payload["talon_card"] = (event.context or {}).get("talon_card")
             if has_template:
                 rendered_template = message.body.replace("{{report}}", "null")
+        elif event.trigger == NotificationTrigger.WAZUH_RULE_PACK_RELEASED:
+            # A SOCFortress Wazuh rules release (#1447): its own block, never an AI report (it names no
+            # alert). Internal routes only; `{{report}}` is null.
+            structured_payload["ai_report"] = None
+            structured_payload["wazuh_rules"] = (event.context or {}).get("wazuh_rules")
+            if has_template:
+                rendered_template = message.body.replace("{{report}}", "null")
         elif include_full_report:
             report_fields = await self._report(route_scope, event, ctx)
             if report_fields is not None:

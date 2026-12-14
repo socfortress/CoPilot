@@ -126,11 +126,15 @@ from app.routers import velociraptor
 from app.routers import version
 from app.routers import wazuh_indexer
 from app.routers import wazuh_manager
+from app.routers import wazuh_rule_packs
 from app.schedulers.scheduler import get_scheduler_instance
 from app.schedulers.scheduler import init_scheduler
 from app.schedulers.services.refresh_automatic_tags import refresh_automatic_tags
 from app.schedulers.services.refresh_catalog_caches import warm_catalog_caches
 from app.schedulers.services.refresh_epss_scores import refresh_epss_scores
+from app.schedulers.services.sync_wazuh_rule_packs import (
+    sync_wazuh_rule_packs_at_startup,
+)
 
 # from app.middleware.logger import log_requests
 
@@ -201,6 +205,10 @@ async def lifespan(_app: FastAPI):
     # so their fixes never reached existing Graylogs: check them once per start, in the background.
     # Never fatal; does nothing where Office 365 is not in use.
     asyncio.create_task(ensure_office365_pipeline_rules())
+
+    # The SOCFortress Wazuh rules release (#1447): checked once now, then hourly, so a new CoPilot lists the packs
+    # at once. Never fatal; WAZUH_RULE_PACKS_SYNC=off fetches nothing; the Wazuh manager is never changed.
+    asyncio.create_task(sync_wazuh_rule_packs_at_startup())
 
     # Event loop lag watchdog (#1072). Started last so the startup work above —
     # migrations, MinIO, seeding — is not reported as a stall.
@@ -351,6 +359,7 @@ api_router.include_router(talon.router)
 api_router.include_router(opencti.router)
 api_router.include_router(uba.router)
 api_router.include_router(correlation.router)
+api_router.include_router(wazuh_rule_packs.router)
 api_router.include_router(playbooks.router)
 api_router.include_router(customer_waf.router)
 api_router.include_router(customer_knowledge.router)
