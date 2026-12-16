@@ -84,6 +84,7 @@ const isBitdefender = computed(() => serviceName.value === "BitDefender")
 const isCato = computed(() => serviceName.value === "CATO")
 const isDefenderForEndpoint = computed(() => serviceName.value === "DefenderForEndpoint")
 const isSOCFortressMdr = computed(() => serviceName.value === "SOCFortress MDR")
+const isAcronis = computed(() => serviceName.value === "Acronis")
 const isDeployEnabled = computed(
 	() =>
 		(isOffice365.value ||
@@ -95,7 +96,8 @@ const isDeployEnabled = computed(
 			isBitdefender.value ||
 			isCato.value ||
 			isDefenderForEndpoint.value ||
-			isSOCFortressMdr.value) &&
+			isSOCFortressMdr.value ||
+			isAcronis.value) &&
 		!integration.deployed
 )
 
@@ -278,6 +280,9 @@ function provision() {
 	}
 	if (isSOCFortressMdr.value) {
 		apiCall = Api.integrations.socfortressMdrProvision(customerCode.value, serviceName.value)
+	}
+	if (isAcronis.value) {
+		apiCall = Api.integrations.acronisProvision(customerCode.value)
 	}
 
 	if (!apiCall) {

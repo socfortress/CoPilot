@@ -1,5 +1,6 @@
 from fastapi import APIRouter
 
+from app.integrations.modules.routes.acronis import module_acronis_router
 from app.integrations.modules.routes.cato import module_cato_router
 from app.integrations.modules.routes.duo import module_duo_router
 from app.integrations.modules.routes.huntress import module_huntress_router
@@ -36,4 +37,10 @@ router.include_router(
     module_cato_router,
     prefix="/integrations/modules/cato",
     tags=["Cato"],
+)
+
+router.include_router(
+    module_acronis_router,
+    prefix="/integrations/modules/acronis",
+    tags=["Acronis"],
 )

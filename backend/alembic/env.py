@@ -51,6 +51,7 @@ from app.incidents.models import FieldName
 from app.incidents.models import IoC
 from app.incidents.models import IoCFieldName
 from app.incidents.models import Notification
+from app.integrations.acronis.models.collection import AcronisCollectionCursor
 from app.integrations.alert_creation_settings.models.alert_creation_settings import (
     AlertCreationSettings,
 )

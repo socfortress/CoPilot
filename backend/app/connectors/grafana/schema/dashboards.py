@@ -72,6 +72,10 @@ class SapSiemDashboard(Enum):
     USERS_AUTH = ("SapSiem", "users_auth.json")
 
 
+class AcronisDashboard(Enum):
+    ACRONIS_SUMMARY = ("Acronis", "summary.json")
+
+
 class HuntressDashboard(Enum):
     HUNTRESS_SUMMARY = ("Huntress", "summary.json")
 
@@ -165,6 +169,7 @@ class DashboardProvisionRequest(BaseModel):
             + list(MimecastDashboard)
             + list(SapSiemDashboard)
             + list(HuntressDashboard)
+            + list(AcronisDashboard)
             + list(CarbonBlackDashboard)
             + list(FortinetDashboard)
             + list(CrowdstrikeDashboard)

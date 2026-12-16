@@ -63,7 +63,7 @@
 <script setup lang="ts">
 import type { CustomerIntegration } from "@/types/integrations"
 import { NButton, NModal } from "naive-ui"
-import { computed, defineAsyncComponent, ref } from "vue"
+import { computed, defineAsyncComponent, ref, watch } from "vue"
 import Badge from "@/components/common/Badge.vue"
 import CardEntity from "@/components/common/cards/CardEntity.vue"
 import Icon from "@/components/common/Icon.vue"
@@ -84,7 +84,15 @@ const CustomerIntegrationDetails = defineAsyncComponent(() => import("./Customer
 
 const DeployIcon = "carbon:deploy"
 const DetailsIcon = "carbon:settings-adjust"
+// A local copy, so an edit saved in the Details modal shows at once; the list hands the card a new
+// object when it reads the integrations again (after Deploy, for one), and that one wins.
 const integration = ref(customerIntegration)
+watch(
+	() => customerIntegration,
+	value => {
+		integration.value = value
+	}
+)
 const showDetails = ref(false)
 const serviceName = computed(() => integration.value.integration_service_name)
 const instanceName = computed(() => integration.value.instance_name || null)

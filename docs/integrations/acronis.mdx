@@ -1,0 +1,88 @@
+---
+title: Acronis Cyber Protect Cloud
+description: Collect Acronis EDR incidents, their detections and security alerts, and raise CoPilot alerts from them.
+---
+
+## What this integration is
+
+Acronis Cyber Protect Cloud protects endpoints with antimalware and, with the Advanced Security + EDR pack, endpoint detection and response. This integration reads a customer's **EDR incidents**, their **detections** and the **security alerts** of the Acronis alert manager through the Acronis API, and ships them into the customer's own index.
+
+## Data path (how it flows)
+
+1. CoPilot's scheduled job `invoke_acronis_integration_collect` calls the **copilot-acronis-module** container (`POST http://copilot-acronis-module/collect`) for each deployed customer.
+2. The module reads Acronis with the customer's API client, skips what the customer's index already holds, and ships the rest through the **Event Shipper** (GELF TCP) with `integration=acronis` and the customer's code.
+3. Graylog routes the events to the customer's `acronis-<customer_code>` index set.
+4. The **ACRONIS EDR INCIDENT NEW** and **ACRONIS PROTECTION COMPROMISED** monitoring alerts → `gl-events*` → **Incident Management → Alerts**.
+5. Operator workflow → **Cases**.
+
+## What data you get
+
+| `acronis_event_type` | What it is |
+| --- | --- |
+| `edr_incident` | An EDR incident: severity, verdict, state, mitigation, host, categories, threat names, its latest activity, the link to it in Acronis. Sent when new (`acronis_change=new`) and again when it changes (`acronis_change=updated`). |
+| `edr_detection` | One detection of an incident: engine, threat name, verdict, time. Sent once. |
+| `alert` | A warning, error or critical alert of the alert manager (for example `ProtectionServiceNotWorking`, `QuarantineFailed`), except the `Detection and response` (the EDR incidents again), `System` and `Backup` categories. Sent when new and when it changes. |
+
+Every event has `acronis_host_name` (the endpoint), `acronis_event_time` (when it happened in Acronis) and a readable `message`. Graylog's `timestamp` is when the event was received.
+
+## Setup
+
+### Requirements
+
+- The **Event Shipper** connector is verified, and its GELF TCP input in Graylog has a **JSON extractor on `message`** (not flattened, key separator `_`, list separator `, `, no key prefix).
+- The **copilot-acronis-module** container (`ghcr.io/socfortress/copilot-acronis-module:latest`) runs on the same Docker network as `copilot-backend`, as `copilot-acronis-module`. It is not part of the default docker-compose stack.
+
+### Credentials
+
+Create an API client **in the customer's own tenant** (Acronis management portal → the customer → **Settings → API clients → Create API client**), not at partner level: its secret then gives access to that customer only. Then, in CoPilot, **Customers → the customer → Integrations → Acronis**:
+
+| Key | Value |
+| --- | --- |
+| `BASE_URL` | The data center URL, `https://<host>` only (for example `https://us5-cloud.acronis.com`) |
+| `CLIENT_ID` | The API client's id |
+| `CLIENT_SECRET` | The API client's secret. Write-only: CoPilot never shows it again. |
+
+### Deploy
+
+**Deploy** (`POST /api/acronis/provision`, `{"customer_code": "00002", "time_interval": 5}`, `time_interval` at most 60 minutes):
+
+1. Creates the Graylog index set (`acronis-<customer_code>`, daily indices kept 30 days) and the stream (`integration=acronis` and the customer's code), and starts the stream.
+2. Creates the Grafana datasource, the `ACRONIS` folder and the summary dashboard, whose links go to the Grafana address set in the customer provisioning defaults.
+3. Registers the `acronis` alert source in the incident field-mapping tables.
+4. Writes the integration's meta row and marks it deployed.
+5. Schedules `invoke_acronis_integration_collect` every `time_interval` minutes, if it isn't scheduled yet.
+
+If any step fails, Deploy removes what it had created for the customer, and the message names the step that failed, and anything it could not remove. The `acronis` alert source and the job are shared by every customer and stay. The reason (what Graylog, Grafana or the database answered) is in CoPilot's log.
+
+One job collects every deployed customer. The first Deploy creates it; later ones leave it as it is, so deploying a customer never changes how often the others are collected, nor starts a job that was paused. A Deploy does create the job again if it was deleted, and a restart of CoPilot resumes a paused job, as it does every job. Only an admin can run, pause or reschedule it, under **Scheduler**.
+
+Each customer is read from where its last successful collection began, plus five minutes, and at most the last 24 hours, so a failed collection is read again by the next run. A customer with no successful collection yet, such as one just deployed, gets the last 24 hours. If a customer goes about a day without a successful collection (since its last one, or since its Deploy when it has had none), only the last 24 hours are read when it resumes, and that run fails, naming the customer, so the gap shows in **Scheduler**.
+
+A customer can also be collected on demand with `POST /api/integrations/modules/acronis` (`{"customer_code": "00002", "time_range": "-15m"}`). One collection of a customer runs at a time: while the job or another request is collecting it, and for 30 seconds after, while its events reach the index, this answers 409, and the job leaves that customer to its next run. If CoPilot stops waiting for the module (two minutes without an answer), the module may still be collecting, so the customer counts as being collected for 15 minutes.
+
+## Success criteria
+
+- [ ] The job's last run succeeded (**Scheduler**).
+- [ ] The customer's `acronis-<customer_code>` index has recent events with `integration:acronis`.
+- [ ] A new EDR incident raises an **ACRONIS EDR INCIDENT NEW** alert under the right customer, titled by its `message`, with the endpoint as its asset.
+
+## Dashboards
+
+**ACRONIS - SUMMARY**: new EDR incidents and alerts, incidents by host, severity and verdict, detections by threat, alerts by type and category, and the latest events.
+
+## Alerts
+
+Under **Monitoring Alerts**, both on the default Graylog, where the Event Shipper input is:
+
+- **ACRONIS EDR INCIDENT NEW**: every new EDR incident.
+- **ACRONIS PROTECTION COMPROMISED**: antimalware protection not working on an endpoint, or a quarantine that failed.
+
+Set *search within* equal to *execute every*.
+
+## Troubleshooting
+
+- **The job fails with "Could not reach the Acronis module"**: the container isn't running on the backend's network, or not under the name `copilot-acronis-module`.
+- **"Acronis refused the API client credentials (HTTP 401)"**: the client id or secret is wrong, or the secret was reset in Acronis.
+- **"Acronis answered HTTP 403 on …"**: the API client can't read that part (for example EDR incidents without the Advanced Security + EDR pack).
+- **"Could not send the events to the Event Shipper input on Graylog"**: the Event Shipper connector's host or port is wrong, or the input is stopped. Nothing is lost: the next run sends them.
+- **Events in Graylog but not in the customer's stream**: the input has no JSON extractor on `message`, so `integration` and `customer_code` are never fields.
