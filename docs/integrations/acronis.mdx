@@ -44,15 +44,21 @@ Create an API client **in the customer's own tenant** (Acronis management portal
 
 ### Deploy
 
-**Deploy** (`POST /api/acronis/provision`, `{"customer_code": "00002", "time_interval": 5}`):
+**Deploy** (`POST /api/acronis/provision`, `{"customer_code": "00002", "time_interval": 5}`, `time_interval` at most 60 minutes):
 
 1. Creates the Graylog index set (`acronis-<customer_code>`, daily indices kept 30 days) and the stream (`integration=acronis` and the customer's code), and starts the stream.
-2. Creates the Grafana datasource, the `ACRONIS` folder and the summary dashboard.
+2. Creates the Grafana datasource, the `ACRONIS` folder and the summary dashboard, whose links go to the Grafana address set in the customer provisioning defaults.
 3. Registers the `acronis` alert source in the incident field-mapping tables.
 4. Writes the integration's meta row and marks it deployed.
-5. Schedules `invoke_acronis_integration_collect` every `time_interval` minutes.
+5. Schedules `invoke_acronis_integration_collect` every `time_interval` minutes, if it isn't scheduled yet.
 
-Only deployed customers are collected. Each run reads what changed since the job's last successful run, plus five minutes, and at most the last 24 hours, so a failed run is covered by the next one.
+If any step fails, Deploy removes what it had created for the customer, and the message names the step that failed, and anything it could not remove. The `acronis` alert source and the job are shared by every customer and stay. The reason (what Graylog, Grafana or the database answered) is in CoPilot's log.
+
+One job collects every deployed customer. The first Deploy creates it; later ones leave it as it is, so deploying a customer never changes how often the others are collected, nor starts a job that was paused. A Deploy does create the job again if it was deleted, and a restart of CoPilot resumes a paused job, as it does every job. Only an admin can run, pause or reschedule it, under **Scheduler**.
+
+Each customer is read from where its last successful collection began, plus five minutes, and at most the last 24 hours, so a failed collection is read again by the next run. A customer with no successful collection yet, such as one just deployed, gets the last 24 hours. If a customer goes about a day without a successful collection (since its last one, or since its Deploy when it has had none), only the last 24 hours are read when it resumes, and that run fails, naming the customer, so the gap shows in **Scheduler**.
+
+A customer can also be collected on demand with `POST /api/integrations/modules/acronis` (`{"customer_code": "00002", "time_range": "-15m"}`). One collection of a customer runs at a time: while the job or another request is collecting it, and for 30 seconds after, while its events reach the index, this answers 409, and the job leaves that customer to its next run. If CoPilot stops waiting for the module (two minutes without an answer), the module may still be collecting, so the customer counts as being collected for 15 minutes.
 
 ## Success criteria
 

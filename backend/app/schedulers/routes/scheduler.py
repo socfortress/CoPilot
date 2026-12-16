@@ -199,6 +199,8 @@ async def get_next_run(job_id: str) -> JobsNextRunResponse:
 #: not set it off at will.
 #: Re-enabling disabled Wazuh rules (#1462) rewrites rule files on the Wazuh manager and restarts it.
 #: The Wazuh rules release check (#1447) fetches and stores what every admin is offered to install.
+#: The Acronis collection (#1464) collects every customer with that customer's Acronis credentials,
+#: and its answer names the customers it failed for and why.
 ADMIN_ONLY_JOBS = frozenset(
     {
         "invoke_correlation_engine",
@@ -210,6 +212,7 @@ ADMIN_ONLY_JOBS = frozenset(
         "sync_sysmon_default",
         "send_sysmon_stats",
         "sync_wazuh_rule_packs",
+        "invoke_acronis_integration_collect",
     },
 )
 

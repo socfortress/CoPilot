@@ -33,7 +33,7 @@ Create the API client **in the customer's own tenant**, not at partner level, so
 | `CLIENT_ID` | The API client's id |
 | `CLIENT_SECRET` | The API client's secret (write-only: never shown again) |
 
-Then click **Deploy**. It creates the index set and stream, the Grafana datasource and dashboard, registers the `acronis` alert source and schedules the collection. Each run reads what changed since the last successful run (at most the last 24 hours) and skips what the customer's index already holds.
+Then click **Deploy**. It creates the index set and stream, the Grafana datasource and dashboard, registers the `acronis` alert source and schedules the collection. Each run reads what changed since the customer's last successful collection (at most the last 24 hours, which is also what a new customer gets) and skips what the customer's index already holds.
 
 ## Alerts
 

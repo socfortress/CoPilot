@@ -9,8 +9,10 @@ goes to the default Graylog, where the Event Shipper input is.
 No network, no database. Run with: cd backend && python -m pytest tests/test_acronis_provision.py
 """
 import asyncio
+import json
 import os
 import types
+from datetime import datetime
 from unittest.mock import AsyncMock
 
 import pytest
@@ -196,15 +198,44 @@ def test_the_dashboard_service_loads_the_acronis_dashboard(monkeypatch):
     assert "acronis-ds" in str(dashboard_json)
 
 
+def test_the_acronis_dashboards_links_take_the_grafana_address_given(monkeypatch):
+    from app.connectors.grafana.schema.dashboards import DashboardProvisionRequest
+    from app.connectors.grafana.services import dashboards
+
+    sent = []
+
+    async def update_dashboard(dashboard_json, organization_id, folder_id):
+        sent.append(dashboard_json)
+        return {"id": 1, "uid": "acronis-summary", "url": "/d/acronis-summary", "status": "success", "version": 1, "slug": "acronis"}
+
+    monkeypatch.setattr(dashboards, "update_dashboard", update_dashboard)
+    request = DashboardProvisionRequest(
+        dashboards=["ACRONIS_SUMMARY"],
+        organizationId=2,
+        folderId=3,
+        datasourceUid="acronis-ds",
+        grafana_url="https://grafana.example.com",
+    )
+
+    asyncio.run(dashboards.provision_dashboards(request))
+
+    (dashboard_json,) = sent
+    assert "https://grafana.example.com/explore" in json.dumps(dashboard_json)
+    assert "grafana.company.local" not in json.dumps(dashboard_json)
+
+
 # --- Deploy rolls back what it created when a step fails -------------------------------------------
 
 
 class _Session:
-    def __init__(self):
+    def __init__(self, fail_execute=False):
         self.calls = []
+        self.fail_execute = fail_execute
 
     async def execute(self, statement):
         self.calls.append("execute")
+        if self.fail_execute:
+            raise RuntimeError("Lost connection to MySQL server during query")
 
     async def commit(self):
         self.calls.append("commit")
@@ -225,12 +256,14 @@ class _Deploy:
         self.dashboards_ok = True
         self.meta_ok = True
 
+        self.error = None  # what the failing step raises, else an HTTPException(502)
+
         def step(name, value):
             async def run(*args, **kwargs):
                 if self.fail == name:
                     from fastapi import HTTPException
 
-                    raise HTTPException(status_code=502, detail=f"{name} went wrong")
+                    raise self.error or HTTPException(status_code=502, detail=f"{name} went wrong")
                 self.done.append(name)
                 return value() if callable(value) else value
 
@@ -254,11 +287,26 @@ class _Deploy:
         monkeypatch.setattr(provision, "provision_dashboards", step("dashboards", lambda: ns(success=self.dashboards_ok)))
         monkeypatch.setattr(provision, "ensure_acronis_alert_source", step("alert_source", None))
         monkeypatch.setattr(provision, "create_integration_meta", step("meta", lambda: ns(success=self.meta_ok)))
+        self.grafana_url = None  # the deployment's Grafana address, from the customer provisioning defaults
+
+        async def grafana_url(column_name, session):
+            assert column_name == "grafana_url"
+            return self.grafana_url
+
+        monkeypatch.setattr(provision, "get_customer_default_settings_attribute", grafana_url, raising=False)
         monkeypatch.setattr(provision, "delete_index_by_id", undo("index_set"))
         monkeypatch.setattr(provision, "delete_stream", undo("stream"))
         monkeypatch.setattr(provision, "delete_grafana_datasource", undo("datasource"))
         monkeypatch.setattr(provision, "delete_folder", undo("folder"))
         monkeypatch.setattr(provision, "_delete_integration_meta", undo("meta"))
+        self.forgotten = []
+
+        async def start_over(session, customer_code, deployed_at):
+            self.forgotten.append((customer_code, deployed_at))
+            session.calls.append("forget")
+
+        monkeypatch.setattr(provision, "start_over", start_over, raising=False)
+        monkeypatch.setattr(provision, "utcnow", lambda: datetime(2026, 12, 11, 10, 0, 0), raising=False)
 
     async def schedule(self):
         if self.fail == "schedule":
@@ -290,7 +338,41 @@ def test_a_successful_deploy_schedules_the_collection_and_undoes_nothing(monkeyp
     assert response.success is True
     assert deploy.scheduled == 1
     assert deploy.undone == []
-    assert session.calls == ["execute", "commit"]
+    assert session.calls == ["forget", "execute", "commit"]
+
+
+def test_a_deploy_starts_the_customers_collection_over_from_the_last_day(monkeypatch):
+    # The index set is new: a cursor left from an earlier deployment would skip what the old index held.
+    deploy = _Deploy(monkeypatch)
+    session = _Session()
+
+    deploy.run(session)
+
+    assert deploy.forgotten == [("ACME", datetime(2026, 12, 11, 10, 0, 0))]  # its first read is reported past a day
+    assert session.calls.index("forget") < session.calls.index("commit")  # in the Deploy's own transaction
+
+
+def test_a_deploy_that_fails_after_starting_the_customer_over_keeps_its_cursor(monkeypatch):
+    # The cursor is started over in the Deploy's own transaction: marking it deployed fails, and both
+    # are rolled back.
+    deploy = _Deploy(monkeypatch)
+    session = _Session(fail_execute=True)
+
+    error = _refused(deploy, session)
+
+    assert session.calls[:2] == ["forget", "execute"]
+    assert "commit" not in session.calls and "rollback" in session.calls
+    assert error.detail.startswith("Acronis deployment failed while marking the integration deployed.")
+
+
+def test_a_failed_deploy_keeps_the_cursor(monkeypatch):
+    deploy = _Deploy(monkeypatch, fail="schedule")
+    session = _Session()
+
+    _refused(deploy, session)
+
+    assert "commit" not in session.calls  # whatever ran was rolled back
+    assert "rollback" in session.calls
 
 
 def test_a_failed_step_removes_what_the_deploy_created_newest_first(monkeypatch):
@@ -306,7 +388,9 @@ def test_a_failed_step_removes_what_the_deploy_created_newest_first(monkeypatch)
         ("index_set", (), {"index_id": "is-1"}),
     ]
     assert error.status_code == 502
-    assert error.detail == "Acronis deployment failed and was rolled back: dashboards went wrong"
+    assert error.detail == (
+        "Acronis deployment failed while provisioning the Grafana dashboards. Everything it had created for this customer was removed."
+    )
     assert deploy.scheduled == 0
     assert "execute" not in session.calls  # never marked deployed
     assert "rollback" in session.calls
@@ -318,7 +402,7 @@ def test_a_failure_before_anything_was_created_undoes_nothing(monkeypatch):
     error = _refused(deploy, _Session())
 
     assert deploy.undone == []
-    assert error.detail == "Acronis deployment failed and was rolled back: index_set went wrong"
+    assert error.detail == "Acronis deployment failed while creating the Graylog index set. Nothing was created."
 
 
 def test_a_dashboard_grafana_did_not_take_fails_the_deploy(monkeypatch):
@@ -328,7 +412,9 @@ def test_a_dashboard_grafana_did_not_take_fails_the_deploy(monkeypatch):
     error = _refused(deploy, _Session())
 
     assert deploy.undone_names() == ["folder", "datasource", "stream", "index_set"]
-    assert "dashboard" in error.detail
+    assert error.detail == (
+        "Acronis deployment failed while provisioning the Grafana dashboards. Everything it had created for this customer was removed."
+    )
     assert deploy.scheduled == 0
 
 
@@ -340,7 +426,9 @@ def test_metadata_that_was_not_stored_fails_the_deploy(monkeypatch):
 
     # Nothing was stored, so there is no row to remove.
     assert deploy.undone_names() == ["folder", "datasource", "stream", "index_set"]
-    assert "metadata" in error.detail
+    assert error.detail == (
+        "Acronis deployment failed while storing the integration's metadata. Everything it had created for this customer was removed."
+    )
     assert deploy.scheduled == 0
 
 
@@ -351,8 +439,133 @@ def test_a_failure_after_the_metadata_was_stored_removes_it_too(monkeypatch):
 
     assert deploy.undone_names() == ["meta", "folder", "datasource", "stream", "index_set"]
     assert deploy.undone[0][1][0] == "ACME"
-    assert error.status_code == 500
-    assert error.detail == "Acronis deployment failed and was rolled back: scheduler unavailable"
+    assert error.status_code == 502
+    assert (
+        error.detail
+        == "Acronis deployment failed while scheduling the collection. Everything it had created for this customer was removed."
+    )
+
+
+def test_grafana_refusing_coPilots_credentials_never_reads_as_the_analysts_session_ending(monkeypatch):
+    # The frontend signs the analyst out on a 401 from CoPilot's API (frontend/src/api/session-expiry.ts).
+    from grafana_client.client import GrafanaUnauthorizedError
+
+    deploy = _Deploy(monkeypatch, fail="datasource")
+    deploy.error = GrafanaUnauthorizedError("invalid API key")
+
+    error = _refused(deploy, _Session())
+
+    assert error.status_code == 502
+    assert error.detail == (
+        "Acronis deployment failed while creating the Grafana datasource: Grafana refused CoPilot's credentials. "
+        "Everything it had created for this customer was removed."
+    )
+    assert deploy.undone_names() == ["stream", "index_set"]
+
+
+def test_grafana_forbidding_coPilot_is_said_too(monkeypatch):
+    from grafana_client.client import GrafanaClientError
+
+    deploy = _Deploy(monkeypatch, fail="folder")
+    deploy.error = GrafanaClientError(403, None, "Client Error 403: Permission denied")
+
+    error = _refused(deploy, _Session())
+
+    assert error.status_code == 502
+    assert error.detail.startswith("Acronis deployment failed while creating the Grafana folder: Grafana refused CoPilot's credentials.")
+
+
+@pytest.mark.parametrize("status", [401, 403])
+@pytest.mark.parametrize("step", ["index_set", "stream", "start_stream", "datasource", "folder", "dashboards"])
+def test_no_401_or_403_from_a_step_is_passed_on_or_blamed_on_a_service(monkeypatch, step, status):
+    # Only Grafana's own refusal says who refused: the Graylog and Grafana helpers answer their
+    # failures as a 500, so a 401 or 403 here is someone else's.
+    from fastapi import HTTPException
+
+    deploy = _Deploy(monkeypatch, fail=step)
+    deploy.error = HTTPException(status_code=status, detail="refused upstream")
+
+    error = _refused(deploy, _Session())
+
+    assert error.status_code == 502
+    assert "refused" not in error.detail
+
+
+def test_the_indexer_refusing_coPilot_is_not_blamed_on_grafana(monkeypatch):
+    # The datasource step reads the indexer's version: its refusal carries a 401 too.
+    from elasticsearch7.exceptions import AuthenticationException
+
+    deploy = _Deploy(monkeypatch, fail="datasource")
+    deploy.error = AuthenticationException(401, "security_exception", {"error": "unable to authenticate"})
+
+    error = _refused(deploy, _Session())
+
+    assert error.status_code == 502
+    assert error.detail == (
+        "Acronis deployment failed while creating the Grafana datasource. Everything it had created for this customer was removed."
+    )
+
+
+def test_coPilots_own_refusals_keep_their_status(monkeypatch):
+    from fastapi import HTTPException
+
+    deploy = _Deploy(monkeypatch, fail="org")
+    deploy.error = HTTPException(status_code=404, detail="Customer meta with customer_code ACME not found")
+
+    error = _refused(deploy, _Session())
+
+    assert error.status_code == 404
+    assert error.detail == "Acronis deployment failed while reading the customer's Grafana organization. Nothing was created."
+
+
+def test_a_customer_without_a_grafana_organization_is_refused_before_anything_is_created(monkeypatch):
+    # Read first: a customer that was never provisioned leaves nothing to roll back.
+    from fastapi import HTTPException
+
+    deploy = _Deploy(monkeypatch, fail="org")
+    deploy.error = HTTPException(status_code=404, detail="Customer meta with customer_code ACME not found")
+
+    _refused(deploy, _Session())
+
+    assert deploy.done == []
+    assert deploy.undone == []
+
+
+@pytest.mark.parametrize(
+    "fail, error",
+    [
+        ("index_set", "HTTPException"),
+        ("stream", "HTTPException"),
+        ("datasource", "GrafanaClientError"),
+        ("dashboards", "RuntimeError"),
+        ("meta", "OperationalError"),
+    ],
+)
+def test_what_graylog_grafana_or_the_database_said_stays_in_the_log(monkeypatch, fail, error):
+    # Their texts can name internal hosts, ports and SQL; the browser is told which step failed.
+    from fastapi import HTTPException
+    from grafana_client.client import GrafanaClientError
+    from loguru import logger
+    from sqlalchemy.exc import OperationalError
+
+    upstream = "Failed to send POST request to https://graylog.internal.example:9000/api/streams with error: boom"
+    deploy = _Deploy(monkeypatch, fail=fail)
+    deploy.error = {
+        "HTTPException": HTTPException(status_code=500, detail=upstream),
+        "GrafanaClientError": GrafanaClientError(500, None, upstream),
+        "RuntimeError": RuntimeError(upstream),
+        "OperationalError": OperationalError("SELECT secret_column FROM customers", {}, Exception(upstream)),
+    }[error]
+    logged = []
+    sink = logger.add(lambda message: logged.append(str(message)), level="ERROR")
+    try:
+        detail = _refused(deploy, _Session()).detail
+    finally:
+        logger.remove(sink)
+
+    assert detail.startswith("Acronis deployment failed while ")
+    assert "graylog.internal.example" not in detail and "SELECT" not in detail and "boom" not in detail
+    assert any("graylog.internal.example" in line for line in logged)
 
 
 def test_an_undo_that_fails_is_reported_and_the_others_still_run(monkeypatch):
@@ -362,8 +575,8 @@ def test_an_undo_that_fails_is_reported_and_the_others_still_run(monkeypatch):
 
     assert deploy.undone_names() == ["folder", "datasource", "stream", "index_set"]
     assert error.detail == (
-        "Acronis deployment failed and was rolled back: dashboards went wrong "
-        "Some resources could not be removed automatically: Graylog stream st-1 (cannot remove stream)."
+        "Acronis deployment failed while provisioning the Grafana dashboards. Everything else it had created for this "
+        "customer was removed; these could not be and must be deleted by hand: Graylog stream st-1."
     )
 
 
@@ -383,8 +596,10 @@ def test_the_route_creates_the_collection_job_inside_the_deploy(monkeypatch):
 
     monkeypatch.setattr(route, "provision_acronis", provision_acronis)
     monkeypatch.setattr(route, "add_scheduler_jobs", add_scheduler_jobs)
+    monkeypatch.setattr(route, "get_scheduler_instance", AsyncMock(return_value=types.SimpleNamespace(get_job=lambda job_id: None)))
     monkeypatch.setattr(route.customer_access_handler, "enforce_customer_access", AsyncMock())
     monkeypatch.setattr(route, "get_customer_integration_response", AsyncMock())
+    monkeypatch.setattr(route, "find_customer_integration", AsyncMock(return_value=object()))
 
     request = provision.ProvisionAcronisRequest(customer_code="ACME", time_interval=10)
     response = asyncio.run(route.provision_acronis_route(request, current_user=object(), session=object()))
@@ -397,3 +612,140 @@ def test_the_route_creates_the_collection_job_inside_the_deploy(monkeypatch):
         "invoke_acronis_integration_collect",
         10,
     )
+
+
+def _integrations(*names):
+    from app.integrations.schema import CustomerIntegrationsResponse
+
+    return CustomerIntegrationsResponse.model_construct(
+        available_integrations=[
+            types.SimpleNamespace(
+                instance_name=None,
+                integration_subscriptions=[types.SimpleNamespace(integration_service=types.SimpleNamespace(service_name=name))],
+            )
+            for name in names
+        ],
+    )
+
+
+def test_deploy_is_refused_for_a_customer_without_an_acronis_integration(monkeypatch):
+    # Another integration is enough to pass the customer's lookup; without this check Deploy would
+    # create everything and mark nothing deployed, and a real Deploy would then meet the index set.
+    from fastapi import HTTPException
+
+    from app.integrations.acronis.routes import provision as route
+
+    deployed = AsyncMock()
+    monkeypatch.setattr(route, "provision_acronis", deployed)
+    monkeypatch.setattr(route.customer_access_handler, "enforce_customer_access", AsyncMock())
+    monkeypatch.setattr(route, "get_customer_integration_response", AsyncMock(return_value=_integrations("Office365")))
+
+    with pytest.raises(HTTPException) as refused:
+        asyncio.run(
+            route.provision_acronis_route(provision.ProvisionAcronisRequest(customer_code="ACME"), current_user=object(), session=object()),
+        )
+
+    assert refused.value.status_code == 404
+    assert refused.value.detail == "The customer has no Acronis integration."
+    deployed.assert_not_called()
+
+
+def test_deploy_goes_ahead_for_a_customer_with_an_acronis_integration(monkeypatch):
+    from app.integrations.acronis.routes import provision as route
+
+    deployed = AsyncMock(return_value=provision.ProvisionAcronisResponse(success=True, message="ok"))
+    monkeypatch.setattr(route, "provision_acronis", deployed)
+    monkeypatch.setattr(route.customer_access_handler, "enforce_customer_access", AsyncMock())
+    monkeypatch.setattr(route, "get_customer_integration_response", AsyncMock(return_value=_integrations("Office365", "Acronis")))
+
+    asyncio.run(
+        route.provision_acronis_route(provision.ProvisionAcronisRequest(customer_code="ACME"), current_user=object(), session=object()),
+    )
+
+    deployed.assert_called_once()
+
+
+def test_a_later_deploy_leaves_the_collection_jobs_interval_and_state_alone(monkeypatch):
+    # One job collects every customer: a Deploy for one customer must not reschedule it for all of
+    # them, nor start it again after an admin paused it (the job is admin-only in the Scheduler).
+    from app.integrations.acronis.routes import provision as route
+
+    asked = []
+    added = []
+
+    async def provision_acronis(request, session, schedule):
+        await schedule()
+        return provision.ProvisionAcronisResponse(success=True, message="ok")
+
+    async def add_scheduler_jobs(request):
+        added.append(request)
+
+    def get_job(job_id):
+        asked.append(job_id)
+        return object()
+
+    monkeypatch.setattr(route, "provision_acronis", provision_acronis)
+    monkeypatch.setattr(route, "add_scheduler_jobs", add_scheduler_jobs)
+    monkeypatch.setattr(route, "get_scheduler_instance", AsyncMock(return_value=types.SimpleNamespace(get_job=get_job)))
+    monkeypatch.setattr(route.customer_access_handler, "enforce_customer_access", AsyncMock())
+    monkeypatch.setattr(route, "get_customer_integration_response", AsyncMock())
+    monkeypatch.setattr(route, "find_customer_integration", AsyncMock(return_value=object()))
+
+    request = provision.ProvisionAcronisRequest(customer_code="ACME", time_interval=1)
+    asyncio.run(route.provision_acronis_route(request, current_user=object(), session=object()))
+
+    assert asked == ["invoke_acronis_integration_collect"]
+    assert added == []
+
+
+@pytest.mark.parametrize("minutes", [1, 5, 60])
+def test_the_collection_runs_at_least_every_hour(minutes):
+    assert provision.ProvisionAcronisRequest(customer_code="ACME", time_interval=minutes).time_interval == minutes
+
+
+@pytest.mark.parametrize("minutes", [0, 61, 1440])
+def test_an_interval_longer_than_an_hour_is_refused(minutes):
+    # One collection reads at most a day: an interval near it leaves no room for a run that fails.
+    from pydantic import ValidationError
+
+    with pytest.raises(ValidationError):
+        provision.ProvisionAcronisRequest(customer_code="ACME", time_interval=minutes)
+
+
+def test_the_talon_service_account_may_not_deploy():
+    # Deploy creates Graylog and Grafana objects and starts collecting with the customer's credentials.
+    from app.connectors.talon.services.talon_service_account import (
+        refuse_talon_service_account_dependency,
+    )
+    from app.integrations.acronis.routes import provision as route
+
+    (deploy,) = [r for r in route.integration_acronis_provision_scheduler_router.routes if r.path == "/provision"]
+    assert refuse_talon_service_account_dependency in [d.dependency for d in deploy.dependencies]
+
+
+@pytest.mark.parametrize(
+    "configured, expected",
+    [
+        ("https://grafana.example.com", "https://grafana.example.com"),
+        ("https://grafana.example.com/", "https://grafana.example.com"),
+        (None, "https://grafana.company.local"),  # not set: the links are left as the dashboard has them
+        ("", "https://grafana.company.local"),
+    ],
+)
+def test_the_dashboards_links_go_to_the_deployments_grafana(monkeypatch, configured, expected):
+    # The summary dashboard's "explore" link names https://grafana.company.local, as every dashboard
+    # does; provision_dashboards puts the deployment's Grafana in its place, as Office365's Deploy has it.
+    deploy = _Deploy(monkeypatch)
+    deploy.grafana_url = configured
+    requests = []
+
+    async def provision_dashboards(request):
+        requests.append(request)
+        return types.SimpleNamespace(success=True)
+
+    monkeypatch.setattr(provision, "provision_dashboards", provision_dashboards)
+
+    deploy.run(_Session())
+
+    ((request,),) = [(r,) for r in requests]
+    assert request.grafana_url == expected

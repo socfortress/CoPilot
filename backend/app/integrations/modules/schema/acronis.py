@@ -2,6 +2,7 @@ from typing import Optional
 from urllib.parse import urlsplit
 
 from pydantic import BaseModel
+from pydantic import ConfigDict
 from pydantic import Field
 from pydantic import SecretStr
 from pydantic import field_validator
@@ -17,9 +18,22 @@ class InvokeAcronisRequest(BaseModel):
         examples=["-15m"],
     )
 
+    @field_validator("time_range")
+    @classmethod
+    def at_most_a_day(cls, value: str) -> str:
+        # The module refuses more than a day too, but only after the request is sent.
+        minutes = int(value[1:-1]) * (60 if value.endswith("h") else 1)
+        if not 0 < minutes <= 24 * 60:
+            raise ValueError("time_range must be between one minute and 24 hours")
+        return value
+
 
 class AcronisAuthKeys(BaseModel):
     """The customer's Acronis API client, as stored in the integration's auth keys."""
+
+    # A validation error would otherwise quote the input, and pydantic shortens it by its middle:
+    # the end of CLIENT_SECRET would reach the log and the caller.
+    model_config = ConfigDict(hide_input_in_errors=True)
 
     BASE_URL: str = Field(..., description="The customer's Acronis data center.", examples=["https://us5-cloud.acronis.com"])
     CLIENT_ID: str = Field(..., min_length=1, description="The API client id.")
@@ -61,8 +75,10 @@ class CollectAcronis(BaseModel):
     """The payload posted to the copilot-acronis-module container.
 
     The credentials are `SecretStr`, so logging the payload masks them. `to_wire()` builds the JSON
-    body with the real values and must never be logged.
+    body with the real values and must never be logged. Validation errors never quote the input.
     """
+
+    model_config = ConfigDict(hide_input_in_errors=True)
 
     integration: str = Field("acronis", pattern=r"^acronis$")
     customer_code: str

@@ -10,7 +10,9 @@ from pydantic import model_validator
 
 class ProvisionAcronisRequest(BaseModel):
     customer_code: str = Field(..., description="The customer code.", examples=["00002"])
-    time_interval: int = Field(5, ge=1, le=1440, description="Minutes between collections.", examples=[5])
+    # One collection reads at most the last day: an interval near it would leave no room for a run
+    # that fails.
+    time_interval: int = Field(5, ge=1, le=60, description="Minutes between collections, at most 60.", examples=[5])
     integration_name: str = Field("Acronis", description="The integration name.", examples=["Acronis"])
 
     # The integration is always Acronis, whatever the body says.

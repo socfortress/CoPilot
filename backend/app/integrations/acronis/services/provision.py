@@ -12,6 +12,7 @@ from typing import List
 from typing import Optional
 
 from fastapi import HTTPException
+from grafana_client.client import GrafanaClientError
 from loguru import logger
 from sqlalchemy import and_
 from sqlalchemy import delete
@@ -45,6 +46,7 @@ from app.integrations.acronis.schema.provision import AcronisEventStream
 from app.integrations.acronis.schema.provision import ProvisionAcronisRequest
 from app.integrations.acronis.schema.provision import ProvisionAcronisResponse
 from app.integrations.acronis.services.alert_source import ensure_acronis_alert_source
+from app.integrations.acronis.services.collection_cursor import start_over
 from app.integrations.models.customer_integration_settings import CustomerIntegrations
 from app.integrations.models.customer_integration_settings import (
     CustomerIntegrationsMeta,
@@ -52,6 +54,7 @@ from app.integrations.models.customer_integration_settings import (
 from app.integrations.routes import create_integration_meta
 from app.integrations.schema import CustomerIntegrationsMetaSchema
 from app.utils import get_connector_attribute
+from app.utils import get_customer_default_settings_attribute
 
 INTEGRATION_NAME = "Acronis"
 INTEGRATION_FIELD = "acronis"
@@ -69,12 +72,24 @@ def index_pattern(customer_code: str) -> str:
     return f"{index_prefix(customer_code)}_*"
 
 
+def utcnow() -> datetime:
+    return datetime.utcnow()
+
+
 async def _customer_name(customer_code: str, session: AsyncSession) -> str:
     return (await get_customer(customer_code, session)).customer.customer_name
 
 
 async def _grafana_org_id(customer_code: str, session: AsyncSession) -> int:
     return (await get_customer_meta(customer_code, session)).customer_meta.customer_meta_grafana_org_id
+
+
+async def _dashboard_links(session: AsyncSession) -> dict:
+    """Where the dashboards' links go: the deployment's Grafana, from the customer provisioning
+    defaults, in place of the `https://grafana.company.local` every dashboard names (Office365's Deploy
+    does the same). Not set, the links are left as they are."""
+    grafana_url = await get_customer_default_settings_attribute(column_name="grafana_url", session=session)
+    return {"grafana_url": grafana_url.rstrip("/")} if grafana_url else {}
 
 
 ################## ! GRAYLOG ! ##################
@@ -175,26 +190,69 @@ async def create_grafana_datasource(customer_code: str, session: AsyncSession) -
 class _ProvisioningRollback:
     """Undo whatever a failed deployment already did, newest first.
 
-    Same contract as AWS's and Office365's: one failing undo never stops the rest, and the failures
-    are reported so the operator knows what is left over.
+    Same contract as AWS's and Office365's: one failing undo never stops the rest, and what is left
+    over is reported so the operator can remove it. Why an undo failed goes to the log only.
     """
 
     def __init__(self):
         self._steps: List[tuple] = []
 
+    @property
+    def created(self) -> bool:
+        return bool(self._steps)
+
     def add(self, description: str, undo: Callable[[], Awaitable]) -> None:
         self._steps.append((description, undo))
 
     async def run(self) -> List[str]:
-        failures = []
+        """Undo every step; returns the descriptions of what could not be removed."""
+        left = []
         for description, undo in reversed(self._steps):
             try:
                 logger.info(f"Rolling back: {description}")
                 await undo()
             except Exception as exc:  # noqa: BLE001
-                logger.error(f"Could not roll back {description}: {exc}")
-                failures.append(f"{description} ({getattr(exc, 'detail', None) or exc})")
-        return failures
+                logger.error(f"Could not roll back {description}: {getattr(exc, 'detail', None) or exc}")
+                left.append(description)
+        return left
+
+
+def _deploy_failure_status(exc: Exception) -> int:
+    """The status a failed Deploy answers with: never a 401 or 403, whoever raised it.
+
+    An `HTTPException` keeps its status (CoPilot's own refusals, and the Graylog helpers, which wrap
+    Graylog's failures as 500). Any other exception is a 502: grafana_client's errors carry Grafana's
+    own status, and a Grafana 401 passed on as CoPilot's would sign the analyst out (the frontend reads
+    a 401 from CoPilot's API as the session ending).
+    """
+    if isinstance(exc, HTTPException) and exc.status_code not in (401, 403):
+        return exc.status_code
+    return 502
+
+
+def _deploy_failure_message(step: str, exc: Exception, created: bool, left: List[str]) -> str:
+    """What the browser is told about a failed Deploy: the step, and what is left over.
+
+    Never what Graylog, Grafana or the database said: their texts can name internal hosts, ports and
+    SQL. That goes to the log. Grafana refusing CoPilot's credentials is said, since it is what the
+    operator has to fix, and only on grafana_client's own error: CoPilot's Graylog and Grafana helpers
+    answer their failures as a 500, and the datasource step also asks the indexer, whose refusal
+    carries a 401 too. What is left over is this customer's: the shared `acronis` alert source and the
+    collection job stay by design.
+    """
+    message = f"Acronis deployment failed while {step}"
+    if isinstance(exc, GrafanaClientError) and exc.status_code in (401, 403):
+        message += ": Grafana refused CoPilot's credentials"
+    message += "."
+    if not created:
+        return message + " Nothing was created."
+    if left:
+        return message + (
+            " Everything else it had created for this customer was removed; these could not be and must be deleted by hand: "
+            + "; ".join(left)
+            + "."
+        )
+    return message + " Everything it had created for this customer was removed."
 
 
 async def _delete_integration_meta(customer_code: str, session: AsyncSession) -> None:
@@ -224,39 +282,51 @@ async def provision_acronis(
     customer_code = request.customer_code
     logger.info(f"Provisioning Acronis integration for customer {customer_code}.")
     rollback = _ProvisioningRollback()
+    step = "reading the customer's Grafana organization"  # what is under way, for the failure message
 
     try:
+        # Read before anything is created: a customer never provisioned leaves nothing to roll back.
+        org_id = await _grafana_org_id(customer_code, session)
+
+        step = "creating the Graylog index set"
         index_set_id = (await create_index_set(customer_code, session)).data.id
         rollback.add(f"Graylog index set {index_set_id}", lambda: delete_index_by_id(index_id=index_set_id))
 
+        step = "creating the Graylog stream"
         stream_id = (await create_event_stream(customer_code, index_set_id, session)).data.stream_id
         rollback.add(f"Graylog stream {stream_id}", lambda: delete_stream(stream_id=stream_id))
+        step = "starting the Graylog stream"
         await start_stream(stream_id=stream_id)
 
-        org_id = await _grafana_org_id(customer_code, session)
+        step = "creating the Grafana datasource"
         datasource_uid = (await create_grafana_datasource(customer_code, session)).datasource.uid
         rollback.add(
             f"Grafana datasource {datasource_uid}",
             lambda: delete_grafana_datasource(organization_id=org_id, datasource_uid=datasource_uid),
         )
 
+        step = "creating the Grafana folder"
         folder_id = (await create_grafana_folder(organization_id=org_id, folder_title=LABEL)).id
         # Deleting the folder deletes the dashboards in it.
         rollback.add(f"Grafana folder {folder_id}", lambda: delete_folder(org_id, folder_id))
+        step = "provisioning the Grafana dashboards"
         dashboards = await provision_dashboards(
             DashboardProvisionRequest(
                 dashboards=[dashboard.name for dashboard in AcronisDashboard],
                 organizationId=org_id,
                 folderId=folder_id,
                 datasourceUid=datasource_uid,
+                **await _dashboard_links(session),
             ),
         )
         if not dashboards.success:
             raise HTTPException(status_code=502, detail="Grafana did not take every Acronis dashboard.")
 
+        step = "adding the acronis alert source"
         await ensure_acronis_alert_source()
 
         # Written before the integration is flagged as deployed: the UI hides Deploy once it is.
+        step = "storing the integration's metadata"
         meta = await create_integration_meta(
             CustomerIntegrationsMetaSchema(
                 customer_code=customer_code,
@@ -274,9 +344,14 @@ async def provision_acronis(
             raise HTTPException(status_code=500, detail="The integration's metadata could not be stored.")
         rollback.add("the integration's metadata", lambda: _delete_integration_meta(customer_code, session))
 
+        step = "scheduling the collection"
         if schedule is not None:
             await schedule()
 
+        # The index set is new: the customer's collection starts again from the last day, and the run
+        # says so once a day no longer reaches back to the Deploy.
+        step = "marking the integration deployed"
+        await start_over(session, customer_code, deployed_at=utcnow())
         await session.execute(
             update(CustomerIntegrations)
             .where(
@@ -290,12 +365,14 @@ async def provision_acronis(
         await session.commit()
     except Exception as exc:
         detail = getattr(exc, "detail", None) or str(exc)
-        logger.error(f"Acronis provisioning failed for customer {customer_code}: {detail}. Rolling back.")
+        logger.error(
+            f"Acronis provisioning failed for customer {customer_code} while {step} ({type(exc).__name__}): {detail}. Rolling back.",
+        )
         await session.rollback()
-        failures = await rollback.run()
-        message = f"Acronis deployment failed and was rolled back: {detail}"
-        if failures:
-            message += " Some resources could not be removed automatically: " + "; ".join(failures) + "."
-        raise HTTPException(status_code=getattr(exc, "status_code", 500), detail=message)
+        left = await rollback.run()
+        raise HTTPException(
+            status_code=_deploy_failure_status(exc),
+            detail=_deploy_failure_message(step, exc, created=rollback.created, left=left),
+        )
 
     return ProvisionAcronisResponse(success=True, message="Acronis integration provisioned successfully.")
