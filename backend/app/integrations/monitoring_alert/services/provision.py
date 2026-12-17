@@ -10,6 +10,7 @@ from app.connectors.graylog.schema.monitoring import GraylogEventNotificationsRe
 from app.connectors.graylog.services.collector import get_url_whitelist_entries
 from app.connectors.graylog.utils.universal import send_post_request_create_entity
 from app.connectors.graylog.utils.universal import send_put_request
+from app.integrations.acronis.services.alert_source import ensure_acronis_alert_source
 from app.integrations.monitoring_alert.schema.provision import (
     CustomMonitoringAlertProvisionModel,
 )
@@ -758,6 +759,86 @@ async def provision_crowdstrike_monitoring_alert(
     return ProvisionWazuhMonitoringAlertResponse(
         success=True,
         message="Crowdstrike monitoring alerts provisioned successfully",
+    )
+
+
+ACRONIS_EDR_INCIDENT_NEW_QUERY = "integration:acronis AND acronis_event_type:edr_incident AND acronis_change:new"
+ACRONIS_PROTECTION_COMPROMISED_QUERY = (
+    "integration:acronis AND acronis_event_type:alert AND acronis_change:new "
+    "AND acronis_alert_type:(ProtectionServiceNotWorking OR QuarantineFailed)"
+)
+
+
+async def _provision_acronis_alert(
+    request: ProvisionMonitoringAlertRequest,
+    title: str,
+    description: str,
+    query: str,
+) -> ProvisionWazuhMonitoringAlertResponse:
+    """One event per Acronis event the query matches, picked up by the gl-events collector.
+
+    The customer is the event's own `customer_code` (the module sets it); the alert's source,
+    `acronis`, is registered first so CoPilot accepts the alerts.
+    """
+    logger.info(f"Provisioning the {title} monitoring alert")
+    await ensure_acronis_alert_source()
+
+    def template(value: str) -> GraylogAlertProvisionFieldSpecItem:
+        return GraylogAlertProvisionFieldSpecItem(
+            data_type="string",
+            providers=[GraylogAlertProvisionProvider(type="template-v1", template=value, require_values=True)],
+        )
+
+    await provision_alert_definition(
+        GraylogAlertProvisionModel(
+            title=title,
+            description=description,
+            priority=3,
+            config=GraylogAlertProvisionConfig(
+                type="aggregation-v1",
+                query=query,
+                query_parameters=[],
+                streams=[],
+                group_by=[],
+                series=[],
+                conditions={"expression": None},
+                search_within_ms=await convert_seconds_to_milliseconds(request.search_within_last),
+                execute_every_ms=await convert_seconds_to_milliseconds(request.execute_every),
+                event_limit=1000,
+            ),
+            field_spec={
+                "ALERT_ID": template("${source._id}"),
+                "CUSTOMER_CODE": template("${source.customer_code}"),
+                "ALERT_SOURCE": template("ACRONIS"),
+                "COPILOT_ALERT_ID": template("NONE"),
+            },
+            key_spec=[],
+            notification_settings=GraylogAlertProvisionNotificationSettings(grace_period_ms=0, backlog_size=None),
+            alert=True,
+        ),
+    )
+    return ProvisionWazuhMonitoringAlertResponse(success=True, message=f"{title} monitoring alert provisioned successfully")
+
+
+async def provision_acronis_edr_incident_new_alert(
+    request: ProvisionMonitoringAlertRequest,
+) -> ProvisionWazuhMonitoringAlertResponse:
+    return await _provision_acronis_alert(
+        request,
+        title="ACRONIS EDR INCIDENT NEW",
+        description="A new Acronis Cyber Protect Cloud EDR incident.",
+        query=ACRONIS_EDR_INCIDENT_NEW_QUERY,
+    )
+
+
+async def provision_acronis_protection_compromised_alert(
+    request: ProvisionMonitoringAlertRequest,
+) -> ProvisionWazuhMonitoringAlertResponse:
+    return await _provision_acronis_alert(
+        request,
+        title="ACRONIS PROTECTION COMPROMISED",
+        description="Acronis antimalware protection isn't working on an endpoint, or a quarantine failed.",
+        query=ACRONIS_PROTECTION_COMPROMISED_QUERY,
     )
 
 

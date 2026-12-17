@@ -194,15 +194,25 @@ async def get_next_run(job_id: str) -> JobsNextRunResponse:
 #: talon-analyst with an admin identity for the job's customer (``identity.job_mirror_identity``), and
 #: pausing them hides investigations' proposals from the people who decide them. The Talon file
 #: collections (AP-6f) store or delete endpoint files: pausing them leaves a file that isn't the one
-#: asked for on the Velociraptor server, or keeps files past their 30 days.
+#: asked for on the Velociraptor server, or keeps files past their 30 days. The correlation engine
+#: (#1316) reads every customer's alerts and fans out searches across the indexer: an analyst must
+#: not set it off at will.
+#: Re-enabling disabled Wazuh rules (#1462) rewrites rule files on the Wazuh manager and restarts it.
+#: The Wazuh rules release check (#1447) fetches and stores what every admin is offered to install.
+#: The Acronis collection (#1464) collects every customer with that customer's Acronis credentials,
+#: and its answer names the customers it failed for and why.
 ADMIN_ONLY_JOBS = frozenset(
     {
+        "invoke_correlation_engine",
+        "reenable_expired_wazuh_rules",
         "invoke_talon_ops_notifications",
         "invoke_talon_automation_gate_sweep",
         "invoke_talon_job_card_reads",
         "invoke_talon_file_collections",
         "sync_sysmon_default",
         "send_sysmon_stats",
+        "sync_wazuh_rule_packs",
+        "invoke_acronis_integration_collect",
     },
 )
 

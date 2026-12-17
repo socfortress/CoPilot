@@ -11,6 +11,7 @@ import type {
 	StatsSharingBody,
 	StatsSharingResponse,
 	StatsStatusResponse,
+	SysmonInstallDirResponse,
 	UploadConfigFileResponse
 } from "@/types/sysmon-config"
 import { HttpClient } from "../http-client"
@@ -43,14 +44,32 @@ export default {
 		})
 	},
 	/**
-	 * Replace this CoPilot's default Sysmon config. With a customer code, its install-folder paths are turned back into
-	 * the __INSTALLDIRNAME__ placeholder first. Admin only.
+	 * Replace this CoPilot's default Sysmon config. With the install folder the editor was pre-filled with, its
+	 * install-folder paths are turned back into the __INSTALLDIRNAME__ placeholder first. Admin only.
 	 */
-	saveDefaultConfig(configContent: string, customerCode?: string) {
+	saveDefaultConfig(configContent: string, customerCode?: string, installDir?: string) {
 		return HttpClient.put<FlaskBaseResponse & SaveDefaultConfigResponse>(`/sysmon_config/default-config`, {
 			config_content: configContent,
-			customer_code: customerCode || null
+			customer_code: customerCode || null,
+			install_dir: installDir || null
 		})
+	},
+	/** The folder __INSTALLDIRNAME__ stands for in a customer's paths, and where it comes from. Admin only. */
+	getInstallDir(customerCode: string, signal?: AbortSignal) {
+		return HttpClient.get<FlaskBaseResponse & SysmonInstallDirResponse>(
+			`/sysmon_config/install-dir/${encodeURIComponent(customerCode)}`,
+			{ signal }
+		)
+	},
+	/**
+	 * Set a customer's own install folder, or clear it with null (then this CoPilot's, else its code). New configurations
+	 * from the default use it; stored configs do not change. Admin only.
+	 */
+	setInstallDir(customerCode: string, installDirName: string | null) {
+		return HttpClient.put<FlaskBaseResponse & SysmonInstallDirResponse>(
+			`/sysmon_config/install-dir/${encodeURIComponent(customerCode)}`,
+			{ install_dir_name: installDirName }
+		)
 	},
 	/** Where this CoPilot's default comes from: the SOCFortress default sync's mode, last check and release. Admin only. */
 	getDefaultSyncStatus(signal?: AbortSignal) {

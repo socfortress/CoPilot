@@ -1,6 +1,6 @@
 ---
 title: Installing Talon
-description: Prerequisites, the two-command guided install of talon-analyst next to CoPilot, connecting CoPilot's Talon connector, the shadow-first rollout per customer, and moving from the earlier Talon.
+description: Prerequisites, the two-command guided install of talon-analyst next to CoPilot, installing without Internet access, connecting CoPilot's Talon connector, the shadow-first rollout per customer, and moving from the earlier Talon.
 ---
 
 talon-analyst, the current [AI Analyst (Talon)](/power-features/ai-analyst), runs on the same VM as CoPilot as a separate Docker Compose project. It joins CoPilot's Docker network, so CoPilot reaches it as `http://talon-analyst-api:3100`. The images are published as `ghcr.io/socfortress/talon-analyst-*`; each release has a version (for example `0.1.2`), and an install pins one.
@@ -40,13 +40,16 @@ Every setup step is safe to re-run, is a dry run until applied, and never prints
 
 | From | To | When |
 |---|---|---|
-| Docker | `ghcr.io` | Pulling the images. They are public: no login needed |
+| Docker | `ghcr.io`, and `pkg-containers.githubusercontent.com`, which serves its layers | Pulling Talon's images. They are public: no login needed |
+| Docker | Docker Hub: `registry-1.docker.io`, `auth.docker.io`, `production.cloudflare.docker.com` | Pulling the Postgres (`pgvector/pgvector`) and Phoenix images |
 | Talon | The model provider (`api.anthropic.com`; `api.openai.com` only if an OpenAI model is configured) | Always |
 | Talon | `api.tavily.com` | Web search, once a Tavily API key is set (below); also the health dashboard's key check |
 | Talon | Any host, ports 80 and 443 | Only if the web fetch tool is on and the customer's policy allows web access |
 | Threat intel | VirusTotal, abuse.ch, AbuseIPDB, GreyNoise, urlscan.io, NVD, FIRST (EPSS), CISA, GitHub, GitLab, VulnCheck, Microsoft, Red Hat, Ubuntu | Only with threat intel on |
 
 The public VirusTotal API is for non-commercial use, so a client install needs a commercial key or none. Check each other source's terms before setting its key.
+
+A VM that can't reach the registries loads the images by hand instead: see [Installing without Internet access](#installing-without-internet-access).
 
 ### Read-only accounts
 
@@ -95,7 +98,7 @@ Work as root in a new install directory on the CoPilot VM. Replace `<version>` w
   </Step>
 </Steps>
 
-- **Air-gapped VM:** load the images with `docker load` first, then run `sh install.sh --no-pull`.
+- **No Internet access:** load the images by hand, then run `sh install.sh --no-pull` ([Installing without Internet access](#installing-without-internet-access)).
 - **Re-running** `sh install.sh` keeps what is set, says `kept`, and asks only for what is missing. It is also the repair tool, and the way to onboard more customers later.
 - **Adding or removing the Tavily key later** (in `.env`, or by re-running `sh install.sh`) is done with the investigation queue empty, as for an upgrade: it changes the investigation workflow's version, and a run in the queue across it can't be recovered. Replacing a key with another one doesn't. Then `docker compose up -d api`.
 - **URLs are prefilled** from CoPilot's own connectors (only the URL, never their credentials).
@@ -107,6 +110,78 @@ Work as root in a new install directory on the CoPilot VM. Replace `<version>` w
 </Warning>
 
 Take the first backup once the install is up. The install ships `scripts/backup.sh`, which backs up Talon's databases, memory and configuration (every secret included, so keep the copies encrypted and root-only).
+
+---
+
+## Installing without Internet access
+
+A VM that can't reach the registries can still run the guided install. Pull the images on a machine that can, carry them over, and run the installer with `--no-pull`.
+
+<Warning>
+  Talon still needs its model provider. It calls the model for every investigation and chat (by default Anthropic's API), so the VM needs outbound HTTPS to `api.anthropic.com` even with every image loaded. Without it, investigations and chat fail.
+</Warning>
+
+### The images
+
+These are the images for talon-analyst 0.1.22. Every image is public, so no `docker login` is needed.
+
+| Image | When |
+|---|---|
+| `ghcr.io/socfortress/talon-analyst-api:0.1.22` | Always |
+| `ghcr.io/socfortress/talon-analyst-mempalace:0.1.22` | Always |
+| `ghcr.io/socfortress/talon-analyst-sandbox:0.1.22` | Always |
+| `pgvector/pgvector:pg17` | Always (Docker Hub) |
+| `arizephoenix/phoenix:version-20.20.0` | Always (Docker Hub) |
+| `ghcr.io/socfortress/wazuh-indexer-mcp:0.3.0` | With Wazuh connected |
+| `ghcr.io/socfortress/wazuh-mcp-server:0.2.0` | With Wazuh connected |
+| `ghcr.io/socfortress/velociraptor-mcp-server:0.2.0` | With Velociraptor connected |
+| `ghcr.io/socfortress/opencti-mcp-server:0.1.1` | With your own OpenCTI connected (see below) |
+| `ghcr.io/socfortress/talon-analyst-intel-mcp:0.1.22` | With threat intel on. Every source it queries is on the Internet, so leave it out |
+
+- **Another release:** use its version wherever `0.1.22` appears on this page, including the commands below. Talon's own images (`talon-analyst-*`) carry the release's version. If the release you install needs an image that isn't in this list, `install.sh --no-pull` stops before it starts the stack, and names the image.
+- **OpenCTI's image is pinned by digest,** and that pin hasn't been tested with `docker save` and `docker load` yet. If `install.sh --no-pull` names it as missing, contact SOCFortress.
+
+### Pull, carry over, install
+
+On a machine with Internet access, use Docker on x86-64, like the VM, so you get the linux/amd64 images. List the images you need in a file, then pull them and save them to one archive. The list below is the usual set: add OpenCTI's image if you connect OpenCTI, and drop Velociraptor's if you don't connect Velociraptor.
+
+```bash
+V=0.1.22
+cat > talon-images.txt <<EOF
+ghcr.io/socfortress/talon-analyst-api:$V
+ghcr.io/socfortress/talon-analyst-mempalace:$V
+ghcr.io/socfortress/talon-analyst-sandbox:$V
+pgvector/pgvector:pg17
+arizephoenix/phoenix:version-20.20.0
+ghcr.io/socfortress/wazuh-indexer-mcp:0.3.0
+ghcr.io/socfortress/wazuh-mcp-server:0.2.0
+ghcr.io/socfortress/velociraptor-mcp-server:0.2.0
+EOF
+xargs -n 1 docker pull < talon-images.txt
+docker save -o talon-analyst-$V.tar $(cat talon-images.txt)
+```
+
+Carry `talon-analyst-0.1.22.tar` to the VM. There, as root:
+
+```bash
+docker load -i talon-analyst-0.1.22.tar
+mkdir -p /opt/talon-analyst && cd /opt/talon-analyst
+docker run --rm --user 0 -v "$PWD:/install" ghcr.io/socfortress/talon-analyst-api:0.1.22 \
+  python -m talon.bootstrap install-files --apply
+sh install.sh --no-pull
+```
+
+- **With `--no-pull`** (or `TALON_NO_PULL=1`), nothing is pulled. The installer checks that every image it needs is loaded, and stops at any that's missing, naming it.
+- **When the installer asks,** skip threat intel and the Tavily key: both need the Internet.
+
+### Requests that can only fail offline
+
+Turn these off:
+
+- **In Talon's `.env`,** add `TALON_PRICES_AUTO_UPDATE=false`, then run `docker compose up -d api`. This stops the daily refresh of model prices; Talon keeps the prices its release shipped with.
+- **In CoPilot's `.env`,** set `TALON_RELEASE_CHECK_ENABLED=false`, then run `docker compose up -d copilot-backend`. This stops CoPilot asking GHCR for Talon's newest release ([Network access](/getting-started/network-access#running-without-internet-access)).
+
+To upgrade without Internet access, see [Upgrades](#upgrades).
 
 ---
 
@@ -211,3 +286,5 @@ What doesn't carry over:
 ## Upgrades
 
 Upgrades follow the same pattern: empty the investigation queue (a run recovered by new code can fail), back up, refresh the install files from the new version's image (the same `install-files` command), set the new `TALON_VERSION` in `.env`, then `docker compose pull` and `docker compose up -d`. The api runs its database migrations on start. After a CoPilot upgrade, refresh the read-only MySQL user's grants.
+
+**Without Internet access,** carry the new release's images over as for the install ([above](#installing-without-internet-access)), and `docker load` them first. Then follow the same steps, but run `docker compose up -d --pull never` instead of `docker compose pull` and `docker compose up -d`. The install's `scripts/upgrade.sh` always pulls from GHCR, so it can't be used offline.

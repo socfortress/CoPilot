@@ -12,7 +12,8 @@ const sysmonConfig = vi.hoisted(() => ({
 	deployConfig: vi.fn(),
 	saveDefaultConfig: vi.fn(),
 	getDefaultSyncStatus: vi.fn(),
-	syncDefaultConfig: vi.fn()
+	syncDefaultConfig: vi.fn(),
+	getInstallDir: vi.fn()
 }))
 const customers = vi.hoisted(() => ({ getCustomers: vi.fn() }))
 const message = vi.hoisted(() => ({ info: vi.fn(), warning: vi.fn(), error: vi.fn(), success: vi.fn() }))
@@ -105,6 +106,7 @@ describe("the SOCFortress default sync line", () => {
 		auth.isAdmin = true
 		sysmonConfig.getAll.mockResolvedValue({ data: { success: true, customer_codes: [] } })
 		customers.getCustomers.mockResolvedValue({ data: { success: true, customers: [] } })
+		sysmonConfig.getInstallDir.mockRejectedValue(new Error("not under test"))
 	})
 
 	it("names the SOCFortress release the default is", async () => {
@@ -249,7 +251,8 @@ describe("the SOCFortress default sync line", () => {
 		dialog.warning.mock.calls[0][0].onPositiveClick()
 		await flushPromises()
 
-		expect(sysmonConfig.saveDefaultConfig).toHaveBeenCalledWith("<Sysmon/>", undefined)
+		// A stored config: no install folder is turned back into the placeholder
+		expect(sysmonConfig.saveDefaultConfig).toHaveBeenCalledWith("<Sysmon/>", undefined, undefined)
 		expect(sysmonConfig.getDefaultSyncStatus).toHaveBeenCalledTimes(2)
 		expect(wrapper.get("[data-testid=default-sync-line]").text()).toBe(
 			"Local default differs from SOCFortress release #12: not updated"

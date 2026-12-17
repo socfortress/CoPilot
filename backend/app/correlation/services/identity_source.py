@@ -6,10 +6,13 @@ feeds it from three sources, strongest first:
 - **CoPilot's ``agents`` table** — the authoritative roster. Each row ties a hostname to a
   Wazuh ``agent_id`` and a current ``ip_address``, under a ``customer_code``. This alone
   resolves every alert whose host is an enrolled agent.
-- **Wazuh inventory state** (``wazuh-states-inventory-networks|interfaces|users-*``) — adds
+- **Wazuh inventory state** (``wazuh-states-inventory-networks|interfaces-*``) — adds
   the addresses and MACs a host currently holds, so an alert that carries an IP the agent
   row does not list (a second NIC, a VPN address) still resolves, and a MAC can bridge an
-  EDR's name for the machine to the agent's.
+  EDR's name for the machine to the agent's. Those indices are named after the Wazuh
+  cluster, not a customer, and a document names its agent but no customer: only the
+  documents of the customer's own agents are read, by exact (Wazuh id, name) pair
+  (``document_access.agent_pair_filters``), as the Exposure page and the automatic tags do.
 - **EDR rosters** (Sophos endpoints, Trellix machines) — added by the caller the same way
   when those connectors are present.
 
@@ -24,16 +27,22 @@ from collections import defaultdict
 from typing import Any
 from typing import Dict
 from typing import Iterable
+from typing import List
 from typing import Mapping
 from typing import Optional
+from typing import Tuple
 
 from app.correlation.domain.identity import IdentityBuilder
 from app.correlation.domain.identity import IdentityGraph
 from app.correlation.domain.profiles import lookup
 
-#: The inventory state indices, by what they contribute. ``{customer}`` is filled per customer.
-INVENTORY_NETWORKS = "wazuh-states-inventory-networks-{customer}*"
-INVENTORY_INTERFACES = "wazuh-states-inventory-interfaces-{customer}*"
+#: The inventory state indices, by what they contribute. Named after the Wazuh cluster, never a
+#: customer: each read is filtered to the customer's agents.
+INVENTORY_NETWORKS = "wazuh-states-inventory-networks-*"
+INVENTORY_INTERFACES = "wazuh-states-inventory-interfaces-*"
+#: At most this many inventory documents per kind and customer (best effort: the agent rows alone
+#: resolve every enrolled host).
+INVENTORY_LIMIT = 10000
 
 
 def _builders(existing: Optional[Dict[str, IdentityBuilder]]) -> Dict[str, IdentityBuilder]:
@@ -120,27 +129,45 @@ def finalize(builders: Mapping[str, IdentityBuilder]) -> Dict[str, IdentityGraph
     return {customer: builder.build() for customer, builder in builders.items()}
 
 
+def agent_pairs(rows: Iterable[Any]) -> Dict[str, List[Tuple[str, str]]]:
+    """Each customer's agents as Wazuh's state indices name them: ``(agent id, host name)``."""
+    pairs: Dict[str, List[Tuple[str, str]]] = defaultdict(list)
+    for row in rows:
+        customer = getattr(row, "customer_code", None)
+        agent_id = str(getattr(row, "agent_id", "") or "").strip()
+        hostname = getattr(row, "hostname", None)
+        if customer and agent_id and hostname:
+            pairs[customer].append((agent_id, hostname))
+    return pairs
+
+
 async def load_identities(session, es, customers: Iterable[str]) -> Dict[str, IdentityGraph]:
     """Read the agent roster and Wazuh inventory for ``customers`` and build their graphs.
 
     Thin I/O around the pure builders above. ``session`` is a CoPilot DB session, ``es`` a
-    Wazuh indexer client. Inventory is best-effort: a customer without state indices just
+    Wazuh indexer client. Inventory is best-effort and only ever the customer's own agents'
+    (a customer without agents reads none): a customer whose inventory can't be read just
     resolves by agent roster alone.
     """
     from sqlalchemy import select
 
     from app.db.universal_models import Agents
+    from app.middleware.document_access import agent_pair_filters
 
     codes = list(customers)
     rows = (await session.execute(select(Agents).where(Agents.customer_code.in_(codes)))).scalars().all()
     builders = add_agent_rows(rows)
+    pairs = agent_pairs(rows)
     for customer in codes:
+        if not pairs.get(customer):
+            continue
+        query = {"query": {"bool": {"filter": agent_pair_filters(pairs[customer])}}}
         for pattern, adder in ((INVENTORY_NETWORKS, add_inventory_networks), (INVENTORY_INTERFACES, add_inventory_interfaces)):
             try:
                 result = await es.search(
-                    index=pattern.format(customer=customer),
-                    size=10000,
-                    body={"query": {"match_all": {}}},
+                    index=pattern,
+                    size=INVENTORY_LIMIT,
+                    body=query,
                     request_timeout=60,
                     ignore_unavailable=True,
                     allow_no_indices=True,

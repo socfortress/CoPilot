@@ -17,6 +17,7 @@ from fastapi import HTTPException
 
 os.environ.setdefault("JWT_SECRET", "test-only-secret-not-the-compromised-default")
 
+from app.connectors.wazuh_manager.services import ruleset_api  # noqa: E402
 from app.integrations.aws.schema.provision import ProvisionAwsAuthKeys  # noqa: E402
 from app.integrations.aws.services import wazuh_manager  # noqa: E402
 from app.integrations.aws.services.wazuh_config import desired_buckets  # noqa: E402
@@ -88,6 +89,7 @@ class FakeManager:
             return {"success": True, "data": {"error": 0}}
 
         monkeypatch.setattr(wazuh_manager, "send_get_request", get)
+        monkeypatch.setattr(ruleset_api, "send_get_request", get)
         monkeypatch.setattr(wazuh_manager, "send_put_request", put)
 
 

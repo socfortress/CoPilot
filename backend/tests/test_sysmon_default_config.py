@@ -7,9 +7,10 @@ What is pinned here:
   case-sensitive, and a round trip that gives the template back;
 * the default lives in a bucket of its own (created at startup by both create_buckets), its getter tells "not set"
   from a MinIO failure, and its saver raises;
-* GET/PUT /api/sysmon_config/default-config: absent, present, rendered, one without a placeholder not reported as
-  rendered, a read error, the placeholder restored on save, the audit row (no XML in it), the size limit, admin only,
-  and routed ahead of /{customer_code}.
+* GET/PUT /api/sysmon_config/default-config: absent, present, rendered with the customer's install folder (its own,
+  SYSMON_INSTALL_DIR_NAME, else its code: #1444), one without a placeholder not reported as rendered, a read error, the
+  placeholder restored on save from the folder the editor was pre-filled with, the audit row (no XML in it), the size
+  limit, admin only, and routed ahead of /{customer_code}.
 
 The configs below are small synthetic ones. The real default never belongs in this (public) repo.
 No network, no database: MinIO and the audit write are fakes.
@@ -36,6 +37,7 @@ from fastapi.routing import APIRoute  # noqa: E402
 from miniopy_async.error import S3Error  # noqa: E402
 
 import app.active_response.routes.sysmon_config as routes  # noqa: E402
+import app.active_response.services.sysmon_install_dir as install_dirs  # noqa: E402
 import app.data_store.data_store_operations as store  # noqa: E402
 import app.data_store.data_store_setup as store_setup  # noqa: E402
 from app.active_response.schema.sysmon_config import (  # noqa: E402
@@ -78,6 +80,12 @@ SKELETON = """<Sysmon schemaversion="4.60">
 </Sysmon>"""
 
 ADMIN = SimpleNamespace(id=1, username="admin", role_id=RoleEnum.admin.value)
+
+
+@pytest.fixture(autouse=True)
+def _no_deployment_install_dir(monkeypatch):
+    """The .env loaded at import may set this CoPilot's install folder: every test here starts without one."""
+    monkeypatch.delenv(install_dirs.INSTALL_DIR_ENV, raising=False)
 
 
 def run(coroutine):
@@ -300,10 +308,15 @@ def test_both_create_buckets_create_the_defaults_bucket(module):
 # --------------------------------------------------------------------------------------------------------------------
 
 
-def _get(stored, customer_code=None):
+def _get(stored, customer_code=None, customer_value=None):
+    """The route, with the customer's own install folder (the database's) given as customer_value."""
     read = AsyncMock(side_effect=stored) if isinstance(stored, BaseException) else AsyncMock(return_value=stored)
-    with patch.object(routes, "read_default_sysmon_config", read):
-        return run(routes.get_sysmon_default_config(customer_code=customer_code))
+
+    async def install_dir_for(session, code):
+        return install_dirs.resolve(code, customer_value)
+
+    with patch.object(routes, "read_default_sysmon_config", read), patch.object(routes, "install_dir_for", install_dir_for):
+        return run(routes.get_sysmon_default_config(customer_code=customer_code, session=None))
 
 
 def test_no_default_set_is_not_an_error():
@@ -323,7 +336,42 @@ def test_the_default_comes_back_rendered_for_a_customer():
     result = _get(TEMPLATE.encode(), "acme")
     assert result.present is True and result.rendered_for == "acme" and result.placeholders == 2
     assert result.config_content == service.render_default_config(TEMPLATE, "acme")
+    assert (result.install_dir, result.install_dir_source) == ("acme", "customer_code")
     assert PLACEHOLDER not in result.config_content
+
+
+def test_the_customers_own_install_folder_comes_first(monkeypatch):
+    monkeypatch.setenv(install_dirs.INSTALL_DIR_ENV, "msp-edr")
+    result = _get(TEMPLATE.encode(), "acme", customer_value="acme-legacy")
+    assert result.config_content == service.render_default_config(TEMPLATE, "acme-legacy")
+    assert (result.rendered_for, result.install_dir, result.install_dir_source) == ("acme", "acme-legacy", "customer")
+    assert "its own install folder, acme-legacy" in result.message
+
+
+def test_this_copilots_install_folder_comes_before_the_code(monkeypatch):
+    """#1444: an installer built with one folder for every customer (an MSP's) is set once, in SYSMON_INSTALL_DIR_NAME."""
+    monkeypatch.setenv(install_dirs.INSTALL_DIR_ENV, " msp-edr ")
+    result = _get(TEMPLATE.encode(), "acme")
+    assert result.config_content == service.render_default_config(TEMPLATE, "msp-edr")
+    assert (result.rendered_for, result.install_dir, result.install_dir_source) == ("acme", "msp-edr", "deployment")
+    assert result.install_dir_warnings == []
+    assert "SYSMON_INSTALL_DIR_NAME" in result.message
+
+
+def test_this_copilots_install_folder_also_serves_a_code_that_is_no_folder_name(monkeypatch):
+    monkeypatch.setenv(install_dirs.INSTALL_DIR_ENV, "msp-edr")
+    result = _get(TEMPLATE.encode(), "acme corp")
+    assert result.config_content == service.render_default_config(TEMPLATE, "msp-edr")
+    assert (result.rendered_for, result.install_dir) == ("acme corp", "msp-edr")
+
+
+@pytest.mark.parametrize("value", ["msp edr", "..", "a" * 65, PLACEHOLDER, "C:\\Program Files\\msp"])
+def test_an_install_folder_the_installer_would_refuse_is_ignored_and_said_so(monkeypatch, value):
+    monkeypatch.setenv(install_dirs.INSTALL_DIR_ENV, value)
+    result = _get(TEMPLATE.encode(), "acme")
+    assert (result.install_dir, result.install_dir_source) == ("acme", "customer_code")
+    (warning,) = result.install_dir_warnings
+    assert "SYSMON_INSTALL_DIR_NAME is set, but is not a folder name" in warning and value not in warning
 
 
 @pytest.mark.parametrize("code", ["a&b", "<x>", "acme corp", "a\\b", 'q"t'])
@@ -331,14 +379,16 @@ def test_a_code_that_is_no_folder_name_is_never_written_into_the_xml(code):
     # Customer codes have no format rule: rendering one like these would make the XML malformed, or the paths wrong.
     result = _get(TEMPLATE.encode(), code)
     assert result.present is True and result.config_content == TEMPLATE
-    assert result.rendered_for is None and result.placeholders == 2
+    assert result.rendered_for is None and result.install_dir is None and result.placeholders == 2
     assert "cannot be used as an install folder name" in result.message and "left in place" in result.message
 
 
 def test_usable_as_install_dir():
-    assert service.usable_as_install_dir("acme") and service.usable_as_install_dir("Acme_2.x-y")
-    for code in (None, "", PLACEHOLDER, "a b", "a&b", "a\\b", "a/b"):
-        assert not service.usable_as_install_dir(code)
+    for name in ("acme", "Acme_2.x-y", "a" * 64, ".acme", "a..b"):
+        assert service.usable_as_install_dir(name), name
+    # The installer's own rule, at most 64 characters (the column), and never only dots
+    for name in (None, "", PLACEHOLDER, "a b", "a&b", "a\\b", "a/b", ".", "..", "...", "a" * 65, "acmé", "a\n"):
+        assert not service.usable_as_install_dir(name), name
 
 
 # Saved from a config whose install folder was not the customer's code (e.g. the installer slug "acme" for a customer
@@ -373,10 +423,10 @@ def test_a_default_that_is_not_utf8_is_a_server_error():
 # --------------------------------------------------------------------------------------------------------------------
 
 
-def _put(config_content, customer_code=None, write=None):
+def _put(config_content, customer_code=None, write=None, install_dir=None):
     write = write or AsyncMock()
     upload = AsyncMock()
-    body = SysmonDefaultConfigSaveRequest(config_content=config_content, customer_code=customer_code)
+    body = SysmonDefaultConfigSaveRequest(config_content=config_content, customer_code=customer_code, install_dir=install_dir)
     with patch.object(routes, "write_default_sysmon_config", write), patch.object(routes, "upload_sysmon_config", upload):
         try:
             return run(routes.save_sysmon_default_config(body, request=None, current_user=ADMIN)), write
@@ -394,6 +444,35 @@ def test_the_customer_install_folder_is_turned_back_into_the_placeholder_on_save
     write.assert_awaited_once_with(TEMPLATE.encode())
     assert result.success and (result.placeholders, result.restored) == (2, 2)
     assert '2 of them turned back from "acme"' in result.message
+
+
+def test_the_folder_the_editor_was_pre_filled_with_is_turned_back_into_the_placeholder(audit_rows):
+    """#1444: pre-filled with this CoPilot's install folder (or the customer's own), not the code."""
+    result, write = _put(service.render_default_config(TEMPLATE, "msp-edr"), "acme", install_dir="msp-edr")
+    write.assert_awaited_once_with(TEMPLATE.encode())
+    assert (result.placeholders, result.restored) == (2, 2)
+    assert '2 of them turned back from "msp-edr"' in result.message
+    (row,) = _default_rows(audit_rows)
+    assert (row.new_value["customer_code"], row.new_value["install_dir"]) == ("acme", "msp-edr")
+
+
+def test_only_the_folder_the_editor_was_pre_filled_with_is_turned_back(audit_rows):
+    # A path naming the customer code is left alone when the editor was pre-filled with another folder
+    content = service.render_default_config(TEMPLATE, "msp-edr") + "<!-- C:\\Program Files\\acme\\x.exe -->"
+    result, write = _put(content, "acme", install_dir="msp-edr")
+    write.assert_awaited_once_with((TEMPLATE + "<!-- C:\\Program Files\\acme\\x.exe -->").encode())
+    assert result.restored == 2
+
+
+@pytest.mark.parametrize("install_dir", ["msp edr", "..", PLACEHOLDER, "a" * 65])
+def test_an_install_folder_that_is_no_folder_name_is_refused_on_save(audit_rows, install_dir):
+    write = AsyncMock()
+    with pytest.raises(HTTPException) as exc:
+        _put(service.render_default_config(TEMPLATE, "acme"), "acme", write, install_dir=install_dir)
+    assert exc.value.status_code == 400 and "install_dir must be a folder name" in exc.value.detail
+    assert install_dir not in exc.value.detail
+    write.assert_not_awaited()
+    assert _default_rows(audit_rows) == []
 
 
 def test_a_template_saved_as_is_keeps_its_placeholders(audit_rows):
@@ -423,6 +502,7 @@ def test_the_audit_row_identifies_the_config_without_holding_it(audit_rows):
         "placeholders": 2,
         "restored": 2,
         "customer_code": "acme",
+        "install_dir": "acme",
     }
     stored = json.dumps(row.model_dump(), default=str)
     assert "chainsaw" not in stored and "<Sysmon" not in stored and "EventFiltering" not in stored

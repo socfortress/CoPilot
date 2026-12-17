@@ -30,6 +30,8 @@ os.environ.setdefault("JWT_SECRET", "test-only-secret-not-the-compromised-defaul
 
 from app.active_response.services import sysmon_health as sh  # noqa: E402
 from app.customer_provisioning.services import wazuh_manager as provisioning  # noqa: E402
+from tests.wazuh_ruleset_support import FakeWazuh  # noqa: E402
+from tests.wazuh_ruleset_support import no_named_lock  # noqa: E402
 
 TEMPLATE = sh.WINDOWS_TEMPLATE.read_text()
 BOTH = {sh.WATCHDOG_TAG, sh.RELOAD_TAG}
@@ -491,40 +493,28 @@ def test_publish_refuses_an_invalid_group_name(monkeypatch):
 
 
 def _patch_rules_io(monkeypatch, previous, valid, restart_ok=True, uptimes=None):
+    """A fake manager (tests/wazuh_ruleset_support.py) behind install_rules, its calls kept in the old format."""
     calls = []
-    uptime_reads = iter(uptimes or [{"manager": "t0"}, {"manager": "t1"}])
+    files = {f"{sh.RULES_DIRNAME}/{sh.RULES_FILENAME}": previous.content} if previous.state == "ok" else {}
 
-    async def get_raw(endpoint, params=None, connector_name="Wazuh-Manager"):
-        return previous
+    class Manager(FakeWazuh):
+        def record(self, *call):
+            if call[0] == "write":
+                calls.append(("upload", call[2]))
+            elif call[0] == "delete":
+                calls.append(("delete", f"/rules/files/{call[1].rsplit('/', 1)[1]}"))
+            elif call[0] == "restart":
+                calls.append(("restart",))
 
-    async def upload(content):
-        calls.append(("upload", hashlib.sha256(content).hexdigest()))
-        return {"success": True, "data": {"error": 0}}
-
-    async def validate():
-        return valid
-
-    async def delete(endpoint, params=None, connector_name="Wazuh-Manager"):
-        calls.append(("delete", endpoint))
-        return {"success": True, "data": {"error": 0}}
-
-    async def restart():
-        calls.append(("restart",))
-        return {"success": restart_ok, "message": "ok" if restart_ok else "refused"}
-
-    async def analysisd():
-        return next(uptime_reads, {"manager": "t1"})
-
-    async def cluster():
-        return False
-
-    monkeypatch.setattr(sh, "_get_raw", get_raw)
-    monkeypatch.setattr(sh, "_upload_rules", upload)
-    monkeypatch.setattr(sh, "validate_manager_configuration", validate)
-    monkeypatch.setattr(sh, "send_delete_request", delete)
-    monkeypatch.setattr(sh, "restart_wazuh_manager_service", restart)
-    monkeypatch.setattr(sh, "_analysisd_uptimes", analysisd)
-    monkeypatch.setattr(sh, "_cluster_enabled", cluster)
+    manager = Manager(files)
+    if previous.state == "error":
+        manager.unreadable.add(f"{sh.RULES_DIRNAME}/{sh.RULES_FILENAME}")
+    manager.validation = lambda fake: valid
+    manager.restart_ok = restart_ok
+    if uptimes is not None and all(u == uptimes[0] for u in uptimes):
+        manager.stuck_after = 0
+    no_named_lock(monkeypatch)
+    monkeypatch.setattr(sh, "WazuhRulesetApi", lambda: manager)
     return calls
 
 
@@ -700,6 +690,35 @@ def test_routes_are_registered_under_sysmon_config_health():
     assert "/sysmon_config/health/{customer_code}" in paths
     assert "/sysmon_config/health/{customer_code}/apply" in paths
     assert "/sysmon_config/health/apply-all" in paths
+
+
+def test_installing_the_rules_waits_while_another_ruleset_change_runs(monkeypatch):
+    from fastapi import HTTPException
+
+    from app.active_response.routes.sysmon_health import (
+        _refuse_while_the_ruleset_is_busy,
+    )
+    from app.connectors.wazuh_manager.services.ruleset_transaction import ruleset_lock
+    from app.db import named_lock
+
+    no_named_lock(monkeypatch)
+
+    async def nobody_else(prefix):
+        return False
+
+    monkeypatch.setattr(named_lock, "lock_in_use", nobody_else)
+
+    async def scenario():
+        await _refuse_while_the_ruleset_is_busy(dry_run=False, install_rules=True)  # free
+        async with ruleset_lock("a deploy by admin"):
+            await _refuse_while_the_ruleset_is_busy(dry_run=True, install_rules=True)  # a dry run writes nothing
+            await _refuse_while_the_ruleset_is_busy(dry_run=False, install_rules=False)  # nor does a run without the rules
+            with pytest.raises(HTTPException) as busy:
+                await _refuse_while_the_ruleset_is_busy(dry_run=False, install_rules=True)
+        return busy.value
+
+    busy = asyncio.run(scenario())
+    assert busy.status_code == 409 and "a deploy by admin" in busy.detail
 
 
 # --------------------------------------------------------------------------------------------------------------------

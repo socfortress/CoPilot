@@ -1,3 +1,4 @@
+from datetime import datetime
 from typing import List
 from typing import Optional
 from typing import Union
@@ -6,13 +7,29 @@ from fastapi import HTTPException
 from pydantic import BaseModel
 from pydantic import ConfigDict
 from pydantic import Field
+from pydantic import computed_field
 from pydantic import field_validator
+
+from app.connectors.wazuh_manager.utils.disable_period import canonical_period
+from app.connectors.wazuh_manager.utils.disable_period import expiry
 
 
 class RuleDisable(BaseModel):
     rule_id: str
     reason_for_disabling: str
-    length_of_time: str
+    length_of_time: str = Field(
+        ...,
+        description=(
+            "How long the rule stays disabled: a whole number and m, h, d or w, from 5m to 365d (such as 12h or 7d), "
+            "or 'indefinite'. Once the time is up, CoPilot puts the rule back at its level (a job checks every 5 minutes)."
+        ),
+        examples=["7d"],
+    )
+
+    @field_validator("length_of_time")
+    @classmethod
+    def _stored_form(cls, value: str) -> str:
+        return canonical_period(value)
 
 
 class RuleDisableResponse(BaseModel):
@@ -33,12 +50,22 @@ class RuleEnableResponse(BaseModel):
 
 
 class AllDisabledRule(BaseModel):
+    # Built from disabledrule rows (#1462: without it, listing any row was a validation error)
+    model_config = ConfigDict(from_attributes=True)
+
     rule_id: str
     previous_level: str
     new_level: str
     reason_for_disabling: str
     length_of_time: str
+    date_disabled: Optional[datetime] = None
     disabled_by: str
+
+    @computed_field
+    @property
+    def expires_at(self) -> Optional[datetime]:
+        """When the rule goes back to its level (naive UTC); None when nothing re-enables it."""
+        return expiry(self.date_disabled, self.length_of_time)
 
 
 class AllDisabledRuleResponse(BaseModel):

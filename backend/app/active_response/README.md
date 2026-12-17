@@ -88,13 +88,16 @@ SOCFortress turns patterns seen across many CoPilots into reviewed exclusions in
   `\\<host>\deploy$\<redacted>\<redacted>`). A user SID is `<SID>` also glued to a word
   (`Tasks\GoogleUpdateTaskUser<SID>Core`): the contract's `SID_PATTERN` has no leading word boundary. The customer's
   name written as one word (`acmewidgets`) is redacted inside longer words too. A public-looking domain of the
-  customer that none of its values reveals is still sent as logged: an admin's `own_domains` hint covers it.
+  customer that none of its values reveals is still sent as logged: an admin's `own_domains` hint covers it. Its
+  install folder (its own, else `SYSMON_INSTALL_DIR_NAME`, else its code: `services/sysmon_install_dir.py`) and the
+  folders found in its stored config are sent as `__INSTALLDIRNAME__`.
 - **Indexer**: aggregations only, in the heavy-query slot shared with the firing-stats cache, two stages per customer,
   bounded sizes and budgets; events are attributed only by their customer label (case-insensitive), never guessed.
   Field discovery and the week's searches are limited to the indices that may hold the week (`index_filter`). An event
   whose key field still cannot be aggregated is left out with a warning and the report marked `truncated`. Counts
   found in both shapes (flat and nested) are never added: the larger is kept.
-- **Admin routes** (`/api/sysmon_config/stats`): `GET` status, `PUT /customers/{code}` sharing and hints,
+- **Admin routes** (`/api/sysmon_config/stats`): `GET` status, `PUT /customers/{code}` sharing and the `own_domains`
+  hint (the install folder is set with `PUT /api/sysmon_config/install-dir/{code}`, and a body naming it is a 422),
   `POST /customers/{code}/preview` (the exact payload; sends nothing; at most 420 s, which the frontend's nginx waits
   longer than), `POST /send-now` (runs in the background and answers at once: the status shows `running`, then the
   result as `last_tick`). Audit actions `response.sysmon_stats_send|sharing|withdraw|resume` carry hashes and counts,
@@ -106,5 +109,5 @@ SOCFortress turns patterns seen across many CoPilots into reviewed exclusions in
   A report refused for its content (422 `identity-leak`, `command-line`, `field-not-allowed`) pauses every report
   until the CoPilot version changes or an admin resumes.
 - **Customers**: deleting one queues its withdraw once the deletion is committed (its settings row cascades away).
-  Decommissioning one (its Customers row stays) queues its withdraw and turns its sharing off, kept with its hints:
+  Decommissioning one (its Customers row stays) queues its withdraw and turns its sharing off, kept with its hint:
   its reports stay withdrawn, also if its code is provisioned again, until an admin opts it in.

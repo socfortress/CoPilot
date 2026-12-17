@@ -187,7 +187,8 @@
               "integrations/carbon-black",
               "integrations/cato-networks",
               "integrations/darktrace",
-              "integrations/sap-siem"
+              "integrations/sap-siem",
+              "integrations/acronis"
             ]
           },
           {
@@ -230,6 +231,8 @@
               "power-features/report-creation",
               "power-features/copilot-searches",
               "power-features/copilot-searches-custom-rules",
+              "power-features/wazuh-rule-packs",
+              "power-features/correlation-engine",
               "power-features/sca-policies"
             ]
           }

@@ -37,6 +37,7 @@ import Api from "@/api"
 import { useSettingsStore } from "@/stores/settings"
 import { getApiErrorMessage } from "@/utils"
 import { formatDate } from "@/utils/format"
+import { INSTALL_DIR_PLACEHOLDER, installDirSourceText } from "./installDir"
 import { toggleSharing, weekStateText } from "./statsSharing"
 import SysmonStatsPreview from "./SysmonStatsPreview.vue"
 
@@ -68,15 +69,12 @@ function setSharing(customer: StatsCustomer, value: boolean) {
 	})
 }
 
-// The redaction hints: the installer's InstallDirName when it is not the customer code, and the customer's own domains
-const hints = ref<Record<string, { installDir: string; domains: string }>>({})
+// The redaction hint: the customer's own domains. Its install folder is set on the Sysmon Config page ("Install folder")
+const hints = ref<Record<string, { domains: string }>>({})
 
 function hintsFor(customer: StatsCustomer) {
 	if (!hints.value[customer.customer_code]) {
-		hints.value[customer.customer_code] = {
-			installDir: customer.install_dir_name ?? "",
-			domains: customer.own_domains.join(", ")
-		}
+		hints.value[customer.customer_code] = { domains: customer.own_domains.join(", ") }
 	}
 	return hints.value[customer.customer_code]
 }
@@ -89,14 +87,10 @@ function saveHints(customer: StatsCustomer) {
 		.filter(Boolean)
 	saving.value = customer.customer_code
 	Api.sysmonConfig
-		.setStatsSharing(customer.customer_code, {
-			sharing: customer.sharing,
-			install_dir_name: draft.installDir.trim() || null,
-			own_domains: domains
-		})
+		.setStatsSharing(customer.customer_code, { sharing: customer.sharing, own_domains: domains })
 		.then(res => {
 			if (res.data.success) {
-				message.success(`Redaction hints saved for ${customer.customer_code}`)
+				message.success(`Own domains saved for ${customer.customer_code}`)
 				emit("customer", res.data.customer)
 			} else {
 				message.error(res.data.message || "An error occurred. Please try again later.")
@@ -163,14 +157,14 @@ const columns: DataTableColumns<StatsCustomer> = [
 						trigger: () => h(NButton, { size: "tiny", secondary: true }, () => "Advanced"),
 						default: () => {
 							const draft = hintsFor(row)
+							const source = installDirSourceText(row.install_dir_source)
 							return h("div", { class: "flex w-72 flex-col gap-2 text-xs" }, [
-								h("div", "Install folder name (the installer's InstallDirName), when it is not the customer code"),
-								h(NInput, {
-									size: "small",
-									value: draft.installDir,
-									placeholder: row.customer_code,
-									"onUpdate:value": (v: string) => (draft.installDir = v)
-								}),
+								h("div", { "data-testid": `stats-dialog-install-dir-${row.customer_code}` }, [
+									"Install folder: ",
+									h("span", { class: "font-mono" }, row.install_dir ?? "none"),
+									source ? ` (${source})` : "",
+									`, sent as ${INSTALL_DIR_PLACEHOLDER}. Change it with "Install folder" above the customer's config.`
+								]),
 								h("div", "The customer's own DNS domains: names under them are never sent"),
 								h(NInput, {
 									size: "small",

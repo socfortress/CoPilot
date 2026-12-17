@@ -89,6 +89,7 @@ If you expected an AI notification and didn't get one, that line is the first th
 | **Talon automation is demoted to propose** | CoPilot moved a customer's automation level from *Auto* back to *Propose* ([below](#talon-automation)) |
 | **Talon card waiting for a decision** | An automatic investigation proposed a collection for a person to approve or deny ([below](#talon-investigation-cards)) |
 | **Talon card expiring soon** | Nobody has decided a proposed collection and it is in the last quarter of its lifetime ([below](#talon-investigation-cards)) |
+| **SOCFortress Wazuh rules changed** | CoPilot stored a newer SOCFortress Wazuh rules release that changed packs: once per release, Low severity, never for the first release a CoPilot stores. The webhook carries a `wazuh_rules` block (the release's number, the one before, the commit and the changed packs' ids and titles) and `ai_report: null`. Nothing changes on the Wazuh manager until an admin installs an update |
 
 ### Both
 

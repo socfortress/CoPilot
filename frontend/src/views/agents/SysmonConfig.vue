@@ -193,6 +193,7 @@
 							:loading="savingDefault"
 							size="small"
 							type="info"
+							data-testid="save-as-default"
 							@click="confirmSaveAsDefault()"
 						>
 							<div class="flex items-center gap-2">
@@ -232,6 +233,13 @@
 			<template #main-content>
 				<div v-if="currentConfig" class="px-4.5 py-2.5 text-sm break-all">
 					<div class="font-mono">Customer: {{ currentConfig?.customer_code }}</div>
+					<!-- The folder __INSTALLDIRNAME__ stands for in this customer's paths, and where it comes from. -->
+					<SysmonInstallDir
+						v-if="isAdmin"
+						:customer-code="currentConfig.customer_code"
+						class="mt-1"
+						@changed="onInstallDirChanged($event)"
+					/>
 					<!-- This customer's noise statistics: sharing, its pseudonym in the reports, the last report. -->
 					<div
 						v-if="isAdmin && currentStatsCustomer"
@@ -306,7 +314,13 @@ import type { DropdownMixedOption } from "naive-ui/es/dropdown/src/interface"
 import type { XMLEditorCtx, XMLError } from "@/components/common/XMLEditor.vue"
 import type { ApiError } from "@/types/common"
 import type { Customer } from "@/types/customers"
-import type { ConfigContent, DefaultSyncStatus, StatsCustomer, StatsStatus } from "@/types/sysmon-config"
+import type {
+	ConfigContent,
+	DefaultSyncStatus,
+	StatsCustomer,
+	StatsStatus,
+	SysmonInstallDir as SysmonInstallDirValue
+} from "@/types/sysmon-config"
 import { useClipboard } from "@vueuse/core"
 import _clone from "lodash/cloneDeep"
 import {
@@ -326,7 +340,9 @@ import Api from "@/api"
 import Icon from "@/components/common/Icon.vue"
 import SegmentedPage from "@/components/common/SegmentedPage.vue"
 import XMLEditor from "@/components/common/XMLEditor.vue"
+import { prefillMessage } from "@/components/sysmon/installDir"
 import { statsLine, toggleSharing, weekStateText } from "@/components/sysmon/statsSharing"
+import SysmonInstallDir from "@/components/sysmon/SysmonInstallDir.vue"
 import SysmonStatsDialog from "@/components/sysmon/SysmonStatsDialog.vue"
 import SysmonStatsPreview from "@/components/sysmon/SysmonStatsPreview.vue"
 import { useNavigation } from "@/composables/useNavigation"
@@ -417,10 +433,13 @@ const EMPTY_CONFIG = `<Sysmon schemaversion="4.60">
 let editorRequest = 0
 let defaultConfigController: AbortController | null = null
 let prefillNotice: MessageReactive | null = null
-// The customer whose code the editor's default was rendered with. Only then does "Save as default" turn that code's
-// install-folder paths back into the placeholder: for any other content (a stored config, pasted XML) it would guess,
-// and could rewrite a real vendor folder that happens to share the customer's name.
+// The customer the editor's default was rendered for, the install folder it was rendered with, and the content as it
+// opened. Only then does "Save as default" turn that folder's install-folder paths back into the placeholder: for any
+// other content (a stored config, pasted XML) it would guess, and could rewrite a real vendor folder that happens to
+// share the name.
 let prefilledFor: string | null = null
+let prefilledInstallDir: string | null = null
+let prefilledContent: string | null = null
 
 function startEditorRequest() {
 	defaultConfigController?.abort()
@@ -428,6 +447,8 @@ function startEditorRequest() {
 	prefillNotice?.destroy()
 	prefillNotice = null
 	prefilledFor = null
+	prefilledInstallDir = null
+	prefilledContent = null
 	return ++editorRequest
 }
 
@@ -453,27 +474,17 @@ function newConfig(customerCode: string) {
 			if (request !== editorRequest) return
 
 			if (res.data.success && res.data.present && res.data.config_content) {
-				open(res.data.config_content.replace(/\r\n?/g, "\n"))
+				const content = res.data.config_content.replace(/\r\n?/g, "\n")
+				open(content)
 				// Names an install folder only when the backend put one in. A default without the placeholder comes
 				// back as stored, so its paths may name another customer's folder.
 				if (res.data.rendered_for && res.data.placeholders > 0) {
 					prefilledFor = res.data.rendered_for
-					prefillNotice = message.info(
-						`Pre-filled from this CoPilot's default Sysmon config. Install-folder paths use "${res.data.rendered_for}": change them if this customer's installer uses a different install folder. Nothing is stored until you upload.`,
-						{ duration: 0, closable: true }
-					)
-				} else if (res.data.placeholders > 0) {
-					// The customer code is not a usable folder name, so the backend left the placeholder in.
-					prefillNotice = message.warning(
-						`Pre-filled from this CoPilot's default Sysmon config. "${customerCode}" cannot be used as an install folder name, so the __INSTALLDIRNAME__ placeholder is still in it: replace it with this customer's install folder before uploading. Nothing is stored until you upload.`,
-						{ duration: 0, closable: true }
-					)
-				} else {
-					prefillNotice = message.warning(
-						`Pre-filled from this CoPilot's default Sysmon config, which has no __INSTALLDIRNAME__ placeholder, so its install-folder paths were not set for "${customerCode}". Check them before uploading: they may name another customer's install folder. Nothing is stored until you upload.`,
-						{ duration: 0, closable: true }
-					)
+					prefilledInstallDir = res.data.install_dir ?? res.data.rendered_for
+					prefilledContent = content
 				}
+				const notice = prefillMessage(customerCode, res.data)
+				prefillNotice = message[notice.tone](notice.text, { duration: 0, closable: true })
 			} else {
 				open(EMPTY_CONFIG)
 				message.info(
@@ -624,29 +635,31 @@ function confirmSaveAsDefault() {
 	if (!currentConfig.value?.config_content) return
 
 	const { customer_code: customerCode, config_content: configContent } = currentConfig.value
-	// Only a config pre-filled from the default has its install-folder paths turned back into the placeholder.
+	// Only a config pre-filled from the default has its install-folder paths turned back into the placeholder: those of
+	// the folder it was pre-filled with.
 	const restoreFor = prefilledFor === customerCode ? customerCode : undefined
+	const restoreDir = restoreFor ? (prefilledInstallDir ?? undefined) : undefined
 
 	dialog.warning({
 		title: "Save as default",
-		// Plain text, never HTML: the customer code is data.
-		content: restoreFor
-			? `Replace this CoPilot's default Sysmon config? "Add new Configuration" pre-fills new customers with it. Install-folder paths for "${restoreFor}" are turned back into the __INSTALLDIRNAME__ placeholder.`
+		// Plain text, never HTML: the customer code and the folder are data.
+		content: restoreDir
+			? `Replace this CoPilot's default Sysmon config? "Add new Configuration" pre-fills new customers with it. Install-folder paths for "${restoreDir}" are turned back into the __INSTALLDIRNAME__ placeholder.`
 			: `Replace this CoPilot's default Sysmon config? "Add new Configuration" pre-fills new customers with it. The editor's content is saved exactly as it is: keep the __INSTALLDIRNAME__ placeholder in its install-folder paths so each new customer gets their own.`,
 		positiveText: "Save as default",
 		negativeText: "Cancel",
 		onPositiveClick: () => {
-			saveAsDefault(configContent, restoreFor)
+			saveAsDefault(configContent, restoreFor, restoreDir)
 		}
 	})
 }
 
 // Leaves the customer's stored config and the editor (including its unsaved state) as they are.
-function saveAsDefault(configContent: string, customerCode?: string) {
+function saveAsDefault(configContent: string, customerCode?: string, installDir?: string) {
 	savingDefault.value = true
 
 	Api.sysmonConfig
-		.saveDefaultConfig(configContent, customerCode)
+		.saveDefaultConfig(configContent, customerCode, installDir)
 		.then(res => {
 			if (res.data.success) {
 				// Without a placeholder, every new configuration gets these exact install-folder paths.
@@ -670,6 +683,23 @@ function saveAsDefault(configContent: string, customerCode?: string) {
 		.finally(() => {
 			savingDefault.value = false
 		})
+}
+
+// A customer's install folder changed. A new configuration still as it opened is pre-filled again with the new folder;
+// one already edited keeps its paths, and says so. A stored config never changes.
+function onInstallDirChanged(value: SysmonInstallDirValue) {
+	const config = currentConfig.value
+	getStatsStatus()
+	if (!config || config.customer_code !== value.customer_code || prefilledFor !== value.customer_code) return
+	if (prefilledInstallDir === value.install_dir) return
+	if (config.config_content === prefilledContent) {
+		newConfig(value.customer_code)
+		return
+	}
+	message.warning(
+		`The editor's install-folder paths still use "${prefilledInstallDir}": change them by hand before uploading, or open "Add new Configuration" for ${value.customer_code} again (your edits are lost).`,
+		{ duration: 0, closable: true }
+	)
 }
 
 // The SOCFortress default sync: this CoPilot pulls the signed default from SOCFortress every 6 hours, unless an admin

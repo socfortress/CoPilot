@@ -35,6 +35,9 @@ from app.correlation.schema.correlation import RunManifestOut
 from app.correlation.services.followup import build_corpus
 from app.correlation.services.persistence import CorrelationStore
 from app.correlation.services.persistence import MinioObjectStore
+from app.correlation.services.runner import INTERVAL_MINUTES
+from app.correlation.services.runner import EngineSettings
+from app.correlation.services.runner import engine_enabled
 from app.middleware.customer_access import verify_customer_code_access
 
 correlation_router = APIRouter()
@@ -139,9 +142,22 @@ async def get_incident(
     return record
 
 
+def engine_status() -> Dict[str, Any]:
+    """Whether the scheduled engine runs on this CoPilot, and over what, for the alert page's wording."""
+    return {
+        "engine_enabled": engine_enabled(),
+        "window_days": EngineSettings.from_env().window_days,
+        "interval_minutes": INTERVAL_MINUTES,
+    }
+
+
 @correlation_router.get(
     "/{customer_code}/alert/{alert_id}",
-    description="The correlation incident this alert is part of (its fused siblings, links and score), or found=false. Surfaces correlation back on the alert it belongs to.",
+    description=(
+        "The correlation incident this alert is part of (its fused siblings, links and score), or found=false. Surfaces "
+        "correlation back on the alert it belongs to. Also says whether the scheduled engine runs here (engine_enabled), "
+        "over how many days of alerts (window_days) and how often (interval_minutes)."
+    ),
     dependencies=_READ,
 )
 async def incident_for_alert(
@@ -151,5 +167,5 @@ async def incident_for_alert(
 ) -> Dict[str, Any]:
     hit = await store.find_incident_for_alert(customer_code, alert_id)
     if hit is None:
-        return {"found": False, "run_id": None, "incident": None}
-    return {"found": True, "run_id": hit["run_id"], "incident": hit["incident"]}
+        return {"found": False, "run_id": None, "incident": None, **engine_status()}
+    return {"found": True, "run_id": hit["run_id"], "incident": hit["incident"], **engine_status()}

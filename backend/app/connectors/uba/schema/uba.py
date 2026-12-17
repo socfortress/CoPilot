@@ -17,6 +17,8 @@ from pydantic import BaseModel
 from pydantic import ConfigDict
 from pydantic import Field
 
+from app.incidents.schema.db_operations import FalsePositiveReason
+
 
 class UbaResponse(BaseModel):
     """UBA's response, payload fields passed through as they are."""
@@ -40,6 +42,16 @@ class UbaFeedbackRequest(BaseModel):
     note: Optional[str] = Field(None, max_length=1024)
     suppress: bool = Field(True, description="FALSE_POSITIVE: suppress the alert's rules for the entity")
     suppress_days: int = Field(30, ge=1, le=365)
+
+
+class UbaOpeningFalsePositiveRequest(BaseModel):
+    """Close one linked opening without granting a rule suppression."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    opening_id: str = Field(..., min_length=1)
+    reason: FalsePositiveReason
+    note: Optional[str] = Field(None, max_length=1024)
 
 
 class UbaSuppressionRequest(BaseModel):

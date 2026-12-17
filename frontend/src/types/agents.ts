@@ -319,6 +319,70 @@ export interface BulkEditResult {
 	edit_id: string | null
 }
 
+/** What one column of an imported asset list does (#1430), on the agents whose row fills it. */
+export interface AssetImportFieldReview {
+	field: BulkFieldReview["field"]
+	filled: number
+	replaced: number
+	/** Already read as their row does, a level a rule gave included: it stays the rule's. */
+	unchanged: number
+	/** Kept their own value (only_missing). */
+	kept: number
+	/** A rule gave their level and the row asks another: it becomes theirs, set by hand (#1434). */
+	from_rule: number
+	/** The values the rows set, the most common first. */
+	values: { value: string; agents: number }[]
+	replaced_values: { value: string; agents: number }[]
+}
+
+/** A row the import leaves out, and why. */
+export interface AssetImportProblem {
+	/** In the file, the column names being line 1. */
+	line: number
+	hostname: string | null
+	reason:
+		| "no_hostname"
+		| "bad_value"
+		| "extra_cells"
+		| "not_found"
+		| "ambiguous"
+		| "duplicate"
+		| "too_many_services"
+		| "too_many_tags"
+	message: string
+}
+
+export interface AssetImportReview {
+	customer_code: string
+	/** The rows read, blank lines aside: those that set nothing, the agents', and the ones left out. */
+	rows: number
+	empty_rows: number
+	agents: number
+	changing: number
+	columns: string[]
+	/** What the first line names that isn't a column: left alone. */
+	ignored_columns: string[]
+	fields: AssetImportFieldReview[]
+	/** The services and tags added, the most common first: the first 50 of `items_total`. */
+	items: BulkItemReview[]
+	items_total: number
+	lowered: BulkEditReview["lowered"]
+	lowered_total: number
+	rules: BulkEditReview["rules"]
+	/** The first 500 of `problems_total`, by line. */
+	problems: AssetImportProblem[]
+	problems_total: number
+	/** Sent back with the same file to import exactly this. */
+	review: string
+}
+
+export interface AssetImportResult {
+	updated: number
+	problems: AssetImportProblem[]
+	problems_total: number
+	edit_id: string | null
+}
+
 export interface AssetTagOption {
 	key: string
 	/** The values in use with this key; a plain label has none. */

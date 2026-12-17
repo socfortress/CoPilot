@@ -79,8 +79,8 @@ def test_an_opt_out_is_stored_audited_queued_and_withdrawn(monkeypatch, audit_ro
     assert json.loads(request.content) == {"format": "socfortress-sysmon-withdraw/1", "customer": cust}
     assert world.minio.names("stats-withdraw/") == []  # confirmed: dequeued
     sharing_rows = [r for r in audit_rows if r.action == AuditAction.SYSMON_STATS_SHARING.value]
-    assert sharing_rows[0].old_value == {"sharing": True, "install_dir_name": None, "own_domains_count": 0}
-    assert sharing_rows[0].new_value == {"sharing": False, "install_dir_name": None, "own_domains_count": 0}
+    assert sharing_rows[0].old_value == {"sharing": True, "own_domains_count": 0}
+    assert sharing_rows[0].new_value == {"sharing": False, "own_domains_count": 0}
     (withdraw_row,) = [r for r in audit_rows if r.action == AuditAction.SYSMON_STATS_WITHDRAW.value]
     assert withdraw_row.new_value == {"customer_pseudonym": cust, "http_status": 200, "outcome": "withdrawn", "reports_deleted": 3}
     assert withdraw_row.customer_code == "contoso" and withdraw_row.result == "success"
@@ -167,23 +167,11 @@ def test_hints_are_validated_and_kept_when_not_given(monkeypatch):
 
     async def scenario():
         await world.setup()
-        await opt(
-            world,
-            "contoso",
-            True,
-            service,
-            install_dir_name="edrsvc",
-            own_domains=["Contoso.COM.", "contoso.com", "corp.contoso.com"],
-        )
+        await opt(world, "contoso", True, service, own_domains=["Contoso.COM.", "contoso.com", "corp.contoso.com"])
         await opt(world, "contoso", True, service)
         kept = await row(world, "contoso")
         errors = []
-        for bad in (
-            {"install_dir_name": "bad dir"},
-            {"install_dir_name": "__INSTALLDIRNAME__"},
-            {"own_domains": ["single"]},
-            {"own_domains": [f"d{i}.example.com" for i in range(21)]},
-        ):
+        for bad in ({"own_domains": ["single"]}, {"own_domains": [f"d{i}.example.com" for i in range(21)]}):
             try:
                 await opt(world, "contoso", True, service, **bad)
             except HTTPException as e:
@@ -192,14 +180,24 @@ def test_hints_are_validated_and_kept_when_not_given(monkeypatch):
             await opt(world, "nobody", True, service)
         except HTTPException as e:
             errors.append(e.status_code)
-        await opt(world, "contoso", True, service, install_dir_name=None, own_domains=[])
+        await opt(world, "contoso", True, service, own_domains=[])
         cleared = await row(world, "contoso")
         return kept, errors, cleared
 
     kept, errors, cleared = run(scenario())
-    assert kept.install_dir_name == "edrsvc" and kept.own_domains == ["contoso.com", "corp.contoso.com"]
-    assert errors == [400, 400, 400, 400, 404]
-    assert cleared.install_dir_name is None and cleared.own_domains is None
+    assert kept.own_domains == ["contoso.com", "corp.contoso.com"]
+    assert errors == [400, 400, 404]
+    assert cleared.own_domains is None
+
+
+def test_the_install_folder_is_no_longer_set_here():
+    """#1444 moved the customer's install folder to the Sysmon Config page (sysmon_install_dir.py): a request that still
+    sends it is refused, never half applied (sharing changed, the folder silently dropped)."""
+    from pydantic import ValidationError
+
+    with pytest.raises(ValidationError):
+        StatsSharingRequest(sharing=True, install_dir_name="edrsvc")
+    assert "install_dir_name" not in SysmonStatsCustomerSettings.__table__.columns
 
 
 def test_decommission_and_delete_queue_a_withdraw_by_pseudonym(monkeypatch):
@@ -207,7 +205,7 @@ def test_decommission_and_delete_queue_a_withdraw_by_pseudonym(monkeypatch):
 
     async def scenario():
         await world.setup({"contoso": "C", "northwind": "N"})
-        await opt(world, "northwind", True, Sysmonsync(), install_dir_name="nwedr")
+        await opt(world, "northwind", True, Sysmonsync(), own_domains=["northwind.example"])
         cust_c, cust_n = await pseudonym(world, "contoso"), await pseudonym(world, "northwind")
         await sharing.on_customer_deleted("contoso")
         await sharing.on_customer_decommissioned("northwind")
@@ -228,7 +226,7 @@ def test_the_settings_row_cascades_with_the_customer(monkeypatch):
 
     async def scenario():
         await world.setup()
-        await opt(world, "contoso", True, Sysmonsync(), install_dir_name="edrsvc")
+        await opt(world, "contoso", True, Sysmonsync(), own_domains=["contoso.com"])
         async with world.db.session() as s:
             # The database's own cascade (SQLite with foreign keys on), as a customer deletion leaves it to MySQL
             await s.execute(delete(Customers).where(Customers.customer_code == "contoso"))
@@ -275,7 +273,7 @@ def test_decommission_keeps_an_opt_out_and_turns_sharing_off(monkeypatch, audit_
 
     async def scenario():
         await world.setup({"contoso": "Contoso Ltd", "northwind": "Northwind"})
-        await opt(world, "contoso", False, service, install_dir_name="edrsvc", own_domains=["contoso.com"])
+        await opt(world, "contoso", False, service, own_domains=["contoso.com"])
         await sharing.on_customer_decommissioned("contoso", now=NOW)
         # A customer that was sharing (no row) is turned off too
         await sharing.on_customer_decommissioned("northwind", now=NOW)
@@ -289,7 +287,7 @@ def test_decommission_keeps_an_opt_out_and_turns_sharing_off(monkeypatch, audit_
 
     status, ticks, contoso, northwind = run(scenario())
     assert [c.sharing for c in status.customers] == [False, False]
-    assert contoso.sharing_enabled is False and contoso.install_dir_name == "edrsvc" and contoso.own_domains == ["contoso.com"]
+    assert contoso.sharing_enabled is False and contoso.own_domains == ["contoso.com"]
     assert northwind.sharing_enabled is False and northwind.withdrawn_at is not None
     assert service.reports() == [] and all(t.outcome is StatsOutcome.NOTHING_DUE for t in ticks)
     decommissioned = [

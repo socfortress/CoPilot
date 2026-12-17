@@ -1,7 +1,9 @@
+from enum import Enum
 from typing import List
 from typing import Optional
 
 from pydantic import BaseModel
+from pydantic import ConfigDict
 from pydantic import Field
 
 from app.active_response.schema.sysmon_health import SysmonHealthApplyResult
@@ -51,6 +53,14 @@ class SysmonConfigDeploymentResult(BaseModel):
     )
 
 
+class InstallDirSource(str, Enum):
+    """Where a customer's install folder comes from (app/active_response/services/sysmon_install_dir.py)."""
+
+    CUSTOMER = "customer"  # the customer's own, set on the Sysmon Config page
+    DEPLOYMENT = "deployment"  # this CoPilot's: SYSMON_INSTALL_DIR_NAME
+    CUSTOMER_CODE = "customer_code"  # neither is set: the customer code
+
+
 class SysmonDefaultConfigResponse(BaseModel):
     success: bool
     message: str
@@ -59,9 +69,16 @@ class SysmonDefaultConfigResponse(BaseModel):
     rendered_for: Optional[str] = Field(
         None,
         description=(
-            "The customer code that replaced each __INSTALLDIRNAME__ placeholder. Unset when no customer code was given, or "
-            "when the default has no placeholder: then it comes back as stored."
+            "The customer the default was rendered for: each __INSTALLDIRNAME__ placeholder was replaced with install_dir. "
+            "Unset when no customer code was given, when the default has no placeholder (it comes back as stored), or when "
+            "the customer has no usable install folder (the placeholders stay in)."
         ),
+    )
+    install_dir: Optional[str] = Field(None, description="The install folder that replaced each placeholder. Set with rendered_for.")
+    install_dir_source: Optional[InstallDirSource] = Field(None, description="Where install_dir comes from. Set with rendered_for.")
+    install_dir_warnings: List[str] = Field(
+        default_factory=list,
+        description="Install folders that are set but were ignored, because they are no folder name the installer accepts.",
     )
     placeholders: int = Field(
         0,
@@ -73,7 +90,17 @@ class SysmonDefaultConfigSaveRequest(BaseModel):
     config_content: str
     customer_code: Optional[str] = Field(
         None,
-        description="The customer the content was rendered for: its install-folder paths are turned back into __INSTALLDIRNAME__.",
+        description=(
+            "The customer the content was rendered for. Without install_dir, the paths of the install folder named after its "
+            "code are turned back into __INSTALLDIRNAME__."
+        ),
+    )
+    install_dir: Optional[str] = Field(
+        None,
+        description=(
+            "The install folder the content was rendered with (install_dir of GET /default-config): its "
+            "\\Program Files\\<install_dir>\\ paths are turned back into __INSTALLDIRNAME__."
+        ),
     )
 
 
@@ -82,3 +109,42 @@ class SysmonDefaultConfigSaveResponse(BaseModel):
     message: str
     placeholders: int = Field(..., description="How many times __INSTALLDIRNAME__ occurs in what was saved.")
     restored: int = Field(..., description="How many of the customer's install-folder paths were turned back into the placeholder.")
+
+
+class SysmonInstallDir(BaseModel):
+    """The install folder __INSTALLDIRNAME__ stands for in one customer's paths, and where it comes from."""
+
+    customer_code: str
+    install_dir: Optional[str] = Field(
+        None,
+        description="The folder each __INSTALLDIRNAME__ placeholder is filled with for this customer. Unset: none is usable.",
+    )
+    source: Optional[InstallDirSource] = Field(None, description="Where install_dir comes from.")
+    customer_value: Optional[str] = Field(None, description="The customer's own install folder, as stored. Unset: it has none.")
+    deployment_value: Optional[str] = Field(
+        None,
+        description="This CoPilot's install folder (SYSMON_INSTALL_DIR_NAME), when set and usable.",
+    )
+    warnings: List[str] = Field(
+        default_factory=list,
+        description="Install folders that are set but ignored, because they are no folder name the installer accepts.",
+    )
+
+
+class SysmonInstallDirResponse(BaseModel):
+    success: bool
+    message: str
+    install_dir: SysmonInstallDir
+    changed: bool = Field(False, description="Whether this request changed the customer's own install folder.")
+
+
+class SysmonInstallDirUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    install_dir_name: Optional[str] = Field(
+        ...,
+        description=(
+            "The customer's own install folder: letters, digits, '.', '_' and '-', at most 64 characters, not only dots. "
+            "null or an empty string: none (this CoPilot's install folder, else the customer code)."
+        ),
+    )

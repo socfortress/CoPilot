@@ -4,7 +4,7 @@ Sharing is on by default (no settings row). An admin's opt-out writes the row, a
 customer's pseudonym (a MinIO object, so it outlives the customer's row) and, when sharing is on and SOCFortress is not
 asking CoPilot to wait, sends it at once. Every tick sends the queued withdraws before any report. With the kill switch
 off nothing is sent, withdraws included: they stay queued and go out when sharing is on again (owner decision D5).
-Opting in again keeps the row (for its hints); reports resume no sooner than 180 s after the last confirmed withdraw,
+Opting in again keeps the row (for its hint); reports resume no sooner than 180 s after the last confirmed withdraw,
 since SOCFortress drops a withdrawn customer's reports for 120 s.
 
 Deleting a customer queues its withdraw once the deletion is committed (a refused deletion withdraws nothing), and the
@@ -17,7 +17,6 @@ from datetime import timedelta
 from datetime import timezone
 from typing import List
 from typing import Optional
-from typing import Tuple
 
 import httpx
 from fastapi import HTTPException
@@ -45,7 +44,6 @@ from app.db.universal_models import SysmonStatsCustomerSettings
 from app.middleware.license import get_license
 
 SYSTEM_ACTOR = "system"
-INSTALL_DIR_RE = re.compile(r"[A-Za-z0-9._-]{1,64}")
 DOMAIN_RE = re.compile(r"(?=.{1,253}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+")
 MAX_OWN_DOMAINS = 20
 
@@ -54,13 +52,9 @@ def _now() -> datetime:
     return datetime.now(timezone.utc)
 
 
-def validate_hints(body: StatsSharingRequest) -> Tuple[Optional[str], Optional[List[str]]]:
-    """The hints as stored, or a 400 naming the field (never echoing what was sent)."""
-    install_dir = body.install_dir_name.strip() if isinstance(body.install_dir_name, str) else None
-    if install_dir == "":
-        install_dir = None
-    if install_dir is not None and (not INSTALL_DIR_RE.fullmatch(install_dir) or install_dir == "__INSTALLDIRNAME__"):
-        raise HTTPException(status_code=400, detail="install_dir_name must be 1-64 of A-Z, a-z, 0-9, '.', '_', '-'")
+def validate_hints(body: StatsSharingRequest) -> Optional[List[str]]:
+    """The redaction hint (the customer's own domains) as stored, or a 400 naming the field (never echoing what was
+    sent). The customer's install folder is sysmon_install_dir.py's (#1444)."""
     domains: Optional[List[str]] = None
     if body.own_domains is not None:
         if len(body.own_domains) > MAX_OWN_DOMAINS:
@@ -73,7 +67,7 @@ def validate_hints(body: StatsSharingRequest) -> Tuple[Optional[str], Optional[L
             if d not in domains:
                 domains.append(d)
         domains = domains or None
-    return install_dir, domains
+    return domains
 
 
 async def queue_withdraw(customer: str, customer_code: Optional[str], now: Optional[datetime] = None) -> None:
@@ -205,14 +199,14 @@ async def set_sharing(
     transport: Optional[httpx.AsyncBaseTransport] = None,
     now: Optional[datetime] = None,
 ) -> Optional[StatsWithdrawResult]:
-    """Turn a customer's sharing off or on and store its hints. Opting out queues a withdraw and, when it may be sent,
+    """Turn a customer's sharing off or on and store its redaction hint. Opting out queues a withdraw and, when it may be sent,
     sends it at once. Returns the withdraw's result on an opt-out."""
     now = now or _now()
     customer = (await session.execute(select(Customers).where(Customers.customer_code == customer_code))).scalars().first()
     if customer is None:
         await session.rollback()
         raise HTTPException(status_code=404, detail="Customer not found")
-    install_dir, domains = validate_hints(body)
+    domains = validate_hints(body)
     row = (
         (await session.execute(select(SysmonStatsCustomerSettings).where(SysmonStatsCustomerSettings.customer_code == customer_code)))
         .scalars()
@@ -220,20 +214,17 @@ async def set_sharing(
     )
     old = {
         "sharing": True if row is None else bool(row.sharing_enabled),
-        "install_dir_name": row.install_dir_name if row else None,
         "own_domains_count": len(row.own_domains or []) if row else 0,
     }
     if row is None:
         row = SysmonStatsCustomerSettings(customer_code=customer_code, sharing_enabled=body.sharing)
         session.add(row)
     row.sharing_enabled = body.sharing
-    if "install_dir_name" in body.model_fields_set:
-        row.install_dir_name = install_dir
     if "own_domains" in body.model_fields_set:
         row.own_domains = domains
     row.updated_at = now.astimezone(timezone.utc).replace(tzinfo=None)
     row.updated_by = getattr(actor, "id", None)
-    new = {"sharing": body.sharing, "install_dir_name": row.install_dir_name, "own_domains_count": len(row.own_domains or [])}
+    new = {"sharing": body.sharing, "own_domains_count": len(row.own_domains or [])}
     opting_out = old["sharing"] and not body.sharing
     secret = await load_secret(session, create=True) if opting_out else None
     license_row = await get_license(session, raise_on_missing=False) if opting_out else None
@@ -319,7 +310,7 @@ async def on_customer_deleted(customer_code: str) -> None:
 
 async def on_customer_decommissioned(customer_code: str, now: Optional[datetime] = None) -> None:
     """A decommissioned customer, whose Customers row stays: queue a withdraw for its pseudonym and turn its sharing off
-    (its row is kept, with its hints, or written), audited. Its reports stay withdrawn, also if the code is provisioned
+    (its row is kept, with its hint, or written), audited. Its reports stay withdrawn, also if the code is provisioned
     again, until an admin opts it in; the row goes with the customer's deletion (ON DELETE CASCADE). Best effort."""
     await _queue_customer_withdraw(customer_code, "decommissioned")
     now = now or _now()

@@ -18,8 +18,8 @@ Local only; nothing touches a remote host. Skipped unless these are set:
    weeks; P2 a vendor updater writing an .exe under a service account's AppData (the redacted value holds <user>);
    P3 a vendor helper started by WmiPrvSE.exe (a ProcessCreate, no command line); P4 a vendor DNS query in A only
    (P4b in A and B); P5 a NetworkConnect to a vendor host; P6 an alert at rule level 10; P7 a .local DNS query; P8 the EDR's own
-   install folder (a different InstallDirName in each CoPilot: the code, an admin hint, discovered from the stored
-   config); P9 the vendor agent loading clr.dll (an ImageLoad SOCFortress's config logs by its OriginalFileName); P10 a
+   install folder (a different InstallDirName in each CoPilot: the code, the customer's own install folder, discovered
+   from the stored config); P9 the vendor agent loading clr.dll (an ImageLoad SOCFortress's config logs by its OriginalFileName); P10 a
    vendor's PowerShell updater writing an .exe into its own Program Files folder (EventID 29, FileExecutableDetected, at
    rule level 3; the alert's Hashes must never be read). Every
    endpoint is in an AD domain that shares no word with its customer (the Windows event's Computer is its FQDN), looks
@@ -266,7 +266,7 @@ async def build_copilot(name, spec, mp, audit_rows):
     from sqlalchemy import select
 
     from app.active_response.services.sysmon_stats import runner
-    from app.db.universal_models import SysmonStatsCustomerSettings
+    from app.db.universal_models import SysmonConfigCustomerSettings
     from app.db.universal_models import SysmonStatsIdentity
     from tests.sysmon_stats_support import World
 
@@ -296,7 +296,7 @@ async def build_copilot(name, spec, mp, audit_rows):
     async with world.db.session() as s:
         for code, (_, install_dir, how) in spec["customers"].items():
             if how == "hint":
-                s.add(SysmonStatsCustomerSettings(customer_code=code, sharing_enabled=True, install_dir_name=install_dir))
+                s.add(SysmonConfigCustomerSettings(customer_code=code, install_dir_name=install_dir))
         await s.commit()
     captured = []
 

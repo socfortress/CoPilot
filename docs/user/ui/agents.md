@@ -112,7 +112,7 @@ Every agent carries an **asset context**: what the SOC knows about the machine t
 | **Tags** | Labels (`PCI`) or key=value pairs (`env=prod`, `tier=1`), up to 50. |
 | **Notes** | Anything an analyst should know (up to 4,000 characters), for the SOC only. |
 
-**Where you set it:** the agent's page. The criticality is the picker in the page's header (and on each card of the agent lists); the rest is the **Asset context** card at the top of the Overview tab (**Add context** / **Edit**, **Clear**). Admins, analysts and responders edit it. Clearing removes everything but the criticality and the [automatic tags](#see-what-an-agent-runs-automatic-tags). For many agents at once, see [below](#edit-many-agents-at-once). [Criticality rules](#set-the-criticality-by-rule) can set the criticality for you.
+**Where you set it:** the agent's page. The criticality is the picker in the page's header (and on each card of the agent lists); the rest is the **Asset context** card at the top of the Overview tab (**Add context** / **Edit**, **Clear**). Admins, analysts and responders edit it. Clearing removes everything but the criticality and the [automatic tags](#see-what-an-agent-runs-automatic-tags). For many agents at once, see [below](#edit-many-agents-at-once), or [import a list](#import-an-asset-list) of a customer's agents. [Criticality rules](#set-the-criticality-by-rule) can set the criticality for you.
 
 **Where you see it:**
 - **Agents list**: each card shows its criticality, role and tags. Filter by criticality (Not set included), role and tags, and sort with the most critical first. The Critical Assets list beside it holds the agents set to Critical.
@@ -143,7 +143,7 @@ They show beside the tags people add, with a radar icon: on the Agents list, the
 
 - **Installed isn't enough.** Software counts when its service is running or its process listens on a port.
 - **A tag outlasts its software by a week.** When a database stops, its tag reads **not found now**, and goes once the agent has reported on 7 different days without it. An agent that is offline keeps its tags.
-- **`public-ip` doesn't mean reachable from the internet.** Wazuh sees the address, not the firewall in front of it. It also can't see an address that isn't on the machine, such as a load balancer's or most cloud VMs'. Tag those by hand, with `internet-exposed` for example.
+- **`public-ip` doesn't mean reachable from the internet.** Wazuh sees the address, not the firewall in front of it. It also can't see an address that isn't on the machine, such as a load balancer's or most cloud VMs'. Tag those by hand with `internet-exposed`, which the [Internet-facing servers](#set-the-criticality-by-rule) rule also goes by.
 - Nobody can edit automatic tags, and the Customer Portal doesn't show them. They only change the criticality if a [rule](#set-the-criticality-by-rule) goes by them. An agent without a customer gets none.
 
 **Agents that couldn't be fully checked** are counted under the filters. They may run more than their tags say. **Why?** gives the reasons, and **Show them** lists them:
@@ -169,6 +169,11 @@ A rule gives a criticality to every agent with one of its tags, automatic or add
 | **Web and application servers** | Servers tagged `web-server` or `app-server` | High |
 
 Switch them on, edit or delete them, or add your own, up to 50 in all. A rule can be limited to servers, to software that listens on the network, and to some customers, or all but some.
+
+**Start with Internet-facing servers.** Many attacks begin on a server the internet can reach. With the rule on, those servers are Critical: their alerts rise one step in [priority](/user/ui/incident-alerts#priority-what-to-act-on-first), and their vulnerabilities come first when the [Vulnerability overview](/user/ui/agents-vulnerability-overview) is sorted by asset criticality.
+
+- **Tag the servers Wazuh can't see as public.** The automatic tag [`public-ip`](#see-what-an-agent-runs-automatic-tags) only finds a public address on the machine itself. It misses a server a firewall forwards a port to, one behind a load balancer, and most cloud VMs, whose provider maps the public address to a private one. Add `internet-exposed` to those: on the agent's page, on [many agents at once](#edit-many-agents-at-once), or in the `tags` column of an [imported list](#import-an-asset-list).
+- **A public address isn't always reachable.** A firewall in front of the server can still keep everything out. When you switch the rule on, the review lists each server it makes Critical before anything is saved. For one the firewall keeps off the internet, set its level by hand, and the rule leaves it alone.
 
 **You always see the effect first.** Switching, saving or deleting a rule shows which agents change level, which keep a level set by hand, and how many open alerts get a higher or lower priority. Nothing is saved until you confirm. If an agent changes in the meantime, nothing is saved and you get a new review.
 
@@ -204,6 +209,52 @@ Notes are about one machine, so they are only edited on the agent's page.
 - **Up to 2,000 agents** go in one edit, and it saves all of them or none. If one of them changes after the review, nothing is saved and you get a new review. If a response action is running on one of them, nothing is saved either: try again in a few minutes.
 - **Agents left out** are listed in the review with the reason. An agent without a customer can only have its criticality set, and an agent holds at most 32 services and 50 tags.
 - **The audit log** has the old and new values of each agent that changed. The details of every entry start with the edit's ID (`Bulk edit 4f1c09ab72de`), so searching for the ID finds the whole edit.
+
+### Import an asset list
+
+To describe a customer's agents from a spreadsheet, such as one the customer filled in:
+
+1. On the Agents page, click **Import** and choose the customer.
+2. Click **Download template**: a CSV of the customer's agents with what is recorded for them now. It leaves out tags and notes, which the customer's portal users don't see, so you can send it to the customer.
+3. Fill it in, save it as a CSV, and drop it in the dialog.
+4. Click **Review import**. Nothing is saved yet: the review says how many agents get each value and which values it replaces, what the [criticality rules](#set-the-criticality-by-rule) do right after it, and names the agents that would drop from Critical or High. It lists the rows it leaves out, by line number.
+5. Click **Update**.
+
+| Column | What it does |
+|---|---|
+| `hostname` | Required. Finds the agent among the customer's, ignoring case. |
+| `agent_id` | Says which agent, when two of the customer's agents have the same host name. |
+| `criticality` | Sets `Low`, `Medium`, `High` or `Critical`. |
+| `role`, `owner`, `business_unit` | Sets them. |
+| `services`, `tags` | Adds them: one per line in the cell, or separated by semicolons. A tag is a label or `key=value`. |
+
+Other columns are left alone, and the review names them.
+
+- **An empty cell changes nothing, and services and tags are only added**, so an import never clears anything. To remove a value or set an agent back to Not set, [edit the agents](#edit-many-agents-at-once).
+- **A level a rule gave stays the rule's** when the list gives the same level, as the template does. A different level counts as set by hand.
+- **Only fill in what's missing** keeps the criticality, role, owner and business unit an agent already has.
+- **An import never adds an agent.** Agents come from Wazuh, and the list only describes the ones CoPilot already has for the customer.
+- **Rows left out:** a host name no agent of the customer has, or several have (add an `agent_id` column to say which), two rows for the same agent, and a value CoPilot can't save. The other rows are imported.
+- **From Excel**, save as *CSV UTF-8*, *CSV* or *Unicode Text*: commas, semicolons and tabs between cells all work. Excel turns agent ID `014` into `14`, which still finds the agent. The template puts an apostrophe before a value a spreadsheet could run as a formula (one starting with `=`, `+`, `-` or `@`); the import reads it without.
+- **Up to 10,000 rows and 5 MB**, of which up to 2,000 agents can change. An import saves all of them or none, as an edit does: if an agent changes after the review, nothing is saved and you get a new review.
+- **The audit log** has the old and new values of each agent that changed. The details of every entry start with the import's ID (`Import 4f1c09ab72de`).
+
+### Export the list
+
+**Export** downloads the agents the page lists as a CSV file: every agent the search and filters match, on every page, in the page's order. Which agents are ticked doesn't matter. With one customer picked in the **Customer** filter the file is named `agents_<customer code>_<date>.csv`, otherwise `agents_<date>.csv`.
+
+| Column | What it holds |
+|---|---|
+| `Customer Code`, `Hostname`, `Agent ID`, `IP Address`, `Operating System` | As on the page. |
+| `Wazuh Status`, `Wazuh Last Seen` | The agent's status in Wazuh, and when Wazuh last heard from it, in UTC (`2026-12-01T14:03:00Z`). Empty for an agent that never connected. |
+| `Criticality` | `Low`, `Medium`, `High` or `Critical`. Empty for Not set. |
+| `Role`, `Services`, `Owner`, `Business Unit` | The agent's [asset context](#record-what-an-asset-is-asset-context). Services are separated by semicolons, or one per line in the cell when one of them holds a semicolon. |
+| `Tags` | The tags people added, the same way. |
+| `Automatic Tags` | The tags CoPilot found in Wazuh's inventory ([automatic tags](#see-what-an-agent-runs-automatic-tags)). |
+
+- **It opens in Excel as it is**: UTF-8 with the mark Excel looks for. A value a spreadsheet could run as a formula (one starting with `=`, `+`, `-` or `@`) gets an apostrophe in front, as the import's template does.
+- **It can go back through [Import](#import-an-asset-list).** Its columns are the ones the import reads, so a file of one customer's agents, edited, imports the changes and nothing else. The import leaves out the columns it doesn't read, *Automatic Tags* included, and an empty criticality changes nothing.
+- The roles and tags are read again when you click **Export**, so the file holds what is recorded at that moment.
 
 ### Delete many agents
 

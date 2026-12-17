@@ -6,7 +6,7 @@
 			class="text-secondary flex items-center gap-2 py-4 text-sm opacity-70"
 		>
 			<Icon :name="EngineIcon" :size="16" class="opacity-60" />
-			<span>Not part of a correlated incident yet — the engine links it the next time it runs.</span>
+			<span data-testid="correlation-empty">{{ notCorrelatedText }}</span>
 		</div>
 
 		<!-- Correlated -->
@@ -740,15 +740,43 @@ const linkSummary = computed(() => {
 		.sort((a, b) => Number(b.strong) - Number(a.strong) || b.count - a.count)
 })
 
+// What the backend says about the scheduled engine, for the text shown when the alert is in no incident.
+const engineEnabled = ref<boolean | undefined>(undefined)
+const windowDays = ref<number | undefined>(undefined)
+const intervalMinutes = ref<number | undefined>(undefined)
+const loadFailed = ref(false)
+
+const notCorrelatedText = computed(() => {
+	if (loadFailed.value) return "The correlation couldn't be loaded."
+	if (engineEnabled.value === false) {
+		return "The correlation engine is off on this CoPilot, so no alert is correlated. An admin turns it on with CORRELATION_ENGINE_ENABLED."
+	}
+	if (engineEnabled.value === true) {
+		const days = windowDays.value
+			? `the last ${windowDays.value} ${windowDays.value === 1 ? "day" : "days"}`
+			: "the last days"
+		const every =
+			!intervalMinutes.value || intervalMinutes.value === 60
+				? "every hour"
+				: `every ${intervalMinutes.value} minutes`
+		return `Not part of a correlated incident. The engine correlates the alerts raised from Graylog events in ${days}, ${every}, so a newer one shows here after its next run.`
+	}
+	return "Not part of a correlated incident."
+})
+
 onBeforeMount(async () => {
 	loading.value = true
 	try {
 		const res = await Api.correlation.incidentForAlert(props.customerCode, props.alertId)
+		engineEnabled.value = res.data?.engine_enabled
+		windowDays.value = res.data?.window_days
+		intervalMinutes.value = res.data?.interval_minutes
 		if (res.data?.found) {
 			incident.value = res.data.incident
 		}
 	} catch {
 		incident.value = null
+		loadFailed.value = true
 	} finally {
 		loading.value = false
 	}

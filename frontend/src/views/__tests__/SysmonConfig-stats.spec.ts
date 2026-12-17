@@ -17,7 +17,9 @@ const sysmonConfig = vi.hoisted(() => ({
 	getStatsStatus: vi.fn(),
 	setStatsSharing: vi.fn(),
 	previewStats: vi.fn(),
-	sendStatsNow: vi.fn()
+	sendStatsNow: vi.fn(),
+	getInstallDir: vi.fn(),
+	setInstallDir: vi.fn()
 }))
 const customers = vi.hoisted(() => ({ getCustomers: vi.fn() }))
 const message = vi.hoisted(() => ({ info: vi.fn(), warning: vi.fn(), error: vi.fn(), success: vi.fn() }))
@@ -68,6 +70,8 @@ function customer(overrides: Partial<StatsCustomer> = {}): StatsCustomer {
 		pseudonym: PSEUDONYM,
 		sharing: true,
 		install_dir_name: null,
+		install_dir: "contoso",
+		install_dir_source: "customer_code",
 		own_domains: [],
 		withdraw: { queued: false, requested_at: null, withdrawn_at: null, last_status: null },
 		due_at: "2026-11-23T14:12:00Z",
@@ -163,6 +167,20 @@ describe("the noise statistics on the Sysmon Config page", () => {
 		sysmonConfig.getAll.mockResolvedValue({ data: { success: true, customer_codes: [] } })
 		sysmonConfig.getDefaultSyncStatus.mockResolvedValue({ data: { success: false } })
 		customers.getCustomers.mockResolvedValue({ data: { success: true, customers: [] } })
+		sysmonConfig.getInstallDir.mockResolvedValue({
+			data: {
+				success: true,
+				message: "",
+				install_dir: {
+					customer_code: "contoso",
+					install_dir: "contoso",
+					source: "customer_code",
+					customer_value: null,
+					deployment_value: null,
+					warnings: []
+				}
+			}
+		})
 	})
 
 	it("says when sharing is off", async () => {

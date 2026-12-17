@@ -1,5 +1,6 @@
 <template>
-	<div class="relative flex flex-col overflow-hidden">
+	<div class="relative flex shrink-0 flex-col overflow-hidden">
+		<!-- Never squeezed by the messages above: the box grows with its lines (up to maxRows), all of them shown. -->
 		<div
 			v-if="!!editMessageBody"
 			class="bg-secondary hover:text-primary mb-2 flex cursor-pointer items-center gap-2 rounded-lg px-2 py-2 text-sm transition-colors duration-200"
@@ -9,14 +10,17 @@
 			<div>Edit message</div>
 		</div>
 		<n-input
-			v-model:value.trim="input"
-			class="max-h-full min-h-20 pt-1 pb-9"
+			v-model:value="input"
+			class="pt-1 pb-9"
 			type="textarea"
 			placeholder="Ask Talon..."
 			:autosize="{
 				minRows: 3,
 				maxRows: 18
 			}"
+			:input-props="{ 'aria-describedby': hintId }"
+			data-testid="talon-chat-input"
+			@keydown="onKeydown"
 		/>
 		<div class="absolute right-0 bottom-0 left-0 flex items-center justify-between p-2 pr-3">
 			<div class="flex items-center gap-2.5">
@@ -43,16 +47,26 @@
 					}}
 				</n-tooltip>
 			</div>
-			<n-button
-				circle
-				size="small"
-				secondary
-				:type="isFormValid ? 'primary' : undefined"
-				:disabled="!isFormValid && !loading"
-				@click="loading ? stop() : send()"
-			>
-				<Icon :name="loading ? 'carbon:stop-filled-alt' : 'carbon:arrow-up'" />
-			</n-button>
+			<div class="flex min-w-0 items-center gap-2.5">
+				<span
+					:id="hintId"
+					class="text-tertiary hidden truncate text-xs sm:block"
+					data-testid="talon-chat-send-hint"
+				>
+					{{ loading ? SEND_HINT_STREAMING : SEND_HINT }}
+				</span>
+				<n-button
+					circle
+					size="small"
+					secondary
+					:type="isFormValid ? 'primary' : undefined"
+					:disabled="!isFormValid && !loading"
+					data-testid="talon-chat-send"
+					@click="loading ? stop() : send()"
+				>
+					<Icon :name="loading ? 'carbon:stop-filled-alt' : 'carbon:arrow-up'" />
+				</n-button>
+			</div>
 		</div>
 	</div>
 </template>
@@ -60,8 +74,9 @@
 <script setup lang="ts">
 import _trim from "lodash/trim"
 import { NButton, NInput, NTooltip } from "naive-ui"
-import { computed, toRefs } from "vue"
+import { computed, toRefs, useId } from "vue"
 import Icon from "@/components/common/Icon.vue"
+import { SEND_HINT, SEND_HINT_STREAMING, sendsMessage } from "./composerKeys"
 
 export interface Message {
 	input: string
@@ -94,6 +109,8 @@ const contextLabel = computed(() => {
 	return `context ${tokens >= 1000 ? `${Math.round(tokens / 1000)}k` : tokens}`
 })
 const input = defineModel<string | null>("input", { default: null })
+// The send hint describes the composer, for screen readers too (it is hidden on narrow screens).
+const hintId = `talon-chat-send-hint-${useId()}`
 const isFormValid = computed(() => !!_trim(input.value || ""))
 
 function reset() {
@@ -101,13 +118,20 @@ function reset() {
 }
 
 function send() {
-	if (input.value) {
-		emit("message", {
-			input: input.value
-		})
+	// While Talon answers, the button stops the reply; nothing sends, and the text stays.
+	if (loading.value || !isFormValid.value || !input.value) return
+	emit("message", {
+		input: input.value
+	})
 
-		reset()
-	}
+	reset()
+}
+
+/** Enter sends, Shift+Enter writes a new line (#1442, `composerKeys`). */
+function onKeydown(event: KeyboardEvent) {
+	if (!sendsMessage(event)) return
+	event.preventDefault()
+	send()
 }
 
 function stop() {

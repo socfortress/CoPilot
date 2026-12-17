@@ -31,6 +31,9 @@
 					{{ entityName || entityKey }}
 					<Icon :name="LinkIcon" :size="13" class="relative top-0.5" />
 				</a>
+				<span v-if="openingVerdict" data-testid="uba-opening-verdict">
+					Opening verdict · {{ openingVerdict }}
+				</span>
 				<UbaOpeningScore
 					v-if="score && ubaAlertId"
 					:score
@@ -55,8 +58,11 @@ import CardKV from "@/components/common/cards/CardKV.vue"
 import Icon from "@/components/common/Icon.vue"
 import UbaOpeningScore from "@/components/uba/UbaOpeningScore.vue"
 import { useNavigation } from "@/composables/useNavigation"
+import { ubaContextOptions, verdictLabel } from "./utils"
 
-const { alert } = defineProps<{ alert: Alert }>()
+const { alert, feedbackRevision } = defineProps<{ alert: Alert; feedbackRevision?: number }>()
+const selected = defineModel<number>("selectedContext")
+const openingVerdict = ref("")
 
 const LinkIcon = "carbon:launch"
 
@@ -83,20 +89,7 @@ function follow(event: MouseEvent, page: EntityRoute | null) {
 }
 
 // A merged incident can have one source context per opening. Fetch only the selected one.
-const contextOptions = computed(() => {
-	const documents = new Map<number, string>()
-	if (alert.source?.toLowerCase() === "uba") {
-		for (const asset of alert.assets) {
-			if (asset.alert_context_id != null && !documents.has(asset.alert_context_id)) {
-				const sourceId = asset.index_id || `Context #${asset.alert_context_id}`
-				const documentLabel = asset.index_name ? `${asset.index_name}/${sourceId}` : sourceId
-				documents.set(asset.alert_context_id, asset.asset_name ? `${asset.asset_name} · ${documentLabel}` : documentLabel)
-			}
-		}
-	}
-	return Array.from(documents, ([value, label]) => ({ value, label }))
-})
-const selected = ref<number>()
+const contextOptions = computed(() => ubaContextOptions(alert))
 const contextId = computed({
 	get: () =>
 		contextOptions.value.find(item => item.value === selected.value)?.value ?? contextOptions.value[0]?.value,
@@ -130,10 +123,11 @@ function readScore(raw: unknown): OpeningScore | null {
 }
 
 watch(
-	[() => alert.customer_code, () => alert.id, contextId],
+	[() => alert.customer_code, () => alert.id, contextId, () => feedbackRevision],
 	async ([customer, , id], _, onCleanup) => {
 		context.value = null
 		score.value = null
+		openingVerdict.value = ""
 		if (id == null) return
 		const controller = new AbortController()
 		onCleanup(() => controller.abort())
@@ -144,11 +138,19 @@ watch(
 			const openingId = ubaAlertId.value
 			if (!openingId) return
 			score.value = readScore(context.value?.uba_opening_score)
-			if (score.value) return
 			const response = await Api.uba.getAlert(customer, openingId, controller.signal)
 			const detail = response.data.alert
-			if (!controller.signal.aborted && detail?.id === openingId && detail.tenant_id === customer) {
-				score.value = readScore(detail.opening_score)
+			if (
+				!controller.signal.aborted &&
+				detail?.id === openingId &&
+				detail.tenant_id === customer &&
+				(detail.copilot_alert_id == null || detail.copilot_alert_id === alert.id)
+			) {
+				score.value ??= readScore(detail.opening_score)
+				openingVerdict.value =
+					detail.verdict === "FALSE_POSITIVE" || detail.verdict === "TRUE_POSITIVE"
+						? verdictLabel(detail.verdict)
+						: (detail.verdict ?? verdictLabel(null))
 			}
 		} catch {
 			// Keep the incident and its UBA links usable when a source context or UBA itself is unavailable.

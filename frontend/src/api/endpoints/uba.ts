@@ -1,4 +1,5 @@
 import type { FlaskBaseResponse } from "@/types/flask"
+import type { FalsePositiveReason } from "@/types/incidentManagement/alerts"
 import type {
 	UbaAbout,
 	UbaAlert,
@@ -101,6 +102,19 @@ export default {
 		return HttpClient.get<FlaskBaseResponse & { alert: UbaAlert; signals: UbaSignal[]; updates: UbaAlertUpdate[] }>(
 			`${base(customerCode)}/alerts/${encodeURIComponent(alertId)}`,
 			{ signal }
+		)
+	},
+	closeOpeningWithoutSuppression(
+		customerCode: string,
+		incidentId: number,
+		contextId: number,
+		openingId: string,
+		reason: FalsePositiveReason,
+		note: string | null
+	) {
+		return HttpClient.post<FlaskBaseResponse & { uba_alert_id: string }>(
+			`${base(customerCode)}/incidents/${incidentId}/openings/${contextId}/false-positive`,
+			{ opening_id: openingId, reason, note }
 		)
 	},
 	/** FALSE_POSITIVE with suppress suppresses the alert's rules for the entity (UBA records who). */

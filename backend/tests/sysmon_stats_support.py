@@ -353,7 +353,7 @@ class FakeMinio:
 
 # ---- the database ---------------------------------------------------------------------------------------------------
 
-TABLES = ["customers", "agents", "license", "sysmon_stats_customer_settings", "sysmon_stats_identity"]
+TABLES = ["customers", "agents", "license", "sysmon_stats_customer_settings", "sysmon_stats_identity", "sysmon_config_customer_settings"]
 
 
 class Db:

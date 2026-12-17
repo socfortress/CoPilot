@@ -66,6 +66,8 @@ from app.active_response.services.sysmon_default_sync import _parse_utc
 from app.active_response.services.sysmon_default_sync import _utc_text
 from app.active_response.services.sysmon_default_sync import key_fingerprint
 from app.active_response.services.sysmon_default_sync import read_applied
+from app.active_response.services.sysmon_install_dir import deployment_install_dir
+from app.active_response.services.sysmon_install_dir import read_customer_values
 from app.active_response.services.sysmon_stats import client as http
 from app.active_response.services.sysmon_stats import collector
 from app.active_response.services.sysmon_stats import settings
@@ -183,9 +185,12 @@ async def read_customers(session: AsyncSession) -> Dict[str, CustomerRow]:
         if c is None:
             continue
         c.sharing = bool(row.sharing_enabled)
-        c.install_dir_name = row.install_dir_name
         c.own_domains = list(row.own_domains or [])
         c.withdrawn_at = row.withdrawn_at
+    # The customer's own install folder (sysmon_install_dir.py): its paths are sent as __INSTALLDIRNAME__
+    for code, install_dir in (await read_customer_values(session)).items():
+        if code in customers:
+            customers[code].install_dir_name = install_dir
     return customers
 
 
@@ -305,7 +310,10 @@ async def prepare_customer(
     if collection.endpoints < 1:
         return Prepared(outcome=StatsOutcome.NO_SYSMON_EVENTS, message="No Sysmon events from this customer's agents that week.")
     stored = await _stored_config(customer.code)
-    install_dirs = [d for d in [customer.install_dir_name] if d] + _discovered_install_dirs(stored, template)
+    # The customer's own install folder, this CoPilot's (SYSMON_INSTALL_DIR_NAME), and those found in its stored config;
+    # its code is tried too. Every one is sent as __INSTALLDIRNAME__ and recognised when matching the config to a release.
+    named = [customer.install_dir_name, deployment_install_dir()[0]]
+    install_dirs = list(dict.fromkeys([d for d in named if d] + _discovered_install_dirs(stored, template)))
     config = config_value(stored, releases, install_dirs + [customer.code])
     # Its agents' names, and its computers' as Windows logs them (WS-0142.corp.contoso.com: its own domain)
     hostnames = await _hostnames(session, customer.code) + list(collection.computers)

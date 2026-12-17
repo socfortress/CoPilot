@@ -1,0 +1,150 @@
+---
+title: SOCFortress Wazuh rule packs
+description: Keep a Wazuh manager's SOCFortress rules current from a signed release. Compare each pack with the manager's files, review exactly what a deploy changes, deploy it, and roll it back.
+---
+
+SOCFortress publishes its Wazuh rules and decoders as **packs** in [socfortress/Wazuh-Rules](https://github.com/socfortress/Wazuh-Rules), one pack per log source (Office 365, Windows Sysmon, MISP and so on). After every change, that repository publishes one **signed release** of all of them. CoPilot fetches the release, checks its signature, and compares every pack with the rule and decoder files on your Wazuh manager. It deploys the packs you choose, after showing you exactly what will change.
+
+Everything on this page is under **Detections → Wazuh Rules → SOCFortress packs**, and only admins can use it. Analysts see the **Rule files** tab alone.
+
+---
+
+## How a release reaches CoPilot
+
+- CoPilot checks for a new release every hour and once at startup. **Check now** checks straight away. When nothing changed, the answer is short.
+- A release is stored only when its signature matches a SOCFortress key that CoPilot trusts, and only when it is newer than the one already stored.
+- **Without internet access**, download the release's `bundle.json` and open it with **Upload release…**. You can get it from the repository's `release` branch or from the GitHub Release `rules-<sequence>`. An uploaded release goes through the same checks.
+- `WAZUH_RULE_PACKS_SYNC=off` turns off the hourly check, and `SOCFORTRESS_WAZUH_RULES_URL` points it at an internal copy instead. See [Network access](/getting-started/network-access).
+- **Notifications:** to hear when a new release changes packs, route the internal trigger **SOCFortress Wazuh rules changed** (`wazuh_rule_pack_released`) to a channel. A notification links to this tab.
+
+## Reading the packs
+
+| State | Meaning |
+|---|---|
+| **Up to date** | Every file of the pack on the manager is the release's. |
+| **Update available** | At least one file on the manager is from an earlier release. |
+| **Not installed** | None of the pack's files are on the manager. |
+| **Partly installed** | Some of its files are on the manager and current, others aren't there. |
+| **Changed on this manager** | A file is different from every release: someone edited it, or a rule in it was disabled through CoPilot. |
+| **Couldn't be read** | The manager didn't serve one of its files. |
+
+Click a pack to open it in a drawer. The drawer shows:
+
+- each file's state and the reason for it;
+- each file's diff (the manager's copy against the release's);
+- the pack's prerequisites, such as an integration block for `ossec.conf`;
+- **Dismiss** for an update you don't want. A dismissed update comes back when the pack changes again.
+
+---
+
+## Deploying packs
+
+Click **Deploy…**, or **Deploy this pack…** in a pack's drawer. The wizard has five steps:
+
+1. **Choose** the packs. Updates that nobody dismissed are already ticked.
+2. **Review** what the deploy would do. CoPilot reads the manager now, and nothing is written yet (more below).
+3. **Confirm.** This step says that the deploy restarts the Wazuh manager, on every node of a cluster.
+4. **Deploy.** The run shows each step as it happens. Closing the wizard doesn't stop it: its progress stays under **Deployments**.
+5. **Result.**
+
+### The review
+
+The review lists every file with its action and the reason, and lets you open its diff. The actions are:
+
+| Action | What happens |
+|---|---|
+| **Add** | The file isn't on the manager yet. |
+| **Update** | The file on the manager is from an earlier release. |
+| **Rename** | The release renamed the file. The earlier name is deleted if it holds an earlier release's content, and kept, and named, if someone changed it. |
+| **Leave as it is** | The file is already current, changed on this manager, kept by Sysmon health, or couldn't be read. |
+
+The review also works out what Wazuh will do when it loads the new ruleset, in Wazuh's own load order:
+
+- **These block the deploy:**
+  - a rule ID that is defined twice (Wazuh keeps the first definition, error 7612);
+  - a rule whose parents wouldn't be loaded before it, so Wazuh ignores the rule: `if_sid` (7619), `if_matched_sid` (7620), or `if_group` (7610);
+  - a rule whose CDB list isn't loaded (7616).
+- **This is only a warning:** a rule with one missing parent among several (7617). The rule still loads.
+- **Adding a missing parent:** when another pack provides the missing parent, **Add &lt;pack&gt; to this deploy** adds that pack and reviews again.
+- **Also shown:** rules that hide events (level 0, or `overwrite="yes"` replacing another file's rule), rules at level 12 or above, the CDB lists the rules use, the packs' prerequisites, and the Wazuh versions SOCFortress tested the release on.
+
+### What a deploy never does
+
+- **It never replaces a file that was changed on the manager**, whether it was edited by hand or holds a rule disabled in CoPilot. The file stays as it is, and the review says so.
+- **It never touches `sysmon_sensor_health_rules.xml`.** Sysmon health keeps that file current.
+- **It never rewrites a rule's parent list** to fit your manager. Files are deployed exactly as SOCFortress signed them, and a parent that is missing on your manager is reported.
+- **It never deploys anything you didn't review.** If the manager or the stored release changed after the review, the deploy is refused and the review shows the manager as it is now.
+
+### The run
+
+1. **Review**: the deploy is planned again, and must match what you reviewed.
+2. **Snapshot**: every file the deploy changes is read, and its earlier copy is kept in MinIO (bucket `wazuh-rule-packs`). CoPilot also notes when analysisd last started on each node.
+3. **Write**: the files are written, the files that go are deleted, and each one is read back.
+4. **Sync** (a cluster only): the workers receive the master's files.
+5. **Validate**: the manager checks its configuration on every node.
+6. **Gate**: a Wazuh logtest session loads the new ruleset. Any new message that drops or ignores a rule stops the deploy.
+7. **Restart and confirm**: the manager restarts, and CoPilot waits up to 4 minutes for analysisd to start again on every node.
+8. **Check**: analysisd's log since the restart is read, and its warnings are recorded with the deployment.
+
+If a step fails, the files are put back as they were. Before the restart, nothing restarts. After the restart, the restored ruleset is validated and the manager is restarted on it. If that can't be verified, the deployment reads **Failed, needs a look** and names the files that aren't as they were.
+
+**Only one change to the Wazuh ruleset runs at a time.** While a deploy or a rollback runs, these actions answer "Another change to the Wazuh ruleset is under way. Try again when it has finished.":
+
+- saving a rule file in the editor;
+- restarting the manager;
+- disabling or enabling a rule;
+- installing Sysmon health's rules.
+
+The job that re-enables rules waits for its next run.
+
+---
+
+## Deployments and rollback
+
+**Deployments**, below the packs, lists every deploy and rollback, newest first (the latest 50). Open one to see its steps, its files (with SHA-256 hashes) and what Wazuh logged.
+
+| State | Meaning |
+|---|---|
+| **Running** | Under way. |
+| **Succeeded** | Done, and the manager runs the new ruleset. |
+| **Stopped, nothing changed** | It stopped before anything was written: a file couldn't be read, or wasn't what the review showed. |
+| **Failed, files put back** | A check failed, and every file is as it was. |
+| **Failed, needs a look** | A check failed and putting the files back couldn't be verified, or the run stopped unexpectedly. The deployment says what to look at. |
+| **Interrupted** | CoPilot stopped during the run. Look at its files, then roll it back. |
+
+**Roll back this deployment…** puts the deployment's files back as they were before it, and restarts the manager on them. It uses the same steps as a deploy. The rollback is refused, and nothing changes, if a file was changed on the manager since the deployment.
+
+The rollback's checks accept the warnings Wazuh gave before the deployment, since putting the earlier files back brings them back (an earlier file that defines a rule ID twice, for example). Any other new message that drops or ignores a rule fails the rollback, and the files stay as the deployment left them.
+
+The Audit Log records every deploy and rollback (`wazuh_rules.deploy`, `wazuh_rules.rollback`), including refused ones.
+
+---
+
+## Permissions
+
+**In CoPilot:** an admin.
+
+**On the Wazuh manager:** the API user of the Wazuh-Manager connector needs these RBAC actions. Wazuh's built-in `administrator` role has all of them.
+
+| Action | Used for |
+|---|---|
+| `rules:read`, `rules:update`, `rules:delete` | Reading, writing and deleting rule files (`etc/rules`) |
+| `decoders:read`, `decoders:update`, `decoders:delete` | Reading, writing and deleting decoder files (`etc/decoders`) |
+| `lists:read` | The CDB lists that rules use |
+| `logtest:run` | The logtest gate |
+| `manager:read` | The ruleset configuration, the validation, analysisd's start time and its log |
+| `manager:restart` | The restart |
+| `cluster:status` | Whether the manager runs a cluster |
+| `cluster:read`, `cluster:restart` | In a cluster: the nodes, the sync, the validation, analysisd's start time and log on each node, and the restart |
+
+---
+
+## Troubleshooting
+
+| Message | What to do |
+|---|---|
+| "The Wazuh manager didn't answer within 50 seconds." | The review reads the whole ruleset, and a manager can be slow just after a restart. Click **Read the manager again**. |
+| "The manager or the release changed since this review" | The review now shows the manager as it is. Check it, then continue. |
+| "Another change to the Wazuh ruleset is under way" | Wait for that change to finish. |
+| A deployment reads **Interrupted** | CoPilot stopped while it ran. Look at its files, then roll it back. |
+| A deployment reads **Failed, needs a look** | Its files weren't all verified as put back. Check the files it names on the manager, and roll it back once the manager is reachable. |

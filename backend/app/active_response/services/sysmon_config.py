@@ -24,31 +24,36 @@ INSTALLER_TOKEN_RE = re.compile(r"__INSTALLDIRNAME__")
 INSTALL_DIR_PLACEHOLDER = "__INSTALLDIRNAME__"
 # What the Wazuh sidecar (WAZUH-UTILS) accepts for one uploaded sysmon_config.xml
 MAX_SYSMON_CONFIG_BYTES = 5 * 1024 * 1024
-# A customer code that can be told apart inside an install-folder path. Any other code is never templatized.
-_INSTALL_DIR_CODE_RE = re.compile(r"[A-Za-z0-9._-]+")
+# A name that can stand for the install folder: the installer's own rule for InstallDirName (build.ps1 in
+# socfortress/Client-Kickstart-Automated), at most 64 characters (the column), never only dots ("." and ".." are no
+# folder names). Nothing else is ever written into the XML, or templatized.
+_INSTALL_DIR_RE = re.compile(r"(?!\.+$)[A-Za-z0-9._-]{1,64}")
+INSTALL_DIR_RULE = "letters, digits, '.', '_' and '-', at most 64 characters, not only dots"
 
 
-def usable_as_install_dir(customer_code: Optional[str]) -> bool:
-    """Whether a customer code can stand in for an install folder name: the installer's own rule for InstallDirName."""
-    return bool(customer_code) and customer_code != INSTALL_DIR_PLACEHOLDER and bool(_INSTALL_DIR_CODE_RE.fullmatch(customer_code))
+def usable_as_install_dir(name: Optional[str]) -> bool:
+    """Whether a name can stand for the install folder (a customer code, a customer's install folder, or
+    SYSMON_INSTALL_DIR_NAME): the installer's own rule for InstallDirName."""
+    return bool(name) and name != INSTALL_DIR_PLACEHOLDER and bool(_INSTALL_DIR_RE.fullmatch(name))
 
 
-def render_default_config(template: str, customer_code: str) -> str:
-    """This CoPilot's default config for one customer: each install-folder placeholder becomes the customer's code."""
-    return template.replace(INSTALL_DIR_PLACEHOLDER, customer_code)
+def render_default_config(template: str, install_dir: str) -> str:
+    """This CoPilot's default config for one customer: each install-folder placeholder becomes the customer's install
+    folder (app/active_response/services/sysmon_install_dir.py says which)."""
+    return template.replace(INSTALL_DIR_PLACEHOLDER, install_dir)
 
 
-def templatize_install_dir(content: str, customer_code: Optional[str]) -> Tuple[str, int]:
+def templatize_install_dir(content: str, install_dir: Optional[str]) -> Tuple[str, int]:
     r"""
-    Undo render_default_config: turn the customer's install-folder paths back into the installer's placeholder.
+    Undo render_default_config: turn the install-folder paths back into the installer's placeholder.
 
-    Only the exact (case-sensitive) path segment \Program Files\<code>\ is replaced, so the code anywhere else in the
-    config (a rule matching a file or host name) is left alone. A no-op for an empty code, or one with characters outside
-    [A-Za-z0-9._-]. Returns the content and how many paths were turned back.
+    Only the exact (case-sensitive) path segment \Program Files\<install_dir>\ is replaced, so the name anywhere else in
+    the config (a rule matching a file or host name) is left alone. A no-op for an empty name, or one that is no install
+    folder name (usable_as_install_dir). Returns the content and how many paths were turned back.
     """
-    if not usable_as_install_dir(customer_code):
+    if not usable_as_install_dir(install_dir):
         return content, 0
-    rendered = f"\\Program Files\\{customer_code}\\"
+    rendered = f"\\Program Files\\{install_dir}\\"
     count = content.count(rendered)
     if not count:
         return content, 0

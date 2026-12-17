@@ -71,6 +71,10 @@ class NotificationTrigger(str, Enum):
     # never a customer's (`connectors/talon/services/talon_card_notices.py`).
     TALON_CARD_WAITING = "talon_card_waiting"
     TALON_CARD_EXPIRING = "talon_card_expiring"
+    # A signed SOCFortress Wazuh rules release with changed packs was stored (#1447,
+    # `app/wazuh_rule_packs/`): once per release, from the hourly check or an admin's upload. The
+    # SOC's, never a customer's: nothing on the manager changes until an admin installs a pack.
+    WAZUH_RULE_PACK_RELEASED = "wazuh_rule_pack_released"
 
     # Not a dispatch trigger. #999 reuses `notification_template` as a second
     # event source: the admin-issued temporary-password email is authored in the
@@ -243,6 +247,8 @@ INTERNAL_TRIGGERS: frozenset = frozenset(
         # AP-5-6): SOC only.
         "talon_card_waiting",
         "talon_card_expiring",
+        # New SOCFortress Wazuh rules (#1447): the deployment's, for the SOC to review and install.
+        "wazuh_rule_pack_released",
     },
 )
 
@@ -256,7 +262,10 @@ CARD_TRIGGERS: frozenset = frozenset({"talon_card_waiting", "talon_card_expiring
 
 #: Internal triggers a customer route may not be saved with: it would never fire (they resolve
 #: against internal routes only), and its content is the SOC's alone.
-INTERNAL_ONLY_ROUTE_TRIGGERS: frozenset = frozenset({"talon_ops_finding"} | AUTOMATION_TRIGGERS | CARD_TRIGGERS)
+#: A SOCFortress Wazuh rules release with changed packs (#1447): about the deployment, no customer.
+WAZUH_RULES_TRIGGER = "wazuh_rule_pack_released"
+
+INTERNAL_ONLY_ROUTE_TRIGGERS: frozenset = frozenset({"talon_ops_finding", WAZUH_RULES_TRIGGER} | AUTOMATION_TRIGGERS | CARD_TRIGGERS)
 
 #: The SLA triggers, for the places that word or shape them differently from an
 #: assignment (default body, test send).

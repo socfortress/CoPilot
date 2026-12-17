@@ -56,6 +56,8 @@ VIA_CRITICAL = "critical"
 VIA_NONCRITICAL = "noncritical"
 VIA_SYNC = "sync"
 VIA_BULK = "bulk"
+#: An imported asset list (#1430).
+VIA_IMPORT = "import"
 VIA_RULE = "rule"
 
 AGENT_NOT_FOUND = "Agent not found"

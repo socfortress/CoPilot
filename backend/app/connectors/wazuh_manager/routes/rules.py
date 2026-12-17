@@ -39,6 +39,9 @@ from app.connectors.wazuh_manager.services.rules import get_wazuh_rule_files
 from app.connectors.wazuh_manager.services.rules import get_wazuh_rules
 from app.connectors.wazuh_manager.services.rules import post_to_copilot_ai_module
 from app.connectors.wazuh_manager.services.rules import update_wazuh_rule_file
+from app.connectors.wazuh_manager.services.ruleset_transaction import (
+    ruleset_lock_or_409,
+)
 
 # from app.connectors.wazuh_manager.services.rules import exclude_rule
 from app.db.db_session import get_db
@@ -108,10 +111,11 @@ async def disable_wazuh_rule(
         select(DisabledRule).where(DisabledRule.rule_id == rule.rule_id),
     )
     if result.scalars().first():
-        raise HTTPException(status_code=500, detail="Rule is already disabled")
+        raise HTTPException(status_code=409, detail="Rule is already disabled")
 
-    # This should be converted to an async operation if it's not already
-    rule_disabled = await disable_rule(rule)
+    # One ruleset change at a time: a pack deploy or another disable holds the manager (409)
+    async with ruleset_lock_or_409(f"rule {rule.rule_id} disabled"):
+        rule_disabled = await disable_rule(rule)
     if rule_disabled:
         new_disabled_rule = DisabledRule(
             rule_id=rule.rule_id,
@@ -151,21 +155,23 @@ async def enable_wazuh_rule(
     Raises:
         HTTPException: If the rule is already enabled or if the rule could not be enabled.
     """
-    # Asynchronously fetch the disabled rule
     logger.info(f"rule: {rule}")
     result = await session.execute(
-        select(DisabledRule).where(DisabledRule.rule_id == rule.rule_id),
+        select(DisabledRule).where(DisabledRule.rule_id == rule.rule_id).order_by(DisabledRule.id),
     )
-    disabled_rule = result.scalars().first()
+    rows = result.scalars().all()
 
-    if not disabled_rule:
+    if not rows:
         raise HTTPException(status_code=404, detail="Rule is already enabled")
 
-    # This should be converted to an async operation if it's not already
-    rule_enabled = await enable_rule(rule, disabled_rule.previous_level)
+    # A rule recorded twice (two disable requests at the same moment) goes back to its oldest row's level, the one it had
+    # before CoPilot first lowered it, and loses every row, as in the re-enable job (services/disabled_rules.py).
+    async with ruleset_lock_or_409(f"rule {rule.rule_id} enabled"):
+        rule_enabled = await enable_rule(rule, rows[0].previous_level)
 
     if rule_enabled:
-        await session.delete(disabled_rule)
+        for row in rows:
+            await session.delete(row)
         await session.commit()
         return rule_enabled
     else:
@@ -366,16 +372,19 @@ async def update_wazuh_rule_file_endpoint(
 
         logger.info(f"Received file upload: {filename}, size: {len(file_content)} bytes")
 
-        # Call service function
-        return await update_wazuh_rule_file(
-            filename=filename,
-            file_content=file_content,
-            pretty=pretty,
-            wait_for_complete=wait_for_complete,
-            overwrite=overwrite,
-            relative_dirname=relative_dirname,
-        )
+        # Call service function: one ruleset change at a time (409 while a pack deploy holds the manager)
+        async with ruleset_lock_or_409(f"{filename} saved"):
+            return await update_wazuh_rule_file(
+                filename=filename,
+                file_content=file_content,
+                pretty=pretty,
+                wait_for_complete=wait_for_complete,
+                overwrite=overwrite,
+                relative_dirname=relative_dirname,
+            )
 
+    except HTTPException:
+        raise
     except UnicodeDecodeError:
         raise HTTPException(status_code=400, detail="Invalid file encoding. File must be UTF-8 encoded XML.")
     except Exception as e:

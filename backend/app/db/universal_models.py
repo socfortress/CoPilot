@@ -2050,13 +2050,44 @@ class CustomerShuffleIntegration(SQLModel, table=True):
     routes: list["CustomerNotificationRoute"] = Relationship(sa_relationship_kwargs={"overlaps": "shuffle_integration"})
 
 
+class SysmonConfigCustomerSettings(SQLModel, table=True):
+    """Per-customer settings of the Sysmon Config page (app/active_response/services/sysmon_install_dir.py).
+
+    ``install_dir_name`` is the customer's own install folder: the folder its Windows installer puts its
+    tools in (C:\\Program Files\\<InstallDirName>\\), when that is not this CoPilot's folder
+    (SYSMON_INSTALL_DIR_NAME) or the customer code. "Add new Configuration" fills the default config's
+    __INSTALLDIRNAME__ placeholders with the customer's folder, and the noise statistics send its paths as
+    __INSTALLDIRNAME__. NULL: no folder of its own. Nothing should write this table but
+    ``sysmon_install_dir.py``.
+    """
+
+    __tablename__ = "sysmon_config_customer_settings"
+
+    id: Optional[int] = Field(primary_key=True)
+    # CASCADE: deleting a customer deletes only its row, and a plain FK would block it.
+    customer_code: str = Field(
+        sa_column=Column(
+            String(50),
+            ForeignKey("customers.customer_code", ondelete="CASCADE"),
+            nullable=False,
+            index=True,
+            unique=True,
+        ),
+    )
+    # [A-Za-z0-9._-]{1,64}, not only dots: the installer's own rule for InstallDirName
+    install_dir_name: Optional[str] = Field(default=None, max_length=64)
+    updated_at: datetime = Field(default_factory=now_utc)
+    updated_by: Optional[int] = Field(default=None)  # User ID who last updated
+
+
 class SysmonStatsCustomerSettings(SQLModel, table=True):
     """Per-customer setting of the weekly Sysmon noise statistics sent to SOCFortress
     (app/active_response/services/sysmon_stats/).
 
     Sharing is **on by default**: a customer with no row here shares. An admin's opt-out writes
     ``sharing_enabled = False`` (and CoPilot asks SOCFortress to delete what it already sent); the row
-    also holds two optional redaction hints. Nothing should write this table but
+    also holds an optional redaction hint, the customer's own domains. (The customer's install folder, a
+    hint here before #1444, is in sysmon_config_customer_settings.) Nothing should write this table but
     ``sysmon_stats/sharing.py``.
     """
 
@@ -2074,9 +2105,6 @@ class SysmonStatsCustomerSettings(SQLModel, table=True):
         ),
     )
     sharing_enabled: bool = Field(default=True, nullable=False)
-    # The customer's installer InstallDirName when it is not the customer code ([A-Za-z0-9._-]{1,64}):
-    # its \Program Files\<dir>\ paths are sent as __INSTALLDIRNAME__.
-    install_dir_name: Optional[str] = Field(default=None, max_length=64)
     # The customer's own DNS domains (lowercase, at most 20): names under them are never sent.
     own_domains: Optional[List[str]] = Field(default=None, sa_column=Column(JSON, nullable=True))
     # The last withdraw SOCFortress confirmed: reports are sent again no sooner than 180 s after it.

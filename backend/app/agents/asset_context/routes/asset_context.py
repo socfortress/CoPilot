@@ -1,8 +1,8 @@
 """An agent's asset context (#1410), under ``/api/agents``: its criticality, role, hosted services,
 owner, business unit, tags and notes.
 
-- Context, tags, summaries, options and the edit of many agents at once (#1430): admin and analyst
-  (responders through the analyst scope), for the agents of their customers.
+- Context, tags, summaries, options, the edit of many agents at once and the import of an asset list
+  (#1430): admin and analyst (responders through the analyst scope), for the agents of their customers.
 - Criticality: also a portal user, unless read-only on the agent's customer (#1312), as the older
   ``/critical`` and ``/noncritical`` routes allow.
 - Every write refuses the Talon service account.
@@ -15,9 +15,13 @@ from typing import Optional
 
 from fastapi import APIRouter
 from fastapi import Depends
+from fastapi import File
+from fastapi import Form
 from fastapi import Query
 from fastapi import Request
+from fastapi import Response
 from fastapi import Security
+from fastapi import UploadFile
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agents.asset_context.schema.asset_context import AssetContextBody
@@ -27,11 +31,14 @@ from app.agents.asset_context.schema.asset_context import AssetContextSummariesR
 from app.agents.asset_context.schema.asset_context import AssetTagBody
 from app.agents.asset_context.schema.asset_context import CriticalityBody
 from app.agents.asset_context.schema.asset_context import CriticalityResponse
+from app.agents.asset_context.schema.asset_import import ImportPreviewResponse
+from app.agents.asset_context.schema.asset_import import ImportResponse
 from app.agents.asset_context.schema.bulk import BulkEditBody
 from app.agents.asset_context.schema.bulk import BulkEditResponse
 from app.agents.asset_context.schema.bulk import BulkPreviewBody
 from app.agents.asset_context.schema.bulk import BulkPreviewResponse
 from app.agents.asset_context.services import asset_context as svc
+from app.agents.asset_context.services import asset_import
 from app.agents.asset_context.services import bulk
 from app.agents.asset_context.services.criticality import rule_behind
 from app.agents.asset_context.services.criticality import set_criticality
@@ -40,12 +47,15 @@ from app.auth.models.users import User
 from app.auth.services.read_only import ensure_may_write
 from app.auth.utils import AuthHandler
 from app.db.db_session import get_db
+from app.middleware.customer_access import verify_customer_code_access
 from app.middleware.customer_query import customer_codes_query
 
 asset_context_router = APIRouter()
 
 SOC = [Security(AuthHandler().require_any_scope("admin", "analyst"))]
 SOC_WRITE = SOC + [Depends(svc.refuse_talon_service_account_writes)]
+#: The asset list's routes name their customer in ``?customer_code=``.
+CUSTOMER = [Depends(verify_customer_code_access)]
 
 
 @asset_context_router.get(
@@ -112,6 +122,65 @@ async def apply_bulk_edit(
     session: AsyncSession = Depends(get_db),
 ) -> BulkEditResponse:
     return await bulk.apply(body, current_user, session, request)
+
+
+@asset_context_router.get(
+    "/asset-context/import/template",
+    response_class=Response,
+    description=(
+        "The customer's agents as an asset list to fill in (CSV): host name, agent ID, criticality, role, services, owner and business unit, "
+        "as recorded now. No tags or notes, so it can be sent to the customer."
+    ),
+    dependencies=SOC + CUSTOMER,
+)
+async def get_asset_list_template(
+    customer_code: str = Query(..., max_length=64),
+    session: AsyncSession = Depends(get_db),
+) -> Response:
+    name, content = await asset_import.template(customer_code, session)
+    headers = {"Content-Disposition": f'attachment; filename="{name}"', "Cache-Control": "no-store"}
+    return Response(content=content, media_type="text/csv; charset=utf-8", headers=headers)
+
+
+@asset_context_router.post(
+    "/asset-context/import/preview",
+    response_model=ImportPreviewResponse,
+    description=(
+        "What an asset list (CSV) would change on the customer's agents, and the rows it leaves out, by line, for a person to review. "
+        "Writes nothing."
+    ),
+    dependencies=SOC_WRITE + CUSTOMER,
+)
+async def preview_asset_import(
+    customer_code: str = Query(..., max_length=64),
+    file: UploadFile = File(..., description="The asset list: a CSV with a hostname column"),
+    only_missing: bool = Form(False, description="Keep the criticality, role, owner and business unit an agent already has"),
+    session: AsyncSession = Depends(get_db),
+) -> ImportPreviewResponse:
+    review = await asset_import.preview(customer_code, await asset_import.read_upload(file), only_missing, session)
+    return ImportPreviewResponse(success=True, message=f"{review.changing} of {review.agents} agent(s) would change", review=review)
+
+
+@asset_context_router.post(
+    "/asset-context/import",
+    response_model=ImportResponse,
+    description=(
+        "Import an asset list (CSV) as the preview showed it: all of it or nothing. An empty cell changes nothing, and services and tags are "
+        "only added. A 409 means nothing was saved: an agent changed since the preview, or is in use."
+    ),
+    dependencies=SOC_WRITE + CUSTOMER,
+)
+async def apply_asset_import(
+    request: Request,
+    customer_code: str = Query(..., max_length=64),
+    file: UploadFile = File(..., description="The same file as the preview"),
+    only_missing: bool = Form(False),
+    review: str = Form(..., min_length=1, max_length=128, description="The preview's `review`"),
+    current_user: User = Depends(AuthHandler().get_current_user),
+    session: AsyncSession = Depends(get_db),
+) -> ImportResponse:
+    data = await asset_import.read_upload(file)
+    return await asset_import.apply(customer_code, data, only_missing, review, current_user, session, request)
 
 
 @asset_context_router.get(

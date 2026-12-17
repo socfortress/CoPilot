@@ -6,7 +6,8 @@
  * streamed and show only a generic toast, so the analyst lost the partial answer
  * and never saw why it stopped. These tests pin the replacement: the partial
  * reply is kept, the error's own text is shown in the chat, and the input works
- * again afterwards.
+ * again afterwards. And its composer's keys (#1442): Enter sends, Shift+Enter
+ * writes a new line, and Enter while a reply streams keeps the text for later.
  */
 
 import { flushPromises, mount } from "@vue/test-utils"
@@ -46,8 +47,8 @@ vi.mock("naive-ui", async original => ({
 Element.prototype.scrollTo = vi.fn()
 
 const MarkdownStub = defineComponent({
-	props: { source: { type: String, default: "" } },
-	setup: props => () => h("div", { class: "markdown" }, props.source)
+	props: { source: { type: String, default: "" }, breaks: { type: Boolean, default: false } },
+	setup: props => () => h("div", { class: "markdown", "data-breaks": String(props.breaks) }, props.source)
 })
 
 function render() {
@@ -128,5 +129,90 @@ describe("talon chat reply endings", () => {
 
 		expect(wrapper.findAll(".markdown").map(node => node.text())).toEqual(["hello", "All good"])
 		expect(wrapper.find("[data-testid='talon-chat-error']").exists()).toBe(false)
+	})
+})
+
+describe("talon chat composer keys (#1442)", () => {
+	beforeEach(() => {
+		window.sessionStorage.clear()
+		streamMessage.mockReset()
+		toastError.mockReset()
+	})
+
+	function enter(wrapper: ReturnType<typeof render>, init: KeyboardEventInit = {}) {
+		const event = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true, ...init })
+		wrapper.get("textarea").element.dispatchEvent(event)
+		return event
+	}
+
+	it("sends on Enter; while the reply streams it keeps the next message, which Enter sends once it ends", async () => {
+		let finishReply: () => void = () => {}
+		streamMessage.mockImplementationOnce(
+			(_message, onChunk, onDone) =>
+				new Promise<void>(resolve => {
+					onChunk("Looking")
+					finishReply = () => {
+						onDone()
+						resolve()
+					}
+				})
+		)
+		streamMessage.mockImplementationOnce(async (_message, onChunk, onDone) => {
+			onChunk("Second answer")
+			onDone()
+		})
+		const wrapper = render()
+
+		await wrapper.get("textarea").setValue("investigate host-1")
+		expect(enter(wrapper).defaultPrevented).toBe(true)
+		await flushPromises()
+		expect(streamMessage).toHaveBeenCalledTimes(1)
+		expect(streamMessage.mock.calls[0][0]).toBe("investigate host-1")
+
+		await wrapper.get("textarea").setValue("and host-2?")
+		enter(wrapper)
+		await flushPromises()
+		expect(streamMessage).toHaveBeenCalledTimes(1)
+		expect(streamMessage.mock.calls[0][4]?.aborted).toBe(false)
+		expect((wrapper.get("textarea").element as HTMLTextAreaElement).value).toBe("and host-2?")
+
+		finishReply()
+		await flushPromises()
+		enter(wrapper)
+		await flushPromises()
+		expect(streamMessage).toHaveBeenCalledTimes(2)
+		expect(streamMessage.mock.calls[1][0]).toBe("and host-2?")
+		expect((wrapper.get("textarea").element as HTMLTextAreaElement).value).toBe("")
+		expect(wrapper.findAll(".markdown").map(node => node.text())).toEqual([
+			"investigate host-1",
+			"Looking",
+			"and host-2?",
+			"Second answer"
+		])
+	})
+
+	it("shows the analyst's own line breaks in their message", async () => {
+		streamMessage.mockImplementationOnce(async (_message, onChunk, onDone) => {
+			onChunk("Answer")
+			onDone()
+		})
+		const wrapper = render()
+
+		await wrapper.get("textarea").setValue("Explain this:\npowershell -enc SQBFAFgA")
+		enter(wrapper)
+		await flushPromises()
+
+		expect(streamMessage.mock.calls[0][0]).toBe("Explain this:\npowershell -enc SQBFAFgA")
+		const [mine, reply] = wrapper.findAll(".markdown")
+		expect(mine.attributes("data-breaks")).toBe("true")
+		expect(reply.attributes("data-breaks")).toBe("false")
+	})
+
+	it("sends nothing on Shift+Enter", async () => {
+		const wrapper = render()
+		await wrapper.get("textarea").setValue("line one")
+		expect(enter(wrapper, { shiftKey: true }).defaultPrevented).toBe(false)
+		await flushPromises()
+		expect(streamMessage).not.toHaveBeenCalled()
 	})
 })

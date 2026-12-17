@@ -153,6 +153,7 @@ MODELS = (
 # routes that read a named customer's stored integration credentials to provision or collect.
 IN_SCOPE_MODULES = (
     "app.integrations.routes",
+    "app.integrations.acronis.routes",
     "app.network_connectors.routes",
     "app.integrations.carbonblack.routes",
     "app.integrations.cato.routes",
@@ -172,6 +173,7 @@ IN_SCOPE_MODULES = (
 )
 ROUTERS = (
     "integrations",
+    "acronis",
     "network_connectors",
     "huntress",
     "office365",
@@ -816,6 +818,8 @@ def test_the_body_routes_are_all_found():
         "/api/office365/provision",
         "/api/mimecast/ttp/urls",
         "/api/integrations/modules/huntress",
+        "/api/acronis/provision",
+        "/api/integrations/modules/acronis",
         "/api/stack_provisioning/graylog/provision/sonicwall",
         "/api/stack_decommissioning/graylog/decommission/network_connector",
         "/api/integrations/delete_integration",
@@ -879,6 +883,7 @@ def test_a_collection_route_still_runs_for_the_callers_own_customer():
 @pytest.mark.parametrize(
     ("module", "name"),
     [
+        ("app.schedulers.services.invoke_acronis", "collect_acronis_for_customer"),
         ("app.schedulers.services.invoke_carbonblack", "collect_carbonblack_for_customer"),
         ("app.schedulers.services.invoke_cato", "collect_cato_for_customer"),
         ("app.schedulers.services.invoke_darktrace", "collect_darktrace_for_customer"),

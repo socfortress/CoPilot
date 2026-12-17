@@ -2,26 +2,49 @@
 	<n-card class="agent-toolbar @container w-full max-w-full min-w-85 overflow-hidden" content-class="p-0!">
 		<div class="flex h-full flex-col gap-6 overflow-hidden px-4 py-3">
 			<div class="flex flex-col gap-3">
-				<div class="flex items-center justify-between gap-2">
-					<div class="text-secondary">
+				<!-- Below 24rem (the page's side column) the buttons go under the count rather than squeeze it. -->
+				<div class="flex flex-col gap-2 @sm:flex-row @sm:items-center @sm:justify-between">
+					<div class="text-secondary whitespace-nowrap">
 						<strong v-if="agentsFilteredLength !== agentsLength">{{ agentsFilteredLength }}</strong>
 						<span v-if="agentsFilteredLength !== agentsLength">/</span>
 						<strong class="font-mono">{{ agentsLength }}</strong>
 						Agents
 					</div>
 
-					<n-dropdown
-						v-if="enableSyncVulnerabilitiesDropdown"
-						placement="bottom-start"
-						trigger="click"
-						:options="syncDropdownOptions"
-						@select="emit('run', $event)"
-					>
-						<n-button :loading="syncing" secondary size="small" @click="load()">Sync</n-button>
-					</n-dropdown>
-					<n-button v-else :loading="syncing" secondary size="small" @click="emit('run', 'sync-agents')">
-						Sync
-					</n-button>
+					<div class="flex flex-wrap items-center gap-2">
+						<n-button secondary size="small" data-testid="agents-import" @click="emit('import')">
+							<template #icon>
+								<Icon :name="ImportIcon" />
+							</template>
+							Import
+						</n-button>
+						<n-button
+							secondary
+							size="small"
+							:disabled="!canExport"
+							:loading="exporting"
+							title="Every agent the search and filters match, as a CSV file"
+							data-testid="agents-export"
+							@click="emit('export')"
+						>
+							<template #icon>
+								<Icon :name="ExportIcon" />
+							</template>
+							Export
+						</n-button>
+						<n-dropdown
+							v-if="enableSyncVulnerabilitiesDropdown"
+							placement="bottom-start"
+							trigger="click"
+							:options="syncDropdownOptions"
+							@select="emit('run', $event)"
+						>
+							<n-button :loading="syncing" secondary size="small" @click="load()">Sync</n-button>
+						</n-dropdown>
+						<n-button v-else :loading="syncing" secondary size="small" @click="emit('run', 'sync-agents')">
+							Sync
+						</n-button>
+					</div>
 				</div>
 				<n-input v-model:value="textFilter" placeholder="Search for an agent" clearable>
 					<template #prefix>
@@ -263,6 +286,9 @@ const props = defineProps<{
 	selectedCount?: number
 	/** Whether the search and filters match an agent that isn't selected yet. */
 	canSelectAll?: boolean
+	/** Whether the list holds an agent to export (#1440), and is read. */
+	canExport?: boolean
+	exporting?: boolean
 	hideSelectionSwitch?: boolean
 	/** Roles and tags in use, for the asset context filters (#1410). */
 	assetOptions?: AssetContextOptions | null
@@ -276,6 +302,10 @@ const emit = defineEmits<{
 	(e: "click", value: Agent): void
 	(e: "bulk-edit"): void
 	(e: "bulk-delete"): void
+	/** Import an asset list (#1430). */
+	(e: "import"): void
+	/** Export what the search and filters match (#1440). */
+	(e: "export"): void
 	(e: "update:selection-mode", value: boolean): void
 	(e: "select-all"): void
 	(e: "clear-selection"): void
@@ -291,6 +321,8 @@ const {
 	enableSyncVulnerabilitiesDropdown,
 	selectedCount,
 	canSelectAll,
+	canExport,
+	exporting,
 	hideSelectionSwitch,
 	assetOptions,
 	incomplete
@@ -298,6 +330,8 @@ const {
 
 const SearchIcon = "carbon:search"
 const EditIcon = "carbon:edit"
+const ImportIcon = "carbon:document-import"
+const ExportIcon = "carbon:document-export"
 const DeleteIcon = "carbon:trash-can"
 const message = useMessage()
 const { applyGlobalCustomerPrefill, onGlobalCustomerFilterChange } = useGlobalCustomerFilter()

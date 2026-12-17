@@ -676,3 +676,63 @@ def talon_card_event(
         link_url=alert_link,
         context={"title": subject, "talon_card": block},
     )
+
+
+#: The SOCFortress packs tab of Detections → Wazuh Rules (#1447)
+WAZUH_RULES_PAGE_PATH = "/agents/detection-rules?tab=packs"
+#: Packs named in one notification; the block says how many changed in all
+MAX_LISTED_PACKS = 20
+
+
+def wazuh_rule_pack_released_event(
+    *,
+    sequence: int,
+    previous_sequence: int,
+    commit: str,
+    created_at: str,
+    packs: list,
+) -> NotificationEvent:
+    """A SOCFortress Wazuh rules release whose packs changed (#1447). PACKS: (id, title) of the changed ones, from the
+    signed manifest. About the deployment, never a customer: internal routes only, no AI report."""
+    count = len(packs)
+    listed = [{"id": pack_id, "title": title} for pack_id, title in packs[:MAX_LISTED_PACKS]]
+    noun = "pack" if count == 1 else "packs"
+    subject = f"SOCFortress Wazuh rules: release {sequence} changed {count} {noun}"
+    names = ", ".join(p["title"] for p in listed) + (f" and {count - len(listed)} more" if count > len(listed) else "")
+    summary = (
+        f"Release {sequence} of the SOCFortress Wazuh rules changed {count} {noun} since release {previous_sequence}: "
+        f"{names}. Nothing changes on the Wazuh manager until an admin installs an update."
+    )
+    link = _copilot_link(WAZUH_RULES_PAGE_PATH)
+    block = {
+        "sequence": sequence,
+        "previous_sequence": previous_sequence,
+        "commit": commit,
+        "created_at": created_at,
+        "changed_pack_count": count,
+        "changed_packs": listed,
+        "packs_url": link,
+    }
+    return NotificationEvent(
+        customer_code=None,
+        trigger=NotificationTrigger.WAZUH_RULE_PACK_RELEASED,
+        severity=NotificationSeverity.LOW,
+        subject=subject,
+        summary=summary,
+        entity_type=EntityType.WAZUH_RULES_RELEASE,
+        entity_id=sequence,
+        dedupe_key=f"wazuh_rule_packs:{sequence}",
+        link_url=link,
+        context={"title": subject, "wazuh_rules": block},
+    )
+
+
+def wazuh_rules_sample_event() -> NotificationEvent:
+    """The template preview's and the test send's release, built by the same code as a real one."""
+    return wazuh_rule_pack_released_event(
+        sequence=742,
+        previous_sequence=736,
+        commit="6c283d4cc55d99db30b2c060baad71c8866a0b79",
+        created_at="2026-12-14T04:43:18Z",
+        packs=[("windows-sysmon", "Windows Sysmon"), ("office365", "Microsoft 365")],
+    )

@@ -62,6 +62,16 @@ class AvailableMonitoringAlerts(str, Enum):
         "minutes. Graylog delivers it to CoPilot's threshold route, so ALERT_FORWARDING_IP and "
         "GRAYLOG_API_HEADER_VALUE must be set in CoPilot's environment. Always provisioned on the default Graylog."
     )
+    ACRONIS_EDR_INCIDENT_NEW = (
+        "This alert fires on every new Acronis Cyber Protect Cloud EDR incident collected by the Acronis "
+        "integration (Customers → Integrations → Acronis → Deploy). Updates to an incident are kept in Graylog "
+        "but raise no alert. Always provisioned on the default Graylog, where the Event Shipper input is."
+    )
+    ACRONIS_PROTECTION_COMPROMISED = (
+        "This alert fires when Acronis Cyber Protect Cloud reports that an endpoint's antimalware protection "
+        "isn't working or that a quarantine failed (ProtectionServiceNotWorking, QuarantineFailed). Always "
+        "provisioned on the default Graylog, where the Event Shipper input is."
+    )
     CROWDSTRIKE_ALERT = (
         "This alert monitors the CrowdStrike events. When an alert is detected, it triggers an "
         "alert that is created within CoPilot. Ensure that you have a pipeline rule that sets the "

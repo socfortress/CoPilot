@@ -9,6 +9,8 @@ import type {
 	AssetContextPayload,
 	AssetContextSummary,
 	AssetCriticality,
+	AssetImportResult,
+	AssetImportReview,
 	AssetTag,
 	BulkDeleteAgentRequest,
 	BulkDeleteAgentsResponse,
@@ -50,6 +52,13 @@ export interface AgentArtifactsQuery {
 }
 
 export type VulnerabilitySeverityType = "Low" | "Medium" | "High" | "Critical" | "All"
+
+function assetListForm(file: File, onlyMissing: boolean): FormData {
+	const form = new FormData()
+	form.append("file", file)
+	form.append("only_missing", String(onlyMissing))
+	return form
+}
 
 export default {
 	getAgents(query: GetAgentsQuery, signal?: AbortSignal) {
@@ -140,6 +149,30 @@ export default {
 	/** All of it or nothing: a 409 means an agent changed since the review, or is in use. */
 	bulkEdit(payload: BulkEditRequest & { review: string }) {
 		return HttpClient.post<FlaskBaseResponse & BulkEditResult>(`/agents/asset-context/bulk`, payload)
+	},
+	/** The customer's agents as an asset list to fill in (#1430): a CSV without tags or notes. */
+	downloadAssetListTemplate(customerCode: string) {
+		return HttpClient.get<Blob>(`/agents/asset-context/import/template`, {
+			params: { customer_code: customerCode },
+			responseType: "blob"
+		})
+	},
+	/** What an asset list (CSV) would change on the customer's agents, and the rows it leaves out. Writes nothing. */
+	previewAssetImport(customerCode: string, file: File, onlyMissing: boolean, signal?: AbortSignal) {
+		return HttpClient.post<FlaskBaseResponse & { review: AssetImportReview }>(
+			`/agents/asset-context/import/preview`,
+			assetListForm(file, onlyMissing),
+			{ params: { customer_code: customerCode }, headers: { "Content-Type": "multipart/form-data" }, signal }
+		)
+	},
+	/** The same file as the preview, and its `review`: all of it or nothing, a 409 when an agent changed since. */
+	importAssetList(customerCode: string, file: File, onlyMissing: boolean, review: string) {
+		const form = assetListForm(file, onlyMissing)
+		form.append("review", review)
+		return HttpClient.post<FlaskBaseResponse & AssetImportResult>(`/agents/asset-context/import`, form, {
+			params: { customer_code: customerCode },
+			headers: { "Content-Type": "multipart/form-data" }
+		})
 	},
 	/**
 	 * Delete one agent. An agent id is unique per Wazuh manager only (#1414): the customer and host

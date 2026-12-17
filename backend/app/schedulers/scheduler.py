@@ -17,6 +17,7 @@ from app.notifications.services.outbox import drain_notification_outbox
 from app.schedulers.models.scheduler import CreateSchedulerRequest
 from app.schedulers.models.scheduler import JobMetadata
 from app.schedulers.services.agent_sync import agent_sync
+from app.schedulers.services.invoke_acronis import invoke_acronis_integration_collect
 from app.schedulers.services.invoke_alert_asset_matching import (
     invoke_alert_asset_matching,
 )
@@ -26,6 +27,7 @@ from app.schedulers.services.invoke_carbonblack import (
 )
 from app.schedulers.services.invoke_cato import invoke_cato_integration_collect
 from app.schedulers.services.invoke_cloud_assessment import invoke_cloud_assessment
+from app.schedulers.services.invoke_correlation_engine import invoke_correlation_engine
 from app.schedulers.services.invoke_darktrace import (
     invoke_darktrace_integration_collect,
 )
@@ -90,6 +92,9 @@ from app.schedulers.services.invoke_talon_job_card_reads import (
 from app.schedulers.services.invoke_talon_ops_notifications import (
     invoke_talon_ops_notifications,
 )
+from app.schedulers.services.reenable_expired_wazuh_rules import (
+    reenable_expired_wazuh_rules,
+)
 from app.schedulers.services.refresh_automatic_tags import refresh_automatic_tags
 from app.schedulers.services.refresh_catalog_caches import refresh_catalog_caches
 from app.schedulers.services.refresh_epss_scores import refresh_epss_scores
@@ -100,6 +105,7 @@ from app.schedulers.services.refresh_sidebar_indicators import (
 from app.schedulers.services.refresh_wazuh_rules_cache import refresh_wazuh_rules_cache
 from app.schedulers.services.send_sysmon_stats import send_sysmon_stats
 from app.schedulers.services.sync_sysmon_default import sync_sysmon_default
+from app.schedulers.services.sync_wazuh_rule_packs import sync_wazuh_rule_packs
 from app.schedulers.services.wazuh_index_resize import resize_wazuh_index_fields
 from app.schedulers.utils.universal import record_job_success
 from app.soc_management.services.notifier import notify_sla_transitions
@@ -312,6 +318,25 @@ async def initialize_job_metadata():
                 "description": "Runs cloud security assessments (Prowler): scheduled scans, starting and following scans, storing their results, retention.",
             },
             {
+                "job_id": "invoke_correlation_engine",
+                # Hourly (#1316): correlates each customer's last 7 days of CoPilot Searches alerts and hunts
+                # around the incidents worth it, at most 25 new hunts per customer a run; a hunt whose searches
+                # haven't changed is reused. CORRELATION_ENGINE_ENABLED unset: the tick does nothing. One
+                # replica at a time (a named lock).
+                "time_interval": 60,
+                "function": invoke_correlation_engine,
+                "description": "Correlates each customer's recent CoPilot Searches alerts into incidents and hunts around them (off unless CORRELATION_ENGINE_ENABLED).",
+            },
+            {
+                "job_id": "reenable_expired_wazuh_rules",
+                # Every 5 minutes (#1462): a Wazuh rule disabled through CoPilot for a length of time goes
+                # back to its level once that time is up, with one manager restart for every rule due.
+                # Nothing due costs one small query. One replica at a time (a named lock).
+                "time_interval": 5,
+                "function": reenable_expired_wazuh_rules,
+                "description": "Puts Wazuh rules disabled through CoPilot back at their level once their length of time is up, restarting the Wazuh manager once for them.",
+            },
+            {
                 "job_id": "refresh_wazuh_rules_cache",
                 # Shorter than CACHE_TTL_MINUTES (60) so the cache is renewed
                 # before it can expire under a request. A cold load measured
@@ -419,6 +444,14 @@ async def initialize_job_metadata():
                 "time_interval": 360,
                 "function": sync_sysmon_default,
                 "description": "Pulls SOCFortress's signed default Sysmon config into this CoPilot's default, unless it was changed here.",
+            },
+            {
+                "job_id": "sync_wazuh_rule_packs",
+                # Hourly: checks for a newer signed SOCFortress Wazuh rules release and stores it (#1447). Changes nothing
+                # on the Wazuh manager. WAZUH_RULE_PACKS_SYNC=off: the tick fetches nothing.
+                "time_interval": 60,
+                "function": sync_wazuh_rule_packs,
+                "description": "Checks for a newer signed SOCFortress Wazuh rules release and stores it. The Wazuh manager is not changed.",
             },
             {
                 "job_id": "send_sysmon_stats",
@@ -554,6 +587,7 @@ def get_function_by_name(function_name: str):
         "invoke_sap_siem_integration_brute_force_failed_logins_same_ip": invoke_sap_siem_integration_brute_force_failed_logins_same_ip,
         "invoke_sap_siem_integration_successful_login_after_multiple_failed_logins": invoke_sap_siem_integration_successful_login_after_multiple_failed_logins,
         "invoke_huntress_integration_collect": invoke_huntress_integration_collect,
+        "invoke_acronis_integration_collect": invoke_acronis_integration_collect,
         "invoke_cato_integration_collect": invoke_cato_integration_collect,
         "invoke_duo_integration_collect": invoke_duo_integration_collect,
         "invoke_darktrace_integration_collect": invoke_darktrace_integration_collect,
@@ -566,7 +600,9 @@ def get_function_by_name(function_name: str):
         "invoke_talon_job_card_reads": invoke_talon_job_card_reads,
         "invoke_talon_file_collections": invoke_talon_file_collections,
         "invoke_cloud_assessment": invoke_cloud_assessment,
+        "invoke_correlation_engine": invoke_correlation_engine,
         "refresh_wazuh_rules_cache": refresh_wazuh_rules_cache,
+        "reenable_expired_wazuh_rules": reenable_expired_wazuh_rules,
         "refresh_catalog_caches": refresh_catalog_caches,
         "refresh_epss_scores": refresh_epss_scores,
         "refresh_sidebar_health": refresh_sidebar_health,
@@ -577,6 +613,7 @@ def get_function_by_name(function_name: str):
         "invoke_alert_asset_matching": invoke_alert_asset_matching,
         "refresh_automatic_tags": refresh_automatic_tags,
         "sync_sysmon_default": sync_sysmon_default,
+        "sync_wazuh_rule_packs": sync_wazuh_rule_packs,
         "send_sysmon_stats": send_sysmon_stats,
         # Add other function mappings here
     }

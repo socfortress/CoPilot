@@ -3,13 +3,16 @@
  * stream, and the refusals the UI must tell apart: 409 "waiting for a decision" (the message goes
  * back to the composer), the two 403s with their fixed texts (the composer disabled), a thread
  * whose customer is gone (not even read), an archived thread (read, not continued). Every text
- * from talon-analyst renders as text.
+ * from talon-analyst renders as text. The composer's keys (#1442): Enter sends, Shift+Enter writes a
+ * new line; never a blank message, never while a reply streams (the text stays), never while an
+ * input method composes.
  */
 import type { TalonV2StreamHandlers } from "@/api/endpoints/talonV2"
 import type { TalonV2MessagesPage, TalonV2Thread } from "@/types/talonV2"
 import { flushPromises, mount } from "@vue/test-utils"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { defineComponent, h } from "vue"
+import { SEND_HINT, SEND_HINT_STREAMING } from "../../composerKeys"
 import {
 	NOTICE_ARCHIVED,
 	NOTICE_BUSY,
@@ -99,6 +102,20 @@ async function send(wrapper: ReturnType<typeof render>, text: string) {
 	await type(wrapper, text)
 	await wrapper.get('[data-testid="talon-v2-send"]').trigger("click")
 	await flushPromises()
+}
+
+/** A keydown on the composer, as the browser sends it; the event, to read `defaultPrevented`. */
+async function press(wrapper: ReturnType<typeof render>, init: KeyboardEventInit & { keyCode?: number } = {}) {
+	const { keyCode, ...rest } = init
+	const event = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true, ...rest })
+	if (keyCode !== undefined) Object.defineProperty(event, "keyCode", { value: keyCode })
+	wrapper.get("textarea").element.dispatchEvent(event)
+	await flushPromises()
+	return event
+}
+
+function composerText(wrapper: ReturnType<typeof render>) {
+	return (wrapper.get("textarea").element as HTMLTextAreaElement).value
 }
 
 function texts(wrapper: ReturnType<typeof render>) {
@@ -369,5 +386,146 @@ describe("talon v2 conversation", () => {
 		const reply = wrapper.findAll('[data-testid="talon-v2-message"]')[1]
 		expect(reply.attributes("data-status")).toBe("cut_off")
 		expect(reply.text()).toContain("half")
+	})
+})
+
+describe("talon v2 composer keys (#1442)", () => {
+	beforeEach(() => {
+		getMessages.mockReset()
+		streamChat.mockReset()
+		getMessages.mockResolvedValue(page([]))
+		streamChat.mockImplementation(async (_id, _body, handlers) => {
+			handlers.onChunk({ type: "text-delta", id: "text-1", delta: "ok" })
+			handlers.onChunk({ type: "finish" })
+			handlers.onEnd({ kind: "finished" })
+		})
+	})
+
+	it("sends on Enter, without writing a new line", async () => {
+		const wrapper = render()
+		await flushPromises()
+		await type(wrapper, "check ws-1")
+
+		const event = await press(wrapper)
+
+		expect(event.defaultPrevented).toBe(true)
+		expect(streamChat).toHaveBeenCalledTimes(1)
+		expect(streamChat.mock.calls[0][1].message).toBe("check ws-1")
+		expect(composerText(wrapper)).toBe("")
+		expect(wrapper.get('[data-testid="talon-v2-user-text"]').text()).toBe("check ws-1")
+	})
+
+	it("sends on Ctrl+Enter and ⌘+Enter too", async () => {
+		const wrapper = render()
+		await flushPromises()
+		await type(wrapper, "one")
+		await press(wrapper, { ctrlKey: true })
+		await type(wrapper, "two")
+		await press(wrapper, { metaKey: true })
+
+		expect(streamChat.mock.calls.map(call => call[1].message)).toEqual(["one", "two"])
+	})
+
+	it("leaves Shift+Enter to the browser, which writes the new line, and sends nothing", async () => {
+		const wrapper = render()
+		await flushPromises()
+		await type(wrapper, "line one")
+
+		const event = await press(wrapper, { shiftKey: true })
+
+		expect(event.defaultPrevented).toBe(false)
+		expect(streamChat).not.toHaveBeenCalled()
+		expect(composerText(wrapper)).toBe("line one")
+	})
+
+	it("a message of several lines, typed or pasted, is sent with its line breaks", async () => {
+		const wrapper = render()
+		await flushPromises()
+		await type(wrapper, "first line\nsecond line\n\n\tindented\n")
+
+		await press(wrapper)
+
+		expect(streamChat.mock.calls[0][1].message).toBe("first line\nsecond line\n\n\tindented")
+	})
+
+	it.each([
+		["empty", ""],
+		["blank", "  \n\t "]
+	])("does nothing on Enter in an %s composer, not even a new line", async (_name, text) => {
+		const wrapper = render()
+		await flushPromises()
+		await type(wrapper, text)
+
+		const event = await press(wrapper)
+
+		expect(event.defaultPrevented).toBe(true)
+		expect(streamChat).not.toHaveBeenCalled()
+		expect(composerText(wrapper)).toBe(text)
+	})
+
+	it.each([
+		["isComposing", { isComposing: true }],
+		["Safari's keyCode 229", { keyCode: 229 }]
+	])("sends nothing on an Enter that confirms an input method's text (%s)", async (_name, init) => {
+		const wrapper = render()
+		await flushPromises()
+		await type(wrapper, "東京")
+
+		const event = await press(wrapper, init)
+
+		expect(event.defaultPrevented).toBe(false)
+		expect(streamChat).not.toHaveBeenCalled()
+		expect(composerText(wrapper)).toBe("東京")
+	})
+
+	it("while a reply streams, Enter neither sends nor stops it, and the text stays for when it ends", async () => {
+		let finishReply: () => void = () => {}
+		let replySignal: AbortSignal | undefined
+		streamChat.mockImplementationOnce(
+			(_id, _body, handlers, signal) =>
+				new Promise<void>(resolve => {
+					replySignal = signal
+					handlers.onChunk({ type: "text-delta", id: "text-1", delta: "thinking" })
+					finishReply = () => {
+						handlers.onChunk({ type: "finish" })
+						handlers.onEnd({ kind: "finished" })
+						resolve()
+					}
+				})
+		)
+		const wrapper = render()
+		await flushPromises()
+		expect(wrapper.get('[data-testid="talon-v2-send-hint"]').text()).toBe(SEND_HINT)
+		await type(wrapper, "first")
+		await press(wrapper)
+		expect(wrapper.get('[data-testid="talon-v2-send-hint"]').text()).toBe(SEND_HINT_STREAMING)
+
+		await type(wrapper, "the next question")
+		const event = await press(wrapper)
+
+		expect(event.defaultPrevented).toBe(true)
+		expect(streamChat).toHaveBeenCalledTimes(1)
+		expect(replySignal?.aborted).toBe(false)
+		expect(composerText(wrapper)).toBe("the next question")
+
+		finishReply()
+		await flushPromises()
+		expect(wrapper.get('[data-testid="talon-v2-send-hint"]').text()).toBe(SEND_HINT)
+		await press(wrapper)
+		expect(streamChat.mock.calls.map(call => call[1].message)).toEqual(["first", "the next question"])
+		expect(composerText(wrapper)).toBe("")
+	})
+
+	it("the hint describes the composer, and goes with it when the thread can't take a message", async () => {
+		const wrapper = render()
+		await flushPromises()
+		const hint = wrapper.get('[data-testid="talon-v2-send-hint"]')
+		expect(hint.text()).toBe(SEND_HINT)
+		expect(wrapper.get("textarea").attributes("aria-describedby")).toBe(hint.attributes("id"))
+
+		const archived = render({ ...THREAD, status: "archived", archived_at: "2026-10-16T09:00:00+00:00" })
+		await flushPromises()
+		expect(archived.find('[data-testid="talon-v2-send-hint"]').exists()).toBe(false)
+		expect(archived.get("textarea").attributes("aria-describedby")).toBeUndefined()
 	})
 })

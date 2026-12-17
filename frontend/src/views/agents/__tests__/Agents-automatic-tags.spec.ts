@@ -39,7 +39,15 @@ const INCOMPLETE = [
 
 async function open() {
 	const w = mount(Agents, {
-		global: { stubs: { AgentToolbar: true, AgentCard: true, BulkEditModal: true, BulkDeleteModal: true } }
+		global: {
+			stubs: {
+				AgentToolbar: true,
+				AgentCard: true,
+				BulkEditModal: true,
+				BulkDeleteModal: true,
+				AssetImportModal: true
+			}
+		}
 	})
 	await flushPromises()
 	const toolbar = w.findComponent(AgentToolbar)
