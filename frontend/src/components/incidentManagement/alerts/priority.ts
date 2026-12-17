@@ -20,6 +20,13 @@ export function isPriority(value: unknown): value is AlertPriority {
 	return PRIORITIES.includes(value as AlertPriority)
 }
 
+/** The priority the severity alone gives, before an asset's criticality moved it its one step. */
+export function basePriority(priority: AlertPriority, change: AlertPriorityChange | null | undefined): AlertPriority {
+	const index = PRIORITIES.indexOf(priority)
+	const step = change === "raised" ? 1 : change === "lowered" ? -1 : 0
+	return PRIORITIES[Math.min(Math.max(index + step, 0), PRIORITIES.length - 1)]
+}
+
 /** What moved it, in words: the arrow beside the priority is never the only sign. */
 export function priorityChangeLabel(change: AlertPriorityChange | null | undefined): string | null {
 	if (change === "raised") return "Raised one step by an asset's criticality"

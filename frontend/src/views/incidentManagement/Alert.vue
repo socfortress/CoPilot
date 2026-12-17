@@ -4,23 +4,18 @@
 			<template v-if="alert" #meta>
 				<span class="text-secondary font-mono text-sm">#{{ alert.id }}</span>
 				<span class="text-secondary text-sm">{{ alert.source }}</span>
-				<span
-					v-if="alert.priority"
-					class="inline-flex min-w-0 flex-wrap items-baseline gap-x-2"
-					data-testid="alert-priority"
-				>
-					<PriorityTag
-						:priority="alert.priority"
-						:change="alert.priority_change"
-						size="medium"
-						class="self-center"
-					/>
-					<span v-if="alert.priority_reason" class="text-secondary text-sm" data-testid="alert-priority-reason">
-						{{ alert.priority_reason }}
-					</span>
-				</span>
 			</template>
 		</DetailPageHeader>
+
+		<!-- The priority on a strip of its own: beside the title's id and source it read as part of the title. -->
+		<AlertPriorityStrip
+			v-if="alert?.priority"
+			:priority="alert.priority"
+			:change="alert.priority_change"
+			:reason="alert.priority_reason"
+			:severity="alert.severity"
+			:asset-criticality="alert.asset_criticality"
+		/>
 
 		<AlertDetails
 			v-if="alertId"
@@ -42,7 +37,7 @@ import { NEmpty } from "naive-ui"
 import { ref, watch } from "vue"
 import DetailPageHeader from "@/components/common/DetailPageHeader.vue"
 import AlertDetails from "@/components/incidentManagement/alerts/AlertDetails.vue"
-import PriorityTag from "@/components/incidentManagement/alerts/PriorityTag.vue"
+import AlertPriorityStrip from "@/components/incidentManagement/alerts/AlertPriorityStrip.vue"
 import { useNavigation, useRouteIdParam } from "@/composables/useNavigation"
 
 const { routeIncidentManagementAlerts } = useNavigation()

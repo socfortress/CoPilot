@@ -8,7 +8,16 @@
 			</div>
 
 			<div v-else class="flex flex-col gap-3 font-sans">
-				<AlertAssetContextRow v-for="asset of visible" :key="asset.asset_id" :asset :priority-label />
+				<!-- -mx-3 cancels CardKV's value padding, so each divider runs from edge to edge. -->
+				<div class="divide-border -mx-3 flex flex-col divide-y">
+					<AlertAssetContextRow
+						v-for="asset of visible"
+						:key="asset.asset_id"
+						:asset
+						:priority-label
+						class="px-3 py-3 first:pt-1 last:pb-1"
+					/>
+				</div>
 
 				<n-button v-if="hidden > 0" text size="tiny" type="primary" class="self-start" @click="expanded = true">
 					Show {{ hidden }} more
