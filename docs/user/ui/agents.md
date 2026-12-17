@@ -143,7 +143,7 @@ They show beside the tags people add, with a radar icon: on the Agents list, the
 
 - **Installed isn't enough.** Software counts when its service is running or its process listens on a port.
 - **A tag outlasts its software by a week.** When a database stops, its tag reads **not found now**, and goes once the agent has reported on 7 different days without it. An agent that is offline keeps its tags.
-- **`public-ip` doesn't mean reachable from the internet.** Wazuh sees the address, not the firewall in front of it. It also can't see an address that isn't on the machine, such as a load balancer's or most cloud VMs'. Tag those by hand, with `internet-exposed` for example.
+- **`public-ip` doesn't mean reachable from the internet.** Wazuh sees the address, not the firewall in front of it. It also can't see an address that isn't on the machine, such as a load balancer's or most cloud VMs'. Tag those by hand with `internet-exposed`, which the [Internet-facing servers](#set-the-criticality-by-rule) rule also goes by.
 - Nobody can edit automatic tags, and the Customer Portal doesn't show them. They only change the criticality if a [rule](#set-the-criticality-by-rule) goes by them. An agent without a customer gets none.
 
 **Agents that couldn't be fully checked** are counted under the filters. They may run more than their tags say. **Why?** gives the reasons, and **Show them** lists them:
@@ -169,6 +169,11 @@ A rule gives a criticality to every agent with one of its tags, automatic or add
 | **Web and application servers** | Servers tagged `web-server` or `app-server` | High |
 
 Switch them on, edit or delete them, or add your own, up to 50 in all. A rule can be limited to servers, to software that listens on the network, and to some customers, or all but some.
+
+**Start with Internet-facing servers.** Many attacks begin on a server the internet can reach. With the rule on, those servers are Critical: their alerts rise one step in [priority](/user/ui/incident-alerts#priority-what-to-act-on-first), and their vulnerabilities come first when the [Vulnerability overview](/user/ui/agents-vulnerability-overview) is sorted by asset criticality.
+
+- **Tag the servers Wazuh can't see as public.** The automatic tag [`public-ip`](#see-what-an-agent-runs-automatic-tags) only finds a public address on the machine itself. It misses a server a firewall forwards a port to, one behind a load balancer, and most cloud VMs, whose provider maps the public address to a private one. Add `internet-exposed` to those: on the agent's page, on [many agents at once](#edit-many-agents-at-once), or in the `tags` column of an [imported list](#import-an-asset-list).
+- **A public address isn't always reachable.** A firewall in front of the server can still keep everything out. When you switch the rule on, the review lists each server it makes Critical before anything is saved. For one the firewall keeps off the internet, set its level by hand, and the rule leaves it alone.
 
 **You always see the effect first.** Switching, saving or deleting a rule shows which agents change level, which keep a level set by hand, and how many open alerts get a higher or lower priority. Nothing is saved until you confirm. If an agent changes in the meantime, nothing is saved and you get a new review.
 
