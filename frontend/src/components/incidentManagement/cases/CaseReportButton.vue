@@ -1,5 +1,5 @@
 <template>
-	<n-button :size type="primary" :loading="exporting" secondary @click="showForm = true">
+	<n-button v-if="!hideButton" :size type="primary" :loading="exporting" secondary @click="showForm = true">
 		<template #icon>
 			<Icon :name="ReportIcon" />
 		</template>
@@ -76,12 +76,13 @@ import { getApiErrorMessage } from "@/utils"
 import { formatDate } from "@/utils/format"
 import CaseReportTemplateSelect from "./CaseReportTemplateSelect.vue"
 
-const { size, caseId } = defineProps<{ size?: ButtonSize; caseId: number }>()
+// `hideButton` leaves only the form, opened through `v-model:show` (the case card opens it from a menu).
+const { size, caseId, hideButton = false } = defineProps<{ size?: ButtonSize; caseId: number; hideButton?: boolean }>()
 
 const ReportIcon = "carbon:report-data"
 const dFormats = useSettingsStore().dateFormat
 const exporting = ref(false)
-const showForm = ref(false)
+const showForm = defineModel<boolean>("show", { default: false })
 const message = useMessage()
 const form = ref<DeepNullable<CaseReportPayload>>(getClearForm())
 const formRef = ref<FormInst | null>(null)

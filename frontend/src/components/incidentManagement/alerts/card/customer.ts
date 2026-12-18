@@ -4,6 +4,9 @@ import Api from "@/api"
 /** Provided by the alerts list: filters it by one customer, in place. */
 export const ALERTS_FILTER_BY_CUSTOMER = "alerts-filter-by-customer"
 
+/** Provided by the cases list: filters it by one customer, in place. */
+export const CASES_FILTER_BY_CUSTOMER = "cases-filter-by-customer"
+
 // One read per customer for the page's life: a list shows the same customer on many cards. A failed
 // read is forgotten, so the next opening asks again.
 const reads = new Map<string, Promise<Customer | null>>()

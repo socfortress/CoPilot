@@ -1,5 +1,6 @@
 <template>
 	<n-popselect
+		v-model:show="open"
 		:value="caseData.severity ?? FOLLOW"
 		:options
 		:disabled="loading"
@@ -7,7 +8,7 @@
 		to="body"
 		@update:value="update"
 	>
-		<slot :loading />
+		<slot :loading :open />
 	</n-popselect>
 </template>
 
@@ -29,6 +30,7 @@ const SEVERITIES: CaseSeverity[] = ["Critical", "High", "Medium", "Low", "Inform
 
 const message = useMessage()
 const loading = shallowRef(false)
+const open = shallowRef(false)
 
 const options = [
 	{ label: "Follow linked alerts", value: FOLLOW },

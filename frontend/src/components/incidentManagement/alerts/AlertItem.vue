@@ -180,7 +180,7 @@
 					<AlertCardCases :alert @updated="updateAlert($event)" />
 				</div>
 
-				<div class="alert-card-footer">
+				<div class="alert-card-footer bg-secondary">
 					<n-button
 						quaternary
 						size="tiny"
@@ -540,7 +540,6 @@ onMounted(() => {
 		gap: 4px;
 		padding: 7px 10px 7px 8px;
 		border-top: 1px solid var(--border-color);
-		background-color: var(--bg-body-color);
 
 		.alert-card-word {
 			margin-left: 4px;

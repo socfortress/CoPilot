@@ -9,7 +9,7 @@
 		scrollable
 		to="body"
 	>
-		<slot :loading />
+		<slot :loading :open="listVisible" />
 	</n-popselect>
 
 	<!-- Soft-warning modal (issue #792 Phase 3 backend / Phase 5 UI). Fires

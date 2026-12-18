@@ -2,13 +2,23 @@
 	<n-popselect
 		v-model:value="userSelected"
 		v-model:show="usersListVisible"
-		:options="usersOptions"
+		:options="filteredOptions"
 		:disabled="loadingUsers"
 		size="medium"
 		scrollable
 		to="body"
 	>
-		<slot :loading="loadingUsers" />
+		<slot :loading="loadingUsers" :open="usersListVisible" />
+		<template v-if="usersOptions.length > SEARCH_FROM" #header>
+			<n-input
+				v-model:value="search"
+				size="small"
+				placeholder="Find an analyst"
+				clearable
+				aria-label="Find an analyst"
+				@keydown.stop
+			/>
+		</template>
 	</n-popselect>
 </template>
 
@@ -16,7 +26,7 @@
 import type { Ref } from "vue"
 import type { ApiError } from "@/types/common"
 import type { Case } from "@/types/incidentManagement/cases"
-import { NPopselect, useMessage } from "naive-ui"
+import { NInput, NPopselect, useMessage } from "naive-ui"
 import { computed, inject, onBeforeMount, ref, toRefs, watch } from "vue"
 import Api from "@/api"
 import { getApiErrorMessage } from "@/utils"
@@ -42,6 +52,14 @@ const usersOptions = ref<
 	}[]
 >([])
 const userSelected = ref<string | null>(null)
+// A search box only once the list is long enough to need one.
+const SEARCH_FROM = 6
+const search = ref("")
+const filteredOptions = computed(() => {
+	const needle = search.value.trim().toLowerCase()
+	if (!needle) return usersOptions.value
+	return usersOptions.value.filter(o => o.label.toLowerCase().includes(needle))
+})
 
 function getUsers() {
 	loadingUsers.value = true
@@ -101,6 +119,7 @@ watch(userSelected, () => {
 })
 
 watch(usersListVisible, val => {
+	if (!val) search.value = ""
 	if (val && !usersOptions.value.length) {
 		getUsers()
 	}

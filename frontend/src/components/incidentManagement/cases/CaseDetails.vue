@@ -2,6 +2,7 @@
 	<n-spin :show="loading" class="flex grow flex-col" content-class="flex grow flex-col">
 		<n-tabs
 			v-if="caseEntity"
+			v-model:value="activeTab"
 			type="line"
 			animated
 			:tabs-padding="fullWidth ? 0 : 24"
@@ -100,6 +101,8 @@ const authStore = useAuthStore()
 const canEditTasks = computed(() => authStore.userRole !== AuthUserRole.CustomerUser)
 
 const { caseData, caseId, fullWidth = false } = toRefs(props)
+// The tab shown; the case card opens it on Comments or Tasks.
+const activeTab = defineModel<string>("tab", { default: "Overview" })
 
 const message = useMessage()
 const loading = ref(false)

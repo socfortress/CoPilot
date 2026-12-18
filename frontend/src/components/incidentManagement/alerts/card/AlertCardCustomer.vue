@@ -59,11 +59,17 @@
 
 			<template #footer>
 				<div class="flex items-center gap-2">
-					<n-button quaternary size="tiny" data-testid="alert-card-customer-alerts" @click="showAlerts()">
+					<n-button
+						v-if="list === 'alerts' || filterByCustomer"
+						quaternary
+						size="tiny"
+						:data-testid="`alert-card-customer-${list}`"
+						@click="showList()"
+					>
 						<template #icon>
 							<Icon :name="FilterIcon" />
 						</template>
-						Alerts of {{ customerCode }}
+						{{ list === "alerts" ? "Alerts" : "Cases" }} of {{ customerCode }}
 					</n-button>
 					<span class="grow" />
 					<EntityDetailsButton
@@ -87,8 +93,8 @@
 </template>
 
 <script setup lang="ts">
-// The alert card's Customer cell: the code; a click opens the customer's contact card (logo or initials,
-// type, provisioning, contact, phone, place), a shortcut to the alerts of that customer and the same
+// The Customer cell of the alert and case cards: the code; a click opens the customer's contact card (logo
+// or initials, type, provisioning, contact, phone, place), a shortcut to the alerts (or cases) of that customer and the same
 // View (modal) / open-page pair as the card.
 import type { ApiError } from "@/types/common"
 import type { Customer } from "@/types/customers"
@@ -101,9 +107,13 @@ import { useNavigation } from "@/composables/useNavigation"
 import { getApiErrorMessage, getAvatar, getNameInitials } from "@/utils"
 import AlertCardField from "./AlertCardField.vue"
 import AlertCardPanel from "./AlertCardPanel.vue"
-import { ALERTS_FILTER_BY_CUSTOMER, readCustomer } from "./customer"
+import { ALERTS_FILTER_BY_CUSTOMER, CASES_FILTER_BY_CUSTOMER, readCustomer } from "./customer"
 
-const { customerCode } = defineProps<{ customerCode: string | null | undefined }>()
+// `list` is the list the card sits in: its shortcut filters that list by the customer.
+const { customerCode, list = "alerts" } = defineProps<{
+	customerCode: string | null | undefined
+	list?: "alerts" | "cases"
+}>()
 
 const CustomerDetailsModal = defineAsyncComponent(() => import("@/components/customers/CustomerDetailsModal.vue"))
 
@@ -114,8 +124,12 @@ const PlaceIcon = "carbon:location"
 
 const { routeCustomer } = useNavigation()
 const router = useRouter()
-// The alerts list filters itself in place; anywhere else the shortcut opens the list filtered.
-const filterByCustomer = inject<((code: string) => void) | null>(ALERTS_FILTER_BY_CUSTOMER, null)
+// The list filters itself in place; anywhere else the alerts shortcut opens the alerts list filtered (the
+// cases list reads no filter from its URL, so a case card away from it offers no shortcut).
+const filterByCustomer = inject<((code: string) => void) | null>(
+	list === "alerts" ? ALERTS_FILTER_BY_CUSTOMER : CASES_FILTER_BY_CUSTOMER,
+	null
+)
 const show = ref(false)
 const showCustomer = ref(false)
 const customer = ref<Customer | null>(null)
@@ -152,12 +166,12 @@ async function load(code: string) {
 	}
 }
 
-function showAlerts() {
+function showList() {
 	if (!customerCode) return
 	show.value = false
 	if (filterByCustomer) {
 		filterByCustomer(customerCode)
-	} else {
+	} else if (list === "alerts") {
 		router.push({ name: "IncidentManagement-Alerts", query: { customerCode } })
 	}
 }

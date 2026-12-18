@@ -252,6 +252,7 @@ import { STATUS_OPTIONS } from "@/components/incidentManagement/common/status"
 import { useGlobalCustomerFilter } from "@/composables/useGlobalCustomerFilter.ts"
 import { useNavigation } from "@/composables/useNavigation"
 import { getApiErrorMessage } from "@/utils"
+import { CASES_FILTER_BY_CUSTOMER } from "../alerts/card/customer"
 import CaseCreationButton from "./CaseCreationButton.vue"
 import CaseItem from "./CaseItem.vue"
 import CasesExport from "./CasesExport.vue"
@@ -377,6 +378,8 @@ watch(
 
 provide("assignable-users", availableUsers)
 provide("customers-list", customersList)
+// A case card's customer shortcut filters this list in place (the list reads no filter from its URL).
+provide(CASES_FILTER_BY_CUSTOMER, (code: string) => syncGlobalCustomerCodeFilter([code]))
 
 // Every filter change (filters panel, reset, global customer filter) restarts the list from
 // the first page, otherwise a narrower result set leaves the user on a page that no longer
