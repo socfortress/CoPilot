@@ -126,7 +126,15 @@ def test_a_runner_url_with_more_than_a_host_is_refused(url, monkeypatch):
     else:
         assert found.base_url == runner_client.DEFAULT_URL  # unset: the compose service
         assert found.problem() is None
+    assert runner_client.runner_configured() is (found.problem() is None)
     asyncio.run(found.__aexit__(None, None, None))
+
+
+@pytest.mark.parametrize(("token", "configured"), [(TOKEN, True), (f" {TOKEN} ", True), ("short", False), ("", False)])
+def test_a_runner_is_configured_once_it_has_a_long_enough_token(token, configured, monkeypatch):
+    monkeypatch.delenv(runner_client.URL_ENV, raising=False)
+    monkeypatch.setenv(runner_client.TOKEN_ENV, token)
+    assert runner_client.runner_configured() is configured
 
 
 def test_the_token_is_sent_and_bodies_are_asked_for_uncompressed():

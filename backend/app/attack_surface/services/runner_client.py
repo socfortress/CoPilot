@@ -37,6 +37,7 @@ from typing import AsyncIterator
 from typing import Dict
 from typing import List
 from typing import Optional
+from typing import Tuple
 from urllib.parse import urlsplit
 
 import httpx
@@ -464,6 +465,24 @@ class RunnerResult:
             raise RunnerError("bad_response")
 
 
+def _from_env() -> Tuple[Optional[str], Optional[str]]:
+    """The runner's URL and token as configured; None for one that can't be used or isn't there."""
+    url = _clean_url((os.environ.get(URL_ENV) or "").strip() or DEFAULT_URL)
+    return url, (os.environ.get(TOKEN_ENV) or "").strip() or None
+
+
+def _problem(base_url: Optional[str], token: Optional[str]) -> Optional[str]:
+    """Why nothing can be sent, as a reason, or None."""
+    if not base_url:
+        return "bad_url"
+    return None if token and len(token) >= MIN_TOKEN_LENGTH else "not_configured"
+
+
+def runner_configured() -> bool:
+    """Whether this CoPilot has a runner to send jobs to, by its settings alone: nothing is asked."""
+    return _problem(*_from_env()) is None
+
+
 class RunnerClient:
     """One client per request or job tick: ``async with RunnerClient.from_env() as runner: ...``."""
 
@@ -471,7 +490,7 @@ class RunnerClient:
         self.base_url = base_url
         self.token = token
         headers = {"Accept": "application/json", "Accept-Encoding": "identity"}
-        if self.configured:
+        if self.problem() is None:
             headers["Authorization"] = f"Bearer {token}"
         self._client = httpx.AsyncClient(
             base_url=base_url or "http://invalid",
@@ -484,21 +503,11 @@ class RunnerClient:
 
     @classmethod
     def from_env(cls) -> "RunnerClient":
-        url = _clean_url((os.environ.get(URL_ENV) or "").strip() or DEFAULT_URL)
-        token = (os.environ.get(TOKEN_ENV) or "").strip() or None
-        return cls(url, token, transport=TRANSPORT)
-
-    @property
-    def configured(self) -> bool:
-        return bool(self.base_url) and bool(self.token) and len(self.token) >= MIN_TOKEN_LENGTH
+        return cls(*_from_env(), transport=TRANSPORT)
 
     def problem(self) -> Optional[str]:
         """Why nothing can be sent, as a reason, or None."""
-        if not self.base_url:
-            return "bad_url"
-        if not self.token or len(self.token) < MIN_TOKEN_LENGTH:
-            return "not_configured"
-        return None
+        return _problem(self.base_url, self.token)
 
     async def __aenter__(self) -> "RunnerClient":
         return self

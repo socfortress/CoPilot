@@ -4,6 +4,7 @@ Run with: cd backend && python -m pytest tests/test_time_utils.py
 """
 
 import os
+from datetime import datetime
 from datetime import timedelta
 from datetime import timezone
 from pathlib import Path
@@ -16,6 +17,7 @@ import app.customer_portal as customer_portal  # noqa: E402
 from app.db.universal_models import CustomerPortalAiReportSettings  # noqa: E402
 from app.db.universal_models import CustomerPortalBranding  # noqa: E402
 from app.db.universal_models import CustomerPortalSettings  # noqa: E402
+from app.time_utils import as_utc  # noqa: E402
 from app.time_utils import now_utc  # noqa: E402
 
 
@@ -29,6 +31,14 @@ def test_it_is_stored_as_the_same_wall_clock_time_utcnow_produced():
 
     moment = now_utc()
     assert escape_datetime(moment) == escape_datetime(moment.replace(tzinfo=None))
+
+
+def test_a_stored_moment_is_answered_as_aware_utc():
+    noon = datetime(2026, 12, 18, 12, 0)
+    assert as_utc(noon) == noon.replace(tzinfo=timezone.utc)
+    assert as_utc(datetime(2026, 12, 18, 13, 0, tzinfo=timezone(timedelta(hours=1)))) == noon.replace(tzinfo=timezone.utc)
+    assert as_utc(noon).tzinfo is timezone.utc
+    assert as_utc(None) is None
 
 
 @pytest.mark.parametrize("model", [CustomerPortalSettings, CustomerPortalBranding, CustomerPortalAiReportSettings])

@@ -17,9 +17,11 @@ Every refusal is a fixed text that never echoes the input.
 """
 
 import ipaddress
+from bisect import bisect_right
 from typing import Dict
 from typing import Iterable
 from typing import List
+from typing import Sequence
 from typing import Tuple
 from typing import Union
 
@@ -166,3 +168,16 @@ def address_count(networks: Iterable[Network], exclude: Iterable[Network] = ()) 
         spans = _without(_spans(n for n in networks if n.version == version), _spans(n for n in exclude if n.version == version))
         counts[version] = sum(last - first + 1 for first, last in spans)
     return counts
+
+
+def overlapping(networks: Sequence[Network], others: Iterable[Network]) -> List[bool]:
+    """For each of ``networks``, whether any of ``others`` shares an address with it."""
+    others = list(others)
+    spans = {version: _spans(network for network in others if network.version == version) for version in (4, 6)}
+    found = []
+    for network in networks:
+        merged = spans[network.version]
+        # Merged spans don't touch, so only the last one starting before this range ends can reach into it.
+        last = bisect_right(merged, int(network.broadcast_address), key=lambda span: span[0]) - 1
+        found.append(last >= 0 and merged[last][1] >= int(network.network_address))
+    return found

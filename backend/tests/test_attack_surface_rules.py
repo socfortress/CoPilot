@@ -2,12 +2,15 @@
 
 Pinned here: only public space is ever a seed (a range is judged by every address in it, not by its
 ends); seed ranges are no wider than a /16 or a /48 and stored in one canonical form; exclusions take
-any address or range; seed domains pass Customer Knowledge's checks and the runner's name shape; a
-refusal never echoes the input; the job builders stay inside the runner's limits. The runner itself
-is compared in ``test_attack_surface_runner_contract.py``.
+any address or range; seed domains pass Customer Knowledge's checks and the runner's name shape, and
+are never an internal network's; an exclusion takes any name; overlaps between customers are found as
+a plain comparison would find them; a refusal never echoes the input; the job builders stay inside the
+runner's limits. The runner itself is compared in ``test_attack_surface_runner_contract.py``.
 """
 
 import ipaddress
+import itertools
+import random
 
 import pytest
 
@@ -116,6 +119,33 @@ def test_an_exclusion_must_still_be_an_address():
         addresses.checked_exclusion("not an address")
 
 
+def test_overlapping_ranges_are_found_as_a_plain_comparison_finds_them():
+    net = ipaddress.ip_network
+    others = [net("8.8.8.0/24"), net("8.8.9.0/24"), net("1.1.1.1/32"), net("2606:4700::/48")]
+    claims = [net("8.8.8.8/32"), net("8.8.0.0/16"), net("8.8.10.0/24"), net("1.1.1.0/31"), net("2606:4700::1/128"), net("2606:4701::/48")]
+    assert addresses.overlapping(claims, others) == [True, True, False, True, True, False]
+    assert addresses.overlapping(claims, []) == [False] * len(claims)
+    assert addresses.overlapping([], others) == []
+
+    rng = random.Random(1468)
+
+    def some_networks(count):
+        found = []
+        for _ in range(count):
+            # A small corner of each family, so ranges meet often.
+            base, top, width = rng.choice(
+                ((int(ipaddress.ip_address("8.8.0.0")), 32, 10), (int(ipaddress.ip_address("2606:4700::")), 128, 10)),
+            )
+            address = ipaddress.ip_address(base + rng.randrange(1 << width))
+            found.append(net(f"{address}/{rng.randint(top - width, top)}", strict=False))
+        return found
+
+    for _ in range(300):
+        claims, others = some_networks(rng.randint(0, 6)), some_networks(rng.randint(0, 6))
+        plain = [any(claim.version == other.version and claim.overlaps(other) for other in others) for claim in claims]
+        assert addresses.overlapping(claims, others) == plain, (claims, others)
+
+
 def test_ipv6_ranges_attribute_addresses_and_only_single_ipv6_addresses_are_scanned():
     assert addresses.is_scan_target(ipaddress.ip_network("203.0.113.0/24"))
     assert addresses.is_scan_target(ipaddress.ip_network("2001:db8::1/128"))
@@ -149,7 +179,7 @@ def test_addresses_are_counted_once_by_version_without_the_excluded_ones():
         ("example.com", "example.com"),
         (" Example.COM. ", "example.com"),
         ("shop.example.co.uk", "shop.example.co.uk"),
-        ("bücher.example", "xn--bcher-kva.example"),
+        ("bücher.com", "xn--bcher-kva.com"),
         ("example.github.io", "example.github.io"),
     ],
 )
@@ -179,6 +209,73 @@ def test_a_seed_domain_is_stored_as_the_runner_reads_it(text, stored):
 def test_a_seed_domain_that_isnt_one_is_refused(text):
     with pytest.raises(DomainProblem):
         names.checked_seed_domain(text)
+
+
+@pytest.mark.parametrize("text", ["corp.local", "dc01.CORP.lan", "intranet.test", "www.example", "host.home.arpa.", "db.internal"])
+def test_an_internal_network_s_name_is_never_a_seed(text):
+    with pytest.raises(DomainProblem) as refusal:
+        names.checked_seed_domain(text)
+    assert str(refusal.value) == names.INTERNAL_NAME
+
+
+@pytest.mark.parametrize(
+    ("text", "stored"),
+    [
+        ("www.example.com", "www.example.com"),
+        (" VPN.Example.com. ", "vpn.example.com"),
+        ("bücher.com", "xn--bcher-kva.com"),
+        # It only takes names away, so what can't be a customer's domain can still be excluded.
+        ("co.uk", "co.uk"),
+        ("gmail.com", "gmail.com"),
+        ("dc01.corp.local", "dc01.corp.local"),
+    ],
+)
+def test_an_exclusion_takes_any_name(text, stored):
+    assert names.checked_exclusion_name(text) == stored
+    assert names.normalize(stored) == stored
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["", "   ", ".", "example", "*.example.com", "_dmarc.example.com", "example.com/path", "8.8.8.8", "a..b.com", None, 42],
+)
+def test_an_exclusion_must_still_be_a_name(text):
+    with pytest.raises(DomainProblem) as refusal:
+        names.checked_exclusion_name(text)
+    assert str(refusal.value) == names.BAD_DOMAIN
+
+
+def test_overlapping_names_are_found_as_a_plain_comparison_finds_them():
+    others = [("example.com", True), ("www.example.org", False), ("shop.example.net", True)]
+    claims = [
+        ("example.com", True),
+        ("vpn.example.com", False),
+        ("example.org", True),  # holds another's www
+        ("example.org", False),
+        ("www.example.org", False),
+        ("mail.example.org", True),
+        ("example.net", False),
+        ("a.shop.example.net", True),
+        ("notexample.com", True),
+    ]
+    assert names.overlapping(claims, others) == [True, True, True, False, True, False, False, True, False]
+    assert names.overlapping(claims, []) == [False] * len(claims)
+    assert names.overlapping([], others) == []
+
+    every_name = [".".join(labels) for depth in range(1, 5) for labels in itertools.product("ab", repeat=depth)]
+    rng = random.Random(1468)
+
+    def some_claims(count):
+        return [(rng.choice(every_name), rng.random() < 0.5) for _ in range(count)]
+
+    def claimed(claim):
+        name, whole = claim
+        return {other for other in every_name if names.under(other, name)} if whole else {name}
+
+    for _ in range(500):
+        claims, others = some_claims(rng.randint(0, 4)), some_claims(rng.randint(0, 4))
+        plain = [any(claimed(claim) & claimed(other) for other in others) for claim in claims]
+        assert names.overlapping(claims, others) == plain, (claims, others)
 
 
 def test_names_relate_by_their_labels():
