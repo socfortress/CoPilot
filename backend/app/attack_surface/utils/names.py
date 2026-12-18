@@ -60,7 +60,7 @@ def normalize(value: object) -> Optional[str]:
     name = value.strip().lower()
     if name.endswith("."):
         name = name[:-1]
-    return name if NAME.match(name) else None
+    return name if NAME.fullmatch(name) else None  # not match: ``$`` also takes a final newline
 
 
 def under(name: str, domain: str) -> bool:

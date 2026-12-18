@@ -226,7 +226,7 @@ def test_a_body_over_its_cap_is_refused(monkeypatch):
     assert error.reason == "bad_response"
 
 
-@pytest.mark.parametrize("job_id", ["../health", "ABCDEF0123456789ABCDEF0123456789", "0123", "", None])
+@pytest.mark.parametrize("job_id", ["../health", "ABCDEF0123456789ABCDEF0123456789", "0123", "", JOB_ID + "\n", None])
 def test_a_job_id_that_isnt_the_runners_never_reaches_a_url(job_id):
     sent = []
     error = reason(lambda r: r.job(job_id), lambda request: sent.append(request) or httpx.Response(200, json=job_answer()))
@@ -355,6 +355,23 @@ def test_health_is_read_field_by_field():
 )
 def test_health_drops_what_isnt_in_shape(changes, check):
     assert check(call(lambda r: r.health(), lambda request: httpx.Response(200, json=health_answer(**changes))))
+
+
+def test_a_value_with_a_final_newline_isnt_in_shape():
+    """A pattern's ``$`` also matches just before a final newline."""
+    started = reason(lambda r: r.start_job({"kind": "scan"}), lambda request: httpx.Response(202, json=job_answer(job_id=JOB_ID + "\n")))
+    assert started.reason == "bad_response"
+    answer = job_answer(
+        status="failed",
+        error={"code": "timeout\n"},
+        warnings=[{"code": "names_capped\n", "count": 1}],
+        progress={"step": "syn\n"},
+    )
+    job = call(lambda r: r.job(JOB_ID), lambda request: httpx.Response(200, json=answer))
+    assert job.error_code is None and job.warnings == {} and job.progress == {}
+    answer = health_answer(runner_version="0.1.0\n", user_agent="CoPilot-EASM/0.1.0\n", warnings=["nmap_untested_version\n"])
+    health = call(lambda r: r.health(), lambda request: httpx.Response(200, json=answer))
+    assert health.runner_version is None and health.user_agent is None and health.warnings == []
 
 
 def test_a_health_answer_that_isnt_ok_is_a_bad_response():

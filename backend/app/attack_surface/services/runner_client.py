@@ -66,6 +66,7 @@ MAX_SUMMARY_BYTES = 16 << 20
 #: longer line is skipped and counted, never held in memory whole.
 MAX_RECORD_BYTES = 16 << 20
 
+# What the runner's values look like. Use fullmatch: ``$`` also matches before a final newline.
 JOB_ID = re.compile(r"^[0-9a-f]{32}$")
 #: The runner's error, warning and problem codes, and a progress step's name.
 CODE = re.compile(r"^[a-z][a-z0-9_]{0,63}$")
@@ -229,12 +230,12 @@ def _int(value: Any) -> Optional[int]:
 
 
 def _version(value: Any) -> Optional[str]:
-    return value if isinstance(value, str) and VERSION.match(value) else None
+    return value if isinstance(value, str) and VERSION.fullmatch(value) else None
 
 
 def _time(value: Any) -> Optional[datetime]:
     """The runner's UTC time (``2026-12-18T01:02:03Z``) as CoPilot stores times: naive UTC."""
-    if not isinstance(value, str) or not TIMESTAMP.match(value):
+    if not isinstance(value, str) or not TIMESTAMP.fullmatch(value):
         return None
     try:
         return datetime.strptime(value, "%Y-%m-%dT%H:%M:%SZ")
@@ -243,13 +244,13 @@ def _time(value: Any) -> Optional[datetime]:
 
 
 def _codes(values: Any, limit: int) -> List[str]:
-    return [value for value in (values if isinstance(values, list) else [])[:limit] if isinstance(value, str) and CODE.match(value)]
+    return [value for value in (values if isinstance(values, list) else [])[:limit] if isinstance(value, str) and CODE.fullmatch(value)]
 
 
 def _warnings(values: Any) -> Dict[str, int]:
     found: Dict[str, int] = {}
     for entry in (values if isinstance(values, list) else [])[:MAX_WARNINGS]:
-        if isinstance(entry, dict) and isinstance(entry.get("code"), str) and CODE.match(entry["code"]):
+        if isinstance(entry, dict) and isinstance(entry.get("code"), str) and CODE.fullmatch(entry["code"]):
             count = _int(entry.get("count"))
             if count:
                 found[entry["code"]] = count
@@ -261,7 +262,7 @@ def _progress(value: Any) -> Dict[str, Any]:
         return {}
     progress: Dict[str, Any] = {}
     step = value.get("step")
-    if isinstance(step, str) and CODE.match(step):
+    if isinstance(step, str) and CODE.fullmatch(step):
         progress["step"] = step
     for key in ("chunk", "chunks"):
         number = _int(value.get(key))
@@ -280,7 +281,7 @@ def _fields(values: Any) -> List[Dict[str, str]]:
     for entry in (values if isinstance(values, list) else [])[:MAX_FIELDS]:
         if isinstance(entry, dict):
             name, problem = entry.get("field"), entry.get("problem")
-            if isinstance(name, str) and FIELD.match(name) and isinstance(problem, str) and CODE.match(problem):
+            if isinstance(name, str) and FIELD.fullmatch(name) and isinstance(problem, str) and CODE.fullmatch(problem):
                 fields.append({"field": name, "problem": problem})
     return fields
 
@@ -299,7 +300,7 @@ def parse_job(data: Any) -> RunnerJob:
     if not isinstance(data, dict):
         raise RunnerError("bad_response")
     job_id, kind, status, profile = data.get("job_id"), data.get("kind"), data.get("status"), data.get("profile")
-    if not isinstance(job_id, str) or not JOB_ID.match(job_id) or kind not in KINDS or status not in JOB_STATUSES:
+    if not isinstance(job_id, str) or not JOB_ID.fullmatch(job_id) or kind not in KINDS or status not in JOB_STATUSES:
         raise RunnerError("bad_response")
     if (profile not in PROFILES) if kind == "scan" else (profile is not None):
         raise RunnerError("bad_response")
@@ -317,7 +318,7 @@ def parse_job(data: Any) -> RunnerJob:
         records=_int(data.get("records")) or 0,
         progress=_progress(data.get("progress")),
         warnings=_warnings(data.get("warnings")),
-        error_code=code if isinstance(code, str) and CODE.match(code) else None,
+        error_code=code if isinstance(code, str) and CODE.fullmatch(code) else None,
     )
 
 
@@ -342,7 +343,7 @@ def parse_health(data: Any) -> RunnerHealth:
         process_rate=_int(data.get("process_rate")),
         running=_int(data.get("running")) or 0,
         jobs=_int(data.get("jobs")) or 0,
-        user_agent=user_agent if isinstance(user_agent, str) and USER_AGENT.match(user_agent) else None,
+        user_agent=user_agent if isinstance(user_agent, str) and USER_AGENT.fullmatch(user_agent) else None,
         public_addresses=_addresses(data.get("public_addresses")),
         default_sources=[source for source in _codes(sources.get("default"), 20) if source in DEFAULT_SOURCES + OPT_IN_SOURCES],
         opt_in_sources=[source for source in _codes(sources.get("opt_in"), 20) if source in DEFAULT_SOURCES + OPT_IN_SOURCES],
@@ -542,7 +543,7 @@ class RunnerClient:
     def _error_for(status: int, body: bytes) -> RunnerError:
         data = _json_object(body) if body else None
         code = data.get("code") if data else None
-        code = code if isinstance(code, str) and CODE.match(code) else None
+        code = code if isinstance(code, str) and CODE.fullmatch(code) else None
         fields = _fields(data.get("fields")) if data else []
         if status == 401:
             return RunnerError("token_rejected", status=status, code=code)
@@ -579,7 +580,7 @@ class RunnerClient:
 
     @staticmethod
     def _job_path(job_id: str, suffix: str = "") -> str:
-        if not isinstance(job_id, str) or not JOB_ID.match(job_id):
+        if not isinstance(job_id, str) or not JOB_ID.fullmatch(job_id):
             raise RunnerError("not_found")
         return f"/v1/jobs/{job_id}{suffix}"
 

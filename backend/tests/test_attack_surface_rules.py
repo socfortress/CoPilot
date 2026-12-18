@@ -284,6 +284,7 @@ def test_names_relate_by_their_labels():
     assert not names.under("notexample.com", "example.com")
     assert names.normalize("WWW.Example.com.") == "www.example.com"
     assert names.normalize("a" * 64 + ".com") is None
+    assert names.normalize("example.com\n.") is None
 
 
 # --- Job bodies -----------------------------------------------------------------------------------
