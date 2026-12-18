@@ -7,6 +7,7 @@ import _toLower from "lodash/toLower"
 import _toNumber from "lodash/toNumber"
 import { acceptHMRUpdate, defineStore } from "pinia"
 import Api from "@/api"
+import { resetCustomerReads } from "@/components/incidentManagement/alerts/card/customer"
 import { resetTalonActions } from "@/components/talonChat/v2/actionCards"
 import { resetAnnouncements } from "@/composables/useAnnouncements"
 import { resetCustomerOptions } from "@/composables/useCustomerOptions"
@@ -63,6 +64,7 @@ export const useAuthStore = defineStore("auth", {
 			resetTalonApprovals()
 			resetTalonActions()
 			resetCustomerOptions()
+			resetCustomerReads()
 			resetAnnouncements()
 			resetOpenCustomerQuestions()
 			removePersistentSessionKey()

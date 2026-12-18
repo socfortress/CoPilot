@@ -115,13 +115,13 @@ test.describe("alert priority", () => {
 		await page.goto("/incident-management/alerts")
 		const badges = page.getByTestId("alert-priority-badge")
 		await expect(badges).toHaveCount(3)
-		await expect(badges.first()).toContainText("Priority")
 		await expect(badges.first().getByTestId("priority-tag")).toHaveAttribute("data-priority", "P3")
 		await expect(badges.first().getByTestId("priority-change")).toHaveAttribute(
 			"aria-label",
 			"Lowered one step by its assets' criticality"
 		)
-		await expect(badges.first().locator("xpath=following-sibling::*[1]")).toContainText("Severity")
+		// One pill: the priority, then the severity it started from.
+		await expect(badges.first().getByTestId("alert-severity")).toHaveText("High")
 		// The reason is a hover away.
 		await badges.first().hover()
 		await expect(page.getByText("Lowered from P2 (High severity): kiosk-3 is a Low asset.")).toBeVisible()

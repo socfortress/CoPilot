@@ -9,7 +9,7 @@
 		scrollable
 		to="body"
 	>
-		<slot :loading />
+		<slot :loading :open="listVisible" />
 	</n-popselect>
 </template>
 

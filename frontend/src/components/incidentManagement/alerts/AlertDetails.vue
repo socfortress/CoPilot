@@ -119,7 +119,8 @@ const { alertData, alertId } = toRefs(props)
 const message = useMessage()
 const loading = ref(false)
 const alert = ref<Alert | null>(null)
-const activeTab = ref("Overview")
+// The open tab; a card opens the modal on Comments or IoCs by binding `v-model:tab`.
+const activeTab = defineModel<string>("tab", { default: "Overview" })
 const hasAiReport = ref(false)
 
 function updateAlert(updatedAlert: Alert) {
@@ -146,7 +147,8 @@ function checkAiReport(alertId: number) {
 		.then(res => {
 			if (res.data.success && res.data.data?.reports?.length) {
 				hasAiReport.value = true
-				activeTab.value = "AiAnalyst"
+				// Only from the default tab: a card that asked for Comments or IoCs keeps it.
+				if (activeTab.value === "Overview") activeTab.value = "AiAnalyst"
 			}
 		})
 		.catch(() => {

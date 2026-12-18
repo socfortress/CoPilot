@@ -7,8 +7,8 @@ import { defineComponent, h } from "vue"
 import AlertItem from "../AlertItem.vue"
 
 /**
- * An alert's card shows its priority before its severity (#1412), with the reason on hover; an older
- * server that sends none shows no badge.
+ * An alert's card shows its priority before its severity (#1412), with the reason on hover: one split pill
+ * on the card, two badges in a compact row. An older server that sends no priority shows none.
  */
 
 vi.mock("@/api", async () => {
@@ -98,34 +98,44 @@ beforeEach(() => {
 })
 
 describe("alertItem priority badge", () => {
-	it.each([false, true])("shows the priority before the severity (compact: %s)", async compact => {
-		const wrapper = mountCard(
-			{
-				...alert,
-				severity: "High",
-				priority: "P1",
-				priority_change: "raised",
-				asset_criticality: "Critical",
-				priority_reason: "Raised from P2 (High severity): dc01 is a Critical asset."
-			},
-			compact
+	const raised = {
+		...alert,
+		severity: "High",
+		priority: "P1",
+		priority_change: "raised",
+		asset_criticality: "Critical",
+		priority_reason: "Raised from P2 (High severity): dc01 is a Critical asset."
+	} as Alert
+
+	it("shows the priority before the severity in one pill on the card", async () => {
+		const wrapper = mountCard(raised)
+		await flushPromises()
+
+		const pill = wrapper.get('[data-testid="alert-priority-badge"]')
+		expect(pill.get('[data-testid="priority-tag"]').attributes("data-priority")).toBe("P1")
+		expect(pill.get('[data-testid="priority-change"]').attributes("aria-label")).toBe(
+			"Raised one step by an asset's criticality"
 		)
+		expect(pill.get('[data-testid="alert-severity"]').text()).toBe("High")
+		expect(pill.text().indexOf("P1")).toBeLessThan(pill.text().indexOf("High"))
+	})
+
+	it("shows the priority before the severity in a compact row", async () => {
+		const wrapper = mountCard(raised, true)
 		await flushPromises()
 
 		const badge = wrapper.get('[data-testid="alert-priority-badge"]')
 		expect(badge.text()).toContain("Priority")
 		expect(badge.get('[data-testid="priority-tag"]').attributes("data-priority")).toBe("P1")
-		expect(badge.get('[data-testid="priority-change"]').attributes("aria-label")).toBe(
-			"Raised one step by an asset's criticality"
-		)
 		const text = wrapper.text()
 		expect(text.indexOf("Priority")).toBeLessThan(text.indexOf("Severity"))
 	})
 
-	it("shows no badge when an older server sends no priority", async () => {
+	it("shows no priority when an older server sends none, the severity still", async () => {
 		const wrapper = mountCard(alert)
 		await flushPromises()
 
 		expect(wrapper.find('[data-testid="alert-priority-badge"]').exists()).toBe(false)
+		expect(wrapper.get('[data-testid="alert-severity"]').text()).toBe("Critical")
 	})
 })

@@ -423,6 +423,7 @@ import { AuthUserRole } from "@/types/auth"
 import { getApiErrorMessage } from "@/utils"
 import AlertItem from "./AlertItem.vue"
 import AlertsFilters from "./AlertsFilters.vue"
+import { ALERTS_FILTER_BY_CUSTOMER } from "./card/customer"
 
 const {
 	highlight,
@@ -546,6 +547,9 @@ const canAssign = computed(() => authStore.userRole !== AuthUserRole.CustomerUse
 provide("assignable-users", availableUsers)
 
 provide("linkable-cases", linkableCases)
+
+// A card's customer popover narrows this list to its customer, in place.
+provide(ALERTS_FILTER_BY_CUSTOMER, (code: string) => filtersRef.value?.setFilter([{ type: "customerCode", value: [code] }]))
 
 // Every filter change (status counters, filters panel, global customer filter) restarts the
 // list from the first page, otherwise a narrower result set leaves the user on a page that no
