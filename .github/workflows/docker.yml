@@ -216,18 +216,39 @@ jobs:
             - name: Build Docker image
               uses: docker/build-push-action@v2
               with:
-                  # The external attack surface runner (#1468). Nmap is never in it
-                  # (easm-runner/README.md, "Nmap"): the next step checks before the push.
+                  # The external attack surface runner (#1468), with Nmap built from
+                  # nmap.org's source (easm-runner/README.md, "Nmap"). The next step
+                  # starts it before the push.
                   context: ./easm-runner
                   load: true
                   tags: ghcr.io/socfortress/copilot-easm:latest
 
-            - name: Check that no part of Nmap is in the image
+            - name: Check that the image starts and opens raw sockets
               shell: bash
               run: |
-                  container=$(docker create ghcr.io/socfortress/copilot-easm:latest)
-                  trap 'docker rm "$container" >/dev/null' EXIT
-                  docker export "$container" | tar -tf - | python3 -I easm-runner/build/check_no_nmap.py --list - --min-paths 1000
+                  set -euo pipefail
+                  expected=$(sed -n 's/^ARG NMAP_VERSION=//p' easm-runner/Dockerfile)
+                  token=$(openssl rand -hex 32)
+                  container=$(docker run -d --cap-drop ALL --cap-add NET_RAW -e EASM_RUNNER_TOKEN="$token" \
+                      -p 127.0.0.1:18080:8080 ghcr.io/socfortress/copilot-easm:latest)
+                  trap 'docker logs "$container" 2>&1 | tail -n 20; docker rm -f "$container" >/dev/null' EXIT
+                  health=""
+                  for attempt in $(seq 1 120); do
+                      if health=$(curl -fs -H "Authorization: Bearer $token" http://127.0.0.1:18080/v1/health); then
+                          break
+                      fi
+                      sleep 1
+                  done
+                  # Nmap's pinned version, raw sockets through nmap-raw's file capability, no warnings.
+                  EXPECTED="$expected" python3 -I -c 'import json, os, sys
+                  health = json.load(sys.stdin)
+                  nmap = health["nmap"]
+                  assert nmap == {"version": os.environ["EXPECTED"], "raw_mode": "capability"}, nmap
+                  assert health["warnings"] == [], health["warnings"]
+                  print("Nmap", nmap["version"], "with raw sockets by", nmap["raw_mode"])' <<<"$health"
+                  # A SYN scan of the runner's own port, on the container's loopback address only.
+                  scan=$(docker exec "$container" /usr/local/libexec/copilot-easm/nmap-raw --privileged -n -Pn -sS -p 8080 127.0.0.1 -oG -)
+                  grep -q "8080/open/tcp" <<<"$scan"
 
             - name: Push Docker image
               run: docker push ghcr.io/socfortress/copilot-easm:latest

@@ -85,15 +85,11 @@ services:
         restart: always
 
     # ! Optional: external attack surface scanning (#1468), for labs until CoPilot uses it ! #
-    # CoPilot's image has no Nmap: this builds the MSSP's own layer from
-    # easm-runner/nmap-layer.Dockerfile, which fetches Nmap from nmap.org (README,
-    # "Nmap"). Scans belong on a host of their own, never on the SOC server. Needs
+    # Nmap is in the image, built from nmap.org's source (easm-runner/README.md, "Nmap").
+    # Scans belong on a host of their own, never on the SOC server. Needs
     # EASM_RUNNER_TOKEN in .env, Docker Engine 28+ and Compose 2.33+ (gw_priority).
     # copilot-easm:
-    #     build:
-    #         context: ./easm-runner
-    #         dockerfile: nmap-layer.Dockerfile
-    #     image: copilot-easm-nmap:local
+    #     image: ghcr.io/socfortress/copilot-easm:latest
     #     environment:
     #         EASM_RUNNER_TOKEN: ${EASM_RUNNER_TOKEN:-}
     #         EASM_PACKET_BUDGET: ${EASM_PACKET_BUDGET:-300}
