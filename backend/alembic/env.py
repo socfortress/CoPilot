@@ -7,6 +7,10 @@ from sqlmodel import SQLModel
 from alembic import context
 
 # from app.db.all_models import *
+from app.attack_surface.models.attack_surface import AttackSurfaceExclusion
+from app.attack_surface.models.attack_surface import AttackSurfaceGlobal
+from app.attack_surface.models.attack_surface import AttackSurfaceSeed
+from app.attack_surface.models.attack_surface import AttackSurfaceSettings
 from app.audit.models.audit import AuditLog
 from app.auth.models.passkey import UserPasskey
 from app.auth.models.passkey import WebAuthnChallenge
