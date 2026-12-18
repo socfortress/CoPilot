@@ -1,0 +1,7 @@
+# The runner API's own dependencies. Nmap and ProjectDiscovery's tools are separate programs.
+# Regenerate requirements.txt with:
+#   uv pip compile requirements.in --python-version 3.12 --no-header -o requirements.txt
+fastapi
+uvicorn
+# Reads Nmap's XML without expanding entities or fetching external references.
+defusedxml

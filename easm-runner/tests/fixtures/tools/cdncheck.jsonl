@@ -1,0 +1,4 @@
+{"timestamp":"2026-12-17T16:23:12.5-06:00","input":"198.51.100.7","ip":"198.51.100.7","cdn":true,"cdn_name":"cloudflare"}
+{"timestamp":"2026-12-17T16:23:12.5-06:00","input":"203.0.113.5","ip":"203.0.113.5","cloud":true,"cloud_name":"aws"}
+{"timestamp":"2026-12-17T16:23:12.5-06:00","input":"203.0.113.6","ip":"203.0.113.6","waf":true,"waf_name":"Not A Label!"}
+{"timestamp":"2026-12-17T16:23:12.5-06:00","input":"203.0.113.7","ip":"203.0.113.7","cdn":false,"cdn_name":"fastly"}

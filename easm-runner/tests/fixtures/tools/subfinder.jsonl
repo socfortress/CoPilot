@@ -1,0 +1,10 @@
+{"host":"www.example.com","input":"example.com","sources":["crtsh","commoncrawl"]}
+{"host":"MAIL.Example.com.","input":"example.com","sources":["scanmalware"]}
+{"host":"*.example.com","input":"example.com","sources":["crtsh"]}
+{"host":"_dmarc.example.com","input":"example.com","sources":["crtsh"]}
+{"host":"cdn.example.net","input":"example.com","sources":["crtsh"]}
+{"host":"vpn.example.com","input":"example.com","source":"crtsh"}
+{"host":"api.example.com","input":"example.com","sources":["crtsh","Bad Source!"]}
+not json
+["an","array"]
+{"host":"www.example.com","input":"example.com","sources":["scanmalware"]}

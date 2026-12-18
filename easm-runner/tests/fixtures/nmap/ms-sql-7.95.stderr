@@ -1,0 +1,17 @@
+NSE: Script scanning 192.0.2.20.
+NSE: Starting runlevel 1 (of 2) scan.
+NSE: Starting ms-sql-info against 192.0.2.20:1433.
+NSE: Starting banner against 192.0.2.20:1433.
+NSE: [ms-sql-info 192.0.2.20:1433] SMB: WARNING: the server appears to be Unix; your mileage may vary.
+NSE: [banner 192.0.2.20:1433] failed for 192.0.2.20 on tcp port 1433. Message: The script encountered an error:
+- tryssl failed:
+- ssl failed:
+NSE: Finished banner against 192.0.2.20:1433.
+NSE: ms-sql-info against 192.0.2.20:1433 threw an error!
+attempt to index a nil value
+stack traceback:
+	[C]: in for iterator 'for iterator'
+	/usr/bin/../share/nmap/nselib/mssql.lua:3356: in function </usr/bin/../share/nmap/nselib/mssql.lua:3349>
+	(...tail calls...)
+NSE: Starting runlevel 2 (of 2) scan.
+Nmap done: 1 IP address (1 host up) scanned in 9.87 seconds

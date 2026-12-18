@@ -1,0 +1,3 @@
+{"host":"192.0.2.10","ttl":300,"resolver":["192.0.2.53:53"],"ptr":["www.example.com."],"status_code":"NOERROR"}
+{"host":"192.0.2.11","ttl":300,"resolver":["192.0.2.53:53"],"ptr":["bad_name.example.com"],"status_code":"NOERROR"}
+{"host":"not-an-ip","ptr":["x.example.com"]}

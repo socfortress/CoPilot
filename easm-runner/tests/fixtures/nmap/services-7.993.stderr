@@ -1,0 +1,62 @@
+Starting Nmap 7.993 ( https://nmap.org ) at 2026-12-17 16:42 UTC
+--------------- Timing report ---------------
+  hostgroups: min 1, max 100000
+  rtt-timeouts: init 500, min 100, max 1250
+  max-scan-delay: TCP 10, UDP 1000, SCTP 10
+  parallelism: min 0, max 0
+  max-retries: 2, host-timeout: 1800000
+  min-rate: 0, max-rate: 150
+---------------------------------------------
+NSE: Using Lua 5.4.
+NSE: Arguments from CLI: http.useragent="CoPilot-EASM/0.1.0 (authorised external attack surface scan)"
+NSE: Loaded 27 scripts for scanning.
+NSE: Script Pre-scanning.
+NSE: Starting runlevel 1 (of 2) scan.
+Initiating Connect Scan at 16:42
+Scanning 192.0.2.10 [5 ports]
+Discovered open port 22/tcp on 192.0.2.10
+Connect Scan Timing: About 50.00% done; ETC: 16:43 (0:00:15 remaining)
+Completed Connect Scan at 16:42, 1.02s elapsed (5 total ports)
+Initiating Service scan at 16:42
+Service scan Timing: About 80.00% done; ETC: 16:43 (0:00:02 remaining)
+NSE: Script scanning 192.0.2.10.
+NSE: Starting runlevel 1 (of 2) scan.
+NSE: Starting banner against 192.0.2.10:22.
+NSE: Starting ssh-hostkey against 192.0.2.10:22.
+NSE: Starting ssh2-enum-algos against 192.0.2.10:22.
+NSE: Starting http-title against 192.0.2.10:80.
+NSE: Starting http-headers against 192.0.2.10:80.
+NSE: Starting http-security-headers against 192.0.2.10:80.
+NSE: Starting http-methods against 192.0.2.10:80.
+NSE: Starting http-title against 192.0.2.10:443.
+NSE: Starting http-generator against 192.0.2.10:443.
+NSE: Starting rdp-ntlm-info against 192.0.2.10:3389.
+NSE: Starting rdp-enum-encryption against 192.0.2.10:3389.
+NSE: Starting smb-protocols against 192.0.2.10.
+NSE: Starting smb2-security-mode against 192.0.2.10.
+NSE: Starting smb-os-discovery against 192.0.2.10.
+NSE: Starting ftp-anon against 192.0.2.10:21.
+NSE: Starting http-vuln-cve2017-5638 against 192.0.2.10:80.
+NSE: [http-headers 192.0.2.10:80] HTTP: Host supports HEAD.
+NSE: Finished banner against 192.0.2.10:22.
+NSE: Finished ssh-hostkey against 192.0.2.10:22.
+NSE: Finished ssh2-enum-algos against 192.0.2.10:22.
+NSE: Finished http-title against 192.0.2.10:80.
+NSE: Finished http-headers against 192.0.2.10:80.
+NSE: Finished http-security-headers against 192.0.2.10:80.
+NSE: Finished http-methods against 192.0.2.10:80.
+NSE: Finished http-title against 192.0.2.10:443.
+NSE: Finished rdp-ntlm-info against 192.0.2.10:3389.
+NSE: Finished rdp-enum-encryption against 192.0.2.10:3389.
+NSE: Finished smb-protocols against 192.0.2.10.
+NSE: Finished smb2-security-mode against 192.0.2.10.
+NSE: [smb-os-discovery 192.0.2.10] Couldn't negotiate a SMBv1 connection:SMB: Failed to receive bytes: ERROR
+NSE: Finished smb-os-discovery against 192.0.2.10.
+NSE: Finished ftp-anon against 192.0.2.10:21. Reason: The server didn't answer the login.
+NSE: Finished banner against 198.51.100.99:22.
+NSE: Finished http-vuln-cve2017-5638 against 192.0.2.10:80.
+NSE: Starting runlevel 2 (of 2) scan.
+NSE: Script Post-scanning.
+Read data files from: /usr/local/bin/../share/nmap
+Service detection performed. Please report any incorrect results at https://nmap.org/submit/ .
+Nmap done: 1 IP address (1 host up) scanned in 31.02 seconds

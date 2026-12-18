@@ -1,0 +1,5 @@
+{"host":"example.com","ttl":300,"resolver":["192.0.2.53:53"],"a":["192.0.2.10"],"status_code":"NOERROR","timestamp":"2026-12-17T16:23:01.1-06:00"}
+{"host":"www.example.com","ttl":300,"resolver":["192.0.2.53:53"],"a":["192.0.2.10","192.0.2.10","not-an-ip"],"aaaa":["2001:db8::10"],"status_code":"NOERROR"}
+{"host":"shop.example.com","ttl":300,"resolver":["192.0.2.53:53"],"cname":["shops.example-hosting.net"],"a":["198.51.100.7"],"status_code":"NOERROR"}
+{"host":"Bad Name","ttl":300,"a":["192.0.2.99"]}
+{"host":"empty.example.com","ttl":300,"status_code":"NOERROR"}

@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE nmaprun>
+<!-- Written by hand in the shape of Nmap's -oX output, with documentation addresses and
+     names, and keys and a certificate made for these tests. -->
+<nmaprun scanner="nmap" args="nmap -Pn -n --unprivileged -sT -T4 -sV --version-intensity 5 --script ssl-cert,ssl-date,tls-alpn,sslv2,ssl-dh-params -d --no-stylesheet -p 443 -iL targets-5.txt -oX nmap-6.xml" start="1797525730" startstr="Thu Dec 17 16:42:10 2026" version="7.95" xmloutputversion="1.05">
+<scaninfo type="connect" protocol="tcp" numservices="1" services="443"/>
+<verbose level="0"/>
+<debugging level="1"/>
+<host starttime="1797525730" endtime="1797525760"><status state="up" reason="user-set" reason_ttl="0"/>
+<address addr="192.0.2.10" addrtype="ipv4"/>
+<hostnames>
+</hostnames>
+<ports><port protocol="tcp" portid="443"><state state="open" reason="syn-ack" reason_ttl="0"/><service name="http" product="nginx" version="1.24.0" tunnel="ssl" method="probed" conf="10"><cpe>cpe:/a:igor_sysoev:nginx:1.24.0</cpe></service><script id="ssl-cert" output="Subject: commonName=www.example.com/organizationName=Example Ltd&#10;Subject Alternative Name: DNS:www.example.com, DNS:example.com, IP Address:192.0.2.10&#10;Issuer: commonName=www.example.com/organizationName=Example Ltd&#10;Public Key type: ec&#10;Public Key bits: 256&#10;Signature Algorithm: ecdsa-with-SHA256&#10;Not valid before: 2026-12-17T22:45:03&#10;Not valid after:  2028-01-19T22:45:03&#10;MD5:     b16a ef45 4364 ab37 0a30 3d4a a988 e439&#10;SHA-1:   7341 2364 4023 8e84 498b 3d0f 24eb ca96 c22a f3b4&#10;-----BEGIN CERTIFICATE-----&#10;MIIBtTCCAVugAwIBAgIGGis8TV5vMAoGCCqGSM49BAMCMDAxFDASBgNVBAoMC0V4&#10;YW1wbGUgTHRkMRgwFgYDVQQDDA93d3cuZXhhbXBsZS5jb20wHhcNMjYxMjE3MjI0&#10;NTAzWhcNMjgwMTE5MjI0NTAzWjAwMRQwEgYDVQQKDAtFeGFtcGxlIEx0ZDEYMBYG&#10;A1UEAwwPd3d3LmV4YW1wbGUuY29tMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE&#10;sUS/c/B8XDy+kiAUqEAbAUym+NEcv+GyRL3vcQKYlv4yDeoOIEjmgHq/myKq4Iq2&#10;EnMEP87eJwMCI2P5PWWMl6NhMF8wHQYDVR0OBBYEFPQv6DL2H7wY8Up9m/ZMS31q&#10;RZiqMA8GA1UdEwEB/wQFMAMBAf8wLQYDVR0RBCYwJIIPd3d3LmV4YW1wbGUuY29t&#10;ggtleGFtcGxlLmNvbYcEwAACCjAKBggqhkjOPQQDAgNIADBFAiEAh4sUbFyKcF8X&#10;Q0+/xieXZxXjMM6JzT+JGqstvGWeVtwCIB6L3Dj8sAHzBUXUpAocRk4wFXpKFtvx&#10;dogoZV3gLfp5&#10;-----END CERTIFICATE-----&#10;"><table key="subject">
+<elem key="commonName">www.example.com</elem>
+<elem key="organizationName">Example Ltd</elem>
+</table>
+<table key="issuer">
+<elem key="commonName">www.example.com</elem>
+<elem key="organizationName">Example Ltd</elem>
+</table>
+<table key="pubkey">
+<elem key="type">ec</elem>
+<elem key="bits">256</elem>
+<elem key="ecdhparams">
+</elem>
+</table>
+<table key="extensions">
+<table>
+<elem key="name">X509v3 Subject Key Identifier</elem>
+<elem key="value">F4:2F:E8:32:F6:1F:BC:18:F1:4A:7D:9B:F6:4C:4B:7D:6A:45:98:AA</elem>
+</table>
+<table>
+<elem key="name">X509v3 Basic Constraints</elem>
+<elem key="value">CA:TRUE</elem>
+<elem key="critical">true</elem>
+</table>
+<table>
+<elem key="name">X509v3 Subject Alternative Name</elem>
+<elem key="value">DNS:www.example.com, DNS:example.com, IP Address:192.0.2.10</elem>
+</table>
+</table>
+<elem key="sig_algo">ecdsa-with-SHA256</elem>
+<table key="validity">
+<elem key="notBefore">2026-12-17T22:45:03</elem>
+<elem key="notAfter">2028-01-19T22:45:03</elem>
+</table>
+<elem key="md5">b16aef454364ab370a303d4aa988e439</elem>
+<elem key="sha1">7341236440238e84498b3d0f24ebca96c22af3b4</elem>
+<elem key="pem">-----BEGIN CERTIFICATE-----
+MIIBtTCCAVugAwIBAgIGGis8TV5vMAoGCCqGSM49BAMCMDAxFDASBgNVBAoMC0V4
+YW1wbGUgTHRkMRgwFgYDVQQDDA93d3cuZXhhbXBsZS5jb20wHhcNMjYxMjE3MjI0
+NTAzWhcNMjgwMTE5MjI0NTAzWjAwMRQwEgYDVQQKDAtFeGFtcGxlIEx0ZDEYMBYG
+A1UEAwwPd3d3LmV4YW1wbGUuY29tMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE
+sUS/c/B8XDy+kiAUqEAbAUym+NEcv+GyRL3vcQKYlv4yDeoOIEjmgHq/myKq4Iq2
+EnMEP87eJwMCI2P5PWWMl6NhMF8wHQYDVR0OBBYEFPQv6DL2H7wY8Up9m/ZMS31q
+RZiqMA8GA1UdEwEB/wQFMAMBAf8wLQYDVR0RBCYwJIIPd3d3LmV4YW1wbGUuY29t
+ggtleGFtcGxlLmNvbYcEwAACCjAKBggqhkjOPQQDAgNIADBFAiEAh4sUbFyKcF8X
+Q0+/xieXZxXjMM6JzT+JGqstvGWeVtwCIB6L3Dj8sAHzBUXUpAocRk4wFXpKFtvx
+dogoZV3gLfp5
+-----END CERTIFICATE-----
+</elem>
+</script><script id="tls-alpn" output="&#10;  h2&#10;  http/1.1"><elem>h2</elem>
+<elem>http/1.1</elem>
+</script><script id="ssl-date" output="&#10;  ERROR: Unable to obtain data from the target&#10;"></script></port>
+</ports>
+<times srtt="1200" rttvar="400" to="100000"/>
+</host>
+<runstats><finished time="1797525760" timestr="Thu Dec 17 16:42:40 2026" summary="Nmap done" elapsed="4.20" exit="success"/><hosts up="1" down="0" total="1"/>
+</runstats>
+</nmaprun>
