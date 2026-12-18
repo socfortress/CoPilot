@@ -125,8 +125,12 @@ DOCS = [
     doc("worker-acme", "wazuh-acme_1", cluster_node="wazuh.worker.acme"),
     doc("worker-acme2", "wazuh-acme2_1", cluster_node="wazuh.worker.acme2"),
     doc("nobody", "wazuh-misc_1"),
+    # A module's event (Acronis here) names its customer in customer_code: two customers' agents can
+    # share a host name, which is no tenant key.
+    doc("acronis-acme", "acronis-acme_0", syslog_type="", customer_code="ACME", integration="acronis", acronis_host_name="WS-01"),
+    doc("acronis-globex", "acronis-globex_0", syslog_type="", customer_code="GLOBEX", integration="acronis", acronis_host_name="WS-01"),
 ]
-ACME_IDS = {"acme", "syslog-acme", "nested-acme", "o365-acme", "aws-acme", "worker-acme"}
+ACME_IDS = {"acme", "syslog-acme", "nested-acme", "o365-acme", "aws-acme", "worker-acme", "acronis-acme"}
 ALL_IDS = {d["_id"] for d in DOCS}
 
 

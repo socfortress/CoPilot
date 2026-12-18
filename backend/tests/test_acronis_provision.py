@@ -94,7 +94,7 @@ def test_the_alert_source_names_the_fields_the_module_ships(monkeypatch):
 
         return _add
 
-    for kind in ("field", "asset", "timefield", "alert_title"):
+    for kind in ("field", "asset", "timefield", "alert_title", "ioc"):
         monkeypatch.setattr(alert_source, f"add_{kind}_name", rec(kind))
 
     class _Session:
@@ -114,6 +114,17 @@ def test_the_alert_source_names_the_fields_the_module_ships(monkeypatch):
     assert [n for k, _, n in added if k == "alert_title"] == ["message"]
     fields = {n for k, _, n in added if k == "field"}
     assert {"acronis_event_type", "acronis_severity", "acronis_verdict", "acronis_incident_link", "acronis_alert_type"} <= fields
+    # The incident's evidence from its detections, and the hash CoPilot takes as its IoC.
+    assert {
+        "acronis_trigger_process_command_line",
+        "acronis_trigger_file_sha256",
+        "acronis_trigger_process_signer",
+        "acronis_trigger_parent_process_sha256",
+        "acronis_sha256s",
+        "acronis_md5s",
+        "acronis_ioc",
+    } <= fields
+    assert [n for k, _, n in added if k == "ioc"] == ["acronis_ioc"]
     # Never GELF's `source`: it is the module's container, not the endpoint.
     assert "source" not in fields
 

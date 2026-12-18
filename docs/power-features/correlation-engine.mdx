@@ -32,7 +32,7 @@ Every hour, for each customer in turn:
     The customer's alerts raised from Graylog events over the last 7 days (`CORRELATION_ENGINE_WINDOW_DAYS`), newest first, each with its original log. The engine reads the events Graylog wrote to `gl-events*` rather than CoPilot's alerts: an event names the CoPilot Search that fired, and every occurrence keeps its own event, even when CoPilot merged them into one open alert. An alert whose original log has aged out of the indexer is still read, with fewer details.
   </Step>
   <Step title="Find the entities">
-    Hosts, users, addresses, processes, files, hashes and domains, read from each source's own field names (Wazuh and Sysmon, Linux auditd and Tetragon, syslog, Office 365, Suricata, Cisco, pfSense, Sophos, Trellix). An address is matched to the host that had it at that time, from the Wazuh inventory of the customer's agents.
+    Hosts, users, addresses, processes, files, hashes and domains, read from each source's own field names (Wazuh and Sysmon, Linux auditd and Tetragon, syslog, Office 365, Suricata, Cisco, pfSense, Sophos, Trellix, Acronis). An address is matched to the host that had it at that time, from the Wazuh inventory of the customer's agents.
   </Step>
   <Step title="Collapse repeats and learn the background">
     One detection, by one process, on one host is one card however often it fired: repeats less than 8 hours apart, over 24 hours at most (72 hours and 7 days for background signatures). A signature that fires on much of the fleet or every day is **background**, a security or management agent doing its job is **tooling**, and the rest is **rare**. This is why each run reads a whole week.

@@ -5,7 +5,11 @@ from app.correlation.domain.entities import EntityType
 from app.correlation.domain.entities import Role
 from app.correlation.domain.extract import extract
 from app.correlation.domain.linking import LinkType
+from app.correlation.domain.pivot import ENTITY_FIELDS
 from app.correlation.domain.profiles import Family
+from app.correlation.domain.profiles import SeedKind
+from tests.correlation_fixtures import POWERSHELL_SHA256
+from tests.correlation_fixtures import acronis_incident_event
 from tests.correlation_fixtures import auditd_execve_event
 from tests.correlation_fixtures import facts
 from tests.correlation_fixtures import office365_audit_event
@@ -164,3 +168,81 @@ def test_the_four_realistic_sources_flow_through_the_whole_pipeline():
     assert len(result.alerts) == 4
     assert all(a.entities for a in result.alerts)  # every realistic event extracted at least one entity
     assert result.incidents  # they group into incidents (distinct subjects -> several)
+
+
+ACRONIS_TITLE = "Acronis EDR: new incident #103 [HIGH] MALICIOUS on WS-01"
+
+
+def test_an_acronis_incident_yields_its_endpoint_user_hashes_processes_destination_and_attack():
+    a = extract(facts(acronis_incident_event(), title=ACRONIS_TITLE, asset="WS-01", search_id=""))
+
+    assert a.family is Family.EDR
+    assert "acronis" in a.profiles
+    assert a.values(EntityType.HOST, Role.SUBJECT) == ["ws-01"]
+    assert a.values(EntityType.IP) == ["10.0.0.5"]
+    assert a.values(EntityType.EDR_ID) == ["acronis:3f2b6a10-0000-4000-8000-0000000000c1"]
+    assert a.values(EntityType.USER) == ["jdoe"]  # CORP\jdoe -> jdoe
+    assert set(a.values(EntityType.HASH)) == {
+        "sha256:5cb24772ae70a2640fc5af178dbb49f6917300ec057b38db88083f09eb8dedc5",
+        f"sha256:{POWERSHELL_SHA256}",
+        "md5:097ce5761c89434367598b34fe32893b",
+    }
+    assert any("powershell.exe" in image for image in a.values(EntityType.IMAGE, Role.SUBJECT))
+    assert any("winword.exe" in image for image in a.values(EntityType.IMAGE, Role.PARENT))
+    assert a.values(EntityType.DOMAIN, Role.DESTINATION) == ["malicious.example"]
+    assert a.techniques == frozenset({"T1059.001", "T1105"})
+    assert a.actor and a.actor.endswith("powershell.exe")
+    assert a.detection.rule == "Trojan.Generic"
+    # Each incident's title carries its number, so the title, not the threat, names the detection.
+    assert a.detection.key == ACRONIS_TITLE
+
+
+def test_an_acronis_event_from_a_module_without_evidence_still_yields_its_endpoint():
+    event = {
+        k: v
+        for k, v in acronis_incident_event().items()
+        if not k.startswith(("acronis_trigger_", "acronis_sha256s", "acronis_md5s", "acronis_mitre_ids", "acronis_ioc"))
+    }
+    a = extract(facts(event, title=ACRONIS_TITLE, asset="WS-01", search_id=""))
+
+    assert a.family is Family.EDR
+    assert a.values(EntityType.HOST, Role.SUBJECT) == ["ws-01"]
+    assert a.values(EntityType.EDR_ID) == ["acronis:3f2b6a10-0000-4000-8000-0000000000c1"]
+    assert a.values(EntityType.HASH) == a.values(EntityType.USER) == a.values(EntityType.IMAGE) == []
+    assert a.actor is None
+
+
+def test_an_acronis_incident_or_failed_quarantine_is_a_threat_a_stopped_service_is_not():
+    incident = extract(facts(acronis_incident_event(), title=ACRONIS_TITLE, asset="WS-01", search_id=""))
+
+    def alert(kind):
+        event = acronis_incident_event(acronis_event_type="alert", acronis_alert_type=kind, message="Acronis alert [CRITICAL]")
+        return extract(facts(event, title="ACRONIS PROTECTION COMPROMISED", asset="WS-01", search_id=""))
+
+    assert incident.seed is SeedKind.THREAT
+    assert alert("QuarantineFailed").seed is SeedKind.THREAT  # the malware is still there
+    assert alert("ProtectionServiceNotWorking").seed is SeedKind.OPS
+    result = correlate([facts(acronis_incident_event(), title=ACRONIS_TITLE, asset="WS-01", search_id="", alert_id=1)], {})
+    assert "edr_threat" in {f.name for f in result.scores[result.incidents[0].id].factors}
+
+
+def test_an_acronis_destination_is_a_domain_or_an_ip_address():
+    by_ip = extract(
+        facts(acronis_incident_event(acronis_trigger_dest_url="198.51.100.7"), title=ACRONIS_TITLE, asset="WS-01", search_id=""),
+    )
+
+    assert by_ip.values(EntityType.IP, Role.DESTINATION) == ["198.51.100.7"]
+    assert by_ip.values(EntityType.DOMAIN, Role.DESTINATION) == []
+
+
+def test_follow_up_searches_match_acronis_host_address_and_user_fields():
+    assert "acronis_host_name" in ENTITY_FIELDS[EntityType.HOST]
+    assert "acronis_host_address" in ENTITY_FIELDS[EntityType.IP]
+    assert "acronis_trigger_process_account" in ENTITY_FIELDS[EntityType.USER]
+
+
+def test_an_acronis_system_account_is_no_user():
+    event = acronis_incident_event(acronis_trigger_process_account="NT AUTHORITY\\SYSTEM")
+    a = extract(facts(event, title=ACRONIS_TITLE, asset="WS-01", search_id=""))
+
+    assert a.values(EntityType.USER) == []
