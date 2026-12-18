@@ -493,7 +493,7 @@ class ScanJob:
 
     def _update_details(self) -> None:
         if self.versions:
-            # The version each output file reported, should the layer have changed under a running job.
+            # The version each output file reported, should Nmap have been replaced under a running job.
             self.ctx.details["nmap"]["versions_seen"] = sorted(self.versions)
         self.ctx.details["passes"] = [summary.public() for summary in self.passes.values()]
         self.ctx.details["counts"] = dict(self.counts)
