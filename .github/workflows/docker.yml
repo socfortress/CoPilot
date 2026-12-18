@@ -195,3 +195,46 @@ jobs:
                   webhook_id: ${{ secrets.DISCORD_WEBHOOK_ID }}
                   webhook_token: ${{ secrets.DISCORD_WEBHOOK_TOKEN }}
                   message: "Docker image for copilot-prowler has been updated."
+
+    build-easm-runner:
+        runs-on: ubuntu-latest
+
+        steps:
+            - name: Check out code
+              uses: actions/checkout@v2
+
+            - name: Set up Docker Buildx
+              uses: docker/setup-buildx-action@v1
+
+            - name: Login to GitHub Container Registry
+              uses: docker/login-action@v1
+              with:
+                  registry: ghcr.io
+                  username: ${{ secrets.REPO_OWNER }}
+                  password: ${{ secrets.REPO_TOKEN }}
+
+            - name: Build Docker image
+              uses: docker/build-push-action@v2
+              with:
+                  # The external attack surface runner (#1468). Nmap is never in it
+                  # (easm-runner/README.md, "Nmap"): the next step checks before the push.
+                  context: ./easm-runner
+                  load: true
+                  tags: ghcr.io/socfortress/copilot-easm:latest
+
+            - name: Check that no part of Nmap is in the image
+              shell: bash
+              run: |
+                  container=$(docker create ghcr.io/socfortress/copilot-easm:latest)
+                  trap 'docker rm "$container" >/dev/null' EXIT
+                  docker export "$container" | tar -tf - | python3 -I easm-runner/build/check_no_nmap.py --list - --min-paths 1000
+
+            - name: Push Docker image
+              run: docker push ghcr.io/socfortress/copilot-easm:latest
+
+            - name: Notify Discord
+              uses: appleboy/discord-action@v1.0.0
+              with:
+                  webhook_id: ${{ secrets.DISCORD_WEBHOOK_ID }}
+                  webhook_token: ${{ secrets.DISCORD_WEBHOOK_TOKEN }}
+                  message: "Docker image for copilot-easm has been updated."

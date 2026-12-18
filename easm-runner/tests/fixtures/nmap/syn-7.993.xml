@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE nmaprun>
+<!-- Written by hand in the shape of Nmap 7.993's -oX output, with documentation addresses
+     and an invented port list (never Nmap's own top-ports list). -->
+<nmaprun scanner="nmap" args="nmap -Pn -n -&#45;privileged -sS -T4 -p 21-23,25,80,443,3389,8443 -&#45;no-stylesheet -iL targets-1.txt -oX nmap-2.xml" start="1797525710" startstr="Thu Dec 17 16:41:50 2026" version="7.993" xmloutputversion="1.05">
+<scaninfo type="syn" protocol="tcp" numservices="8" services="21-23,25,80,443,3389,8443"/>
+<verbose level="0"/>
+<debugging level="0"/>
+<host starttime="1797525710" endtime="1797525722"><status state="up" reason="user-set" reason_ttl="0"/>
+<address addr="192.0.2.10" addrtype="ipv4"/>
+<hostnames>
+</hostnames>
+<ports><extraports state="filtered" count="4">
+<extrareasons reason="no-response" count="4" proto="tcp" ports="21,23,25,8443"/>
+</extraports>
+<port protocol="tcp" portid="22"><state state="open" reason="syn-ack" reason_ttl="61"/><service name="ssh" method="table" conf="3"/></port>
+<port protocol="tcp" portid="80"><state state="open" reason="syn-ack" reason_ttl="61"/><service name="http" method="table" conf="3"/></port>
+<port protocol="tcp" portid="443"><state state="open" reason="syn-ack" reason_ttl="61"/><service name="https" method="table" conf="3"/></port>
+<port protocol="tcp" portid="3389"><state state="open" reason="syn-ack" reason_ttl="125"/><service name="ms-wbt-server" method="table" conf="3"/></port>
+</ports>
+<times srtt="1200" rttvar="400" to="100000"/>
+</host>
+<host starttime="1797525710" endtime="1797527510" timedout="true"><status state="up" reason="user-set" reason_ttl="0"/>
+<address addr="192.0.2.11" addrtype="ipv4"/>
+<hostnames>
+</hostnames>
+<times srtt="900" rttvar="300" to="100000"/>
+</host>
+<host starttime="1797525710" endtime="1797525722"><status state="up" reason="user-set" reason_ttl="0"/>
+<address addr="192.0.2.12" addrtype="ipv4"/>
+<hostnames>
+</hostnames>
+<ports><extraports state="filtered" count="6">
+<extrareasons reason="no-response" count="6" proto="tcp" ports="21-23,25,80,8443"/>
+</extraports>
+<extraports state="closed" count="2">
+<extrareasons reason="reset" count="2" proto="tcp" ports="443,3389"/>
+</extraports>
+</ports>
+<times srtt="1100" rttvar="350" to="100000"/>
+</host>
+<runstats><finished time="1797525722" timestr="Thu Dec 17 16:42:02 2026" summary="Nmap done at Thu Dec 17 16:42:02 2026; 4 IP addresses (3 hosts up) scanned in 12.34 seconds" elapsed="12.34" exit="success"/><hosts up="3" down="0" total="4"/>
+</runstats>
+</nmaprun>

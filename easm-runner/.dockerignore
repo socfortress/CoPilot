@@ -1,0 +1,10 @@
+# The image needs only these: the API, its requirements, the tools' manifest and the two
+# build scripts. Tests, fakes and fixtures never reach it.
+*
+!requirements.txt
+!runner
+!tools.json
+!build/install_tools.py
+!build/check_no_nmap.py
+**/__pycache__
+**/*.pyc

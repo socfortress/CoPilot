@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE nmaprun>
+<!-- Written by hand in the shape of Nmap's -oX output, with documentation addresses and
+     names, and keys and a certificate made for these tests. -->
+<nmaprun scanner="nmap" args="nmap -Pn -n --unprivileged -sT -T4 -sV --version-intensity 5 --script http-title,http-headers,ssh-hostkey -d --no-stylesheet -p 22,80,443,445,3389 -iL targets-3.txt -oX nmap-4.xml" start="1797525730" startstr="Thu Dec 17 16:42:10 2026" version="7.993" xmloutputversion="1.05">
+<scaninfo type="connect" protocol="tcp" numservices="5" services="22,80,443,445,3389"/>
+<verbose level="0"/>
+<debugging level="1"/>
+<host starttime="1797525730" endtime="1797525760"><status state="up" reason="user-set" reason_ttl="0"/>
+<address addr="192.0.2.10" addrtype="ipv4"/>
+<hostnames>
+</hostnames>
+<ports><port protocol="tcp" portid="22"><state state="open" reason="syn-ack" reason_ttl="0"/><service name="ssh" product="OpenSSH" version="9.6p1 Ubuntu 3ubuntu13.5" extrainfo="Ubuntu Linux; protocol 2.0" ostype="Linux" method="probed" conf="10"><cpe>cpe:/a:openbsd:openssh:9.6p1</cpe><cpe>cpe:/o:linux:linux_kernel</cpe></service><script id="banner" output="SSH-2.0-OpenSSH_9.6p1 Ubuntu-3ubuntu13.5"></script><script id="ssh-hostkey" output="&#10;  256 a8:56:6c:1b:b6:6b:d4:6e:b7:0e:5e:47:16:7f:c7:ea (ED25519)&#10;ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBPsIG4HewdMMdAhTisEK5O0EL5/fILnJy2MUDNfWgqc&#10;  256 94:1b:04:67:f2:c3:40:b8:e4:7f:34:35:cf:51:2d:22 (ECDSA)&#10;ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBNyoQsnI3N9Sf9+l8XsaJzsg3GBAKy5w2+MCNF/skgeNVSsZJjBap5/p/+RWbxN43SCC2kPO7z8YcccN5aERWCU="><table>
+<elem key="fingerprint">a8566c1bb66bd46eb70e5e47167fc7ea</elem>
+<elem key="bits">256</elem>
+<elem key="type">ssh-ed25519</elem>
+<elem key="key">AAAAC3NzaC1lZDI1NTE5AAAAIBPsIG4HewdMMdAhTisEK5O0EL5/fILnJy2MUDNfWgqc</elem>
+</table>
+<table>
+<elem key="fingerprint">941b0467f2c340b8e47f3435cf512d22</elem>
+<elem key="bits">256</elem>
+<elem key="type">ecdsa-sha2-nistp256</elem>
+<elem key="key">AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBNyoQsnI3N9Sf9+l8XsaJzsg3GBAKy5w2+MCNF/skgeNVSsZJjBap5/p/+RWbxN43SCC2kPO7z8YcccN5aERWCU=</elem>
+</table>
+</script><script id="ssh2-enum-algos" output="&#10;  kex_algorithms: (2)&#10;      curve25519-sha256&#10;      ecdh-sha2-nistp256&#10;  compression_algorithms: (1)&#10;      none"><table key="kex_algorithms">
+<elem>curve25519-sha256</elem>
+<elem>ecdh-sha2-nistp256</elem>
+</table>
+<table key="compression_algorithms">
+<elem>none</elem>
+</table>
+</script></port>
+<port protocol="tcp" portid="80"><state state="open" reason="syn-ack" reason_ttl="0"/><service name="http" product="nginx" version="1.24.0" extrainfo="Ubuntu" ostype="Linux" method="probed" conf="10"><cpe>cpe:/a:igor_sysoev:nginx:1.24.0</cpe><cpe>cpe:/o:linux:linux_kernel</cpe><cpe>not a cpe</cpe></service><script id="http-title" output="Example &amp; Test Portal"><elem key="title">Example &amp; Test Portal</elem>
+</script><script id="http-headers" output="&#10;  Server: nginx/1.24.0&#10;  Date: Thu, 17 Dec 2026 16:42:12 GMT&#10;  Content-Type: text/html&#10;  Connection: close&#10;  &#10;  (Request type: HEAD)&#10;"></script><script id="http-security-headers" output=""></script></port>
+<port protocol="tcp" portid="443"><state state="open" reason="syn-ack" reason_ttl="0"/><service name="http" product="nginx" version="1.24.0" tunnel="ssl" method="probed" conf="10"><cpe>cpe:/a:igor_sysoev:nginx:1.24.0</cpe></service><script id="http-title" output="Example &amp; Test Portal"><elem key="title">Example &amp; Test Portal</elem>
+</script></port>
+<port protocol="tcp" portid="445"><state state="open" reason="syn-ack" reason_ttl="0"/><service name="microsoft-ds" method="table" conf="3"/></port>
+<port protocol="tcp" portid="3389"><state state="open" reason="syn-ack" reason_ttl="0"/><service name="ms-wbt-server" product="Microsoft Terminal Services" ostype="Windows" method="probed" conf="10"><cpe>cpe:/o:microsoft:windows</cpe></service><script id="rdp-ntlm-info" output="&#10;  Target_Name: EXAMPLE&#10;  NetBIOS_Domain_Name: EXAMPLE&#10;  NetBIOS_Computer_Name: WIN01&#10;  DNS_Domain_Name: corp.example.com&#10;  DNS_Computer_Name: win01.corp.example.com&#10;  Product_Version: 10.0.20348&#10;  System_Time: 2026-12-17T16:42:14+00:00"><elem key="Target_Name">EXAMPLE</elem>
+<elem key="NetBIOS_Domain_Name">EXAMPLE</elem>
+<elem key="NetBIOS_Computer_Name">WIN01</elem>
+<elem key="DNS_Domain_Name">corp.example.com</elem>
+<elem key="DNS_Computer_Name">win01.corp.example.com</elem>
+<elem key="Product_Version">10.0.20348</elem>
+<elem key="System_Time">2026-12-17T16:42:14+00:00</elem>
+</script><script id="rdp-enum-encryption" output="attempt to call a table value"></script></port>
+</ports>
+<hostscript><script id="smb-protocols" output="&#10;  dialects: &#10;    2.1&#10;    3.0&#10;    3.1.1"><table key="dialects">
+<elem>2.1</elem>
+<elem>3.0</elem>
+<elem>3.1.1</elem>
+</table>
+</script><script id="smb2-security-mode" output="&#10;  3.1.1: &#10;    Message signing enabled and required"><table key="3.1.1">
+<elem>Message signing enabled and required</elem>
+</table>
+</script><script id="smb-os-discovery" output="&#10;  ERROR: Could not negotiate a connection:SMB: Failed to receive bytes: ERROR&#10;"></script></hostscript><times srtt="1200" rttvar="400" to="100000"/>
+</host>
+<runstats><finished time="1797525760" timestr="Thu Dec 17 16:42:40 2026" summary="Nmap done" elapsed="31.02" exit="success"/><hosts up="1" down="0" total="1"/>
+</runstats>
+</nmaprun>

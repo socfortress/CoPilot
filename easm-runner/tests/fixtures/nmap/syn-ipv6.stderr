@@ -1,0 +1,9 @@
+Starting Nmap 7.993 ( https://nmap.org ) at 2026-12-17 16:50 UTC
+setup_target: failed to determine route to 2001:db8::20
+Initiating SYN Stealth Scan at 16:50
+Scanning 2001:db8::10 [8 ports]
+sendto in send_ip_packet_sd: sendto(5, packet, 44, 0, 2001:db8::10, 16) => Operation not permitted
+Offending packet: TCP [2001:db8::1]:50944 > [2001:db8::10]:443 S ttl=52 id=0 iplen=0  seq=1203982318 win=1024 <mss 1460>
+SYN Stealth Scan Timing: About 37.50% done; ETC: 16:51 (0:00:20 remaining)
+Completed SYN Stealth Scan at 16:50, 1.20s elapsed (8 total ports)
+Nmap done: 2 IP addresses (1 host up) scanned in 1.30 seconds

@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE nmaprun>
+<!-- Written by hand in the shape of Nmap 7.993's -oX output, with documentation addresses. -->
+<nmaprun scanner="nmap" args="nmap -Pn -n -&#45;privileged -sU -p U:53,123,161,500,1900,5353,11211 -sV -d -oX nmap-2.xml" start="1797525800" startstr="Thu Dec 17 16:43:20 2026" version="7.993" xmloutputversion="1.05">
+<scaninfo type="udp" protocol="udp" numservices="7" services="53,123,161,500,1900,5353,11211"/>
+<verbose level="0"/>
+<debugging level="1"/>
+<host starttime="1797525800" endtime="1797525900"><status state="up" reason="user-set" reason_ttl="0"/>
+<address addr="192.0.2.10" addrtype="ipv4"/>
+<hostnames>
+</hostnames>
+<ports><extraports state="open|filtered" count="4">
+<extrareasons reason="no-response" count="4" proto="udp" ports="500,1900,5353,11211"/>
+</extraports>
+<port protocol="udp" portid="53"><state state="open" reason="udp-response" reason_ttl="61"/><service name="domain" product="ISC BIND" version="9.18.28" ostype="Linux" method="probed" conf="10"><cpe>cpe:/a:isc:bind:9.18.28</cpe><cpe>cpe:/o:linux:linux_kernel</cpe></service><script id="dns-recursion" output="Recursion appears to be enabled"/></port>
+<port protocol="udp" portid="123"><state state="open" reason="udp-response" reason_ttl="61"/><service name="ntp" product="NTP" version="v4" method="probed" conf="10"/><script id="ntp-info" output="&#xa;  receive time stamp: 2026-12-17T16:43:25&#xa;  version: 4&#xa;  stratum: 2"><elem key="receive time stamp">2026-12-17T16:43:25</elem>
+<elem key="version">4</elem>
+<elem key="stratum">2</elem>
+</script></port>
+<port protocol="udp" portid="161"><state state="closed" reason="port-unreach" reason_ttl="61"/><service name="snmp" method="table" conf="3"/></port>
+</ports>
+<times srtt="1200" rttvar="400" to="100000"/>
+</host>
+<runstats><finished time="1797525900" timestr="Thu Dec 17 16:45:00 2026" summary="Nmap done" elapsed="100.10" exit="success"/><hosts up="1" down="0" total="1"/>
+</runstats>
+</nmaprun>
