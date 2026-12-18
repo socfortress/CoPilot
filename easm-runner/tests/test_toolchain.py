@@ -65,6 +65,13 @@ def test_the_runner_says_why_it_has_no_raw_sockets(kwargs, message):
         choose(**kwargs)
 
 
+def test_the_build_checks_nmap_raws_capability_as_startup_does():
+    assert toolchain.carries_net_raw(RAW[0], lambda _path: xattr())
+    assert not toolchain.carries_net_raw(RAW[0], lambda _path: None)
+    assert not toolchain.carries_net_raw(RAW[0], lambda _path: xattr(effective=False))
+    assert not toolchain.carries_net_raw(RAW[0], lambda _path: xattr(permitted=1 << 12))
+
+
 def test_root_with_net_raw_uses_plain_nmap():
     status = STATUS.replace("CapEff:\t0000000000000000", "CapEff:\t0000000000002000")
     assert choose(euid=0, status=status) == ("root", NMAP)

@@ -1,4 +1,4 @@
-"""The image's build scripts: build/install_tools.py and build/check_no_nmap.py."""
+"""The image's build: build/install_tools.py, and the Nmap the Dockerfile builds."""
 
 from __future__ import annotations
 
@@ -7,15 +7,15 @@ import hashlib
 import importlib.util
 import io
 import json
+import re
 import stat
-import subprocess
-import sys
 import zipfile
 from pathlib import Path
 
 import pytest
 
 from runner.settings import PD_TOOLS
+from runner.toolchain import TESTED_NMAP_VERSIONS
 from runner.toolchain import manifest_versions
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -30,7 +30,6 @@ def load(name: str):
 
 
 install_tools = load("install_tools")
-check_no_nmap = load("check_no_nmap")
 
 MANIFEST = json.loads((ROOT / "tools.json").read_text(encoding="utf-8"))
 ELF_AMD64 = b"\x7fELF\x02\x01\x01" + b"\x00" * 11 + (62).to_bytes(2, "little") + b"\x00" * 44
@@ -229,75 +228,44 @@ def test_the_version_check_runs_the_program_in_an_empty_home(tmp_path):
         install_tools.check_version(script, "1.13.2")
 
 
-# --- no part of Nmap ------------------------------------------------------------------
+# --- Nmap in the image ------------------------------------------------------------------
+
+DOCKERFILE = (ROOT / "Dockerfile").read_text(encoding="utf-8")
 
 
-@pytest.mark.parametrize(
-    "path",
-    [
-        "usr/local/bin/nmap",
-        "/usr/bin/nmap",
-        "usr/local/libexec/copilot-easm/nmap-raw",
-        "usr/local/share/nmap/nmap-services",
-        "usr/share/nmap/scripts/http-title.nse",
-        "usr/share/nmap/nselib/",
-        "usr/share/nmap/nse_main.lua",
-        "usr/share/man/man1/nmap.1.gz",
-        "usr/share/doc/nmap-common/copyright",
-        "usr/bin/ncat",
-        "usr/bin/nping",
-        "var/lib/dpkg/info/nmap-common.list",
-        "opt/NMAP",
-    ],
-)
-def test_any_part_of_nmap_is_found(path):
-    assert check_no_nmap.is_nmap_path(path)
+def global_arg(name: str) -> str:
+    """A build argument's default, set once before the first FROM."""
+    head = DOCKERFILE.split("\nFROM ", 1)[0]
+    values = re.findall(rf"^ARG {name}=(\S+)$", head, re.MULTILINE)
+    assert len(values) == 1, name
+    return values[0]
 
 
-@pytest.mark.parametrize(
-    "path",
-    [
-        "opt/easm-runner/runner/nmap_xml.py",
-        "opt/easm-runner/runner/__pycache__/nmap_xml.cpython-312.pyc",
-        "opt/copilot-easm/tools/httpx/httpx",
-        "usr/lib/python3.12/ssl.py",
-        "usr/local/libexec/copilot-easm/",
-    ],
-)
-def test_the_runners_own_files_are_not_nmap(path):
-    assert not check_no_nmap.is_nmap_path(path)
+def stages() -> list[str]:
+    return ["FROM " + stage for stage in DOCKERFILE.split("\nFROM ")[1:]]
 
 
-def test_the_runner_package_itself_passes():
-    found, seen = check_no_nmap.find_nmap(check_no_nmap.walk(str(ROOT / "runner")))
-    assert found == []
-    assert seen > 10
+def test_the_image_builds_an_nmap_the_runner_was_tested_with():
+    assert global_arg("NMAP_VERSION") in TESTED_NMAP_VERSIONS
+    assert re.fullmatch(r"[0-9a-f]{64}", global_arg("NMAP_SHA256"))
 
 
-def test_both_ways_of_looking_report_what_they_find(tmp_path, capsys):
-    (tmp_path / "usr" / "share" / "nmap").mkdir(parents=True)
-    (tmp_path / "usr" / "share" / "nmap" / "nmap-os-db").write_text("x")
-    (tmp_path / "opt").mkdir()
-    (tmp_path / "opt" / "ok.txt").write_text("x")
-    assert check_no_nmap.main(["--root", str(tmp_path)]) == 1
-    assert "nmap-os-db" in capsys.readouterr().err
-    listing = tmp_path / "listing.txt"
-    listing.write_text("opt/\nopt/ok.txt\n", encoding="utf-8")
-    assert check_no_nmap.main(["--list", str(listing)]) == 0
-    result = subprocess.run(
-        [sys.executable, "-I", str(BUILD / "check_no_nmap.py"), "--list", "-"],
-        input="usr/\nusr/bin/\nusr/bin/nmap\n",
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert result.returncode == 1
-    assert "usr/bin/nmap" in result.stderr
+def test_every_stage_takes_nmaps_version_and_checksum_from_the_global_arguments():
+    # A stage's own default would build, or check, another version than the one pinned.
+    used = 0
+    for stage in stages():
+        for name in ("NMAP_VERSION", "NMAP_SHA256"):
+            assert not re.search(rf"^ARG {name}=", stage, re.MULTILINE), stage.splitlines()[0]
+            if "${" + name + "}" in stage:
+                used += 1
+                assert re.search(rf"^ARG {name}$", stage, re.MULTILINE), stage.splitlines()[0]
+    assert used == 3
 
 
-def test_a_listing_that_failed_is_not_a_pass(tmp_path, capsys):
-    listing = tmp_path / "listing.txt"
-    listing.write_text("", encoding="utf-8")
-    assert check_no_nmap.main(["--list", str(listing)]) == 0
-    assert check_no_nmap.main(["--list", str(listing), "--min-paths", "1000"]) == 1
-    assert "the listing failed" in capsys.readouterr().err
+def test_the_published_image_is_the_last_stage_with_nmap_built_from_source():
+    # CI builds the Dockerfile's default target, its last stage.
+    last = stages()[-1]
+    assert last.startswith("FROM base AS source\n")
+    assert "COPY --from=nmap-build /usr/local/bin/nmap /usr/local/bin/nmap" in last
+    assert "carries_net_raw(NMAP_RAW)" in last
+    assert last.rstrip().endswith("USER easm")
