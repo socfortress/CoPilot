@@ -158,9 +158,13 @@ test.describe("editing many agents at once (#1430)", () => {
 	test("selects every match, shows what would change, and changes it", async ({ context, page }) => {
 		const backend = await installAgentsBackend(context)
 		await page.goto("/agents")
-		await page.getByPlaceholder("Search for an agent").fill("windows 11", { timeout: 60_000 })
-		await page.getByRole("button", { name: "Select all 58" }).click()
-		await page.getByRole("button", { name: "Edit 58" }).click()
+		await page.getByLabel("Search for an agent").fill("windows 11", { timeout: 60_000 })
+		// Every action on many agents is in the Select menu, which closes on each choice.
+		await page.getByTestId("agents-select").click()
+		await expect(page.getByTestId("agents-select-all")).toContainText("Select all 58")
+		await page.getByTestId("agents-select-all").click()
+		await page.getByTestId("agents-select").click()
+		await page.getByTestId("agents-bulk-edit").click()
 
 		const dialog = page.getByRole("dialog").filter({ hasText: "Edit 58 agents" })
 		await expect(dialog.getByTestId("selected-agent").first()).toContainText("ws-1 (001)")
@@ -185,7 +189,7 @@ test.describe("editing many agents at once (#1430)", () => {
 
 		await expect(page.getByText("58 agents updated")).toBeVisible()
 		await expect(dialog).toBeHidden()
-		await expect(page.getByRole("button", { name: "Edit", exact: true })).toBeDisabled()
+		await expect(page.getByTestId("agents-select")).toHaveText("Select")
 		const level = (hostname: string) => backend.agents.find(a => a.hostname === hostname)?.criticality
 		expect([level("ws-57"), level("laptop-cfo"), level("dc-01"), level("db-01")]).toEqual([
 			"Low",
@@ -201,9 +205,12 @@ test.describe("editing many agents at once (#1430)", () => {
 	test("reviews again when an agent changed after the review", async ({ context, page }) => {
 		const backend = await installAgentsBackend(context)
 		await page.goto("/agents")
-		await page.getByPlaceholder("Search for an agent").fill("dc-01", { timeout: 60_000 })
-		await page.getByRole("button", { name: "Select all 1", exact: true }).click()
-		await page.getByRole("button", { name: "Edit 1", exact: true }).click()
+		await page.getByLabel("Search for an agent").fill("dc-01", { timeout: 60_000 })
+		await page.getByTestId("agents-select").click()
+		await expect(page.getByTestId("agents-select-all")).toContainText("Select all 1")
+		await page.getByTestId("agents-select-all").click()
+		await page.getByTestId("agents-select").click()
+		await page.getByTestId("agents-bulk-edit").click()
 		await chooseLevel(page, "Medium")
 		await page.getByRole("button", { name: "Review changes" }).click()
 		await expect(row(page, "Criticality")).toContainText("Replaced on 1: 1 Critical")
@@ -222,8 +229,11 @@ test.describe("editing many agents at once (#1430)", () => {
 	test("offers only criticality and tags for two customers' agents", async ({ context, page }) => {
 		await installAgentsBackend(context)
 		await page.goto("/agents")
-		await page.getByRole("button", { name: "Select all 60" }).click({ timeout: 60_000 })
-		await page.getByRole("button", { name: "Edit 60" }).click()
+		await page.getByTestId("agents-select").click({ timeout: 60_000 })
+		await expect(page.getByTestId("agents-select-all")).toContainText("Select all 60")
+		await page.getByTestId("agents-select-all").click()
+		await page.getByTestId("agents-select").click()
+		await page.getByTestId("agents-bulk-edit").click()
 
 		const dialog = page.getByRole("dialog").filter({ hasText: "Edit 60 agents" })
 		await expect(dialog).toContainText("ACME, GLOBEX")

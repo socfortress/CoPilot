@@ -138,7 +138,8 @@ test.describe("two customers' agents with one Wazuh id (#1414)", () => {
 		await card(page, "db-01").locator(".n-checkbox").click()
 		await expect(card(page, "db-01").locator(".n-checkbox")).toHaveClass(/n-checkbox--checked/)
 		await expect(card(page, "web-01").locator(".n-checkbox")).not.toHaveClass(/n-checkbox--checked/)
-		await page.getByRole("button", { name: "Delete 1" }).click()
+		await page.getByTestId("agents-select").click()
+		await page.getByTestId("agents-bulk-delete").click()
 
 		const modal = page.locator(".n-modal").filter({ hasText: "Bulk Delete Agents" })
 		await expect(modal.getByTestId("selected-agent")).toHaveCount(1)

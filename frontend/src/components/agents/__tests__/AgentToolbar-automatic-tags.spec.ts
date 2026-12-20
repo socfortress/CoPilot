@@ -1,6 +1,5 @@
 /** The Agents page's filters and automatic tags (#1434): one tag filter for both kinds, and who wasn't checked. */
-import { enableAutoUnmount, mount } from "@vue/test-utils"
-import { NSelect } from "naive-ui"
+import { enableAutoUnmount, flushPromises, mount } from "@vue/test-utils"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import AgentToolbar from "../AgentToolbar.vue"
 
@@ -20,8 +19,9 @@ const NOTE = '[data-testid="agents-incomplete"]'
 const SHOW = '[data-testid="agents-incomplete-show"]'
 
 describe("agentToolbar and automatic tags", () => {
-	it("filters by the tags people added and the automatic ones together", () => {
+	it("filters by the tags people added and the automatic ones together, marking the automatic ones", async () => {
 		const w = mount(AgentToolbar, {
+			attachTo: document.body,
 			props: {
 				modelValue: "",
 				assetOptions: {
@@ -34,13 +34,16 @@ describe("agentToolbar and automatic tags", () => {
 				}
 			}
 		})
-		const filter = w.findAllComponents(NSelect).find(s => s.attributes("data-testid") === "agents-filter-tags")
-		expect(filter?.props("options")?.map(option => option.value)).toEqual([
+		await w.get("[data-testid='agents-filter-role-tags']").trigger("click")
+		await flushPromises()
+		const rows = [...document.querySelectorAll("[data-testid='agents-filter-tags'] .toolbar-option")]
+		expect(rows.map(row => row.querySelector(".font-mono")?.textContent?.trim())).toEqual([
 			"database",
 			"database=PostgreSQL",
 			"env",
 			"env=prod"
 		])
+		expect(rows.map(row => row.textContent?.includes("auto"))).toEqual([true, true, false, false])
 	})
 
 	it("counts the agents that weren't fully checked, says why, and lists them or everyone", async () => {

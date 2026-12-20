@@ -195,7 +195,8 @@ const row = (page: Page, label: string) => page.getByTestId("asset-import-row").
 
 async function openImport(page: Page) {
 	await page.goto("/agents")
-	await page.getByTestId("agents-import").click({ timeout: 60_000 })
+	await page.getByTestId("agents-import-export").click({ timeout: 60_000 })
+	await page.getByTestId("agents-import").click()
 	const dialog = page.getByRole("dialog").filter({ hasText: "Import an asset list" })
 	await dialog.getByTestId("asset-import-customer").click()
 	await page.locator(".n-base-select-option").filter({ hasText: "Acme Corp (ACME)" }).click()

@@ -1,7 +1,7 @@
 <template>
 	<div class="page page-wrapped page-without-footer flex flex-col">
 		<div class="wrapper flex grow gap-4">
-			<div class="sidebar p-px">
+			<div class="sidebar p-px lg:w-90 lg:flex-none">
 				<AgentToolbar
 					v-model="textFilter"
 					v-model:customer-codes="customerCodesFilter"

@@ -346,28 +346,28 @@ test.describe("an agent's asset context (#1410)", () => {
 		await expect(page.getByTestId("agent-card-tag")).toHaveText(["env=prod"])
 
 		await page.getByTestId("agents-sort").click()
-		await pick(page, "Criticality")
+		await page.getByRole("option", { name: "Criticality" }).click()
 		await expect(hostnames).toHaveText(["web-01", "laptop-7", ASSET.asset_name])
 
 		const filtered = page.waitForRequest(
 			r => new URL(r.url()).searchParams.getAll("criticality").join() === "Critical,not_set"
 		)
-		await page.getByTestId("agents-filter-criticality").click()
-		await pick(page, "Critical")
-		await pick(page, "Not set")
+		// The bar's segments: Critical, then Not set, the summary following.
+		await page.getByTestId("criticality-segment-Critical").click()
+		await page.getByTestId("criticality-segment-not_set").click()
 		await filtered
 		await expect(hostnames).toHaveText(["web-01", ASSET.asset_name])
-		await page.keyboard.press("Escape")
+		await expect(page.getByTestId("criticality-summary")).toHaveText("C·NS")
 
 		const byRole = page.waitForRequest(r => new URL(r.url()).searchParams.get("role") === "Web server")
-		await page.getByTestId("agents-filter-role").click()
-		await pick(page, "Web server")
+		// Role and tags share one picker.
+		await page.getByTestId("agents-filter-role-tags").click()
+		await page.getByTestId("agents-filter-role").getByRole("radio", { name: "Web server" }).click()
 		await byRole
 		await expect(hostnames).toHaveText(["web-01"])
 
 		const tagged = page.waitForRequest(r => new URL(r.url()).searchParams.getAll("tag").join() === "env=prod")
-		await page.getByTestId("agents-filter-tags").click()
-		await pick(page, "env=prod")
+		await page.getByTestId("agents-filter-tags").getByText("env=prod", { exact: true }).click()
 		await tagged
 		await expect(hostnames).toHaveText(["web-01"])
 	})
@@ -409,8 +409,8 @@ test.describe("an agent's asset context (#1410)", () => {
 		await expect(page.getByText("NGINX 1.18.0: nginx is running and listens on ports 80 and 443")).toBeVisible()
 
 		const tagged = page.waitForRequest(r => new URL(r.url()).searchParams.getAll("tag").join() === "web-server")
-		await page.getByTestId("agents-filter-tags").click()
-		await pick(page, "web-server")
+		await page.getByTestId("agents-filter-role-tags").click()
+		await page.getByTestId("agents-filter-tags").getByText("web-server", { exact: true }).click()
 		await tagged
 		await expect(hostnames).toHaveText(["web-01"])
 		await page.keyboard.press("Escape")
