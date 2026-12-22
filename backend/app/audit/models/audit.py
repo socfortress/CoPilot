@@ -222,8 +222,9 @@ class AuditAction(str, Enum):
 
     # External attack surface scanning (#1468): a customer's scan settings, the acknowledgement that
     # its end customer approved (with the version of the text the admin was shown), the domains, names
-    # and ranges declared as its own, what is excluded, and the deployment's kill switch. Each row is
-    # written in its change's own transaction.
+    # and ranges declared as its own, what is excluded, and the deployment's kill switch; the scans people
+    # start and cancel, and what they decide about an asset. Each row is written in its change's own
+    # transaction. Scheduled scans aren't audited.
     ATTACK_SURFACE_SETTINGS_UPDATE = "attack_surface.settings_update"
     ATTACK_SURFACE_APPROVAL_ACKNOWLEDGED = "attack_surface.approval_acknowledged"
     ATTACK_SURFACE_SEED_CREATE = "attack_surface.seed_create"
@@ -231,6 +232,13 @@ class AuditAction(str, Enum):
     ATTACK_SURFACE_EXCLUSION_CREATE = "attack_surface.exclusion_create"
     ATTACK_SURFACE_EXCLUSION_DELETE = "attack_surface.exclusion_delete"
     ATTACK_SURFACE_GLOBAL_UPDATE = "attack_surface.global_update"
+    ATTACK_SURFACE_SCAN_START = "attack_surface.scan_start"
+    ATTACK_SURFACE_SCAN_CANCEL = "attack_surface.scan_cancel"
+    ATTACK_SURFACE_ASSET_RECHECK = "attack_surface.asset_recheck"
+    ATTACK_SURFACE_ASSET_TRIAGE = "attack_surface.asset_triage"
+    ATTACK_SURFACE_ASSET_CRITICALITY = "attack_surface.asset_criticality"
+    ATTACK_SURFACE_ASSET_DISMISS = "attack_surface.asset_dismiss"
+    ATTACK_SURFACE_ASSET_RESTORE = "attack_surface.asset_restore"
 
     # SOCFortress UBA per customer (#1241)
     UBA_MODE_CHANGE = "uba.mode_change"

@@ -177,6 +177,7 @@ class ProbeJob:
     async def run(self) -> None:
         self.ctx.details.update(
             {
+                "source": {"declared": list(self.ctx.settings.public_addresses)},
                 "user_agent": self.ctx.settings.user_agent,
                 "tools": {tool: self.ctx.toolchain.tool_versions.get(tool) for tool in ("httpx", "tlsx")},
                 "counts": self.counts,

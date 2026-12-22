@@ -28,6 +28,7 @@ from app.attack_surface.models.attack_surface import AttackSurfaceSeed
 from app.attack_surface.schema.attack_surface import SeedHints
 from app.attack_surface.schema.attack_surface import SeedOut
 from app.attack_surface.services import lookups
+from app.attack_surface.services.common import naive_now
 from app.attack_surface.services.knowledge import SEED_FACTS
 from app.attack_surface.services.knowledge import live_facts
 from app.attack_surface.utils import addresses
@@ -37,7 +38,6 @@ from app.db.db_session import AsyncSessionLocal
 from app.db.universal_models import CustomerWafInstance
 from app.middleware.customer_access import customer_access_handler
 from app.time_utils import as_utc
-from app.time_utils import now_utc
 
 #: Lookups in a row that may fail before the rest of an import goes without: the services are out of reach.
 MAX_FAILURES = 3
@@ -67,7 +67,7 @@ async def refresh(session: AsyncSession, seed: AttackSurfaceSeed) -> bool:
         return False
     if found:
         # By id, not through the object: a seed deleted meanwhile is left alone.
-        answered = update(AttackSurfaceSeed).where(AttackSurfaceSeed.id == seed.id).values(hints=found, hints_checked_at=now_utc())
+        answered = update(AttackSurfaceSeed).where(AttackSurfaceSeed.id == seed.id).values(hints=found, hints_checked_at=naive_now())
         await session.execute(answered)
         await session.commit()
     return True

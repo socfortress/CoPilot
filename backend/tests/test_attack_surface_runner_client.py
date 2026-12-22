@@ -396,6 +396,30 @@ def test_a_result_is_its_summary_then_its_records_whatever_the_chunks(size):
     assert (result.read, result.skipped, result.expected) == (2, 0, 2)
 
 
+def test_a_long_result_in_hand_gives_the_event_loop_a_turn_now_and_then():
+    """A result already read whole (a fast network, a local runner) never waits for its lines: without a turn
+    every 100 records, nothing else in the backend would run until the last one."""
+    body = ndjson(summary(records=250), *[HOST] * 250)
+    read, seen = [], []
+
+    async def inner(runner):
+        async def watch():
+            while True:
+                seen.append(len(read))
+                await asyncio.sleep(0)
+
+        watcher = asyncio.create_task(watch())
+        await asyncio.sleep(0)
+        async with runner.result(JOB_ID) as result:
+            async for record in result.records():
+                read.append(record)
+        watcher.cancel()
+
+    call(inner, lambda request: httpx.Response(200, content=chunked(body, len(body))))
+    assert len(read) == 250
+    assert {99, 199} <= set(seen) and not {n for n in seen if 0 < n < 250} - {99, 199}
+
+
 def test_a_last_record_without_its_newline_is_read():
     body = ndjson(summary(), HOST) + json.dumps(NAME).encode()
     _, records = read_result(lambda request: httpx.Response(200, content=chunked(body, 5)))

@@ -6,6 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.future import select
 
 from app.active_response.services.sysmon_stats.sharing import on_customer_decommissioned
+from app.attack_surface.services import offboarding
 from app.blocking import DEFAULT_HTTP_TIMEOUT
 from app.blocking import run_blocking
 from app.connectors.portainer.services.stack import delete_wazuh_customer_stack
@@ -156,6 +157,9 @@ async def decomission_wazuh_customer(
 
     # Ask SOCFortress to delete the customer's Sysmon noise reports, and turn its sharing off (best effort)
     await on_customer_decommissioned(customer_meta.customer_code)
+
+    # Stop scanning it from the internet: its row in Customers stays, so its nightly scans would go on (best effort)
+    await offboarding.on_customer_decommissioned(customer_meta.customer_code)
 
     # Delete Graylog Stream
     await delete_stream(customer_meta.customer_meta_graylog_stream)

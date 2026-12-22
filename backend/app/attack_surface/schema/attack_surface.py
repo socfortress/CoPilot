@@ -95,7 +95,7 @@ class WeeklyWindow(Window):
 
 
 class Windows(Body):
-    """When scans may start, in the customer's own time zone."""
+    """When scans run, in the customer's own time zone."""
 
     timezone: str
     daily: DailyWindow

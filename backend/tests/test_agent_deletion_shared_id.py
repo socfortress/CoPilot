@@ -47,6 +47,7 @@ from sqlalchemy.ext.asyncio import create_async_engine  # noqa: E402
 from sqlalchemy.pool import StaticPool  # noqa: E402
 from sqlmodel import SQLModel  # noqa: E402
 
+import app.attack_surface.models.attack_surface  # noqa: E402,F401 — a customer's deletion looks for its scans
 import app.auth.models.users  # noqa: E402,F401 — registers user/role tables
 import app.connectors.talon.models.talon_v2  # noqa: E402,F401 — the service account's settings row
 from app.agents.services import agent_rows  # noqa: E402
@@ -89,6 +90,7 @@ TABLES = (
     "criticality_rule",
     "agent_rule_level",
     "talon_connector_settings",
+    "attack_surface_settings",
 )
 
 ACME_CLIENT = "C.aaaaaaaaaaaaaaaa"

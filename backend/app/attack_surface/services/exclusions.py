@@ -22,6 +22,7 @@ from app.attack_surface.schema.attack_surface import ExclusionOut
 from app.attack_surface.services.common import audit_event
 from app.attack_surface.services.common import flush_or_conflict
 from app.attack_surface.services.common import lock_one
+from app.attack_surface.services.common import naive_now
 from app.audit.models.audit import AuditAction
 from app.audit.services.audit import add_audit_events
 from app.auth.models.users import User
@@ -85,7 +86,7 @@ async def create_exclusion(
         reason=body.reason,
         expires_at=to_naive_utc(body.expires_at),
         created_by_username=user.username,
-        created_at=now_utc(),
+        created_at=naive_now(),
     )
     session.add(row)
     await flush_or_conflict(session, CHANGED)

@@ -496,12 +496,14 @@ def _decommission(delete_file):
         customer_meta_grafana_org_id="7",
     )
     session = SimpleNamespace(delete=AsyncMock(), commit=AsyncMock())
+    scanning_off = AsyncMock()
     stubs = {
         "is_connector_verified": AsyncMock(return_value=False),
         "gather_wazuh_agents": AsyncMock(return_value=[]),
         "delete_wazuh_agents": AsyncMock(return_value=[]),
         "delete_wazuh_groups": groups,
         "delete_file_from_minio": delete,
+        "offboarding": SimpleNamespace(on_customer_decommissioned=scanning_off),
         "delete_stream": AsyncMock(),
         "delete_index_set": AsyncMock(),
         "delete_grafana_organization": AsyncMock(),
@@ -510,6 +512,8 @@ def _decommission(delete_file):
     }
     with patch.multiple(decommission, **stubs):
         response = run(decommission.decomission_wazuh_customer(customer_meta, session))
+    # Its external scanning is switched off too (#1468).
+    scanning_off.assert_awaited_once_with("acme")
     return response, order
 
 

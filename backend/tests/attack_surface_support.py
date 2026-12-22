@@ -10,6 +10,7 @@ open session each time they are called.
 import asyncio
 import contextlib
 import os
+import sqlite3
 from types import SimpleNamespace
 from typing import Any
 from typing import Callable
@@ -28,6 +29,9 @@ from fastapi import HTTPException  # noqa: E402
 from fastapi.exceptions import RequestValidationError  # noqa: E402
 from sqlalchemy import event  # noqa: E402
 from sqlalchemy import select  # noqa: E402
+from sqlalchemy import text  # noqa: E402
+from sqlalchemy.ext.asyncio import AsyncConnection  # noqa: E402
+from sqlalchemy.ext.asyncio import AsyncEngine  # noqa: E402
 from sqlalchemy.ext.asyncio import AsyncSession  # noqa: E402
 from sqlalchemy.ext.asyncio import async_sessionmaker  # noqa: E402
 from sqlalchemy.ext.asyncio import create_async_engine  # noqa: E402
@@ -81,21 +85,49 @@ TABLES = (
     "attack_surface_seed",
     "attack_surface_exclusion",
     "attack_surface_global",
+    "attack_surface_scan",
+    "attack_surface_asset",
+    "attack_surface_service",
+    "attack_surface_event",
+    "attack_surface_finding",
 )
+
+
+#: Where ``tests/e2e/attack_surface_inventory_mysql_e2e.py`` has the same tests run: its own throwaway MySQL server.
+MYSQL = os.environ.get("ATTACK_SURFACE_TEST_MYSQL")
+if MYSQL and "@127.0.0.1:13320/" not in MYSQL:
+    raise RuntimeError("refusing to empty the tables of anything but the e2e's own server")
 
 
 class Db:
     def __init__(self) -> None:
-        self.engine = create_async_engine("sqlite+aiosqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+        self.engine = self._mysql() if MYSQL else self._sqlite()
+        self._factory = async_sessionmaker(self.engine, class_=AsyncSession, expire_on_commit=False)
+        self.open: List[AsyncSession] = []
 
-        @event.listens_for(self.engine.sync_engine, "connect")
+    def _mysql(self) -> AsyncEngine:
+        return create_async_engine(MYSQL, pool_size=20)
+
+    def _sqlite(self) -> AsyncEngine:
+        engine = create_async_engine("sqlite+aiosqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+
+        @event.listens_for(engine.sync_engine, "connect")
         def _foreign_keys(dbapi_connection, _record):
             cursor = dbapi_connection.cursor()
             cursor.execute("PRAGMA foreign_keys=ON")
             cursor.close()
 
-        self._factory = async_sessionmaker(self.engine, class_=AsyncSession, expire_on_commit=False)
-        self.open: List[AsyncSession] = []
+        return engine
+
+    async def _empty_tables(self, conn: AsyncConnection) -> None:
+        """This test's own. The migrations made MySQL's."""
+        if not MYSQL:
+            await conn.run_sync(lambda c: SQLModel.metadata.create_all(c, tables=[SQLModel.metadata.tables[name] for name in TABLES]))
+            return
+        await conn.execute(text("SET FOREIGN_KEY_CHECKS = 0"))
+        for name in TABLES:
+            await conn.execute(text(f"TRUNCATE TABLE `{name}`"))
+        await conn.execute(text("SET FOREIGN_KEY_CHECKS = 1"))
 
     @contextlib.asynccontextmanager
     async def session(self):
@@ -112,7 +144,7 @@ class Db:
 
     async def create(self) -> "Db":
         async with self.engine.begin() as conn:
-            await conn.run_sync(lambda c: SQLModel.metadata.create_all(c, tables=[SQLModel.metadata.tables[name] for name in TABLES]))
+            await self._empty_tables(conn)
         await self.add(*(Role(id=role_id, name=name, description=name) for role_id, name in ROLES.items()))
         await self.add(
             Customers(customer_code="ACME", customer_name="Acme Corp"),
@@ -137,10 +169,39 @@ class Db:
         async with self._factory() as session:
             return list((await session.execute(select(model).where(*where).order_by(model.id))).scalars().all())
 
+    async def value(self, statement: Any) -> Any:
+        """The first column of the first row a statement answers."""
+        async with self._factory() as session:
+            return (await session.execute(statement)).scalar()
+
     async def run(self, statement: Any) -> None:
         async with self._factory() as session:
             await session.execute(statement)
             await session.commit()
+
+    async def saved(self) -> Any:
+        """Everything stored, for ``back_to``."""
+        async with self.engine.connect() as connection:
+            if MYSQL:
+                for name in TABLES:
+                    await connection.execute(text(f"DROP TABLE IF EXISTS `saved_{name}`"))
+                    await connection.execute(text(f"CREATE TABLE `saved_{name}` AS SELECT * FROM `{name}`"))
+                return None
+            copy = sqlite3.connect(":memory:", check_same_thread=False)
+            await (await connection.get_raw_connection()).driver_connection.backup(copy)
+            return copy
+
+    async def back_to(self, saved: Any) -> None:
+        async with self.engine.begin() as connection:
+            if MYSQL:
+                await self._empty_tables(connection)
+                await connection.execute(text("SET FOREIGN_KEY_CHECKS = 0"))
+                for name in TABLES:
+                    await connection.execute(text(f"INSERT INTO `{name}` SELECT * FROM `saved_{name}`"))
+                await connection.execute(text("SET FOREIGN_KEY_CHECKS = 1"))
+                return
+            driver = (await connection.get_raw_connection()).driver_connection
+            await driver._execute(saved.backup, driver._conn)
 
 
 class Internet:
@@ -255,9 +316,9 @@ class World:
         assert await self.written() == before, "a refused call wrote something"
 
     async def written(self) -> Dict[str, list]:
-        """Every row a setup route can write."""
+        """Every row a route can write."""
         found = {}
-        for name in (*TABLES[-4:], "audit_log"):
+        for name in [name for name in TABLES if name.startswith("attack_surface_")] + ["audit_log"]:
             table = SQLModel.metadata.tables[name]
             async with self.db._factory() as session:
                 found[name] = [tuple(row) for row in (await session.execute(select(table).order_by(table.c.id))).all()]

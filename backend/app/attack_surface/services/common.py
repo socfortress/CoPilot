@@ -1,6 +1,7 @@
 """What the attack surface services share (#1468): whose setup it is, who may change it, how a row is
-locked and how a change is audited."""
+locked, how a change is audited and what time it is."""
 
+from datetime import datetime
 from typing import Any
 from typing import Dict
 from typing import Optional
@@ -21,8 +22,16 @@ from app.auth.utils import AuthHandler
 from app.db.db_session import get_db
 from app.db.lock_wait import is_lock_conflict
 from app.db.universal_models import Customers
+from app.time_utils import now_utc
 
 ADMIN_ONLY = "Only an admin may change external scanning"
+#: Who the audit log names for what CoPilot does by itself.
+SYSTEM = "system"
+
+
+def naive_now() -> datetime:
+    """The time as the columns hold it: naive UTC, in the whole seconds MySQL keeps."""
+    return now_utc().replace(tzinfo=None, microsecond=0)
 
 
 async def require_admin(current_user: User = Depends(AuthHandler().get_current_user)) -> None:
@@ -64,7 +73,7 @@ async def flush_or_conflict(session: AsyncSession, conflict: str) -> None:
 
 def audit_event(
     action: AuditAction,
-    user: User,
+    user: Optional[User],
     request: Optional[Request],
     customer_code: Optional[str],
     entity_type: str,
@@ -73,11 +82,12 @@ def audit_event(
     new: Optional[Dict[str, Any]] = None,
     details: Optional[str] = None,
 ) -> Dict[str, Any]:
-    """A row for ``add_audit_events``, which writes it in the change's own transaction."""
+    """A row for ``add_audit_events``, which writes it in the change's own transaction. Without a ``user``,
+    CoPilot did it by itself."""
     return {
         "action": action,
-        "actor_user_id": user.id,
-        "actor_username": user.username,
+        "actor_user_id": user.id if user else None,
+        "actor_username": user.username if user else SYSTEM,
         "customer_code": customer_code,
         "entity_type": entity_type,
         "entity_id": entity_id,

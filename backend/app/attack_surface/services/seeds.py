@@ -1,5 +1,6 @@
 """The domains, names and ranges declared as a customer's (#1468). They are its scan scope, so only an
-admin adds or removes one, and every change is audited in its own transaction.
+admin adds or removes one, and every change is audited in its own transaction, which also brings the scope
+of the assets found so far in line (``scope.follow_seeds``).
 
 A seed is typed in or imported. An import takes what Customer Knowledge (an own domain, a public range)
 and the customer's WAFs (the sites they serve) already say is the customer's. The browser only names the
@@ -42,9 +43,11 @@ from app.attack_surface.services import hints
 from app.attack_surface.services.common import audit_event
 from app.attack_surface.services.common import flush_or_conflict
 from app.attack_surface.services.common import lock_one
+from app.attack_surface.services.common import naive_now
 from app.attack_surface.services.knowledge import SEED_FACTS
 from app.attack_surface.services.knowledge import live_facts
 from app.attack_surface.services.lookups import lookups_enabled
+from app.attack_surface.services.scope import follow_seeds
 from app.audit.models.audit import AuditAction
 from app.audit.services.audit import add_audit_events
 from app.auth.models.users import User
@@ -52,7 +55,6 @@ from app.customer_waf.services.crypto import WafTokenCryptoError
 from app.customer_waf.services.customer_waf import fetch_sites
 from app.customer_waf.services.customer_waf import list_instances
 from app.customer_waf.utils.universal import WafRequestError
-from app.time_utils import now_utc
 
 MAX_SEEDS = 500
 #: The longest a customer's WAF may take to list its sites.
@@ -93,7 +95,7 @@ def _audited(seed: AttackSurfaceSeed) -> Dict[str, Any]:
 
 async def _add(session: AsyncSession, code: str, seeds: Sequence[AttackSurfaceSeed], user: User, request: Optional[Request]) -> None:
     """Store new seeds and their audit rows together, or none of them."""
-    now = now_utc()
+    now = naive_now()
     for seed in seeds:
         seed.customer_code = code
         seed.family = ipaddress.ip_network(seed.value).version if seed.kind == "range" else None
@@ -118,6 +120,7 @@ async def _add(session: AsyncSession, code: str, seeds: Sequence[AttackSurfaceSe
             for seed in seeds
         ],
     )
+    await follow_seeds(session, code, now, actor=user.username)
     await session.commit()
 
 
@@ -138,6 +141,7 @@ async def delete_seed(session: AsyncSession, code: str, seed_id: int, user: User
     await session.delete(seed)
     about = (user, request, code, "attack_surface_seed", seed_id)
     await add_audit_events(session, [audit_event(AuditAction.ATTACK_SURFACE_SEED_DELETE, *about, old=_audited(seed))])
+    await follow_seeds(session, code, naive_now(), actor=user.username)
     await session.commit()
 
 

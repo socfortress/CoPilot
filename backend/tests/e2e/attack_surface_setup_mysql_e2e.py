@@ -13,7 +13,8 @@ leaves the machine):
 - a start (``apply_migrations``) on a database one release behind adds the four tables and touches no
   other, also where duplicate customer codes kept the old index; a second start leaves a deployment that
   was switched off alone; the models and the database agree; the downgrade drops the four tables only, and
-  a new database gets them;
+  a new database gets them. (The same start also adds the scans' and the inventory's five tables, migration
+  b1468a0c1d2e, which ``attack_surface_inventory_mysql_e2e.py`` checks; the downgrade drops them first.)
 - requests at once end in a saved change or a refusal, never in a 500 or half a change: first saves, saves
   of one version, the same seed, exclusion or import twice, the same row removed twice, the deployment's
   switch, and a customer deleted meanwhile;
@@ -403,7 +404,7 @@ def migration():
     off = query("SELECT scanning_enabled FROM attack_surface_global") == ((0,),)
     check("a second start changes nothing: a deployment switched off stays off", tags.tables() == after and off)
     mysql.alembic("downgrade", PREVIOUS)
-    check("the downgrade drops the four tables and no other", tags.tables() == before)
+    check("the downgrade drops the four tables, the inventory's before them, and no other", tags.tables() == before)
 
     replace_code_index("INDEX")
     fill_table("customers", [{"customer_code": "E2E_OLD_0", "customer_name": "the same code again"}])

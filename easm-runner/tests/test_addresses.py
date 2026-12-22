@@ -155,6 +155,18 @@ def test_chunks_hold_256_addresses_at_most():
     assert [len(chunk) for chunk in addresses.chunks(iter(range(10)), size=4)] == [4, 4, 2]
 
 
+def test_a_chunk_is_named_by_the_fewest_ranges_that_hold_it():
+    plan = Plan([net("198.51.100.0/24"), net("203.0.113.1/32"), net("203.0.113.2/31")])
+    assert [addresses.ranges(chunk) for chunk in addresses.chunks(plan.addresses(4))] == [
+        ["198.51.100.0/24"],
+        ["203.0.113.1/32", "203.0.113.2/31"],
+    ]
+    assert addresses.ranges([ipaddress.ip_address("2001:db8::10"), ipaddress.ip_address("2001:db8::12")]) == [
+        "2001:db8::10/128",
+        "2001:db8::12/128",
+    ]
+
+
 def test_local_source_never_raises():
     value = addresses.local_source(ipaddress.ip_address("192.0.2.10"))
     assert value is None or ipaddress.ip_address(value)
