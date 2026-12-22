@@ -240,6 +240,12 @@ def test_a_daily_scan_end_to_end(client, settings):
     assert summary["targets"] == {"ipv4": 4, "ipv6": 2, "excluded": 0}
     assert summary["rate"] == 150
     assert summary["chunks"] == {"total": 2, "done": 2}
+    assert [(group["family"], group["targets"]) for group in summary["groups"]] == [
+        (4, ["192.0.2.10/31", "192.0.2.12/31"]),
+        (6, ["2001:db8::10/127"]),
+    ]
+    times = [time for group in summary["groups"] for time in (group["started_at"], group["finished_at"])]
+    assert [summary["started_at"], *times, summary["finished_at"]] == sorted([summary["started_at"], *times, summary["finished_at"]])
     assert summary["source"]["declared"] == ["203.0.113.250"]
     assert summary["counts"] == {"hosts_up": 3, "hosts_timed_out": 1, "hosts_no_route": 1, "hosts_missing": 1, "open_ports": 6}
     assert summary["records"] == len(records) == 6
@@ -449,6 +455,10 @@ def test_a_scan_past_its_time_keeps_its_finished_chunks(make_client, settings):
     assert summary["status"] == "partial"
     assert summary["error"]["code"] == "timeout"
     assert summary["chunks"] == {"total": 2, "done": 1}
+    # The second chunk was being probed when the time ran out: it is listed, without a finish.
+    finished, stopped = summary["groups"]
+    assert (finished["targets"], stopped["targets"]) == (["192.0.2.10/32"], ["2001:db8::10/128"])
+    assert finished["finished_at"] and stopped["started_at"] and stopped["finished_at"] is None
     assert [record["address"] for record in records] == ["192.0.2.10"]
     # Nmap and everything it started were stopped.
     child = int((Path(settings.extra_env["FAKE_RECORD_DIR"]) / "child.pid").read_text())
@@ -687,6 +697,7 @@ def test_a_probe_end_to_end(client, settings):
     }
     assert tls[("www.example.com", "192.0.2.10")]["version"] == "tls13"
     assert summary["counts"] == {"web": 6, "web_ok": 2, "tls": 3, "tls_ok": 1}
+    assert summary["source"] == {"declared": ["203.0.113.250"]}
 
     (httpx,) = calls(settings, "httpx")
     argv = httpx["argv"]

@@ -10,7 +10,8 @@ $FAKE_PD_WORLD:
 - ``dns``: name -> {"a": [...], "aaaa": [...], "cname": [...]}; ``wildcard``: parent ->
   the answer for any random name under it; ``ptr``: address -> [names]
 - ``edges``: address -> {"cdn": name} | {"waf": name} | {"cloud": name}
-- ``http``: "name:port" -> httpx fields (``host_ip`` is checked against ``-allow``)
+- ``http``: "name:port" -> httpx fields (``host_ip`` is checked against ``-allow``), or
+  ``error``, what httpx says when it got no answer (nothing listens on a port left out)
 - ``tls``: "address:port:sni" -> tlsx fields
 - ``fail``: {"tool": <tool>, "exit": n}; ``sleep``: {"tool": <tool>, "seconds": n}
 """
@@ -91,8 +92,9 @@ def httpx(argv, world):
         for port in ports:
             entry = world.get("http", {}).get(f"{name}:{port}")
             failure = {"input": name, "words": 0, "lines": 0, "status_code": 0, "content_length": 0, "failed": True}
-            if entry is None:
-                emit({**failure, "url": f"https://{name}:{port}", "error": f'{port} chain="connection refused"'})
+            if entry is None or "error" in entry:
+                error = entry["error"] if entry else f'{port} chain="connection refused"'
+                emit({**failure, "url": f"https://{name}:{port}", "error": error})
             elif entry.get("host_ip") not in allowed:
                 # As httpx 1.13.1 does: a failure before connecting reports 443's fallback as port 80.
                 url = f"http://{name}:80" if port == 443 else f"https://{name}:{port}"

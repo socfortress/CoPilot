@@ -227,10 +227,12 @@ The summary: `schema` (`copilot-easm.result.v1`), `type: "summary"`, `job_id`, `
 
 - a scan: `nmap` (version, raw-socket mode), `source` (the scan's local source address
   per family, and `declared`: `EASM_PUBLIC_ADDRESSES`), `targets`, `rate`,
-  `user_agent`, `chunks`, `passes` (each Nmap pass's arguments, ports, processes, hosts,
+  `user_agent`, `chunks`, `groups` (each chunk's `family`, its `targets` as ranges, and
+  when it was `started_at` and `finished_at`; a job stopped during a chunk lists it
+  without a finish), `passes` (each Nmap pass's arguments, ports, processes, hosts,
   timeouts, unroutable hosts, send errors, time) and `counts`;
 - a discovery: `sources`, the tools' versions and `counts`;
-- a probe: `user_agent`, the tools' versions and `counts`.
+- a probe: `source` (`declared`), `user_agent`, the tools' versions and `counts`.
 
 A `partial` job stopped early (its time limit, or a later step failing) after some of
 it finished: the result holds exactly the finished units (a scan's chunks; a probe's
@@ -269,7 +271,7 @@ listed. Everything a scanned host or a tool sent is cleaned and bounded.
 | `EASM_JOB_TTL_SECONDS` | 86400 | A finished job's result is deleted after this, if the backend hasn't already |
 | `EASM_MAX_JOBS` | 200 | Jobs held at once, finished ones included |
 | `EASM_HTTP_USER_AGENT` | `CoPilot-EASM/<version> (authorised external attack surface scan)` | The user agent of httpx and Nmap's HTTP scripts: name the MSSP and its opt-out page. Printable ASCII, no quotes or backslashes |
-| `EASM_PUBLIC_ADDRESSES` | none | The scan host's published addresses, comma-separated, recorded in every scan's summary |
+| `EASM_PUBLIC_ADDRESSES` | none | The scan host's published addresses, comma-separated, recorded in every scan's and probe's summary |
 | `EASM_RESOLVERS` | the host's | DNS resolvers for dnsx and httpx, comma-separated addresses |
 | `EASM_WORK_DIR` | `/work` | Where jobs keep their files |
 | `HTTP(S)_PROXY`, `NO_PROXY` | none | Passed on to subfinder only: a scan or probe through a proxy would come from the proxy's address |

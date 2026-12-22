@@ -12,7 +12,8 @@ The world:
 - ``version``: what ``--version`` and the XML report (default 7.993)
 - ``hosts``: by address, ``tcp`` and ``udp`` ports (by number) with an optional
   ``service`` and ``scripts``; ``host_scripts``; ``timeout`` (pass names in which the host
-  ran past its time); ``no_route`` (an IPv6 host with no route); ``missing`` (left out)
+  ran past its time); ``no_route`` (an IPv6 host with no route); ``missing`` (left out);
+  ``rest``: the state of its ports that aren't listed (``filtered`` by default)
 - a script: ``output``, ``elems`` (raw XML inside its element) and ``log``: ``finished``
   (the default), ``threw``, ``reason:<text>``, ``timeout``, ``started`` or ``none``
 - ``fail``: ``{"pass": <name>, "mode": "raw" | "exit" | "bad_xml" | "sleep", "after": n}``,
@@ -206,8 +207,8 @@ def main(argv):
                 f'<port protocol="{protocol}" portid="{number}"><state state="{state}" reason="{reason}" reason_ttl="61"/>'
                 f"{service_xml}{scripts_xml}</port>",
             )
-        filtered = len(covered) - listed
-        extra = f'<extraports state="filtered" count="{filtered}">\n</extraports>\n' if filtered else ""
+        others = len(covered) - listed
+        extra = f'<extraports state="{host.get("rest", "filtered")}" count="{others}">\n</extraports>\n' if others else ""
         host_scripts = ""
         for script_id, script in host.get("host_scripts", {}).items():
             if script_id not in scripts_asked:
