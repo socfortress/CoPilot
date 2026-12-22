@@ -6,6 +6,9 @@ names, its request models and limits, its codes, and its HTTP API, served here i
 jobs that write records instead of running Nmap and ProjectDiscovery's tools. A change on either side
 that breaks the other fails here, without a container or a network.
 
+The last part holds the runner of the other attack surface tests (``attack_surface_runner.py``) to the
+real one: both scan the same made-up internet, and have to write the same records.
+
 Addresses are documentation ones, which the served runner treats as public as its own tests do (the
 real rule still refuses them), and the limit checks add 10.0.0.0/8 to that list, since a /24 holds
 too few addresses to reach a limit. Real public addresses appear only as vectors of the public-space
@@ -13,20 +16,25 @@ rule, which compares the two sides' code and sends nothing.
 """
 
 import asyncio
+import base64
 import importlib
 import importlib.util
 import inspect
 import ipaddress
+import json
 import random
 import string
 import struct
 import sys
 import types
 from contextlib import asynccontextmanager
+from dataclasses import replace
 from datetime import datetime
+from datetime import timedelta
 from datetime import timezone
 from pathlib import Path
 from types import SimpleNamespace
+from xml.etree import ElementTree
 
 import httpx
 import pytest
@@ -39,6 +47,7 @@ from app.attack_surface.utils import addresses
 from app.attack_surface.utils import jobs
 from app.attack_surface.utils import names
 from app.customer_knowledge.services.domains import DomainProblem
+from tests import attack_surface_runner as fake
 
 RUNNER_DIR = Path(__file__).resolve().parents[2] / "easm-runner"
 pytestmark = pytest.mark.skipif(not (RUNNER_DIR / "runner" / "models.py").exists(), reason="easm-runner/ isn't in this checkout")
@@ -49,20 +58,14 @@ DOCUMENTATION = ("192.0.2.0/24", "198.51.100.0/24", "203.0.113.0/24", "2001:db8:
 
 
 def _defusedxml_stand_in() -> dict:
-    """The runner reads Nmap's XML with defusedxml, which CoPilot doesn't install. Nothing here reads XML."""
+    """The runner reads Nmap's XML with defusedxml, which CoPilot doesn't install. The only XML read here
+    is this test's own."""
     package = types.ModuleType("defusedxml")
     element_tree = types.ModuleType("defusedxml.ElementTree")
-
-    class DefusedXmlException(ValueError):
-        pass
-
-    def fromstring(*_args, **_kwargs):
-        raise AssertionError("the contract test reads no XML")
-
-    package.DefusedXmlException = DefusedXmlException
+    package.DefusedXmlException = type("DefusedXmlException", (ValueError,), {})
     package.ElementTree = element_tree
-    element_tree.ParseError = SyntaxError
-    element_tree.fromstring = fromstring
+    element_tree.ParseError = ElementTree.ParseError
+    element_tree.fromstring = ElementTree.fromstring
     return {"defusedxml": package, "defusedxml.ElementTree": element_tree}
 
 
@@ -802,3 +805,276 @@ def test_the_runners_refusals_become_copilots_reasons(easm, tmp_path):
 
     missing = refusal(unknown())
     assert (missing.reason, missing.status, missing.code) == ("not_found", 404, "not_found")
+
+
+# --- The runner of the other tests ----------------------------------------------------------------
+#
+# ``fake.FakeRunner`` writes what a runner would. Here the runner does it itself: its real jobs, with the
+# stand-ins for Nmap and ProjectDiscovery's tools its own tests use, which are told what the ``fake.Net`` is.
+
+RUNNER_FAKES = RUNNER_DIR / "tests" / "fakes"
+STARTED = datetime(2026, 12, 21, 3)
+
+
+def _element(value, key=None) -> ElementTree.Element:
+    """A script's data as Nmap writes it: tables of elements, named or not."""
+    found = ElementTree.Element("elem" if isinstance(value, (str, int)) else "table", {"key": key} if key else {})
+    if found.tag == "elem":
+        found.text = str(value)
+    else:
+        found.extend(_elements(value))
+    return found
+
+
+def _elements(value) -> list:
+    return [_element(entry, key) for key, entry in value.items()] if isinstance(value, dict) else [_element(entry) for entry in value]
+
+
+def _certificate_elements(data: dict) -> list:
+    sans = ", ".join([f"DNS:{name}" for name in data["san"]["dns"]] + [f"IP Address:{address}" for address in data["san"]["ip"]])
+    extension = {"name": "X509v3 Subject Alternative Name", "value": sans}
+    said = {key: data[key] for key in ("subject", "issuer", "pubkey", "sig_algo", "sha256")}
+    dates = {"notBefore": data["not_before"], "notAfter": data["not_after"]}
+    return _elements({**said, "validity": dates, "extensions": [extension]})
+
+
+def _host_key_elements(data: dict) -> list:
+    keys = {fake.host_key(key)[1]: fake.host_key(key)[0] for key in ("one", "two")}
+    return [
+        _element({"type": key["type"], "bits": key["bits"], "key": base64.b64encode(keys[key["sha256"]]).decode()}) for key in data["keys"]
+    ]
+
+
+def _scripts(found: dict) -> dict:
+    as_xml = {"ssl-cert": _certificate_elements, "ssh-hostkey": _host_key_elements}
+    world = {}
+    for script, said in found.items():
+        entry = world[script] = {"log": "finished"}
+        if said.get("outcome") == "timeout":
+            entry["log"] = "timeout"
+        elif said.get("outcome") == "failed":
+            entry["log"] = "threw" if said["reason"] == "error" else f"reason:{said['reason']}"
+        if said.get("output"):
+            entry["output"] = said["output"]
+        if said.get("data"):
+            entry["elems"] = "".join(ElementTree.tostring(found, "unicode") for found in as_xml.get(script, _elements)(said["data"]))
+    return world
+
+
+def _nmap_world(net: fake.Net, after: int) -> dict:
+    def ports(found):
+        return {number: {**entry, "scripts": _scripts(entry["scripts"])} for number, entry in found.items()}
+
+    hosts = {
+        address: {**vars(host), "tcp": ports(host.tcp), "udp": ports(host.udp), "host_scripts": _scripts(host.host_scripts)}
+        for address, host in net.hosts.items()
+    }
+    failing = net.failing - {"subfinder", "tlsx"}
+    fail = {"pass": min(failing), "mode": "exit", "after": after} if failing else None
+    return {"hosts": hosts, "send_errors": sorted(net.send_errors), "fail": fail}
+
+
+def _pd_world(net: fake.Net, body: dict) -> dict:
+    listed = {}
+    for name, sources in sorted(net.listed.items()):
+        labels = name.split(".")
+        for at in range(len(labels) - 1):
+            listed.setdefault(".".join(labels[at:]), []).append([name, sources])
+    asked = {*net.names, *net.listed, *body.get("domains", []), *body.get("names", [])}
+
+    def certificate(cert):
+        said = cert.probe()
+        return {
+            **{key: said[key] for key in ("subject_dn", "subject_cn", "issuer_dn", "issuer_cn", "not_before", "not_after", "self_signed")},
+            **{"subject_an": said["san"], "fingerprint_hash": {"sha256": said["sha256"]}},
+        }
+
+    def page(name, port, entry):
+        if "address" not in entry:
+            return {"error": {"timeout": "context deadline exceeded (timeout)", "failed": "something else"}[entry["status"]]}
+        renamed = {"address": "host_ip", "server": "webserver", "technologies": "tech"}
+        said = {renamed.get(key, key): value for key, value in entry.items() if key != "certificate"}
+        shown = entry.get("certificate")
+        return {"url": f"{entry['scheme']}://{name}:{port}", **said, **({"tls": certificate(shown)} if shown else {})}
+
+    def handshake(entry):
+        if "certificate" not in entry:
+            return {"probe_status": False, "error": entry["status"]}
+        return {"tls_version": entry["version"], "cipher": entry["cipher"], **certificate(entry["certificate"])}
+
+    return {
+        "subfinder": listed,
+        "dns": {name: net.resolve(name) for name in asked},
+        "wildcard": net.wildcards,
+        "ptr": net.ptr,
+        "edges": net.edges,
+        "http": {f"{name}:{port}": page(name, port, entry) for (name, port), entry in net.sites.items()},
+        "tls": {f"{address}:{port}:{name}": handshake(entry) for (address, port, name), entry in net.tls.items()},
+        "fail": next(({"tool": tool, "exit": 1} for tool in ("subfinder", "tlsx") if tool in net.failing), None),
+    }
+
+
+def _comparable(job, summary: dict, records: list) -> tuple:
+    """A job, its summary and its records, without what differs from one job to the next."""
+    said = {key: value for key, value in summary.items() if key not in ("job_id", "started_at", "finished_at")}
+    said["source"] = {key: value if key == "declared" else "an address" for key, value in summary.get("source", {}).items()}
+    said["error"] = (summary["error"] or {}).get("code")  # its text isn't read
+    if "groups" in said:
+        said["groups"] = [
+            {**group, "started_at": bool(group["started_at"]), "finished_at": bool(group["finished_at"])} for group in said["groups"]
+        ]
+    if "passes" in said:
+        said["passes"] = [{key: value for key, value in entry.items() if key != "arguments"} for entry in said["passes"]]
+    for record in records:
+        for entry in record.get("ports", []):
+            entry["scripts"].sort(key=lambda script: script["id"])
+        record.get("host_scripts", []).sort(key=lambda script: script["id"])
+    same = replace(job, job_id="", created_at=None, started_at=None, finished_at=None, timeout_seconds=0)
+    return same, said, records
+
+
+async def _done(client: RunnerClient, body: dict, wait) -> tuple:
+    job = await client.start_job(body)
+    await wait(client, job.job_id)
+    result, records = await records_of(client, job.job_id)
+    return _comparable(await client.job(job.job_id), result.summary, records)
+
+
+def _by_the_runner(easm, tmp_path, net, body, after) -> tuple:
+    worlds = {"FAKE_NMAP_WORLD": _nmap_world(net, after), "FAKE_PD_WORLD": _pd_world(net, body)}
+    environment = {}
+    for name, world in worlds.items():
+        environment[name] = str(tmp_path / f"{name}.json")
+        Path(environment[name]).write_text(json.dumps(world))
+    nmap = (sys.executable, str(RUNNER_FAKES / "fake_nmap.py"))
+    settings = runner_settings(
+        easm,
+        tmp_path,
+        nmap_cmd=nmap,
+        nmap_raw_cmd=(*nmap, "--fake-raw"),
+        tool_cmds={tool: (sys.executable, str(RUNNER_FAKES / "fake_pd.py"), tool) for tool in easm.settings.PD_TOOLS},
+        extra_env={**environment, "FAKE_RECORD_DIR": str(tmp_path / "calls")},
+    )
+
+    async def scenario():
+        async with served(easm, settings, runners=easm.main.RUNNERS) as client:
+            return await _done(client, body, finished), await client.health()
+
+    return asyncio.run(scenario())
+
+
+def _by_the_fake(net, body, ending) -> tuple:
+    now = [STARTED]
+    runner = fake.FakeRunner(net, lambda: now[0])
+    runner.endings[body["kind"]].append(ending)
+
+    async def an_hour(client, job_id):
+        now[0] += timedelta(hours=1)
+
+    async def scenario():
+        async with RunnerClient("http://copilot-easm.test", fake.TOKEN, transport=httpx.MockTransport(runner)) as client:
+            return await _done(client, body, an_hour), await client.health()
+
+    return asyncio.run(scenario())
+
+
+def _internet() -> fake.Net:
+    """A bit of everything a job can come across."""
+    net, cert = fake.Net(), fake.Cert(("www.example.com", "example.com"), addresses=("192.0.2.10",))
+    # Names: with one address and with several, an alias, one that only resolves inside, one that's gone.
+    net.name("example.com", "192.0.2.10")
+    net.name("www.example.com", "192.0.2.10", "2001:db8::10", listed=["crtsh", "anubis"])
+    net.name("shop.example.com", "198.51.100.7", cname=["shops.example.net"], listed=["rapiddns"])
+    net.name("alias.example.com", cname=["gone.example.net"])
+    net.name("inside.example.com", "10.0.0.7", listed=["commoncrawl"])
+    net.listed["old.example.com"] = ["scanmalware"]
+    # A wildcard: two names nobody made, one that has a record of its own, and one that is an alias like it.
+    net.wildcards["dev.example.com"] = fake.answer("198.51.100.9", cname=["apps.example.net"])
+    net.listed.update({"a.dev.example.com": ["crtsh"], "b.dev.example.com": ["crtsh", "commoncrawl"]})
+    net.name("real.dev.example.com", "198.51.100.10", listed=["crtsh"])
+    net.name("same.dev.example.com", "198.51.100.11", cname=["apps.example.net"], listed=["crtsh"])
+    net.edges = {"198.51.100.7": {"cdn": "cloudflare"}, "198.51.100.9": {"cloud": "aws"}, "192.0.2.10": {"waf": "incapsula"}}
+    net.ptr = {"192.0.2.10": ["www.example.com", "a.example.org"], "2001:db8::10": ["six.example.com"]}
+    # Hosts: web and SSH behind a firewall, one without, one that slows down, and what can go wrong.
+    said, unread = {"output": "it says so", "data": {"Product_Version": "10.0.20348"}}, {"outcome": "failed", "reason": "error"}
+    net.host("192.0.2.10", {22: fake.ssh(), 443: fake.https(cert, cpe=["cpe:/a:igor_sysoev:nginx:1.24.0"]), 8834: fake.guessed("nessus")})
+    net.host(
+        "192.0.2.11",
+        {
+            21: fake.port("ftp", product="vsftpd", version="3.0.5", scripts={"ftp-anon": {}, "banner": {"outcome": "timeout"}}),
+            445: fake.port("microsoft-ds", connect_state="filtered"),
+            3389: fake.port("ms-wbt-server", scripts={"rdp-ntlm-info": said, "rdp-enum-encryption": unread, "ssl-cert": {}}),
+            9200: fake.port(),
+        },
+        rest="closed",
+        host_scripts={"smb-protocols": {"output": "SMB 2.0.2", "data": {"dialects": ["2:0:2", "3:1:1"]}}, "smb-os-discovery": {}},
+    )
+    net.host("192.0.2.12", {443: fake.https(cert), 5432: fake.port("postgresql")}, timeout=("top_ports", "udp"))
+    net.host("192.0.2.13", {443: fake.https(cert)}, timeout=("must_not_miss", "services"))
+    net.host("192.0.2.14", {443: fake.https(cert, version="1.26.0")}, timeout=("tls",))
+    net.host("192.0.2.15", {22: fake.ssh()}, timeout=("top_ports", "must_not_miss", "all_ports"))
+    net.host("192.0.2.16", missing=True)
+    net.host("192.0.2.17", {number: fake.port("http") for number in range(10000, 10400)})
+    net.host("198.51.100.20", {22: fake.ssh("8.9p1", "two"), 443: fake.https(cert)})
+    net.host("2001:db8::10", {443: fake.https(cert)}, rest="closed")
+    net.host("2001:db8::11", {443: fake.https(cert)}, no_route=True)
+    recursion = {"dns-recursion": {"output": "Recursion appears to be enabled"}, "ntp-info": {"outcome": "failed", "reason": "stopped"}}
+    net.hosts["192.0.2.10"].udp = {53: fake.port("domain", product="dnsmasq", version="2.90", scripts=recursion), 123: fake.guessed("ntp")}
+    # Websites: with TLS, without, too slow, on an address nobody vetted.
+    net.site("www.example.com", "192.0.2.10", cert, technologies=["Nginx:1.24.0"], content_type="text/html", content_length=612)
+    net.site("example.com", "192.0.2.10", title="It works")
+    net.site("shop.example.com", "203.0.113.99", cert)
+    net.sites[("slow.example.com", 443)] = {"status": "timeout"}
+    net.tls[("198.51.100.20", 443, "slow.example.com")] = {"status": "timeout"}
+    return net
+
+
+HOSTS = [f"192.0.2.{last}/32" for last in (10, 11, 12, 13, 14, 15, 16, 17, 40)] + [
+    "198.51.100.20/32",
+    "2001:db8::10/128",
+    "2001:db8::11/128",
+]
+MANY = ["192.0.2.0/24", "198.51.100.0/28", "198.51.100.20/32", "2001:db8::10/128"]
+LEADING_TO = [("www.example.com", ["192.0.2.10", "2001:db8::10"]), ("example.com", ["192.0.2.10"]), ("shop.example.com", ["192.0.2.10"])]
+LEADING_TO += [("slow.example.com", ["198.51.100.20"])]
+#: A job, what breaks while it runs, and how it ends then.
+SCANS = {
+    "discovery": (
+        jobs.discover_job(
+            ["example.com"],
+            ["alias.example.com", "www.example.com", "no.example.com"],
+            ["192.0.2.8/29", "2001:db8::10/128"],
+        ),
+    ),
+    "discovery with other sources": (jobs.discover_job(["example.com", "dev.example.com"], sources=["rapiddns", "anubis"]),),
+    "discovery without subfinder": (jobs.discover_job(["example.com"], ["alias.example.com"]), "subfinder"),
+    "daily": (jobs.scan_job("daily", HOSTS, ["192.0.2.40/32"], [8834, 10007], ssl_enum_ciphers=True),),
+    "daily, slowly": (jobs.scan_job("daily", HOSTS, max_rate=50),),
+    "daily without services": (jobs.scan_job("daily", HOSTS), "services"),
+    "daily without TLS": (jobs.scan_job("daily", HOSTS), "tls"),
+    "weekly": (jobs.scan_job("weekly", HOSTS),),
+    "udp": (jobs.scan_job("udp", HOSTS),),
+    "in groups": (jobs.scan_job("daily", MANY, ["198.51.100.0/30"]),),
+    "in groups, stopped": (jobs.scan_job("daily", MANY), "top_ports", fake.Ending("partial", "nmap_failed", 1)),
+    "probe": (jobs.probe_job(LEADING_TO),),
+    "probe of TLS": (jobs.probe_job(LEADING_TO, http_ports=[], tls_ports=[443, 8443]),),
+    "probe, stopped": (jobs.probe_job(LEADING_TO), "tlsx", fake.Ending("partial", "tool_failed", 1)),
+}
+
+
+@pytest.mark.parametrize("scan", SCANS.values(), ids=SCANS.keys())
+def test_the_runner_of_the_other_tests_writes_what_the_runner_writes(easm, tmp_path, monkeypatch, scan):
+    body, failing, ending = (*scan, None, None)[:3]
+    # The ports that Nmap's stand-in calls the top ones.
+    sys.path.insert(0, str(RUNNER_FAKES))
+    monkeypatch.setattr(fake.Scan, "top", frozenset(importlib.import_module("fake_nmap").FAKE_TOP))
+    sys.path.remove(str(RUNNER_FAKES))
+    net = _internet()
+    net.send_errors = {"must_not_miss"} if ending else set()
+    net.failing = {failing} if failing else set()
+    (job, summary, records), health = _by_the_runner(easm, tmp_path, net, body, after=1 if ending else 0)
+    (fake_job, fake_summary, fake_records), fake_health = _by_the_fake(net, body, ending)
+    assert fake_records == records
+    assert fake_summary == summary
+    assert fake_job == job
+    assert fake_health == health

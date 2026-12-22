@@ -150,11 +150,29 @@ def test_ipv6_ranges_attribute_addresses_and_only_single_ipv6_addresses_are_scan
     assert addresses.is_scan_target(ipaddress.ip_network("203.0.113.0/24"))
     assert addresses.is_scan_target(ipaddress.ip_network("2001:db8::1/128"))
     assert not addresses.is_scan_target(ipaddress.ip_network("2001:db8::/48"))
-    ranges = [ipaddress.ip_network("2001:db8::/48"), ipaddress.ip_network("203.0.113.0/24")]
-    assert addresses.covered(ipaddress.ip_address("2001:db8::1111"), ranges)
-    assert addresses.covered(ipaddress.ip_address("203.0.113.8"), ranges)
-    assert not addresses.covered(ipaddress.ip_address("2001:db8:1::1"), ranges)
-    assert not addresses.covered(ipaddress.ip_address("198.51.100.8"), ranges)
+    # Every address here is documentation space, the neighbours just outside each range included.
+    ranges = addresses.AddressSet(ipaddress.ip_network(text) for text in ("2001:db8:1::/48", "203.0.113.64/27", "203.0.113.96/27"))
+    inside = (
+        "2001:db8:1::",
+        "2001:db8:1::1111",
+        "2001:db8:1:ffff:ffff:ffff:ffff:ffff",
+        "203.0.113.64",
+        "203.0.113.95",
+        "203.0.113.96",
+        "203.0.113.127",
+    )
+    outside = ("2001:db8:0:ffff:ffff:ffff:ffff:ffff", "2001:db8:2::", "203.0.113.63", "203.0.113.128", "198.51.100.8", "0.0.0.0", "::")
+    assert all(ipaddress.ip_address(text) in ranges for text in inside)
+    assert not any(ipaddress.ip_address(text) in ranges for text in outside)
+    assert ipaddress.ip_address("203.0.113.8") not in addresses.AddressSet()
+
+
+def test_spans_are_written_as_the_fewest_ranges_that_hold_exactly_them():
+    spans = addresses.spans_of([ipaddress.ip_network(text) for text in ("203.0.113.0/25", "203.0.113.128/25", "198.51.100.7/32")], 4)
+    assert addresses.networks_of(spans, 4) == ["198.51.100.7/32", "203.0.113.0/24"]
+    first, last = (int(ipaddress.ip_address(text)) for text in ("192.0.2.1", "192.0.2.4"))
+    assert addresses.networks_of([(first, last)], 4) == ["192.0.2.1/32", "192.0.2.2/31", "192.0.2.4/32"]
+    assert addresses.networks_of(addresses.spans_of([ipaddress.ip_network("2001:db8::1/128")], 6), 6) == ["2001:db8::1/128"]
 
 
 def test_addresses_are_counted_once_by_version_without_the_excluded_ones():

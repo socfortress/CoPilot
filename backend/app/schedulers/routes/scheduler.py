@@ -201,6 +201,8 @@ async def get_next_run(job_id: str) -> JobsNextRunResponse:
 #: The Wazuh rules release check (#1447) fetches and stores what every admin is offered to install.
 #: The Acronis collection (#1464) collects every customer with that customer's Acronis credentials,
 #: and its answer names the customers it failed for and why.
+#: The external attack surface job (#1468) is what stops scans when one is switched off or cancelled:
+#: with it paused, probes go on until each job's own time limit.
 ADMIN_ONLY_JOBS = frozenset(
     {
         "invoke_correlation_engine",
@@ -213,6 +215,7 @@ ADMIN_ONLY_JOBS = frozenset(
         "send_sysmon_stats",
         "sync_wazuh_rule_packs",
         "invoke_acronis_integration_collect",
+        "invoke_attack_surface",
     },
 )
 

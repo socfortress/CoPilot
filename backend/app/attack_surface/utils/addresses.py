@@ -27,6 +27,8 @@ from typing import Union
 
 Network = Union[ipaddress.IPv4Network, ipaddress.IPv6Network]
 Address = Union[ipaddress.IPv4Address, ipaddress.IPv6Address]
+#: The first and the last address of a run of them, as integers.
+Span = Tuple[int, int]
 
 #: Blocks no public range may reach into: IANA's special-purpose blocks that aren't globally
 #: reachable, and those ``is_global`` calls public on some Python versions (multicast, and NAT64,
@@ -120,26 +122,25 @@ def is_scan_target(network: Network) -> bool:
     return network.version == 4 or network.prefixlen == 128
 
 
-def covered(address: Address, networks: Iterable[Network]) -> bool:
-    """Whether ``address`` is in any of ``networks``: which of the addresses a customer's names
-    resolve to fall in the ranges the customer declared."""
-    return any(address.version == network.version and address in network for network in networks)
-
-
-def _spans(networks: Iterable[Network]) -> List[Tuple[int, int]]:
-    """``networks`` as sorted, merged ``(first, last)`` integer spans (one IP version)."""
-    merged: List[List[int]] = []
-    for first, last in sorted((int(network.network_address), int(network.broadcast_address)) for network in networks):
-        if merged and first <= merged[-1][1] + 1:
-            merged[-1][1] = max(merged[-1][1], last)
+def merged(spans: Iterable[Span]) -> List[Span]:
+    """``spans`` in order, those that touch or overlap joined."""
+    joined: List[List[int]] = []
+    for first, last in sorted(spans):
+        if joined and first <= joined[-1][1] + 1:
+            joined[-1][1] = max(joined[-1][1], last)
         else:
-            merged.append([first, last])
-    return [(first, last) for first, last in merged]
+            joined.append([first, last])
+    return [(first, last) for first, last in joined]
 
 
-def _without(spans: List[Tuple[int, int]], holes: List[Tuple[int, int]]) -> List[Tuple[int, int]]:
-    """``spans`` without ``holes`` (both sorted and merged)."""
-    kept: List[Tuple[int, int]] = []
+def spans_of(networks: Iterable[Network], version: int) -> List[Span]:
+    """The addresses of ``networks`` of one IP version, as merged integer spans."""
+    return merged((int(network.network_address), int(network.broadcast_address)) for network in networks if network.version == version)
+
+
+def without(spans: List[Span], holes: List[Span]) -> List[Span]:
+    """``spans`` without ``holes`` (both merged)."""
+    kept: List[Span] = []
     start = 0
     for first, last in spans:
         # A hole that ends before this span ends before every later one too.
@@ -158,6 +159,26 @@ def _without(spans: List[Tuple[int, int]], holes: List[Tuple[int, int]]) -> List
     return kept
 
 
+def networks_of(spans: Iterable[Span], version: int) -> List[str]:
+    """The fewest ranges that hold exactly ``spans``, in canonical form and in order."""
+    kind = ipaddress.IPv4Address if version == 4 else ipaddress.IPv6Address
+    return [str(network) for first, last in spans for network in ipaddress.summarize_address_range(kind(first), kind(last))]
+
+
+class AddressSet:
+    """The addresses of many ranges, for asking about one of them at a time: a scan's result can name
+    65,536 hosts, and a customer can have 500 ranges."""
+
+    def __init__(self, networks: Iterable[Network] = ()) -> None:
+        networks = list(networks)
+        self.spans = {version: spans_of(networks, version) for version in (4, 6)}
+
+    def __contains__(self, address: Address) -> bool:
+        spans = self.spans[address.version]
+        at = bisect_right(spans, int(address), key=lambda span: span[0]) - 1
+        return at >= 0 and spans[at][1] >= int(address)
+
+
 def address_count(networks: Iterable[Network], exclude: Iterable[Network] = ()) -> Dict[int, int]:
     """The distinct addresses ``networks`` hold, by IP version, each once and none in ``exclude``:
     the runner's count when it admits a job (``runner.addresses.Plan``), which the contract test
@@ -165,19 +186,18 @@ def address_count(networks: Iterable[Network], exclude: Iterable[Network] = ()) 
     networks, exclude = list(networks), list(exclude)
     counts = {}
     for version in (4, 6):
-        spans = _without(_spans(n for n in networks if n.version == version), _spans(n for n in exclude if n.version == version))
-        counts[version] = sum(last - first + 1 for first, last in spans)
+        counts[version] = sum(last - first + 1 for first, last in without(spans_of(networks, version), spans_of(exclude, version)))
     return counts
 
 
 def overlapping(networks: Sequence[Network], others: Iterable[Network]) -> List[bool]:
     """For each of ``networks``, whether any of ``others`` shares an address with it."""
     others = list(others)
-    spans = {version: _spans(network for network in others if network.version == version) for version in (4, 6)}
+    theirs = {version: spans_of(others, version) for version in (4, 6)}
     found = []
     for network in networks:
-        merged = spans[network.version]
+        spans = theirs[network.version]
         # Merged spans don't touch, so only the last one starting before this range ends can reach into it.
-        last = bisect_right(merged, int(network.broadcast_address), key=lambda span: span[0]) - 1
-        found.append(last >= 0 and merged[last][1] >= int(network.network_address))
+        last = bisect_right(spans, int(network.broadcast_address), key=lambda span: span[0]) - 1
+        found.append(last >= 0 and spans[last][1] >= int(network.network_address))
     return found

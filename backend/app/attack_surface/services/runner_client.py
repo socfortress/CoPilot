@@ -24,6 +24,7 @@ usually names another machine, and the token crosses the network: over TLS or a 
 ``TRANSPORT`` is for the unit tests (an ``httpx.MockTransport``); it is None in a deployment.
 """
 
+import asyncio
 import ipaddress
 import json
 import os
@@ -65,6 +66,9 @@ MAX_SUMMARY_BYTES = 16 << 20
 #: One record: a host's ports with their scripts' output and data, much of it chosen by the host. A
 #: longer line is skipped and counted, never held in memory whole.
 MAX_RECORD_BYTES = 16 << 20
+#: Records read before the event loop gets a turn: lines already in hand (a fast network, a local runner)
+#: would otherwise be read without ever waiting, and every other request with them.
+RECORDS_PER_TURN = 100
 
 # What the runner's values look like. Use fullmatch: ``$`` also matches before a final newline.
 JOB_ID = re.compile(r"^[0-9a-f]{32}$")
@@ -229,11 +233,11 @@ def _int(value: Any) -> Optional[int]:
     return value if isinstance(value, int) and not isinstance(value, bool) and 0 <= value < 2**31 else None
 
 
-def _version(value: Any) -> Optional[str]:
+def parse_version(value: Any) -> Optional[str]:
     return value if isinstance(value, str) and VERSION.fullmatch(value) else None
 
 
-def _time(value: Any) -> Optional[datetime]:
+def parse_time(value: Any) -> Optional[datetime]:
     """The runner's UTC time (``2026-12-18T01:02:03Z``) as CoPilot stores times: naive UTC."""
     if not isinstance(value, str) or not TIMESTAMP.fullmatch(value):
         return None
@@ -247,7 +251,7 @@ def _codes(values: Any, limit: int) -> List[str]:
     return [value for value in (values if isinstance(values, list) else [])[:limit] if isinstance(value, str) and CODE.fullmatch(value)]
 
 
-def _warnings(values: Any) -> Dict[str, int]:
+def parse_warnings(values: Any) -> Dict[str, int]:
     found: Dict[str, int] = {}
     for entry in (values if isinstance(values, list) else [])[:MAX_WARNINGS]:
         if isinstance(entry, dict) and isinstance(entry.get("code"), str) and CODE.fullmatch(entry["code"]):
@@ -311,13 +315,13 @@ def parse_job(data: Any) -> RunnerJob:
         kind=kind,
         profile=profile,
         status=status,
-        created_at=_time(data.get("created_at")),
-        started_at=_time(data.get("started_at")),
-        finished_at=_time(data.get("finished_at")),
+        created_at=parse_time(data.get("created_at")),
+        started_at=parse_time(data.get("started_at")),
+        finished_at=parse_time(data.get("finished_at")),
         timeout_seconds=_int(data.get("timeout_seconds")),
         records=_int(data.get("records")) or 0,
         progress=_progress(data.get("progress")),
-        warnings=_warnings(data.get("warnings")),
+        warnings=parse_warnings(data.get("warnings")),
         error_code=code if isinstance(code, str) and CODE.fullmatch(code) else None,
     )
 
@@ -331,11 +335,11 @@ def parse_health(data: Any) -> RunnerHealth:
     schema = data.get("schema")
     user_agent = data.get("user_agent")
     return RunnerHealth(
-        runner_version=_version(data.get("runner_version")),
+        runner_version=parse_version(data.get("runner_version")),
         schema=schema if isinstance(schema, str) and len(schema) <= 64 else None,
-        nmap_version=_version(nmap.get("version")),
+        nmap_version=parse_version(nmap.get("version")),
         raw_mode=nmap.get("raw_mode") if nmap.get("raw_mode") in RAW_MODES else None,
-        tools={tool: tools[tool] for tool in TOOLS if _version(tools.get(tool)) or tools.get(tool) == "unknown"},
+        tools={tool: tools[tool] for tool in TOOLS if parse_version(tools.get(tool)) or tools.get(tool) == "unknown"},
         warnings=_codes(data.get("warnings"), 20),
         profiles=[profile for profile in PROFILES if profile in _codes(data.get("profiles"), 10)],
         packet_budget=_int(data.get("packet_budget")),
@@ -461,6 +465,8 @@ class RunnerResult:
             if record is None or not isinstance(record.get("type"), str) or record["type"] == "summary":
                 raise RunnerError("bad_response")
             self.read += 1
+            if self.read % RECORDS_PER_TURN == 0:
+                await asyncio.sleep(0)
             yield record
         if self.read + self.skipped != self.expected:
             raise RunnerError("bad_response")
@@ -604,9 +610,9 @@ class RunnerClient:
         return job
 
     @asynccontextmanager
-    async def result(self, job_id: str) -> AsyncIterator[RunnerResult]:
-        """A finished job's result (``completed`` or ``partial``; else ``not_ready``), read as the
-        caller goes: ``async with runner.result(job_id) as result: async for record in result.records()``."""
+    async def raw_result(self, job_id: str) -> AsyncIterator[AsyncIterator[bytes]]:
+        """A finished job's result (``completed`` or ``partial``; else ``not_ready``) as the bytes the
+        runner wrote."""
         path = self._job_path(job_id, "/result")
         self._ensure_configured()
         timeout = httpx.Timeout(RESULT_READ_TIMEOUT, connect=CONNECT_TIMEOUT)
@@ -615,13 +621,20 @@ class RunnerClient:
                 if response.status_code != 200:
                     raise self._error_for(response.status_code, await self._read(response, MAX_JSON_BYTES))
                 self._check_encoding(response)
-                reader = _LineReader(raw_chunks(response).__aiter__())
-                summary = parse_summary(await reader.line(MAX_SUMMARY_BYTES), job_id)
-                yield RunnerResult(summary, reader)
+                yield raw_chunks(response).__aiter__()
         except httpx.TimeoutException as error:
             raise RunnerError("timeout") from error
         except httpx.HTTPError as error:
             raise RunnerError("unreachable") from error
+
+    @asynccontextmanager
+    async def result(self, job_id: str) -> AsyncIterator[RunnerResult]:
+        """A finished job's result, read as the caller goes: ``async with runner.result(job_id) as result:
+        async for record in result.records()``."""
+        async with self.raw_result(job_id) as chunks:
+            reader = _LineReader(chunks)
+            summary = parse_summary(await reader.line(MAX_SUMMARY_BYTES), job_id)
+            yield RunnerResult(summary, reader)
 
     async def delete_job(self, job_id: str) -> None:
         """Stop the job if it runs, and delete everything it left. A job the runner doesn't hold (it

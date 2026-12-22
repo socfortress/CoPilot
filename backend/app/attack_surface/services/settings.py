@@ -33,16 +33,17 @@ from app.attack_surface.schema.attack_surface import GlobalUpdate
 from app.attack_surface.schema.attack_surface import SettingsOut
 from app.attack_surface.schema.attack_surface import SettingsResponse
 from app.attack_surface.schema.attack_surface import SettingsUpdate
+from app.attack_surface.services.common import SYSTEM
 from app.attack_surface.services.common import audit_event
 from app.attack_surface.services.common import flush_or_conflict
 from app.attack_surface.services.common import lock_one
+from app.attack_surface.services.common import naive_now
 from app.attack_surface.services.knowledge import time_zone
 from app.attack_surface.services.runner_client import runner_configured
 from app.audit.models.audit import AuditAction
 from app.audit.services.audit import add_audit_events
 from app.auth.models.users import User
 from app.time_utils import as_utc
-from app.time_utils import now_utc
 
 APPROVAL_TEXT_VERSION = 1
 APPROVAL_TEXT = (
@@ -134,13 +135,17 @@ async def read_settings(session: AsyncSession, code: str) -> SettingsResponse:
     return await _response(session, row, "Scan settings" if row.version else "No scan settings saved yet")
 
 
+def _forget_confirmation(row: AttackSurfaceSettings) -> None:
+    row.acknowledged_text_version = row.acknowledged_by_user_id = row.acknowledged_by_username = row.acknowledged_at = None
+
+
 def _confirm(row: AttackSurfaceSettings, confirmed: Optional[int], user: User) -> bool:
     """Keep the row's confirmation in step with its switch, or refuse the save. True when this save
     recorded one."""
     if not row.enabled:
         if confirmed is not None:
             raise HTTPException(status_code=422, detail=CONFIRMED_WHILE_OFF)
-        row.acknowledged_text_version = row.acknowledged_by_user_id = row.acknowledged_by_username = row.acknowledged_at = None
+        _forget_confirmation(row)
         return False
     if confirmed is None:
         if row.acknowledged_text_version is None:
@@ -153,7 +158,7 @@ def _confirm(row: AttackSurfaceSettings, confirmed: Optional[int], user: User) -
     row.acknowledged_text_version = confirmed
     row.acknowledged_by_user_id = user.id
     row.acknowledged_by_username = user.username
-    row.acknowledged_at = now_utc()
+    row.acknowledged_at = naive_now()
     return True
 
 
@@ -179,7 +184,7 @@ async def save_settings(
         return await _response(session, row, "Nothing changed")
 
     row.version += 1
-    row.updated_at = now_utc()
+    row.updated_at = naive_now()
     row.updated_by_username = user.username
     session.add(row)
     await flush_or_conflict(session, STALE)
@@ -192,6 +197,24 @@ async def save_settings(
     await add_audit_events(session, events)
     await session.commit()
     return await _response(session, row, "Scan settings saved")
+
+
+async def switch_off(session: AsyncSession, code: str, why: str) -> bool:
+    """Switch a customer's scanning off for a reason of CoPilot's own, with the confirmation. Whether it was on."""
+    row = await lock_one(session, AttackSurfaceSettings, AttackSurfaceSettings.customer_code == code)
+    if row is None or not row.enabled:
+        await session.rollback()
+        return False
+    old = _values(row)
+    row.enabled = False
+    _forget_confirmation(row)
+    row.version += 1
+    row.updated_at = naive_now()
+    row.updated_by_username = SYSTEM
+    about = (None, None, code, "attack_surface_settings", row.id)
+    await add_audit_events(session, [audit_event(AuditAction.ATTACK_SURFACE_SETTINGS_UPDATE, *about, old, _values(row), why)])
+    await session.commit()
+    return True
 
 
 def _global(row: Optional[AttackSurfaceGlobal]) -> GlobalResponse:
@@ -215,7 +238,7 @@ async def save_global(session: AsyncSession, body: GlobalUpdate, user: User, req
     old, new = row.scanning_enabled, body.scanning_enabled
     if old != new:
         row.scanning_enabled = new
-        row.updated_at = now_utc()
+        row.updated_at = naive_now()
         row.updated_by_username = user.username
         session.add(row)
         await flush_or_conflict(session, STALE)
