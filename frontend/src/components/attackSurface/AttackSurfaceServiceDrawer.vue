@@ -1,0 +1,242 @@
+<template>
+	<n-drawer
+		:show="serviceId !== null"
+		:width="WIDTH"
+		placement="right"
+		:auto-focus="false"
+		@update:show="(open: boolean) => !open && emit('close')"
+	>
+		<n-drawer-content closable :native-scrollbar="false" :body-content-style="{ padding: '16px 20px' }">
+			<template #header>
+				<div class="flex min-w-0 flex-col gap-1" data-testid="attack-surface-service-drawer">
+					<span class="text-default flex min-w-0 flex-wrap items-baseline gap-x-2 text-base">
+						<span class="font-mono tabular-nums">{{ service ? portText(service) : "" }}</span>
+						<span v-if="service" class="text-tertiary text-sm">on</span>
+						<AttackSurfaceText v-if="service" class="min-w-0 font-mono text-sm break-all" :text="service.asset.value" />
+					</span>
+					<span v-if="service" class="flex flex-wrap items-center gap-1.5">
+						<n-tag :type="service.state === 'open' ? 'info' : 'default'" size="tiny" round :bordered="false">
+							{{ service.state === "open" ? "Open" : "Closed" }}
+						</n-tag>
+						<n-tag v-if="isGuess(service)" size="tiny" round :bordered="false">guess</n-tag>
+						<n-tag v-if="service.tunnel === 'ssl'" size="tiny" round :bordered="false">TLS</n-tag>
+					</span>
+				</div>
+			</template>
+
+			<n-alert v-if="error" type="error" :bordered="false">{{ error }}</n-alert>
+			<n-spin v-else :show="loading && !service" class="min-h-40">
+				<div v-if="service" class="flex flex-col gap-5">
+					<section class="flex flex-col gap-2">
+						<span :class="SECTION_LABEL">What answers</span>
+						<div class="flex flex-wrap items-center gap-2">
+							<span v-if="serviceText(service)" class="text-default text-base break-words" data-testid="attack-surface-service-name">
+								<AttackSurfaceText :text="serviceText(service)" />
+							</span>
+							<span v-else class="text-tertiary text-sm">Not recognised</span>
+							<n-button size="tiny" secondary class="ml-auto" data-testid="attack-surface-service-asset" @click="emit('open-asset', service.asset.id)">
+								<template #icon><Icon :name="KIND_ICONS[service.asset.kind]" :size="12" /></template>
+								Open the {{ service.asset.kind === "ip" ? "address" : "name" }}
+							</n-button>
+						</div>
+						<span class="text-tertiary text-xs">{{ seenText }}</span>
+					</section>
+
+					<AttackSurfaceFacts v-if="identity.length" :facts="identity" />
+
+					<section v-if="findings.length" class="flex flex-col gap-2" data-testid="attack-surface-service-findings">
+						<span :class="SECTION_LABEL">Open exposures on this port</span>
+						<div class="flex flex-wrap gap-1.5">
+							<n-tag
+								v-for="finding of findings"
+								:key="finding.id"
+								:type="SEVERITY_TAGS[finding.severity]"
+								size="small"
+								round
+								:bordered="false"
+							>
+								{{ SEVERITY_LABELS[finding.severity] }}: {{ finding.title }}
+							</n-tag>
+						</div>
+					</section>
+
+					<section v-if="hasCertificate(service)" class="flex flex-col gap-2" data-testid="attack-surface-service-certificate">
+						<div class="flex flex-wrap items-center gap-2">
+							<span :class="SECTION_LABEL">Certificate</span>
+							<n-tag v-if="expiry" :type="expiry.type" size="tiny" round :bordered="false">{{ expiry.text }}</n-tag>
+							<n-button
+								v-if="service.tls_cert_sha256"
+								size="tiny"
+								secondary
+								class="ml-auto"
+								data-testid="attack-surface-service-same-certificate"
+								@click="emit('show-certificate', service.tls_cert_sha256)"
+							>
+								<template #icon><Icon :name="CertificateIcon" :size="12" /></template>
+								Every port showing it
+							</n-button>
+						</div>
+						<span v-if="validity" class="text-secondary text-xs">{{ validity }}</span>
+						<AttackSurfaceFacts :facts="certificate" />
+					</section>
+
+					<section v-if="hasWeb(service)" class="flex flex-col gap-2" data-testid="attack-surface-service-web">
+						<span :class="SECTION_LABEL">Web answer</span>
+						<AttackSurfaceFacts :facts="web" />
+					</section>
+
+					<section v-if="service.ssh_hostkeys?.length" class="flex flex-col gap-2">
+						<span :class="SECTION_LABEL">SSH host keys</span>
+						<ul class="border-default divide-border m-0 flex list-none flex-col divide-y overflow-hidden rounded-lg border p-0">
+							<li v-for="(key, index) of service.ssh_hostkeys" :key="index" class="flex flex-col gap-0.5 px-3 py-2">
+								<span class="text-default text-sm"><AttackSurfaceSegments :segments="hostKeySegments(key)" /></span>
+								<span class="text-secondary font-mono text-xs break-all"><AttackSurfaceText :text="key.sha256 ?? ''" /></span>
+							</li>
+						</ul>
+					</section>
+
+					<section v-if="service.scripts?.length" class="flex flex-col gap-2" data-testid="attack-surface-service-scripts">
+						<span :class="SECTION_LABEL">Nmap scripts</span>
+						<article
+							v-for="script of service.scripts"
+							:key="script.id"
+							class="border-default flex flex-col gap-1.5 rounded-lg border px-3 py-2"
+						>
+							<div class="flex flex-wrap items-center gap-2">
+								<span class="text-default font-mono text-xs">{{ script.id }}</span>
+								<n-tag :type="scriptOutcome(script).type" size="tiny" round :bordered="false">
+									{{ scriptOutcome(script).text }}
+								</n-tag>
+								<span v-if="script.reason" class="text-tertiary text-xs break-words"><AttackSurfaceText :text="script.reason" /></span>
+							</div>
+							<pre
+								v-if="scriptText(script)"
+								class="bg-secondary/40 text-default m-0 max-h-60 overflow-auto rounded-md p-2 font-mono text-xs break-all whitespace-pre-wrap"
+							><AttackSurfaceText :text="scriptText(script)" /></pre>
+						</article>
+						<span class="text-tertiary text-xs">A script that failed or ran out of time tells nothing either way.</span>
+					</section>
+				</div>
+			</n-spin>
+		</n-drawer-content>
+	</n-drawer>
+</template>
+
+<script setup lang="ts">
+import type { Fact } from "./serviceFacts"
+import type { AttackSurfaceFinding, AttackSurfaceServiceDetail } from "@/types/attack-surface"
+import type { ApiError } from "@/types/common"
+import { NAlert, NButton, NDrawer, NDrawerContent, NSpin, NTag } from "naive-ui"
+import { computed, ref, watch } from "vue"
+import Api from "@/api"
+import Icon from "@/components/common/Icon.vue"
+import { SECTION_LABEL } from "@/components/common/section-label"
+import { useSettingsStore } from "@/stores/settings"
+import { getApiErrorMessage } from "@/utils"
+import dayjs from "@/utils/dayjs"
+import { isGuess, KIND_ICONS, portText, serviceText, SEVERITY_LABELS, SEVERITY_TAGS } from "./attackSurface"
+import AttackSurfaceFacts from "./AttackSurfaceFacts.vue"
+import AttackSurfaceSegments from "./AttackSurfaceSegments.vue"
+import AttackSurfaceText from "./AttackSurfaceText.vue"
+import { dateText } from "./format"
+import {
+	certificateFacts,
+	EXPIRY_TEXT,
+	expiryOf,
+	hasCertificate,
+	hasWeb,
+	hostKeySegments,
+	identityFacts,
+	scriptOutcome,
+	scriptText,
+	validFrom,
+	webFacts
+} from "./serviceFacts"
+
+const { customerCode, serviceId } = defineProps<{ customerCode: string; serviceId: number | null }>()
+const emit = defineEmits<{
+	(e: "close"): void
+	(e: "open-asset", assetId: number): void
+	(e: "show-certificate", sha256: string): void
+}>()
+
+const WIDTH = "min(720px, 100vw)"
+const CertificateIcon = "carbon:certificate"
+
+const dFormats = useSettingsStore().dateFormat
+
+const loading = ref(false)
+const error = ref<string | null>(null)
+const service = ref<AttackSurfaceServiceDetail | null>(null)
+const findings = ref<AttackSurfaceFinding[]>([])
+
+const identity = computed<Fact[]>(() => (service.value ? identityFacts(service.value) : []))
+const certificate = computed<Fact[]>(() => (service.value ? certificateFacts(service.value) : []))
+const web = computed<Fact[]>(() => (service.value ? webFacts(service.value) : []))
+const expiry = computed(() => (service.value ? EXPIRY_TEXT[expiryOf(service.value)] : null))
+
+function day(value: string): string {
+	return dateText(value, dFormats.date)
+}
+
+const validity = computed(() => {
+	const current = service.value
+	if (!current) return ""
+	const from = validFrom(current)
+	const until = current.tls_not_after
+	if (from && until) return `Valid from ${day(from)} until ${day(until)} (${dayjs(until).fromNow()})`
+	if (until) return `Valid until ${day(until)} (${dayjs(until).fromNow()})`
+	return ""
+})
+
+const seenText = computed(() => {
+	const current = service.value
+	if (!current) return ""
+	const first = `First seen ${dayjs(current.first_seen_at).fromNow()}`
+	return current.gone_at
+		? `${first}, closed since ${dateText(current.gone_at, dFormats.datetime)}`
+		: `${first}, last seen ${dayjs(current.last_seen_at).fromNow()}`
+})
+
+async function load() {
+	if (serviceId === null) return
+	const wanted = serviceId
+	loading.value = true
+	error.value = null
+	try {
+		const res = await Api.attackSurface.getService(customerCode, wanted)
+		if (wanted !== serviceId) return
+		service.value = res.data.service
+		void loadFindings(res.data.service)
+	} catch (err) {
+		if (wanted === serviceId) error.value = getApiErrorMessage(err as ApiError) || "The port couldn't be read."
+	} finally {
+		loading.value = false
+	}
+}
+
+/** The asset's open exposures that are about this port. A nicety: none read is none shown. */
+async function loadFindings(found: AttackSurfaceServiceDetail) {
+	try {
+		const res = await Api.attackSurface.getFindings({
+			customer_codes: [customerCode],
+			asset_id: found.asset.id,
+			status: "open",
+			limit: 200
+		})
+		if (found.id === serviceId) findings.value = res.data.findings.filter(finding => finding.service_id === found.id)
+	} catch {
+		findings.value = []
+	}
+}
+
+watch(
+	() => serviceId,
+	id => {
+		service.value = null
+		findings.value = []
+		if (id !== null) void load()
+	},
+	{ immediate: true }
+)
+</script>

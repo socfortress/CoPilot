@@ -21,6 +21,7 @@ export const SECTION_IDS = [
 	"Event Sources",
 	"WAF",
 	"Cloud Accounts",
+	"Attack Surface",
 	"AI Triggers",
 	"AI Automation",
 	"Notification Workflows",
@@ -152,6 +153,13 @@ export const SECTIONS: SectionDef[] = [
 		keywords: ["aws", "azure", "gcp", "google cloud", "microsoft 365", "m365", "prowler", "cspm", "posture", "scoutsuite"],
 		status: "cloud_accounts",
 		noun: ["account", "accounts"]
+	},
+	{
+		id: "Attack Surface",
+		label: "Attack Surface",
+		group: "data",
+		keywords: ["easm", "external", "nmap", "scan", "ports", "seeds", "domains", "exclusions", "internet", "exposure"],
+		status: "attack_surface"
 	},
 	{
 		id: "AI Triggers",

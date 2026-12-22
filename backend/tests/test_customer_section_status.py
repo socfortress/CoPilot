@@ -33,6 +33,7 @@ from sqlalchemy.pool import StaticPool  # noqa: E402
 from sqlmodel import SQLModel  # noqa: E402
 
 import app.auth.models.users  # noqa: E402,F401 — registers user/role tables
+from app.attack_surface.models.attack_surface import AttackSurfaceSettings  # noqa: E402
 from app.auth.models.users import User  # noqa: E402
 from app.auth.models.users import UserCustomerAccess  # noqa: E402
 from app.auth.utils import AuthHandler  # noqa: E402
@@ -94,6 +95,7 @@ TABLES = (
     "customer_portal_ioc_enrichment_settings",
     "customer_waf_instances",
     "cloud_assessment_account",
+    "attack_surface_settings",
     "customer_knowledge_item",
     "event_sources",
     "customer_notification_route",
@@ -104,6 +106,7 @@ TABLES = (
 )
 
 STATUS = "/customers/{code}/sections/status"
+WINDOWS = {"timezone": "UTC", "daily": {"start": "01:00", "hours": 6}, "weekly": {"weekday": 4, "start": "22:00", "hours": 48}}
 
 
 class Db:
@@ -203,6 +206,7 @@ async def _seed(db: Db, *, acme=True) -> None:
                     CustomerPortalChatSettings(customer_code="ACME", portal_chat_enabled=True, daily_message_limit=50),
                     CustomerPortalBranding(customer_code="ACME", enabled=True, title="Acme"),
                     CustomerPortalLanguageSettings(customer_code="ACME", languages=["en", "it", "de"]),
+                    AttackSurfaceSettings(customer_code="ACME", enabled=True, windows=WINDOWS),
                     # Lists: ACME's entries, and GLOBEX's that must not count.
                     _integration("ACME", "Office365"),
                     _integration("ACME", "Huntress"),
@@ -232,6 +236,7 @@ async def _seed(db: Db, *, acme=True) -> None:
                 CustomerPortalAiReportSettings(customer_code="GLOBEX", enabled=False),
                 CustomerPortalChatSettings(customer_code="GLOBEX", portal_chat_enabled=True, daily_message_limit=10),
                 CustomerPortalLanguageSettings(customer_code="GLOBEX", languages=["en"]),
+                AttackSurfaceSettings(customer_code="GLOBEX", enabled=False, windows=WINDOWS),
             ],
         )
         await session.commit()
@@ -288,6 +293,7 @@ def test_switches_lists_languages_and_chat():
     assert sections["event_sources"] == {"count": 3}
     assert sections["waf"] == {"count": 1}
     assert sections["cloud_accounts"] == {"count": 2}
+    assert sections["attack_surface"] == {"on": True}
     assert sections["knowledge"] == {"count": 2}
     assert sections["notification_routes"] == {"count": 2}
     assert sections["notification_workflows"] == {"count": 1}
@@ -315,6 +321,7 @@ def test_branding_switched_off_english_only_and_chat_without_ai_reports_read_off
     # The chat row is on with a limit, but the AI reports are off: the chat is off.
     assert sections["portal_ai_report"] == {"on": False}
     assert sections["portal_talon_chat"] == {"on": False}
+    assert sections["attack_surface"] == {"on": False}  # a row switched off
     assert sections["integrations"] == {"count": 1}
 
 

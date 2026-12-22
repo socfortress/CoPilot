@@ -511,7 +511,7 @@ async def list_events(session: AsyncSession, codes: List[str], query: EventQuery
     """A page of the change journal, and whether there is more."""
     if not codes:
         return [], False
-    asset, event = AttackSurfaceAsset, AttackSurfaceEvent
+    asset, event, service = AttackSurfaceAsset, AttackSurfaceEvent, AttackSurfaceService
     where = [event.customer_code.in_(codes)]
     if query.asset_id is not None:
         where.append(event.asset_id == query.asset_id)
@@ -526,11 +526,13 @@ async def list_events(session: AsyncSession, codes: List[str], query: EventQuery
         if last is None:
             return [], False
         where.append(or_(event.recorded_at < last, and_(event.recorded_at == last, event.id < query.before)))
-    page = select(event, *_REF).join(asset, asset.id == event.asset_id).where(*where)
+    page = select(event, *_REF, service.transport, service.port).join(asset, asset.id == event.asset_id)
+    page = page.outerjoin(service, service.id == event.service_id).where(*where)
     rows = (await session.execute(page.order_by(event.recorded_at.desc(), event.id.desc()).limit(query.limit + 1))).all()
 
     def shown(row: Any) -> EventOut:
         rule = (row[0].detail or {}).get("rule")
-        return _out(EventOut, row[0], asset=_ref(row[0].asset_id, row), title=_title(rule) if rule else None)
+        title = _title(rule) if rule else None
+        return _out(EventOut, row[0], asset=_ref(row[0].asset_id, row), title=title, transport=row.transport, port=row.port)
 
     return [shown(row) for row in rows[: query.limit]], len(rows) > query.limit

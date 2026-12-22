@@ -493,6 +493,8 @@ def test_the_journal_shows_news_and_pages_through_it(monkeypatch):
         changed, opened = answer["events"][:2]
         assert (changed["actor_username"], changed["title"], changed["asset"]["value"]) == ("ana", None, "198.51.100.20")
         assert (opened["title"], opened["detail"]["severity"], opened["service_id"]) == (RULES["exposed_rdp"].title, "high", 2)
+        # Its port is its service's, which the finding doesn't name itself; an event about no port names none.
+        assert [(row["transport"], row["port"]) for row in answer["events"]] == [(None, None), ("tcp", 3389), ("tcp", 3389), (None, None)]
 
         # A page ends anywhere, and the next one goes on from there.
         pages, before = [], ""

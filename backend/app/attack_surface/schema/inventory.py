@@ -387,6 +387,9 @@ class EventOut(Row):
     customer_code: str
     asset: AssetRef
     service_id: Optional[int]
+    #: The port of the service it is about, read when listed: a change or an exposure names none of its own.
+    transport: Optional[str]
+    port: Optional[int]
     scan_id: Optional[int]
     kind: str
     baseline: bool

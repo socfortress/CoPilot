@@ -8,6 +8,7 @@ export function statusFixture(overrides: Partial<CustomerSectionStatus> = {}): C
 		event_sources: { count: 1 },
 		waf: { count: 3 },
 		cloud_accounts: { count: 2 },
+		attack_surface: { on: false },
 		knowledge: { count: 4 },
 		ai_triggers: { on: true },
 		notification_workflows: { count: 1 },
