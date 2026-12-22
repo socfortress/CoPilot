@@ -34,6 +34,7 @@ class CustomerSectionStatus(BaseModel):
     event_sources: ListState
     waf: ListState
     cloud_accounts: ListState
+    attack_surface: SwitchState
     knowledge: ListState
     ai_triggers: SwitchState
     notification_workflows: ListState

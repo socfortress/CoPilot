@@ -192,6 +192,8 @@ export interface CustomerSectionStatus {
 	event_sources: CustomerSectionList
 	waf: CustomerSectionList
 	cloud_accounts: CustomerSectionList
+	/** Whether this customer's external attack surface is scanned (#1468). */
+	attack_surface: CustomerSectionSwitch
 	knowledge: CustomerSectionList
 	ai_triggers: CustomerSectionSwitch
 	notification_workflows: CustomerSectionList

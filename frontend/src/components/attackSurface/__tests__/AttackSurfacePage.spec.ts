@@ -1,0 +1,254 @@
+import type { VueWrapper } from "@vue/test-utils"
+/**
+ * Exposure → Attack Surface (#1468): every customer the caller may see, a customer opened from its row and
+ * its keys dropped on the way back, a service opened from the URL with what its host sent shown as text,
+ * the Nmap notice, and an analyst given no admin controls.
+ */
+import type { Router } from "vue-router"
+import { flushPromises, mount } from "@vue/test-utils"
+import { NMessageProvider } from "naive-ui"
+import { createPinia, setActivePinia } from "pinia"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { defineComponent, h } from "vue"
+import { createMemoryHistory, createRouter } from "vue-router"
+import { routes } from "@/router/routes"
+import { useAuthStore } from "@/stores/auth"
+import { AuthUserRole } from "@/types/auth"
+import AttackSurfacePage from "../AttackSurfacePage.vue"
+import { asset, counts, customer, finding, HOSTILE_TITLE, ref, serviceDetail } from "./fixtures"
+
+const api = vi.hoisted(() => ({
+	getRunner: vi.fn(),
+	getGlobal: vi.fn(),
+	setGlobal: vi.fn(),
+	getOverview: vi.fn(),
+	getRuns: vi.fn(),
+	getAssets: vi.fn(),
+	getServices: vi.fn(),
+	getFindings: vi.fn(),
+	getEvents: vi.fn(),
+	startScan: vi.fn(),
+	getScan: vi.fn(),
+	cancelScan: vi.fn(),
+	getAsset: vi.fn(),
+	recheckAsset: vi.fn(),
+	setTriage: vi.fn(),
+	setCriticality: vi.fn(),
+	dismissAsset: vi.fn(),
+	restoreAsset: vi.fn(),
+	getService: vi.fn()
+}))
+vi.mock("@/api", () => ({ default: { attackSurface: api } }))
+
+// The drawers, rendered in place while open.
+const DrawerStub = defineComponent({
+	props: { show: Boolean },
+	setup(props, { slots }) {
+		return () => (props.show ? h("div", { "data-testid": "drawer" }, slots.default?.()) : null)
+	}
+})
+const DrawerContentStub = defineComponent({
+	setup(_props, { slots }) {
+		return () => h("div", [slots.header?.(), slots.default?.()])
+	}
+})
+
+const GLOBEX = customer({
+	customer_code: "GLOBEX",
+	customer_name: "Globex",
+	set_up: false,
+	blocked_by: ["customer_off", "not_acknowledged"],
+	last_scan: null,
+	open_findings: counts(),
+	candidates: 0,
+	changes: 0
+})
+
+let wrapper: VueWrapper | null = null
+
+function current(): VueWrapper {
+	if (!wrapper) throw new Error("render() first")
+	return wrapper
+}
+
+async function render(path: string): Promise<Router> {
+	const router = createRouter({ history: createMemoryHistory(), routes })
+	await router.push(path)
+	await router.isReady()
+	wrapper = mount(defineComponent({ setup: () => () => h(NMessageProvider, null, () => h(AttackSurfacePage)) }), {
+		global: {
+			plugins: [router],
+			stubs: { NDrawer: DrawerStub, Drawer: DrawerStub, NDrawerContent: DrawerContentStub, DrawerContent: DrawerContentStub }
+		},
+		attachTo: document.body
+	})
+	await flushPromises()
+	return router
+}
+
+function signInAs(role: AuthUserRole) {
+	useAuthStore().user = { access_token: "t", username: "someone", email: "", role }
+}
+
+beforeEach(() => {
+	Element.prototype.scrollTo ??= () => {}
+	window.matchMedia ??= (query: string) =>
+		({
+			matches: false,
+			media: query,
+			onchange: null,
+			addListener: () => {},
+			removeListener: () => {},
+			addEventListener: () => {},
+			removeEventListener: () => {},
+			dispatchEvent: () => false
+		}) as MediaQueryList
+	setActivePinia(createPinia())
+	signInAs(AuthUserRole.Admin)
+	for (const fn of Object.values(api)) fn.mockReset()
+	api.getRunner.mockResolvedValue({
+		data: {
+			success: true,
+			message: "",
+			problem: null,
+			runner: {
+				runner_version: "0.2.0",
+				nmap_version: "7.993",
+				running: 0,
+				max_concurrent: 2,
+				packet_budget: 2000,
+				process_rate: 300,
+				public_addresses: ["198.51.100.7"],
+				warnings: []
+			}
+		}
+	})
+	api.getGlobal.mockResolvedValue({ data: { success: true, message: "", scanning_enabled: true, updated_at: null, updated_by_username: null } })
+	api.getOverview.mockImplementation(async (codes?: string[]) => ({
+		data: { success: true, message: "", customers: [customer(), GLOBEX].filter(item => !codes || codes.includes(item.customer_code)), changes_days: 7 }
+	}))
+	api.getAssets.mockResolvedValue({ data: { success: true, message: "", assets: [asset()], total: 1 } })
+	api.getServices.mockResolvedValue({ data: { success: true, message: "", services: [serviceDetail()], total: 1 } })
+	api.getFindings.mockResolvedValue({
+		data: { success: true, message: "", findings: [], total: 0, severities: counts(), rules: [] }
+	})
+	api.getEvents.mockResolvedValue({ data: { success: true, message: "", events: [], more: false } })
+})
+
+afterEach(() => {
+	wrapper?.unmount()
+	wrapper = null
+	document.body.innerHTML = ""
+})
+
+describe("the Attack Surface page", () => {
+	it("lists every customer the caller may see, where each stands, and credits Nmap", async () => {
+		await render("/attack-surface")
+		expect(api.getOverview).toHaveBeenCalledWith()
+		const acme = current().find("[data-testid=attack-surface-row-ACME]")
+		expect(acme.text()).toContain("Acme Corp")
+		expect(acme.text()).toContain("On")
+		expect(acme.text()).toContain("4 high")
+		expect(current().find("[data-testid=attack-surface-row-GLOBEX]").text()).toContain("Not set up")
+		expect(current().find("[data-testid=attack-surface-runner-version]").text()).toBe("copilot-easm 0.2.0 · Nmap 7.993")
+
+		const notice = current().find("[data-testid=attack-surface-nmap-notice]")
+		// As a browser shows it: spaces collapsed.
+		expect(notice.text().replace(/\s+/g, " ")).toBe("Port scanning by the Nmap Security Scanner, https://nmap.org")
+		const link = notice.find("a")
+		expect(link.attributes()).toMatchObject({ href: "https://nmap.org", target: "_blank", rel: "noopener noreferrer" })
+	})
+
+	it("names a held customer's state in a word or two, with why on hover, and words each value of a row", async () => {
+		api.getOverview.mockResolvedValue({
+			data: {
+				success: true,
+				message: "",
+				customers: [customer(), customer({ customer_code: "PAUSED", customer_name: "Paused Co", blocked_by: ["deployment_off"] })],
+				changes_days: 7
+			}
+		})
+		await render("/attack-surface")
+		const paused = current().find("[data-testid=attack-surface-row-PAUSED] .n-tag")
+		expect(paused.text()).toBe("Paused")
+		expect(paused.attributes("title")).toBe("External scanning is switched off for this CoPilot.")
+		expect(current().find("[data-testid=attack-surface-row-ACME] .n-tag").attributes("title")).toBeUndefined()
+
+		// Below the breakpoint a row wraps, so its values carry their own words (hidden in the table). A
+		// number and its words are two elements, spaced by the flex gap, so the text has no space there.
+		const acme = current().find("[data-testid=attack-surface-row-ACME]").text().replace(/\s+/g, " ")
+		expect(acme).toMatch(/5 ?changes in 7 days/)
+		expect(acme).toContain("Next window")
+
+		await current().find("[data-testid=attack-surface-row-ACME]").trigger("click")
+		await flushPromises()
+		const row = current().find("[data-testid=attack-surface-asset-1]").text().replace(/\s+/g, " ")
+		expect(row).toMatch(/Criticality.*2 ?open ports.*Seen /)
+	})
+
+	it("opens a customer from its row, and drops its keys on the way back to every customer", async () => {
+		const router = await render("/attack-surface")
+		await current().find("[data-testid=attack-surface-row-ACME]").trigger("click")
+		await flushPromises()
+		expect(router.currentRoute.value.query).toEqual({ customer: "ACME" })
+		expect(api.getOverview).toHaveBeenLastCalledWith(["ACME"])
+		expect(api.getAssets.mock.calls[0][0]).toMatchObject({ customer_codes: ["ACME"] })
+		expect(current().find("[data-testid=attack-surface-asset-1]").text()).toContain("192.0.2.10")
+
+		await router.push({ query: { customer: "ACME", tab: "services", service: "2" } })
+		await flushPromises()
+		await current().find("[data-testid=attack-surface-back]").trigger("click")
+		await flushPromises()
+		expect(router.currentRoute.value.query).toEqual({})
+		expect(current().find("[data-testid=attack-surface-overview]").exists()).toBe(true)
+	})
+
+	it("shows what a service's host sent as text, its hidden characters shown and its markup never rendered", async () => {
+		api.getService.mockResolvedValue({
+			data: {
+				success: true,
+				message: "",
+				service: serviceDetail({
+					asset: ref({ kind: "dns_domain", value: "www.example.com" }),
+					http: { scheme: "https", status_code: 200, title: HOSTILE_TITLE, location: "javascript:alert(1)" },
+					scripts: [{ id: "http-title", outcome: "output", output: "Site: \u202Efdp.exe" }]
+				})
+			}
+		})
+		api.getFindings.mockResolvedValue({
+			data: { success: true, message: "", findings: [finding({ service_id: 2, port: 443 })], total: 1, severities: counts({ high: 1 }), rules: [] }
+		})
+		await render("/attack-surface?customer=ACME&tab=services&service=2")
+		expect(api.getService).toHaveBeenCalledWith("ACME", 2)
+
+		const web = current().find("[data-testid=attack-surface-service-web]")
+		expect(web.text()).toContain("<img src=x onerror=alert(1)> Welcome ⟨U+202E⟩txt.exe")
+		expect(web.find("img").exists()).toBe(false)
+		// A location is shown, never a link.
+		expect(web.text()).toContain("javascript:alert(1)")
+		expect(web.find("a").exists()).toBe(false)
+
+		const scripts = current().find("[data-testid=attack-surface-service-scripts]")
+		expect(scripts.find("pre").text()).toBe("Site: ⟨U+202E⟩fdp.exe")
+		expect(current().find("[data-testid=attack-surface-service-findings]").text()).toContain(
+			"Remote Desktop is open to the internet"
+		)
+		expect(document.body.textContent).not.toContain("\u202E")
+	})
+
+	it("gives an analyst no admin controls", async () => {
+		signInAs(AuthUserRole.Analyst)
+		await render("/attack-surface?customer=ACME")
+		expect(current().find("[data-testid=attack-surface-deployment-switch]").text()).not.toContain("Switch off")
+		expect(current().find("[data-testid=attack-surface-deployment-toggle]").exists()).toBe(false)
+		expect(current().find("[data-testid=attack-surface-scan-now]").exists()).toBe(false)
+		expect(current().find("[data-testid=attack-surface-customer]").text()).toContain("Settings")
+	})
+
+	it("gives an admin the deployment's switch and Scan now", async () => {
+		await render("/attack-surface?customer=ACME")
+		expect(current().find("[data-testid=attack-surface-deployment-toggle]").text()).toBe("Switch off")
+		expect(current().find("[data-testid=attack-surface-scan-now]").exists()).toBe(true)
+		expect(current().find("[data-testid=attack-surface-customer]").text()).toContain("Configure")
+	})
+})
