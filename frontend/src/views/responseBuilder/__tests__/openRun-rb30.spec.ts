@@ -446,8 +446,13 @@ describe("a reopened run's context becomes the builder's (RB-30)", () => {
 		const b = await onAlert22()
 		await b.openRun("r1")
 		await flushPromises()
+		// the reopened run is read in Run, on a read-only canvas
+		expect(b.mode.value).toBe("run")
 		b.editAsNewPlaybook()
 		await flushPromises()
+		// a new playbook is edited: Build, the canvas editable again
+		expect(b.mode.value).toBe("build")
+		expect(b.canvasReadOnly.value).toBe(false)
 		expect(b.launchedAlertId.value).toBe(17)
 		expect(b.customerCode.value).toBe("acme")
 		expect(b.entities.host).toBe("dc01")
@@ -574,6 +579,19 @@ describe("a reopened run's blocks this CoPilot can't draw (RB-30)", () => {
 		await nextTick()
 		expect(toastDestroy).toHaveBeenCalled()
 		expect(ui.message.success).toHaveBeenCalledWith("Opened run r2")
+	})
+
+	it("a reopened run lands in Run (the graph read-only), on its run log, whichever mode the editor was in", async () => {
+		const b = await makeBuilder()
+		b.setMode("build")
+		b.dataTab.value = "results"
+		expect(b.canvasReadOnly.value).toBe(false)
+		runAnswer = runOf("r2")
+		await b.openRun("r2")
+		await flushPromises()
+		expect(b.mode.value).toBe("run")
+		expect(b.canvasReadOnly.value).toBe(true)
+		expect(b.dataTab.value).toBe("debugger")
 	})
 })
 
@@ -881,7 +899,7 @@ describe("the canvas of a run none of whose blocks can be drawn (RB-30)", () => 
 		expect(CANVAS_OVERLAYS).not.toContain("v-html")
 	})
 
-	it("says the run's blocks can't be drawn and offers the Debugger and Edit as new, never 'add your first block'", async () => {
+	it("says the run's blocks can't be drawn and offers the run log and Edit as new, never 'add your first block'", async () => {
 		const b = await makeBuilder()
 		runAnswer = runOf("r‮9", { graph: { nodes: [{ id: "g1", type: "gone_a", inputs: {} }], edges: [] } }, [stamp("g1", "gone_a")])
 		await b.openRun("r‮9")
@@ -890,13 +908,16 @@ describe("the canvas of a run none of whose blocks can be drawn (RB-30)", () => 
 		await nextTick()
 		const run = w.find('[data-testid="rb-run-undrawable"]')
 		expect(run.exists()).toBe(true)
-		expect(run.text()).toContain("This CoPilot can't draw any of run r⟨U+202E⟩9's blocks. Its log in the Debugger lists every one.")
+		expect(run.text()).toContain("This CoPilot can't draw any of run r⟨U+202E⟩9's blocks. Its run log lists every one.")
 		expect(w.text()).not.toContain("add your first block")
 		expect(w.html()).not.toContain("‮")
 		const buttons = run.findAll("button")
-		expect(buttons.map(x => x.text())).toEqual(["Open the Debugger", "Edit as new playbook"])
+		expect(buttons.map(x => x.text())).toEqual(["Open the run log", "Edit as new playbook"])
+		// the run log is Run's (the right pane's Run log tab), whichever mode the editor was left in
+		b.setMode("build")
 		b.dataTab.value = "results"
 		await buttons[0].trigger("click")
+		expect(b.mode.value).toBe("run")
 		expect(b.dataTab.value).toBe("debugger")
 		await buttons[1].trigger("click")
 		await nextTick()

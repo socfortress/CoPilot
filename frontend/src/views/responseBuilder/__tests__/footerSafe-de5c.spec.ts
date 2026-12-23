@@ -176,9 +176,10 @@ describe("responseBuilder.vue sizes itself above the footer (DE-5c)", () => {
 		expect(vueFlowTag).not.toContain("edge-click")
 	})
 
-	it("terminalNode keeps its 12px radius (no dome)", () => {
-		const block = terminalSrc.match(/\n\.tn-node \{[\s\S]*?\n\}/)?.[0] ?? ""
-		expect(block).toContain("border-radius: 12px")
-		expect(block).not.toContain("999px")
+	it("terminalNode is the Console look's pill: 30px high with 15px corners (no dome)", () => {
+		const block = terminalSrc.match(/\n\.tn-pill \{[\s\S]*?\n\}/)?.[0] ?? ""
+		expect(block).toContain("min-height: 30px")
+		expect(block).toContain("border-radius: 15px")
+		expect(terminalSrc).not.toContain("999px")
 	})
 })

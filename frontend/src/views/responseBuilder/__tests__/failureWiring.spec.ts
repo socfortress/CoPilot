@@ -318,7 +318,8 @@ function renderEdgeSlot(b: Builder, edgeId: string) {
 	const edgeProps = { id: e.id, source: e.source, target: e.target, sourceX: 0, sourceY: 0, targetX: 10, targetY: 40, data: e.data, type: "playbook" }
 	const Slot = defineComponent({
 		components: { PlaybookEdge },
-		setup: () => ({ edgeProps, edgeRunStates: b.edgeRunStates, removeEdgeById: b.removeEdgeById, openEdgeMenu: b.openEdgeMenu }),
+		// what the edge slot reads from the view: the builder's members, and the view's own canvas look (zoom, a live run's unreached edges)
+		setup: () => ({ edgeProps, edgeRunStates: b.edgeRunStates, removeEdgeById: b.removeEdgeById, openEdgeMenu: b.openEdgeMenu, cardZoom: b.cardZoom, liveRunOnCanvas: false }),
 		render: compile(EDGE_SLOT)
 	})
 	return mount(Slot)
@@ -411,7 +412,7 @@ const baseStyle = (w: ReturnType<typeof renderEdgeSlot>) => (w.findComponent({ n
 const TAKEN_STROKE = "color-mix(in srgb, var(--success-color) 70%, var(--rb-fg-3))"
 
 describe("dE-4: the run's path on the edges (edgeRunStates)", () => {
-	it("a reopened live run with a Decision: the branch it took is solid, the other faded and 'Not taken'", async () => {
+	it("a reopened live run with a Decision: the branch it took is solid, the other dashed, stepped back and 'Not taken'", async () => {
 		const b = await reopened(decisionRun())
 		const dt = edgeOf(b, "d", "t").id
 		const df = edgeOf(b, "d", "f").id
@@ -421,10 +422,10 @@ describe("dE-4: the run's path on the edges (edgeRunStates)", () => {
 		expect(b.edgeRunStates.value[ad]).toBe("taken")
 		const notTaken = renderEdgeSlot(b, dt)
 		expect(pillTexts(notTaken)).toEqual(["True", "Not taken"])
-		expect(baseStyle(notTaken).opacity).toBe("0.35")
+		expect(baseStyle(notTaken)).toMatchObject({ opacity: "0.55", strokeDasharray: "4 4" })
 		const taken = renderEdgeSlot(b, df)
 		expect(pillTexts(taken)).toEqual(["False"])
-		expect(baseStyle(taken)).toMatchObject({ stroke: TAKEN_STROKE, strokeWidth: "2" })
+		expect(baseStyle(taken)).toMatchObject({ stroke: TAKEN_STROKE, strokeWidth: "1.5" })
 		expect(baseStyle(taken).strokeDasharray).toBeUndefined()
 	})
 

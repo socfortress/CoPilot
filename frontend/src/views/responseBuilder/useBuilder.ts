@@ -20,7 +20,7 @@ import type { RunUnavailableNotice } from "@/components/responseBuilder/runState
 import type { InnerRow } from "@/components/responseBuilder/subplaybookRuns"
 import type { AddWhere, BuilderNode } from "@/components/responseBuilder/useBlockPlacement"
 import type { ServerIssueRecord } from "@/components/responseBuilder/validationIssues"
-import type { PaneSide } from "@/components/responseBuilder/workspace"
+import type { BuilderMode, InspectorTab, PaneSide } from "@/components/responseBuilder/workspace"
 import type {
 	AlertContext,
 	CatalogArtifact,
@@ -76,11 +76,12 @@ import {
 	CARD_BOX,
 	freeSpot,
 	IDENTIFIER_INPUT,
+	isoMs,
 	own,
 	paramEntries,
 	sameRecord
 } from "@/components/responseBuilder/blockView"
-import { boundsOf, FIT_DEADLINE_MS, FIT_MAX_ZOOM, FIT_PADDING, fitViewport, READABLE_FIT_ZOOM, visibleInsets } from "@/components/responseBuilder/canvasFit"
+import { FIT_DEADLINE_MS, FIT_MAX_ZOOM, FIT_PADDING, fitNodes, READABLE_FIT_ZOOM, visibleInsets } from "@/components/responseBuilder/canvasFit"
 import { actionDefaultParams, actionParamsJson, applyPreset, veloParamsJson } from "@/components/responseBuilder/catalog"
 import { descendantsOf } from "@/components/responseBuilder/datapaths"
 import { detachFromDropped, droppedLoadToast, droppedRunToast, droppedSaveConfirm, splitLoadable, unloadedRefusal } from "@/components/responseBuilder/droppedBlocks"
@@ -106,7 +107,7 @@ import InUseNotice from "@/components/responseBuilder/InUseNotice.vue"
 import { arrange } from "@/components/responseBuilder/layout"
 import { deleteConfirmText, inUseFromError } from "@/components/responseBuilder/libraryErrors"
 import { optionalKeys, withDefault, withOptional } from "@/components/responseBuilder/optionalBindings"
-import { MAX_RESOLVE_PASSES, mergeBoxes, OVERLAP_MARGIN, OVERVIEW_ZOOM, resolveMode, sameViewport, spreadMeasured } from "@/components/responseBuilder/overlap"
+import { COMPACT_ZOOM, MAX_RESOLVE_PASSES, mergeBoxes, OVERLAP_MARGIN, resolveMode, sameViewport, spreadMeasured } from "@/components/responseBuilder/overlap"
 import { buildClipboard, clearClipboard, effectiveSelection, getClipboard, remapClipboard, setClipboard } from "@/components/responseBuilder/paste"
 import {
 	builderSnapshot,
@@ -135,6 +136,7 @@ import {
 	WAITING_POLL_MS,
 	waitingOnPerson
 } from "@/components/responseBuilder/runState"
+import { stepOrder } from "@/components/responseBuilder/runSteps"
 import { canDeletePlaybook as canDeletePlaybookOf, canUpdateInPlace as canUpdateInPlaceOf, initialSaveScope, scopeOptions as scopeOptionsOf } from "@/components/responseBuilder/saveScope"
 import { CANVAS_BLOCK_KEYS_ID, CANVAS_EDGE_KEYS_ID, CANVAS_EDIT_SHORTCUTS, CANVAS_TERMINAL_KEYS_ID, claims, focusKind, resolveShortcut } from "@/components/responseBuilder/shortcuts"
 import {
@@ -165,6 +167,8 @@ import {
 	promptOptionsOf,
 	promptQuestionOf,
 	rollupResult,
+	rowsAsShown,
+	runDependencies,
 	runProgressOf
 } from "@/components/responseBuilder/subplaybookRuns"
 import { templateMatches } from "@/components/responseBuilder/templateGroups"
@@ -239,7 +243,7 @@ export interface FlowEdge {
 	data?: { branch?: string }
 }
 
-type AlertHeader = Pick<AlertContext, "alert_id" | "alert_name" | "source" | "customer_code" | "status" | "dropped_iocs">
+type AlertHeader = Pick<AlertContext, "alert_id" | "alert_name" | "source" | "customer_code" | "status" | "severity" | "opened_at" | "created" | "dropped_iocs">
 
 // Descriptive placeholders only — never a realistic fake value (per the builder's design rules).
 export const ENTITY_TYPES = [
@@ -266,7 +270,12 @@ export function createBuilder({ bodyRef }: { bodyRef: Ref<HTMLElement | null> })
 	const appsView = computed(() => apps.state.value.view === "apps")
 	// D38: the approvals queue (`?view=approvals`) covers the editor like the Apps page: its keys never reach the canvas
 	const approvalsView = computed(() => apps.state.value.view === "approvals")
-	const editorCovered = computed(() => appsView.value || approvalsView.value)
+	// The library is a page over the editor (the start page: pick a playbook, then build or run it), like Apps.
+	const libraryOpen = ref(false)
+	/** A page hides the editor (Apps, the library); the approvals queue is a panel beside it. */
+	const pageCovered = computed(() => appsView.value || libraryOpen.value)
+	// Whichever covers it (a page, or the approvals panel), the editor's keys never reach the canvas meanwhile.
+	const editorCovered = computed(() => pageCovered.value || approvalsView.value)
 	const postingSummary = ref(false)
 	// Whether the current run is a dry run (nothing executed, so there is no summary to post).
 	const runDry = ref(false)
@@ -369,7 +378,7 @@ export function createBuilder({ bodyRef }: { bodyRef: Ref<HTMLElement | null> })
 	function relayoutTerminals() {
 		const m = refreshMemo()
 		terminalLayout.value = m.size
-			? placeTerminals(nodes.value, CARD_BOX, layoutDirection.value, { sizeOf: id => m.get(id), start: m.get(START_ID), end: m.get(END_ID) })
+			? placeTerminals(nodes.value, CARD_BOX, layoutDirection.value, { sizeOf: id => m.get(id), start: terminalSize(START_ID), end: terminalSize(END_ID) })
 			: placeTerminals(nodes.value, CARD_BOX, layoutDirection.value)
 	}
 	watch(() => nodes.value.length, relayoutTerminals)
@@ -652,6 +661,7 @@ export function createBuilder({ bodyRef }: { bodyRef: Ref<HTMLElement | null> })
 	}
 	// Opened a tick later, so the chip (v-if on the count) is mounted before its popover shows.
 	function openIssues() {
+		showPlaybookTab()
 		nextTick(() => {
 			issuesOpen.value = true
 		})
@@ -900,6 +910,37 @@ export function createBuilder({ bodyRef }: { bodyRef: Ref<HTMLElement | null> })
 	})
 	// RB-41: a sheet or the maximized Data pane hides the canvas (it is inert behind it): no key may then change it unseen
 	const canvasCovered = computed(() => floatCover(ws.leftState.value, ws.rightState.value).canvas)
+	// --- the two modes: Build edits the graph (the catalogue on the left, the selected block's settings or the
+	// playbook's on the right); Run launches it and reads the run (inputs, launch and timeline on the left, the
+	// selected block's result and the run log on the right). The canvas stays; only the two panes change. Every
+	// run command lives in Run and every editing command in Build, so none is offered twice.
+	const mode = ref<BuilderMode>("build")
+	/** The right pane's tab in Build: the selected block's settings, or the playbook's own (settings, issues). */
+	const inspectorTab = ref<InspectorTab>("block")
+	// The mode a loaded playbook opens in: Build (the library's Edit, a row click) or Run (its Run button).
+	let loadMode: BuilderMode = "build"
+	/** In Run the graph is read, never edited: no drag, connect, add, paste or delete. */
+	const canvasReadOnly = computed(() => mode.value === "run")
+	function setMode(m: BuilderMode) {
+		mode.value = m
+	}
+	/**
+	 * Whether the Run pane shows the run inputs in full (the alert, the customer, every entity) or one summary line.
+	 * Null follows the context: in full while there is nothing to summarize (no alert, no run), else the line.
+	 */
+	const runInputsOpen = ref<boolean | null>(null)
+	/** Run, expanded: the run's blocks as a list of steps over the canvas and the right pane (RunExpanded.vue). */
+	const runExpanded = ref(false)
+	watch(mode, m => {
+		if (m !== "run") runExpanded.value = false
+	})
+	/** The playbook's own tab (name, scope, issues, save as copy): Build, the right pane. */
+	function showPlaybookTab() {
+		leaveApps()
+		mode.value = "build"
+		inspectorTab.value = "playbook"
+		ws.reveal("right")
+	}
 	/**
 	 * PB-4: fit the blocks into the part of the canvas an open overlay pane leaves visible, keeping a readable zoom when
 	 * `readable` (a graph too large is then shown from its start). Vue Flow's own fitView when the store can't say where
@@ -913,7 +954,8 @@ export function createBuilder({ bodyRef }: { bodyRef: Ref<HTMLElement | null> })
 		if (typeof store.setViewport !== "function" || !(canvasWidth > 0)) return Promise.resolve(store.fitView?.({ padding: FIT_PADDING }))
 		const rects = (store.nodes?.value ?? []).map(n => {
 			const p = n.computedPosition ?? n.position
-			return { x: p.x, y: p.y, w: n.dimensions?.width ?? 0, h: n.dimensions?.height ?? 0 }
+			const terminal = n.id === START_ID ? ("start" as const) : n.id === END_ID ? ("end" as const) : undefined
+			return { x: p.x, y: p.y, w: n.dimensions?.width ?? 0, h: n.dimensions?.height ?? 0, terminal }
 		})
 		const insets = visibleInsets({
 			leftState: ws.leftState.value,
@@ -924,8 +966,8 @@ export function createBuilder({ bodyRef }: { bodyRef: Ref<HTMLElement | null> })
 		})
 		const minZoom = store.minZoom?.value ?? 0.3
 		const maxZoom = Math.min(FIT_MAX_ZOOM, store.maxZoom?.value ?? FIT_MAX_ZOOM)
-		const vp = fitViewport({
-			bounds: boundsOf(rects),
+		const vp = fitNodes({
+			nodes: rects,
 			width: canvasWidth,
 			height: canvasHeight,
 			insets,
@@ -990,7 +1032,7 @@ export function createBuilder({ bodyRef }: { bodyRef: Ref<HTMLElement | null> })
 	// a field, nor from a button, switch or tab in the side panel, the result viewer or its full view.
 	function onKeydown(e: KeyboardEvent) {
 		// the editor is hidden under the Apps page or the approvals queue: its keys don't reach it
-		if (editorCovered.value || canvasCovered.value) return
+		if (editorCovered.value || canvasCovered.value || canvasReadOnly.value) return
 		if (e.key !== "Delete" && e.key !== "Backspace") return
 		const el = document.activeElement as HTMLElement | null
 		if (el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.isContentEditable)) return
@@ -1014,11 +1056,17 @@ export function createBuilder({ bodyRef }: { bodyRef: Ref<HTMLElement | null> })
 	// field of the floating pane doesn't keep it; focus then goes back to what opened it), leave Configure for Add, or
 	// clear the add anchor. Focus outside the builder (CoPilot's sidebar) does nothing.
 	function onEscape(e: KeyboardEvent) {
+		// the approvals panel beside the editor closes on Esc, unless a modal, menu or select of its own is open
+		if (e.key === "Escape" && approvalsView.value && !e.defaultPrevented && !layerOwnsEscape(document)) {
+			apps.showEditor()
+			return
+		}
 		if (e.key !== "Escape" || editorCovered.value) return
 		if (ignoresEscape(e, { fieldsCloseFloat: !!ws.overlayOpen.value && !ws.maximized.value })) return
 		const active = document.activeElement as Element | null
-		const owner = active?.closest?.(".rb-build-pane, .rb-canvas, .rb-data") ?? null
-		const zone = owner?.classList.contains("rb-build-pane")
+		const owner = active?.closest?.(".rb-build-pane, .rb-run-pane, .rb-canvas, .rb-data") ?? null
+		// the Run pane holds the selected block's decision cards, as Configure did: Esc there leaves the block too
+		const zone = owner?.classList.contains("rb-build-pane") || owner?.classList.contains("rb-run-pane")
 			? "build"
 			: owner?.classList.contains("rb-canvas")
 				? "canvas"
@@ -1028,7 +1076,8 @@ export function createBuilder({ bodyRef }: { bodyRef: Ref<HTMLElement | null> })
 						? "editor"
 						: null
 		const action = escapeAction({
-			zone,
+			// a block's settings are the right pane's Block tab in Build: Esc there leaves the block, as it did in Configure
+			zone: zone === "data" && mode.value === "build" ? "build" : zone,
 			buildMode: selectedNode.value ? "configure" : "add",
 			hasSelection: !!selectedId.value,
 			overlayOpen: !!ws.overlayOpen.value,
@@ -1160,7 +1209,12 @@ export function createBuilder({ bodyRef }: { bodyRef: Ref<HTMLElement | null> })
 
 	/** Launching, clearing, loading a playbook or opening a run happens in the Editor, never out of sight. */
 	function leaveApps() {
-		if (editorCovered.value) apps.showEditor()
+		if (appsView.value || approvalsView.value) apps.showEditor()
+		libraryOpen.value = false
+	}
+	/** The library's "New playbook" and its back button: the editor as it is. */
+	function closeLibrary() {
+		libraryOpen.value = false
 	}
 
 	// D36: one path for every delete (the inspector's Delete, the Delete key), so references to it are cleared.
@@ -1292,6 +1346,9 @@ export function createBuilder({ bodyRef }: { bodyRef: Ref<HTMLElement | null> })
 
 	// --- D11: connection-drag onto empty canvas, is-valid-connection, edge delete / insert -----------------
 	// Vue Flow blocks an invalid drop silently; onConnectEnd recomputes the reason to name it to the analyst.
+	// It is also asked about every edge the canvas is handed, and a refusal removes that edge from the playbook. Opening
+	// one straight into Run sets the mode and the edges together, so it must not answer "no" for being read-only: Run
+	// stops new connections with nodes-connectable.
 	function isValidConnection(c: { source?: string | null; target?: string | null }): boolean {
 		return !connectionRefusal(String(c.source ?? ""), String(c.target ?? ""), edges.value, reachesByData)
 	}
@@ -1942,6 +1999,22 @@ export function createBuilder({ bodyRef }: { bodyRef: Ref<HTMLElement | null> })
 		return (nodeRuns || []).map(n => ({ ...n, received_at: at }))
 	}
 
+	// The rows a read of the run paints: stamped, a block still behind an open one not started (rowsAsShown), and in the
+	// order the run goes (stepOrder, over its own graph), so the timeline, the ◀ ▶ stepping and the expanded run agree. What
+	// the server recorded stays in `runStatus` (Cancel and the recovery banner count from it).
+	function shownRows(st: PlaybookRunStatusResponse, at: number): PlaybookNodeRun[] {
+		const types = new Map([...(st.nodes || []).map(n => [n.node_id, n.node_type] as const), ...(st.graph?.nodes || []).map(n => [n.id, n.type] as const)])
+		const rows = rowsAsShown(stampReceived(st.nodes, at), st.graph, {
+			runOpen: runIsOpen(st.status),
+			isChange: id => riskOfType(types.get(id) ?? "") === "change"
+		})
+		if (!Array.isArray(st.graph?.nodes)) return rows
+		const byId = new Map(rows.map(r => [r.node_id, r]))
+		const flow = [...runDependencies(st.graph)].flatMap(([target, sources]) => [...sources].map(source => ({ source, target })))
+		const timeOf = (id: string) => isoMs(byId.get(id)?.started_at ?? byId.get(id)?.finished_at)
+		return stepOrder([...byId.keys()], flow, timeOf).flatMap(id => byId.get(id) ?? [])
+	}
+
 	// One read of the run, painted everywhere it shows: the canvas, the timeline, the End block and the log. A
 	// notice stays only beside a block still awaiting approval, or (RB-6) a prompt refused for a changed endpoint mode
 	// while the run still says its mode changed (switched back, the prompt's options come back), or (RB-29D) a prompt whose
@@ -1954,7 +2027,7 @@ export function createBuilder({ bodyRef }: { bodyRef: Ref<HTMLElement | null> })
 		waitReadFailed.value = false
 		applyRunMeta(st)
 		runStatus.value = st
-		const stamped = stampReceived(st.nodes, at)
+		const stamped = shownRows(st, at)
 		runNodes.value = stamped
 		applyRunNodes(stamped, st)
 		if (approvalNotices.value.size) {
@@ -1973,16 +2046,14 @@ export function createBuilder({ bodyRef }: { bodyRef: Ref<HTMLElement | null> })
 	}
 
 	// The toast when a live run stops being live, typed by how it ended (a failed run is never a green success);
-	// a defensive render adds an "Open debugger" affordance (a render failure never breaks the poll flow).
+	// its content adds an "Open run log" affordance (a render failure never breaks the poll flow).
 	function announceDone(st: PlaybookRunStatusResponse) {
 		const { type, text } = runDoneView(st, changeTypes.value)
 		const show = message[type]
 		try {
-			show(text, {
-				duration: 5000,
-				render: () =>
-					h("span", [`${text} · `, h("button", { type: "button", class: "rb-toast-link", onClick: () => openDebugger() }, "Open debugger")])
-			})
+			// as the content (Naive's `render` would replace the whole toast, its card and icon included)
+			const link = { type: "button", class: "rb-toast-link", style: { textDecoration: "underline", cursor: "pointer" }, onClick: () => openDebugger() }
+			show(() => h("span", [`${text}. `, h("button", link, "Open run log")]), { duration: 5000 })
 		} catch {
 			show(text)
 		}
@@ -2107,6 +2178,9 @@ export function createBuilder({ bodyRef }: { bodyRef: Ref<HTMLElement | null> })
 			return
 		}
 		leaveApps()
+		mode.value = "run"
+		// the inputs are sent: the pane gives its room to the timeline (one line still says what the run acts on)
+		runInputsOpen.value = false
 		// D22: the run view as it was, restored exactly when the launch is refused (no run was created).
 		const before = {
 			results: new Map(nodes.value.map(n => [n.id, n.data.result ?? null])),
@@ -2797,7 +2871,10 @@ export function createBuilder({ bodyRef }: { bodyRef: Ref<HTMLElement | null> })
 		const r = runNodes.value.find(x => x.node_id === id)
 		// SB-3: an error block offered the check in Shuffle carries its card in the same pane.
 		const checkable = r?.status === "error" && r.can_check_shuffle === true
-		if (r && (r.status === "interrupted" || r.status === "awaiting_approval" || r.status === "awaiting_prompt" || checkable)) ws.reveal("left")
+		if (r && (r.status === "interrupted" || r.status === "awaiting_approval" || r.status === "awaiting_prompt" || checkable)) {
+			mode.value = "run"
+			ws.reveal("left")
+		}
 	}
 	/** Re-run or skip an interrupted block (R18), behind a confirmation; only an outcome the server offers this caller. */
 	function settleBlock(nodeId: string, outcome: PlaybookSettleOutcome) {
@@ -2908,8 +2985,7 @@ export function createBuilder({ bodyRef }: { bodyRef: Ref<HTMLElement | null> })
 		}
 	}
 
-	// --- saved-playbook library ------------------------------------------------
-	const libraryOpen = ref(false)
+	// --- saved-playbook library (its open flag is declared with the views, above) ---
 	// The drawer, the sub-playbook picker and the Playbooks app read the catalogue's one library answer.
 	const libraryLoading = computed(() => cat.isLoading("library"))
 	const savedPlaybooks = computed(() => cat.savedPlaybooks.value)
@@ -2985,7 +3061,8 @@ export function createBuilder({ bodyRef }: { bodyRef: Ref<HTMLElement | null> })
 		if (layoutDirection.value === d) return
 		layoutDirection.value = d
 		relayoutTerminals()
-		flow?.updateNodeInternals?.()
+		// once the cards and terminals have rendered their handles on the new sides (before that, the old ones are read)
+		nextTick(() => flow?.updateNodeInternals?.())
 		autoArrange()
 	}
 	function toggleDataLinks() {
@@ -3114,6 +3191,7 @@ export function createBuilder({ bodyRef }: { bodyRef: Ref<HTMLElement | null> })
 	}
 
 	async function openLibrary() {
+		if (appsView.value || approvalsView.value) apps.showEditor()
 		libraryOpen.value = true
 		loadHistory()
 		// a failed re-read keeps the last good list: the drawer (RB-31) and the Playbooks app say it couldn't refresh
@@ -3169,7 +3247,7 @@ export function createBuilder({ bodyRef }: { bodyRef: Ref<HTMLElement | null> })
 			lastPollAt.value = at
 			applyRunMeta(st)
 			runStatus.value = st
-			const stamped = stampReceived(st.nodes, at)
+			const stamped = shownRows(st, at)
 			const resultsById: Record<string, PlaybookNodeRun> = {}
 			for (const nr of stamped) resultsById[nr.node_id] = nr
 			const graphNodes = st.graph?.nodes ?? []
@@ -3259,20 +3337,19 @@ export function createBuilder({ bodyRef }: { bodyRef: Ref<HTMLElement | null> })
 				for (const n of rebuilt) n.position = exact.get(n.id) ?? n.position
 			} else if (wiring) {
 				// Auto-arrange the rebuilt graph the same way a template load does (the run stored no positions, or not
-				// for every block): the SAME arrange(D12) path, CARD_BOX per block since the cards are not on the canvas.
-				const sizes = new Map(rebuilt.map(n => [n.id, CARD_BOX]))
+				// for every block): the SAME arrange(D12) path, at the nominal card size since the cards are not on the canvas.
 				const graph = {
 					nodes: rebuilt.map(n => ({ id: n.id, data: { bindings: n.data.bindings, foreach: n.data.foreach ?? null } })),
 					edges: graphEdges.map(e => ({ source: e.source, target: e.target }))
 				}
-				const { positions } = arrange(graph.nodes, graph.edges, { direction: layoutDirection.value, sizes })
+				const { positions } = arrange(graph.nodes, graph.edges, { direction: layoutDirection.value })
 				for (const n of rebuilt) n.position = own(positions, n.id) ?? n.position
 			} else {
 				// A bare grid: arrange only re-ranks it into a flow when something there does (>1 rank).
 				const ranked = arrange(
 					rebuilt.map(n => ({ id: n.id, data: { bindings: {}, foreach: null } })),
 					[],
-					{ direction: layoutDirection.value, sizes: new Map(rebuilt.map(n => [n.id, CARD_BOX])) }
+					{ direction: layoutDirection.value }
 				)
 				if (ranked.maxRank > 0) {
 					for (const n of rebuilt) n.position = own(ranked.positions, n.id) ?? n.position
@@ -3304,7 +3381,8 @@ export function createBuilder({ bodyRef }: { bodyRef: Ref<HTMLElement | null> })
 			resetHistory()
 			placement.setAddIndex(rebuilt.length)
 			libraryOpen.value = false
-			// Land on the Debugger with the reopened run and its log.
+			// Land in Run, on the reopened run and its log.
+			mode.value = "run"
 			dataTab.value = "debugger"
 			ws.reveal("right")
 			if (rebuilt.some(n => n.data.def.type === "velociraptor_collect")) loadCatalog()
@@ -3348,6 +3426,8 @@ export function createBuilder({ bodyRef }: { bodyRef: Ref<HTMLElement | null> })
 		loadPass = null
 		resetIdentity("new")
 		selectedId.value = null
+		// a new playbook is edited: Build (the reopened run was read in Run, on a read-only canvas)
+		mode.value = "build"
 		// RB-30: the reopened run's context (alert, customer, entities) stays the builder's, so a launch from here sends
 		// it; and the run's blocks left out stay listed (a new playbook's Save opens Save as, never an overwrite)
 		nextTick(() => markClean(droppedOnLoad.value, detachedOnLoad.value))
@@ -3375,7 +3455,10 @@ export function createBuilder({ bodyRef }: { bodyRef: Ref<HTMLElement | null> })
 		goToBlock(outer)
 		innerFocusId.value = id
 		const r = runNodes.value.find(x => x.node_id === id)
-		if (r && (r.status === "awaiting_approval" || r.status === "awaiting_prompt" || r.status === "interrupted")) ws.reveal("left")
+		if (r && (r.status === "awaiting_approval" || r.status === "awaiting_prompt" || r.status === "interrupted")) {
+			mode.value = "run"
+			ws.reveal("left")
+		}
 	}
 	// A focus on an inner row belongs to its sub-playbook block: selecting another block drops it.
 	watch(selectedId, id => {
@@ -3455,14 +3538,13 @@ export function createBuilder({ bodyRef }: { bodyRef: Ref<HTMLElement | null> })
 		}
 		if (pb.is_template || (pb.graph.nodes || []).some(gn => !gn.position)) {
 			// A starter template, or any graph without saved positions, is auto-arranged from the run order
-			// (reading pb.graph.edges — edges.value is set further below). CARD_BOX per block since the cards
+			// (reading pb.graph.edges — edges.value is set further below). at the nominal card size since the cards
 			// are not on the canvas yet to measure.
-			const sizes = new Map(rebuilt.map(n => [n.id, CARD_BOX]))
 			const graph = {
 				nodes: rebuilt.map(n => ({ id: n.id, data: { bindings: n.data.bindings, foreach: n.data.foreach ?? null } })),
 				edges: split.edges.map(e => ({ source: e.source, target: e.target }))
 			}
-			const { positions } = arrange(graph.nodes, graph.edges, { direction: layoutDirection.value, sizes })
+			const { positions } = arrange(graph.nodes, graph.edges, { direction: layoutDirection.value })
 			for (const n of rebuilt) n.position = own(positions, n.id) ?? n.position
 		}
 		// Give every block a stable, unique name — authored ones kept, the rest (and an older graph with
@@ -3482,6 +3564,8 @@ export function createBuilder({ bodyRef }: { bodyRef: Ref<HTMLElement | null> })
 		// D22: the last check judged another playbook; its marks never carry over.
 		clearServerIssues()
 		selectedId.value = null
+		mode.value = loadMode
+		loadMode = "build"
 		adoptPlaybook(pb)
 		// RB-15: a load that left blocks out stays dirty (the canvas is not the stored playbook)
 		nextTick(() => markClean(split.dropped, detached))
@@ -3568,8 +3652,11 @@ export function createBuilder({ bodyRef }: { bodyRef: Ref<HTMLElement | null> })
 	}
 	// A library row, a starter template or an "Open starter" link: asks first when the canvas has unsaved changes
 	// (RB-4), and only then fetches and replaces the canvas.
-	async function loadPlaybook(id: string) {
-		await confirmDiscard(openConfirm(playbookNameFor(id)), () => fetchAndApply(id))
+	async function loadPlaybook(id: string, openIn: BuilderMode = "build") {
+		await confirmDiscard(openConfirm(playbookNameFor(id)), () => {
+			loadMode = openIn
+			return fetchAndApply(id)
+		})
 	}
 
 	/**
@@ -4076,6 +4163,9 @@ export function createBuilder({ bodyRef }: { bodyRef: Ref<HTMLElement | null> })
 			source: ctx.source,
 			customer_code: ctx.customer_code,
 			status: ctx.status,
+			severity: ctx.severity,
+			opened_at: ctx.opened_at,
+			created: ctx.created,
 			dropped_iocs: typeof ctx.dropped_iocs === "number" && ctx.dropped_iocs > 0 ? ctx.dropped_iocs : 0
 		}
 		alertCollectors.value = collectorNames(ctx.assets)
@@ -4222,7 +4312,8 @@ export function createBuilder({ bodyRef }: { bodyRef: Ref<HTMLElement | null> })
 	// The top bar's alert chip selects the Start block, whose Configure pane holds the run inputs (D10): un-rail
 	// the Build pane so they show.
 	function showRunInputs() {
-		selectedId.value = START_ID
+		mode.value = "run"
+		runInputsOpen.value = true
 		ws.reveal("left")
 	}
 	/**
@@ -4451,8 +4542,9 @@ export function createBuilder({ bodyRef }: { bodyRef: Ref<HTMLElement | null> })
 		}
 		return { [START_ID]: start, [END_ID]: end }
 	})
-	// The End panel's "Open debugger" button and the empty canvas's "+ Add your first block".
+	// Ctrl/Cmd+`, the run toasts and the empty canvas's "Open the run log": Run, on the run's log.
 	function openDebugger() {
+		mode.value = "run"
 		dataTab.value = "debugger"
 		ws.reveal("right")
 	}
@@ -4465,7 +4557,7 @@ export function createBuilder({ bodyRef }: { bodyRef: Ref<HTMLElement | null> })
 	let overlayOpener: { side: PaneSide; id: string; el: HTMLElement | null } | null = null
 	/** Records the block (and its focused card or button) a floating pane is opened from; nothing when docked. */
 	function rememberOpener(side: PaneSide, id: string) {
-		if (ws.docked.value) {
+		if (ws.docked.value || (ws.split.value && side === "left")) {
 			overlayOpener = null
 			return
 		}
@@ -4523,15 +4615,35 @@ export function createBuilder({ bodyRef }: { bodyRef: Ref<HTMLElement | null> })
 	}
 	function openBlockConfig(id: string) {
 		if (!isTerminalId(id) && !nodes.value.some(n => n.id === id)) return
+		// Start's inputs and End's outcome belong to the run: the Run pane
+		if (isTerminalId(id)) {
+			selectBlock(id)
+			mode.value = "run"
+			rememberOpener("left", id)
+			ws.reveal("left")
+			return
+		}
+		mode.value = "build"
+		revealCard(id, "right")
+		selectBlock(id)
+		inspectorTab.value = "block"
+		configureRequest.value++
+		rememberOpener("right", id)
+		ws.reveal("right")
+	}
+	// A block's decision (approval, prompt, recovery) sits in the Run pane's timeline, the one place it is answered.
+	function openBlockDecision(id: string) {
+		if (!nodes.value.some(n => n.id === id)) return
+		mode.value = "run"
 		revealCard(id, "left")
 		selectBlock(id)
-		configureRequest.value++
 		rememberOpener("left", id)
 		ws.reveal("left")
 	}
 	// "View results": the Data pane on this block's results, never a block pinned there earlier.
 	function openBlockResults(id: string) {
 		if (!nodes.value.some(n => n.id === id)) return
+		mode.value = "run"
 		revealCard(id, "right")
 		selectBlock(id)
 		dataPinnedId.value = null
@@ -4567,10 +4679,13 @@ export function createBuilder({ bodyRef }: { bodyRef: Ref<HTMLElement | null> })
 	// this synchronously from the node wrapper's own dblclick listener, so stopping it here keeps it off the pane.
 	function onNodeDoubleClick({ event, node }: { event?: Event; node: { id: string } }) {
 		event?.stopPropagation()
-		openBlockConfig(node.id)
+		// Run reads: a block opens on its result. Build edits: on its settings.
+		if (mode.value === "run" && !isTerminalId(node.id)) openBlockResults(node.id)
+		else openBlockConfig(node.id)
 	}
 	function addFirstBlock() {
 		apps.showEditor()
+		mode.value = "build"
 		selectedId.value = null
 		ws.reveal("left")
 	}
@@ -4749,7 +4864,7 @@ export function createBuilder({ bodyRef }: { bodyRef: Ref<HTMLElement | null> })
 	 */
 	function refreshMemo(): Map<string, Box> {
 		if (settling) return boxMemo
-		const full = canvasZoom.value >= OVERVIEW_ZOOM
+		const full = canvasZoom.value >= COMPACT_ZOOM
 		for (const n of flow?.nodes?.value ?? []) {
 			if (!seenSinceReset.has(n.id)) continue
 			const w = n.dimensions?.width ?? 0
@@ -4760,6 +4875,14 @@ export function createBuilder({ bodyRef }: { bodyRef: Ref<HTMLElement | null> })
 			}
 		}
 		return boxMemo
+	}
+	/**
+	 * The size a terminal is centred by: the one it has now. Its pill is the same at every zoom, but shrinks when a run's
+	 * count gives way to its outcome, and the memo keeps the largest.
+	 */
+	function terminalSize(id: string): Box | undefined {
+		const d = seenSinceReset.has(id) && !settling ? flow?.findNode?.(id)?.dimensions : null
+		return d && d.width > 0 && d.height > 0 ? { w: d.width, h: d.height } : boxMemo.get(id)
 	}
 	/** Forget every measurement (a new canvas, or a run's results cleared) and re-measure once the new cards render. */
 	function resetMeasurements() {
@@ -4788,7 +4911,7 @@ export function createBuilder({ bodyRef }: { bodyRef: Ref<HTMLElement | null> })
 		const store = flow
 		const ids = flowNodes.value.map(n => n.id)
 		if (store && ids.length) {
-			const overview = canvasZoom.value < OVERVIEW_ZOOM
+			const overview = canvasZoom.value < COMPACT_ZOOM
 			if (overview) {
 				measuringFull.value = true
 				await nextTick()
@@ -4807,7 +4930,7 @@ export function createBuilder({ bodyRef }: { bodyRef: Ref<HTMLElement | null> })
 	/** Vue Flow's @nodes-change: feed every measured size to the memo and ask for a pass. */
 	function onNodesChange(changes: NodeChange[]) {
 		let sized = false
-		const full = measuringFull.value || canvasZoom.value >= OVERVIEW_ZOOM
+		const full = measuringFull.value || canvasZoom.value >= COMPACT_ZOOM
 		for (const c of changes) {
 			if (c.type !== "dimensions") continue
 			sized = true
@@ -5128,6 +5251,7 @@ export function createBuilder({ bodyRef }: { bodyRef: Ref<HTMLElement | null> })
 		const anchor = selectedId.value && !isTerminalId(selectedId.value) ? selectedId.value : null
 		addAfterCtx.value = anchor ? { source: anchor } : null
 		selectedId.value = null
+		mode.value = "build"
 		ws.reveal("left")
 		nextTick(() =>
 			nextTick(() => {
@@ -5143,7 +5267,12 @@ export function createBuilder({ bodyRef }: { bodyRef: Ref<HTMLElement | null> })
 		if (focusedId && isTerminalId(focusedId)) return
 		if (focusedId && nodes.value.some(n => n.id === focusedId)) selectedId.value = focusedId
 		if (!selectedId.value) return
-		ws.reveal("left")
+		if (mode.value === "run") {
+			if (!isTerminalId(selectedId.value)) openBlockResults(selectedId.value)
+			return
+		}
+		inspectorTab.value = "block"
+		ws.reveal("right")
 		nextTick(() =>
 			nextTick(() => {
 				if (typeof document === "undefined") return
@@ -5188,7 +5317,7 @@ export function createBuilder({ bodyRef }: { bodyRef: Ref<HTMLElement | null> })
 			return
 		}
 		// RB-41: under a sheet or the maximized Data pane, nothing edits the hidden canvas (stepping the Data pane still works)
-		if (canvasCovered.value && CANVAS_EDIT_SHORTCUTS.has(intent.id)) return
+		if ((canvasCovered.value || canvasReadOnly.value) && CANVAS_EDIT_SHORTCUTS.has(intent.id)) return
 		let handled = true
 		switch (intent.id) {
 			case "add-block":
@@ -5222,7 +5351,9 @@ export function createBuilder({ bodyRef }: { bodyRef: Ref<HTMLElement | null> })
 				zoomCanvasOut()
 				break
 			case "apps-search":
-				focusAppsSearch()
+				// the catalogue is Build's: the shortcut does nothing while a run is read
+				if (canvasReadOnly.value) handled = false
+				else focusAppsSearch()
 				break
 			case "nav-next":
 				navBlock(1)
@@ -5540,6 +5671,8 @@ export function createBuilder({ bodyRef }: { bodyRef: Ref<HTMLElement | null> })
 		confirmCritical,
 		// library
 		libraryOpen,
+		closeLibrary,
+		pageCovered,
 		libraryLoading,
 		savedPlaybooks,
 		templates,
@@ -5566,7 +5699,18 @@ export function createBuilder({ bodyRef }: { bodyRef: Ref<HTMLElement | null> })
 		dataTab,
 		dataPinnedId,
 		// D19: the keyboard-shortcut sheet
-		shortcutSheetOpen
+		shortcutSheetOpen,
+		// the two modes (Build edits, Run launches and reads) and the right pane's tab in Build
+		mode,
+		setMode,
+		runInputsOpen,
+		runExpanded,
+		inspectorTab,
+		canvasReadOnly,
+		showPlaybookTab,
+		openBlockDecision,
+		undo,
+		redo
 	}
 }
 

@@ -42,12 +42,14 @@ describe("responseBuilder.vue wires the card actions (DE-5)", () => {
 	it("vueFlow sends a node double-click to onNodeDoubleClick", () => {
 		expect(VUE_FLOW_TAG).toContain('@node-double-click="onNodeDoubleClick"')
 	})
-	it("playbookNode's open-config and view-results reach openBlockConfig and openBlockResults", () => {
-		expect(PLAYBOOK_NODE_TAG).toContain('@open-config="openBlockConfig"')
+	it("playbookNode's open-config (Review approval, Answer) and view-results reach openBlockDecision and openBlockResults", () => {
+		// a card's decision is taken in the Run pane (openBlockDecision), never in the block's settings (openBlockConfig)
+		expect(PLAYBOOK_NODE_TAG).toContain('@open-config="openBlockDecision"')
+		expect(PLAYBOOK_NODE_TAG).not.toContain("openBlockConfig")
 		expect(PLAYBOOK_NODE_TAG).toContain('@view-results="openBlockResults"')
 	})
 	it("the three handlers are taken from the builder", () => {
-		for (const name of ["onNodeDoubleClick", "openBlockConfig", "openBlockResults"]) expect(viewSrc).toContain(`\t${name},`)
+		for (const name of ["onNodeDoubleClick", "openBlockDecision", "openBlockResults"]) expect(viewSrc).toContain(`\t${name},`)
 	})
 })
 

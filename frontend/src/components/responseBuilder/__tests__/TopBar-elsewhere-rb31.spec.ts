@@ -1,7 +1,8 @@
 /**
- * RB-31: the toolbar's Issues chip when the last Validate was for another customer or alert than a launch sends (its
- * Shuffle issues held back): an amber "Checked elsewhere", never "Issues: nothing listed"; its accessible name starts
- * with the visible text and carries the sentence; the popover says it in place of "Nothing left".
+ * RB-31: the top bar's Issues chip when the last Validate was for another customer or alert than a launch sends (its
+ * Shuffle issues held back): an amber "Checked elsewhere", never left out as if nothing were listed; its accessible
+ * name starts with the visible text and carries the sentence. The chip opens the Playbook tab, whose issues list says
+ * it in place of "Nothing left" (PlaybookTab-issues.spec.ts, IssuesPanel-elsewhere-rb31.spec.ts).
  */
 import { mount } from "@vue/test-utils"
 import { describe, expect, it, vi } from "vitest"
@@ -19,19 +20,6 @@ vi.mock("naive-ui", () => ({
 		emits: ["click"],
 		setup: (p, { slots, emit }) => () => h("button", { class: "n-button-stub", disabled: p.disabled, onClick: () => emit("click") }, slots.default?.())
 	}),
-	NButtonGroup: defineComponent({ name: "NButtonGroup", setup: (_p, { slots }) => () => h("div", { class: "n-bgroup" }, slots.default?.()) }),
-	NDropdown: defineComponent({
-		name: "NDropdown",
-		props: { options: { type: Array, default: () => [] } },
-		emits: ["select"],
-		setup: (p, { slots, emit }) => () =>
-			h("div", { class: "n-dropdown-stub" }, [
-				slots.default?.(),
-				...(p.options as { label: string; key: string }[]).map(o =>
-					h("button", { class: "dd-opt", "data-key": o.key, onClick: () => emit("select", o.key) }, o.label)
-				)
-			])
-	}),
 	NInput: defineComponent({
 		name: "NInput",
 		props: { value: String, maxlength: Number, type: String, size: String, placeholder: String, bordered: Boolean, autosize: [Boolean, Object] },
@@ -43,10 +31,6 @@ vi.mock("naive-ui", () => ({
 		name: "NModal",
 		props: { show: Boolean },
 		setup: (p, { slots }) => () => (p.show ? h("div", { class: "n-modal-stub" }, [slots.default?.(), slots.footer?.()]) : null)
-	}),
-	NPopover: defineComponent({
-		name: "NPopover",
-		setup: (_p, { slots }) => () => h("div", { class: "n-popover-stub" }, [slots.trigger?.(), slots.default?.()])
 	}),
 	NSelect: defineComponent({
 		name: "NSelect",
@@ -63,44 +47,31 @@ vi.mock("naive-ui", () => ({
 
 function ctx(over: Record<string, unknown> = {}) {
 	return {
-		alertSummary: ref(null),
-		chips: ref([]),
 		appsView: ref(false),
 		approvalsView: ref(false),
-		editorCovered: ref(false),
+		pageCovered: ref(false),
+		libraryOpen: ref(false),
+		closeLibrary: vi.fn(),
+		mode: ref<"build" | "run">("build"),
+		setMode: vi.fn(),
+		showPlaybookTab: vi.fn(),
 		approvalsQueue: { badge: ref(0), badgeMore: ref(false) },
 		apps: { showEditor: vi.fn(), enterApps: vi.fn(), enterApprovals: vi.fn() },
-		showRunInputs: vi.fn(),
 		openLibrary: vi.fn(),
 		nodes: ref([{ id: "a" }]),
-		running: ref(false),
-		launch: vi.fn(),
-		summaryButton: ref("hidden"),
-		summaryButtonLabel: ref("Post summary"),
-		summaryPostedHint: ref(""),
-		postingSummary: ref(false),
-		runAlertId: ref<number | null>(null),
-		postSummary: vi.fn(),
 		clearAll: vi.fn(),
 		banners: ref([]),
 		loadedKind: ref("saved"),
 		sourceLabelText: ref("Saved"),
 		pbName: ref("My playbook"),
-		pbScope: ref<string | null>(null),
 		isDirty: ref(false),
 		issues: ref<{ nodeId: string; name: string; kind: string; detail: string }[]>([]),
 		issueCount: ref(0),
-		selectIssueBlock: vi.fn(),
-		settingsOpen: ref(false),
 		saving: ref(false),
 		saveOrSaveAs: vi.fn(),
-		openSaveAs: vi.fn(),
 		saveAsCopy: vi.fn(),
-		exportJson: vi.fn(),
 		saveAsOpen: ref(false),
 		saveName: ref(""),
-		launchGuarded: vi.fn(),
-		customerCode: ref(""),
 		// D36
 		isSavedPlaybook: ref(true),
 		isAdmin: ref(true),
@@ -110,12 +81,8 @@ function ctx(over: Record<string, unknown> = {}) {
 		pbStoredScope: ref<string | null>("acme"),
 		pbCreatedBy: ref<string | null>("alice"),
 		// D22
-		issuesOpen: ref(false),
-		validating: ref(false),
-		validateNow: vi.fn(),
 		issueCheckedClean: ref(false),
 		issueCheckPartial: ref(false),
-		runOrderIds: ref<string[]>([]),
 		...over
 	}
 }
@@ -139,13 +106,17 @@ describe("topBar Issues chip when checked for another customer or alert (RB-31)"
 		expect(c.text()).toBe("Checked elsewhere")
 		expect(c.classes()).toContain("sev-warning")
 		expect(c.find(".icon-stub").attributes("data-icon")).toBe("carbon:warning-alt")
-		expect(c.attributes("aria-label")).toBe(`Checked elsewhere: ${SENTENCE}`)
+		expect(c.attributes("aria-label")).toBe(`Checked elsewhere: ${SENTENCE}: open the Playbook tab`)
 		expect(c.attributes("aria-label")).not.toContain("nothing listed")
 	})
 
-	it("says it in the popover, in place of 'Nothing left'", () => {
-		const w = render(ctx({ issueCheckedElsewhere: ref(SENTENCE), issuesOpen: ref(true) }))
-		expect(w.find("[data-test=\"issues-elsewhere\"]").text()).toContain("Checked for customer acme (no alert)")
+	it("opens the Playbook tab, where the issues list says it in place of 'Nothing left'", async () => {
+		const c = ctx({ issueCheckedElsewhere: ref(SENTENCE) })
+		const w = render(c)
+		// the bar lists nothing itself
+		expect(w.find("[data-test=\"issues-elsewhere\"]").exists()).toBe(false)
+		await chip(w).trigger("click")
+		expect(c.showPlaybookTab).toHaveBeenCalledTimes(1)
 	})
 
 	it("issues listed still win over it", () => {
@@ -157,8 +128,8 @@ describe("topBar Issues chip when checked for another customer or alert (RB-31)"
 	it("without it (or with an older context) the chip reads as before", () => {
 		expect(render(ctx({ issueCheckedElsewhere: ref(null) })).find(".rb-issues-chip").exists()).toBe(false)
 		expect(render(ctx()).find(".rb-issues-chip").exists()).toBe(false)
-		const w = render(ctx({ issuesOpen: ref(true) }))
-		expect(chip(w).text()).toBe("Issues")
-		expect(chip(w).attributes("aria-label")).toBe("Issues: nothing listed; validate again to confirm")
+		const clean = render(ctx({ issueCheckedElsewhere: ref(null), issueCheckedClean: ref(true) }))
+		expect(chip(clean).text()).toBe("No issues")
+		expect(chip(clean).classes()).not.toContain("sev-warning")
 	})
 })

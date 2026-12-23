@@ -1,69 +1,128 @@
 <template>
 	<div class="rb-topbar">
-		<header ref="headEl" class="rb-head" :class="{ 'rb-head--stacked': stacked, 'rb-head--sub': subheadShown }">
-			<!-- RB-32: never narrower than TOOLBAR_TITLE_MIN beside the actions; the name wraps inside it instead -->
-			<div class="rb-title" :style="titleStyle">
-				<Icon name="carbon:flow" :size="20" class="text-primary" />
-				<!-- RB-41: on a narrow header the app's name is kept for screen readers only (toolbarOverflow.showAppName) -->
-				<span class="rb-app-name" :class="{ 'rb-app-name--sr': !appNameShown }">Playbooks</span>
-				<span class="rb-source-chip" :class="`src-${loadedKind}`">{{ sourceLabelText }}</span>
-				<n-input
-					v-model:value="pbName"
-					type="textarea"
-					class="rb-name-input"
-					:autosize="{ minRows: 1, maxRows: nameRows }"
-					:maxlength="120"
-					placeholder="Untitled playbook"
-					:bordered="false"
-					aria-label="Playbook name"
-				/>
-				<span v-if="isDirty" class="rb-dirty" title="This playbook has unsaved changes">
-					<span class="rb-dirty-dot" />
-					Unsaved changes
-				</span>
-			</div>
-			<!-- RB-32: the lowest-priority actions fold into ⋯ as the bar narrows (toolbarOverflow.ts), measured on the bar itself -->
-			<div ref="actionsEl" class="rb-head-actions" :class="{ 'rb-head-actions--wrap': actionsWrap }">
-				<div v-if="!isFolded('view')" class="rb-seg" role="group" aria-label="View" data-rb-fold="view">
-					<button type="button" :aria-pressed="editorCovered ? 'false' : 'true'" @click="apps.showEditor()">
-						<Icon name="carbon:flow" :size="13" />
-						Editor
-					</button>
-					<button type="button" :aria-pressed="appsView ? 'true' : 'false'" @click="apps.enterApps()">
-						<Icon name="carbon:catalog" :size="13" />
-						Apps
-					</button>
-					<!-- D38: the approvals queue, with how many approvals wait for this caller's decision -->
+		<header class="rb-head" :class="{ 'rb-head--covered': pageCovered }">
+			<!-- left: where this is. Over the editor: back to the library, then the playbook (its name, its settings, its
+			     state). Over a page (the library, Apps): back to the editor when it holds a playbook, then the page. -->
+			<div class="rb-head-left">
+				<template v-if="pageCovered">
+					<template v-if="appsView || nodes.length">
+						<button type="button" class="rbc-btn rbc-btn--q rb-back" data-testid="rb-back-editor" @click="backToEditor">
+							<Icon name="carbon:chevron-left" :size="16" />
+							<span class="rb-back-name">{{ backName }}</span>
+						</button>
+						<span class="rbc-vs" aria-hidden="true" />
+					</template>
+					<span v-if="!appsView" class="rbc-tile rbc-cat-write" aria-hidden="true"><Icon name="carbon:flow" :size="15" /></span>
+					<h2 class="rb-page-name">{{ appsView ? "Apps" : "Playbooks" }}</h2>
+					<!-- the library is one of three places: the playbooks, the apps their blocks come from, the approvals queue -->
+					<template v-if="libraryOpen && !appsView">
+						<span class="rbc-vs" aria-hidden="true" />
+						<nav class="rb-places" aria-label="Playbooks sections">
+							<span class="rbc-tab on rb-place" aria-current="page">Playbooks</span>
+							<button type="button" class="rbc-tab rb-place" data-testid="rb-open-apps" @click="apps.enterApps()">Apps</button>
+							<button
+								type="button"
+								class="rbc-tab rb-place"
+								:class="{ on: approvalsView }"
+								:aria-label="approvalsLabel"
+								:aria-pressed="approvalsView ? 'true' : 'false'"
+								data-testid="rb-approvals"
+								@click="approvalsView ? apps.showEditor() : apps.enterApprovals()"
+							>
+								Approvals
+								<span v-if="approvalsBadge" class="rbc-cnt rb-seg-badge" aria-hidden="true">{{ approvalsBadge }}</span>
+								<span v-if="promptsBadge" class="rbc-tag rbc-tag--info rb-seg-badge rb-seg-badge--prompt" aria-hidden="true">{{ promptsBadge }}</span>
+							</button>
+						</nav>
+					</template>
+				</template>
+				<template v-else>
 					<button
 						type="button"
-						class="rb-seg-approvals"
-						:aria-pressed="approvalsView ? 'true' : 'false'"
-						:aria-label="approvalsLabel"
-						@click="apps.enterApprovals()"
+						class="rbc-btn rbc-btn--q rb-back"
+						aria-label="Playbooks: back to the library"
+						title="Back to the library"
+						data-testid="rb-back-library"
+						@click="openLibrary"
 					>
-						<Icon name="carbon:checkmark-outline" :size="13" />
-						Approvals
-						<span v-if="approvalsBadge" class="rb-seg-badge" aria-hidden="true">{{ approvalsBadge }}</span>
-						<!-- RB-9D: the prompts waiting for this caller's answer, counted apart and in words -->
-						<span v-if="promptsBadge" class="rb-seg-badge rb-seg-badge--prompt" aria-hidden="true">{{ promptsBadge }}</span>
+						<Icon name="carbon:chevron-left" :size="16" />
+						<span class="rb-back-label">Playbooks</span>
 					</button>
-				</div>
-				<n-button v-if="!isFolded('library')" size="small" tertiary data-rb-fold="library" @click="openLibrary">
-					<template #icon><Icon name="carbon:catalog" :size="15" /></template>
-					Library
-				</n-button>
-				<n-button v-if="!isFolded('settings')" size="small" tertiary aria-label="Playbook settings" data-rb-fold="settings" @click="settingsOpen = true">
-					<template #icon><Icon name="carbon:settings" :size="15" /></template>
-					Settings
-				</n-button>
-				<n-button size="small" tertiary title="Dry run (Ctrl+Enter)" :disabled="!nodes.length || running" @click="launch(true)">
-					<template #icon><Icon :name="rbIcon('carbon:play-outline')" :size="15" /></template>
-					Dry run
-				</n-button>
-				<n-button-group>
+					<span class="rbc-vs" aria-hidden="true" />
+					<!-- the name's field is as wide as the name, between a least and the room the bar has; past that it wraps.
+					     The sizer holds the same text, unseen, and gives the box its width -->
+					<span class="rb-name-box">
+						<span class="rb-name-sizer" aria-hidden="true" data-test="rb-name-sizer">{{ pbName || NAME_PLACEHOLDER }}</span>
+						<n-input
+							v-model:value="pbName"
+							type="textarea"
+							class="rb-name-input"
+							:autosize="{ minRows: 1, maxRows: nameRows }"
+							:maxlength="120"
+							:placeholder="NAME_PLACEHOLDER"
+							:bordered="false"
+							aria-label="Playbook name"
+						/>
+					</span>
+					<button
+						type="button"
+						class="rbc-btn rbc-btn--q rbc-btn--s rbc-btn--i rb-settings-btn"
+						aria-label="Playbook settings"
+						title="Playbook settings: name, description, scope, issues"
+						data-testid="rb-playbook-settings"
+						@click="openSettings"
+					>
+						<Icon name="carbon:chevron-down" :size="14" />
+					</button>
+					<!-- the playbook's state: unsaved changes, then where it comes from and, when saved and unchanged, since when -->
+					<span v-if="isDirty" class="rb-dirty" title="This playbook has unsaved changes">
+						<span class="rb-dirty-dot" />
+						<span class="rb-dirty-text">Unsaved changes</span>
+					</span>
+					<span class="rb-source-chip" :class="`src-${loadedKind}`" data-testid="rb-source">
+						<span class="rb-source-word">{{ sourceLabelText }}</span>
+						<span v-if="savedAgo && !isDirty" class="rb-source-ago" data-testid="rb-saved-ago">· saved {{ savedAgo }}</span>
+					</span>
+				</template>
+			</div>
+
+			<!-- centre: the two modes. Build edits the graph; Run launches it and reads the run. -->
+			<div v-if="!pageCovered" class="rbc-seg rb-mode" role="group" aria-label="Mode" data-testid="rb-mode">
+				<button type="button" class="rbc-seg-opt" :aria-pressed="mode === 'build' ? 'true' : 'false'" data-testid="rb-mode-build" @click="setMode('build')">
+					<Icon name="carbon:flow" :size="14" />
+					Build
+				</button>
+				<button type="button" class="rbc-seg-opt" :aria-pressed="mode === 'run' ? 'true' : 'false'" data-testid="rb-mode-run" @click="setMode('run')">
+					<Icon :name="rbIcon('carbon:play-filled-alt')" :size="14" />
+					Run
+				</button>
+			</div>
+
+			<!-- right: the one command of each mode (Save in Build; in Run the run's status), then Approvals -->
+			<div class="rb-head-actions">
+				<template v-if="libraryOpen && !appsView">
+					<button type="button" class="rbc-btn rbc-btn--pri" data-testid="rb-new-playbook" @click="newPlaybook">
+						<Icon name="carbon:add" :size="15" />
+						New playbook
+					</button>
+				</template>
+				<template v-else-if="!pageCovered && mode === 'build'">
+					<button
+						v-if="issuesChipShown"
+						type="button"
+						class="rbc-tag rb-issues-chip"
+						:class="chipClass"
+						:aria-label="`${chipLabel}: open the Playbook tab`"
+						data-testid="rb-issues-chip"
+						@click="showPlaybookTab()"
+					>
+						<Icon :name="chipIcon" :size="12" />
+						{{ chipText }}
+					</button>
 					<n-button
 						type="primary"
 						size="small"
+						class="rb-save-btn"
 						data-testid="rb-save"
 						:title="copyReason ? `${saveLabel} (Ctrl+S): ${copyReason}` : `${saveLabel} (Ctrl+S)`"
 						:loading="saving"
@@ -74,123 +133,34 @@
 						<template #icon><Icon name="carbon:save" :size="15" /></template>
 						{{ saveLabel }}
 					</n-button>
-					<n-dropdown trigger="click" class="rb-scope rb-wrap-menu" :options="saveOptions" @select="onSaveMenu">
-						<n-button type="primary" size="small" :disabled="!nodes.length" aria-label="More save options">
-							<template #icon><Icon name="carbon:chevron-down" :size="15" /></template>
-						</n-button>
-					</n-dropdown>
-				</n-button-group>
-				<n-button type="primary" size="small" :loading="running" :disabled="!nodes.length" @click="launchGuarded">
-					<template #icon><Icon name="carbon:play-filled-alt" :size="15" /></template>
-					Launch
-				</n-button>
-				<!-- D33: only when the server says this analyst may cancel the open run (R17 can_cancel) -->
-				<n-button
-					v-if="canCancelRun"
-					size="small"
-					type="error"
-					secondary
-					:loading="deciding?.kind === 'cancel'"
-					:disabled="!!deciding"
-					@click="cancelRun"
-				>
-					<template #icon><Icon name="carbon:close-outline" :size="15" /></template>
-					Cancel run
-				</n-button>
-				<n-button
-					v-if="summaryButton === 'ready' && !isFolded('summary')"
-					size="small"
-					tertiary
-					data-rb-fold="summary"
-					:loading="postingSummary"
-					:title="runAlertId ? `Posts a customer-visible comment on alert #${runAlertId}` : undefined"
-					@click="postSummary"
-				>
-					<template #icon><Icon name="carbon:document-add" :size="15" /></template>
-					{{ summaryButtonLabel }}
-				</n-button>
-				<!-- CF-5: once posted, who posted the summary and when, as text that wraps rather than a disabled button -->
-				<span
-					v-else-if="summaryButton === 'posted' && !isFolded('summary')"
-					class="rb-summary-posted"
-					data-testid="rb-summary-posted"
-					data-rb-fold="summary"
-					:title="summaryPostedHint || undefined"
-				>
-					<Icon name="carbon:checkmark-outline" :size="14" />
-					<span>{{ summaryButtonLabel }}</span>
-				</span>
-				<span class="rb-more">
-					<!-- RB-32: the menu wraps an entry's label (rb-wrap-menu, tokens.scss), so a long Approvals entry never runs off -->
-					<n-dropdown trigger="click" class="rb-scope rb-wrap-menu" :options="moreOptions" @select="onMore">
-						<n-button size="small" tertiary circle :aria-label="moreLabel">
-							<template #icon><Icon name="carbon:overflow-menu-horizontal" :size="15" /></template>
-						</n-button>
-					</n-dropdown>
-					<!-- RB-32: with the Approvals button folded into ⋯, its counts stay in sight beside it (⋯'s name says them in words) -->
-					<span v-if="viewFolded && approvalsWaiting" class="rb-more-badges" data-testid="rb-more-badges" aria-hidden="true">
-						<span v-if="approvalsBadge" class="rb-more-badge">{{ approvalsBadge }}</span>
-						<span v-if="promptsBadge" class="rb-more-badge rb-more-badge--prompt">{{ promptsBadge }}</span>
+				</template>
+				<template v-else-if="!pageCovered">
+					<StatusChip v-if="runView" :view="runView" class="rb-run-status" data-testid="rb-run-status" />
+					<span v-else class="rbc-tag rb-run-none" data-testid="rb-run-status">
+						<Icon name="carbon:play-outline" :size="12" />
+						Not launched
 					</span>
-				</span>
+				</template>
+				<button
+					v-if="!(libraryOpen && !appsView)"
+					type="button"
+					class="rbc-btn rbc-btn--ter rb-approvals-btn"
+					:class="{ 'rbc-btn--on': approvalsView, 'on': approvalsView }"
+					:aria-label="approvalsLabel"
+					:aria-pressed="approvalsView ? 'true' : 'false'"
+					data-testid="rb-approvals"
+					@click="approvalsView ? apps.showEditor() : apps.enterApprovals()"
+				>
+					<Icon name="carbon:checkmark-outline" :size="15" />
+					Approvals
+					<span v-if="approvalsBadge" class="rbc-cnt rb-seg-badge" aria-hidden="true">{{ approvalsBadge }}</span>
+					<span v-if="promptsBadge" class="rbc-tag rbc-tag--info rb-seg-badge rb-seg-badge--prompt" aria-hidden="true">{{ promptsBadge }}</span>
+				</button>
 			</div>
 		</header>
 
-		<!-- RB-41: the Issues, alert and blast-radius chips on a row of their own under the name, wrapping; only with a chip -->
-		<div v-if="subheadShown" class="rb-subhead" data-testid="rb-subhead">
-			<n-popover
-				v-if="issuesChipShown"
-				:show="issuesOpen"
-				trigger="click"
-				placement="bottom-start"
-				class="rb-scope rb-issues-pop"
-				@update:show="onIssuesShow"
-			>
-				<template #trigger>
-					<button
-						type="button"
-						class="rb-issues-chip"
-						:class="chipClass"
-						:aria-expanded="issuesOpen ? 'true' : 'false'"
-						:aria-label="chipLabel"
-					>
-						<Icon :name="chipIcon" :size="13" />
-						{{ chipText }}
-					</button>
-				</template>
-				<IssuesPanel
-					:issues
-					:order="runOrderIds"
-					:validating
-					:checked-clean="issueCheckedClean"
-					:checked-partial="issueCheckPartial"
-					:checked-elsewhere="issueCheckedElsewhere"
-					:can-validate="nodes.length > 0"
-					@select="selectIssueBlock"
-					@validate="validateNow"
-					@close="issuesOpen = false"
-				/>
-			</n-popover>
-			<!-- RB-14: the id links to the alert's page; the name opens the run inputs (a link can't sit inside a button) -->
-			<span v-if="alertSummary" class="rb-alert-chip" :title="`Alert #${alertSummary.alert_id}`">
-				<Icon name="carbon:warning-alt" :size="13" />
-				<AlertLink class="rb-alert-chip-id" :alert-id="alertSummary.alert_id">#{{ alertSummary.alert_id }}</AlertLink>
-				<!-- RB-14: the accessible name starts with the visible label (WCAG 2.5.3); an alert without a name shows "Run inputs" -->
-				<button type="button" class="rb-alert-chip-open" data-test="alert-chip-open" @click="showRunInputs">
-					<span class="rb-alert-chip-name">{{ alertChipLabel }}</span>
-					<span class="rb-sr-only">: show the run inputs</span>
-				</button>
-			</span>
-			<span v-if="chips.length" class="rb-blast">
-				<span v-for="c in chips" :key="c.key" class="rb-blast-chip" :class="`tone-${c.tone}`">
-					<Icon :name="c.icon" :size="12" />
-					<span>{{ c.text }}</span>
-				</span>
-			</span>
-		</div>
-
-		<!-- RB-41: the notices, most severe first (noticeStack.ts): only the first one or two expanded on a short window, the
-		     rest behind one "N more notices" line that names each of them and lists them in full when opened. The stack
+		<!-- RB-41: the notices, most severe first (noticeStack.ts): only the first one or two expanded, and those that only
+		     inform (a waiting run, a simulation) never; the rest behind one "N more notices" line that names each of them and lists them in full when opened. The stack
 		     scrolls inside itself before the canvas ever drops under half the window. -->
 		<div class="rb-notices" :class="{ 'rb-notices--any': noticesAny }" data-testid="rb-notices">
 			<!-- RB-28D: the open run can no longer be read by this analyst (its read answered 404); always mounted and first, so
@@ -289,28 +259,20 @@
 </template>
 
 <script setup lang="ts">
-// The editor's top bar (SOAR_BUILDER_DESIGN.md section 2.1; D18): the editable playbook name, the source
-// chip, the unsaved-changes marker, the Issues chip, the alert and blast-radius chips, the Editor | Apps
-// switch, Library, Settings, Dry run, the Save split (Save / Save as copy / Export JSON), Launch, Post
-// summary and a ⋯ menu, with the banners beneath. All state comes from the builder context; nothing is
-// owned here. Save (Ctrl/Cmd+S) updates a saved playbook in place and otherwise opens Save as.
-// D22: the Issues chip is the ONE issues surface: its popover hosts IssuesPanel (D18's client checks merged
-// with the server's validation issues), the ⋯ menu's "Validate playbook" asks the server, and a clean check
-// reads "No issues".
-// RB-32: the actions fold into ⋯ by priority (toolbarOverflow.ts) as the bar narrows, so they keep one row and ⋯ never
-// wraps alone; Dry run, Save, Launch and Cancel run never fold, and every folded action is in ⋯ with its own label.
-import type { DropdownDividerOption, DropdownOption } from "naive-ui"
-import type { ToolbarFoldId } from "./toolbarOverflow"
+// The editor's top bar: where this is (back to the library, the playbook's source and editable name, its unsaved
+// mark), the two modes (Build | Run), the one command of the mode (Save in Build; in Run the run's status) and
+// Approvals with its waiting counts. Everything else has one place elsewhere: the playbook's settings, issues, Save
+// as copy, Export and Clear in the right pane's Playbook tab; the run's inputs, Launch, Dry run, Cancel and Post
+// summary in the Run pane. Below the bar, the notices (noticeStack.ts) and the Save-as dialog.
 import type { Banner } from "./workspace"
-import { useResizeObserver, useWindowSize } from "@vueuse/core"
-import { NButton, NButtonGroup, NDropdown, NInput, NModal, NPopover, NSelect } from "naive-ui"
-import { computed, h, nextTick, onBeforeUnmount, onMounted, ref, unref, useId, watch } from "vue"
+import { useWindowSize } from "@vueuse/core"
+import { NButton, NInput, NModal, NSelect } from "naive-ui"
+import { computed, onBeforeUnmount, onMounted, ref, useId, watch } from "vue"
 import Icon from "@/components/common/Icon.vue"
 import { useBuilderContext } from "@/views/responseBuilder/useBuilder"
-import AlertLink from "./AlertLink.vue"
 import { badgeLabel, badgeText, promptBadgeLabel, promptCountText } from "./approvalsQueue"
+import { runStatusView } from "./blockView"
 import { rbIcon } from "./icons"
-import IssuesPanel from "./IssuesPanel.vue"
 import {
 	bannerAnnouncements,
 	collectNotices,
@@ -328,49 +290,33 @@ import RunRecoveryBanner from "./RunRecoveryBanner.vue"
 import RunUnavailableNotice from "./RunUnavailableNotice.vue"
 import RunWaitingBanner from "./RunWaitingBanner.vue"
 import { WIDE_SELECT } from "./selectMenu"
-import { isToolbarFoldId, planToolbarLayout, showAppName, TOOLBAR_FOLD_ORDER, TOOLBAR_TITLE_MIN } from "./toolbarOverflow"
+import StatusChip from "./StatusChip.vue"
 import { visibleText } from "./untrustedText"
 import { issueTally } from "./validationIssues"
 
 const {
-	alertSummary,
-	chips,
 	appsView,
 	approvalsView,
-	editorCovered,
+	pageCovered,
+	libraryOpen,
+	closeLibrary,
+	clearAll,
 	approvalsQueue,
 	apps,
-	showRunInputs,
 	openLibrary,
 	nodes,
-	running,
-	launch,
-	summaryButton,
-	summaryButtonLabel,
-	summaryPostedHint,
-	postingSummary,
-	runAlertId,
-	postSummary,
-	clearAll,
 	banners,
-	// D18
 	loadedKind,
 	sourceLabelText,
 	pbName,
 	isDirty,
 	issues,
 	issueCount,
-	selectIssueBlock,
-	settingsOpen,
 	saving,
 	saveOrSaveAs,
-	openSaveAs,
 	saveAsCopy,
-	exportJson,
 	saveAsOpen,
 	saveName,
-	launchGuarded,
-	// D36
 	isSavedPlaybook,
 	isAdmin,
 	canUpdateInPlace,
@@ -378,26 +324,44 @@ const {
 	saveAsScope,
 	pbStoredScope,
 	pbCreatedBy,
-	// D22
-	issuesOpen,
-	validating,
-	validateNow,
 	issueCheckedClean,
 	issueCheckPartial,
-	// RB-31: an older context may lack it (undefined reads as none)
 	issueCheckedElsewhere,
-	runOrderIds,
-	// D33
-	canCancelRun,
-	cancelRun,
-	deciding,
-	// RB-41: the notice stack counts the run's own banners (an older context may lack them: read with ?.)
 	runStatus,
 	runId,
 	runUnavailableNotice,
 	runBlockLabel,
-	waitReadFailed
+	waitReadFailed,
+	mode,
+	setMode,
+	showPlaybookTab,
+	pbUpdatedAt
 } = useBuilderContext()
+
+// The chevron beside the name: the playbook's own settings live in Build's Playbook tab
+function openSettings() {
+	if (mode.value !== "build") setMode("build")
+	showPlaybookTab()
+}
+
+// "saved 2 min ago": a saved playbook's last save, read again every minute. The API's times are naive UTC.
+const nowTick = ref(Date.now())
+let nowTimer: ReturnType<typeof setInterval> | undefined
+onMounted(() => (nowTimer = setInterval(() => (nowTick.value = Date.now()), 60_000)))
+onBeforeUnmount(() => clearInterval(nowTimer))
+const savedAgo = computed(() => {
+	const raw = pbUpdatedAt?.value
+	if (!raw || !isSavedPlaybook.value) return ""
+	const at = Date.parse(/z|[+-]\d\d:?\d\d$/i.test(raw) ? raw : `${raw}Z`)
+	if (!Number.isFinite(at)) return ""
+	const min = Math.max(0, Math.floor((nowTick.value - at) / 60_000))
+	if (min < 1) return "just now"
+	if (min < 60) return `${min} min ago`
+	const h = Math.floor(min / 60)
+	if (h < 24) return `${h} h ago`
+	const d = Math.floor(h / 24)
+	return d === 1 ? "yesterday" : `${d} days ago`
+})
 
 // D38: the badge counts the approvals this caller may decide (the queue's own read, polled while the page is visible)
 // SBD-10: when the server listed only the newest approvals, the count is only what was listed, so it reads "N+"
@@ -417,17 +381,16 @@ const approvalsLabel = computed(() => {
 })
 
 // The chip: red with any error, amber with warnings only, green ONLY after a clean Validate of this very
-// graph; "Checked" (neutral) when that Validate could not cover a sub-playbook; a neutral "Issues" when the
-// list is empty but nothing vouches for it (fixed since the last check, or a refusal whose issues went stale).
+// graph; "Checked" (neutral) when that Validate could not cover a sub-playbook. With no issue and nothing vouching
+// for the graph there is no chip (issuesChipShown): the Playbook tab says "validate again" there.
 // RB-31: amber "Checked elsewhere" when the last check was for another customer or alert than a launch sends (its
 // Shuffle issues held back): never "nothing listed" for a playbook whose launch would be refused.
 const chipTally = computed(() => issueTally(issues.value))
-const chipState = computed<"issues" | "clean" | "partial" | "elsewhere" | "unchecked">(() => {
+const chipState = computed<"issues" | "clean" | "partial" | "elsewhere">(() => {
 	if (issueCount.value) return "issues"
 	if (issueCheckedClean.value) return "clean"
 	if (issueCheckPartial.value) return "partial"
-	if (issueCheckedElsewhere?.value) return "elsewhere"
-	return "unchecked"
+	return "elsewhere"
 })
 const chipClass = computed(() => {
 	if (chipState.value === "issues") return chipTally.value.errors ? "" : "sev-warning"
@@ -437,38 +400,53 @@ const chipClass = computed(() => {
 const chipIcon = computed(() => {
 	if (chipState.value === "issues" || chipState.value === "elsewhere") return "carbon:warning-alt"
 	if (chipState.value === "clean") return "carbon:checkmark-filled"
-	if (chipState.value === "partial") return "carbon:checkmark"
-	return "carbon:information"
+	return "carbon:checkmark"
 })
 const chipText = computed(() => {
 	const n = issueCount.value
 	if (chipState.value === "issues") return `${n} issue${n === 1 ? "" : "s"}`
 	if (chipState.value === "clean") return "No issues"
 	if (chipState.value === "partial") return "Checked"
-	if (chipState.value === "elsewhere") return "Checked elsewhere"
-	return "Issues"
+	return "Checked elsewhere"
 })
 const chipLabel = computed(() => {
 	const n = issueCount.value
 	if (chipState.value === "clean") return "No issues found"
 	if (chipState.value === "partial") return "No issues in this graph; sub-playbooks are checked at launch"
 	if (chipState.value === "elsewhere") return `Checked elsewhere: ${issueCheckedElsewhere?.value ?? ""}`
-	if (chipState.value === "unchecked") return "Issues: nothing listed; validate again to confirm"
 	const { errors, warnings } = chipTally.value
 	return `${n} issue${n === 1 ? "" : "s"} to fix: ${errors} error${errors === 1 ? "" : "s"}, ${warnings} warning${warnings === 1 ? "" : "s"}`
 })
-function onIssuesShow(v: boolean) {
-	issuesOpen.value = v
+// The chip only counts and opens the Playbook tab, where the issues are listed with Validate.
+const issuesChipShown = computed(
+	() => !!(issueCount.value || issueCheckedClean.value || issueCheckPartial.value || issueCheckedElsewhere?.value)
+)
+
+// DE-9: the run's status in the shared vocabulary (word + icon + tone), as the Run pane and Recent runs say it
+const runView = computed(() => {
+	const s = runStatus?.value
+	if (!s) return null
+	return runStatusView(s.status, { dryRun: s.dry_run === true, okCount: s.ok_count, nodeCount: s.node_count, nodes: s.nodes })
+})
+// Over a page (Apps, the library) the back button names where it returns to: the playbook, or the library
+// when the editor is empty
+const backName = computed(() => (!nodes.value.length ? "Playbooks" : pbName.value.trim() ? visibleText(pbName.value) : "Untitled playbook"))
+function backToEditor() {
+	if (appsView.value) {
+		apps.showEditor()
+		// an empty editor has nothing to show: back from Apps lands on the library
+		if (!nodes.value.length) openLibrary()
+	} else { closeLibrary()
+}
+}
+// "New playbook": the editor, empty, in Build. A playbook on the canvas is cleared (Clear asks first when it has
+// unsaved changes); the library closes either way.
+function newPlaybook() {
+	if (nodes.value.length) clearAll()
+	closeLibrary()
 }
 
-// RB-41: the chips sit on a row of their own under the name (.rb-subhead), shown only when one of them is
-const issuesChipShown = computed(
-	() => !!(issueCount.value || issueCheckedClean.value || issueCheckPartial.value || issueCheckedElsewhere?.value || issuesOpen.value)
-)
-const subheadShown = computed(() => issuesChipShown.value || !!alertSummary.value || chips.value.length > 0)
-
-// RB-41: the notices, most severe first; one expanded under a 900px window, two from there (noticeStack.noticeBudget),
-// the rest behind one disclosure. RunRecoveryBanner and RunWaitingBanner render from the same models counted here.
+const NAME_PLACEHOLDER = "Untitled playbook"
 const { height: windowHeight } = useWindowSize()
 const unavailable = computed(() => !!runUnavailableNotice?.value)
 const noticeList = computed(() =>
@@ -484,7 +462,7 @@ const noticeList = computed(() =>
 const nameRows = computed(() => nameMaxRows(windowHeight.value))
 const noticePlan = computed(() => planNotices(noticeList.value, noticeBudget(windowHeight.value, unavailable.value)))
 const rows = computed(() => noticeRows(noticePlan.value))
-const foldedSummaryText = computed(() => foldedSummary(noticePlan.value.folded))
+const foldedSummaryText = computed(() => foldedSummary(noticePlan.value.folded, noticePlan.value.shown.length > 0 || unavailable.value))
 // RB-40: the banners' own live regions (alert for an error, status for the rest), read from every banner, folded or not
 const bannerLive = computed(() => bannerAnnouncements(banners.value))
 const foldTone = computed(() => foldedTone(noticePlan.value.folded))
@@ -511,155 +489,9 @@ watch(
 	}
 )
 
-// RB-32: the priority overflow. The bar's own width (a ResizeObserver on the header, never the window's) decides which
-// actions fold into ⋯; each foldable action's width is cached while it is shown, so it can come back when room returns.
-// The actions are planned against what the title leaves at its minimum (planToolbarLayout), since the two share a row.
-const headEl = ref<HTMLElement | null>(null)
-const actionsEl = ref<HTMLElement | null>(null)
-const folded = ref<ToolbarFoldId[]>([])
-const actionsWrap = ref(false)
-const stacked = ref(false)
-const appNameShown = ref(true)
-// min(): a header narrower than the minimum (stacked by then) never pushes the title past its edge
-const titleStyle = { minWidth: `min(${TOOLBAR_TITLE_MIN}px, 100%)` }
-const foldWidths: Partial<Record<ToolbarFoldId, number>> = {}
-let frame = 0
-// Post summary is foldable only while it shows (a summary ready to post, or posted)
-const foldPresent = computed(() =>
-	TOOLBAR_FOLD_ORDER.filter(id => id !== "summary" || summaryButton.value === "ready" || summaryButton.value === "posted")
-)
-function isFolded(id: ToolbarFoldId): boolean {
-	return folded.value.includes(id)
-}
-function measureBar() {
-	const head = headEl.value
-	const row = actionsEl.value
-	if (!head || !row) return
-	const cs = getComputedStyle(head)
-	const headWidth = head.clientWidth - (Number.parseFloat(cs.paddingLeft) || 0) - (Number.parseFloat(cs.paddingRight) || 0)
-	for (const el of Array.from(row.querySelectorAll<HTMLElement>("[data-rb-fold]"))) {
-		const id = el.dataset.rbFold
-		if (isToolbarFoldId(id) && el.offsetWidth > 0) foldWidths[id] = el.offsetWidth
-	}
-	const plan = planToolbarLayout({
-		headWidth,
-		titleMin: TOOLBAR_TITLE_MIN,
-		headGap: Number.parseFloat(cs.columnGap) || 12,
-		childWidths: (Array.from(row.children) as HTMLElement[]).map(k => k.offsetWidth),
-		gap: Number.parseFloat(getComputedStyle(row).columnGap) || 8,
-		folded: folded.value,
-		present: foldPresent.value,
-		widths: foldWidths
-	})
-	appNameShown.value = showAppName(headWidth)
-	if (plan.folded.join() !== folded.value.join()) folded.value = plan.folded
-	actionsWrap.value = plan.wrap
-	stacked.value = plan.stacked
-}
-function scheduleMeasure() {
-	if (frame) return
-	frame = requestAnimationFrame(() => {
-		frame = 0
-		measureBar()
-	})
-}
-useResizeObserver(headEl, scheduleMeasure)
-useResizeObserver(actionsEl, scheduleMeasure)
-
-const viewFolded = computed(() => isFolded("view"))
-const approvalsWaiting = computed(() => !!approvalsBadge.value || !!promptsBadge.value)
-// ⋯ names what waits when the Approvals button is folded into it, so the count is still announced
-const moreLabel = computed(() => (viewFolded.value && approvalsWaiting.value ? `More actions (${approvalsLabel.value})` : "More actions"))
-
-type MoreOption = DropdownOption | DropdownDividerOption
-const foldIcon = (name: string) => () => h(Icon, { name, size: 15 })
-const foldedOptions = computed<MoreOption[]>(() => {
-	const out: MoreOption[] = []
-	if (viewFolded.value) {
-		const showing = (on: boolean) => (on ? " (showing)" : "")
-		out.push(
-			{ label: `Editor${showing(!editorCovered.value)}`, key: "fold-editor", icon: foldIcon("carbon:flow") },
-			{ label: `Apps${showing(appsView.value)}`, key: "fold-apps", icon: foldIcon("carbon:catalog") },
-			{
-				label: `${approvalsWaiting.value ? approvalsLabel.value : "Approvals"}${showing(approvalsView.value)}`,
-				key: "fold-approvals",
-				icon: foldIcon("carbon:checkmark-outline")
-			}
-		)
-	}
-	if (isFolded("library")) out.push({ label: "Library", key: "fold-library", icon: foldIcon("carbon:catalog") })
-	if (isFolded("settings")) out.push({ label: "Settings", key: "fold-settings", icon: foldIcon("carbon:settings") })
-	if (isFolded("summary") && summaryButton.value === "ready") {
-		out.push({
-			label: summaryButtonLabel.value,
-			key: "fold-summary",
-			disabled: postingSummary.value,
-			props: runAlertId.value ? { title: `Posts a customer-visible comment on alert #${runAlertId.value}` } : undefined,
-			icon: foldIcon("carbon:document-add")
-		})
-	} else if (isFolded("summary") && summaryButton.value === "posted") {
-		// who posted the summary and when: an entry the arrow keys reach (a render or disabled entry is skipped), so it is
-		// still read out once folded; choosing it does nothing. Its label wraps (rb-wrap-menu), its detail is the title.
-		out.push({
-			label: summaryButtonLabel.value,
-			key: "fold-summary-posted",
-			props: summaryPostedHint.value ? { title: summaryPostedHint.value } : undefined,
-			icon: () => h(Icon, { name: "carbon:checkmark-outline", size: 15, style: { color: "var(--rb-ink-success)" } })
-		})
-	}
-	if (out.length) out.push({ type: "divider", key: "fold-divider" })
-	return out
-})
-
-const moreOptions = computed<MoreOption[]>(() => [
-	...foldedOptions.value,
-	{
-		label: "Validate playbook",
-		key: "validate",
-		disabled: !nodes.value.length || validating.value,
-		icon: () => h(Icon, { name: "carbon:checkmark", size: 15 })
-	},
-	{
-		label: "Clear playbook",
-		key: "clear",
-		disabled: !nodes.value.length,
-		icon: () => h(Icon, { name: "carbon:trash-can", size: 15 })
-	}
-])
-function onMore(key: string) {
-	if (key === "validate") validateNow()
-	else if (key === "clear") clearAll()
-	else if (key === "fold-editor") apps.showEditor()
-	else if (key === "fold-apps") apps.enterApps()
-	else if (key === "fold-approvals") apps.enterApprovals()
-	else if (key === "fold-library") openLibrary()
-	else if (key === "fold-settings") settingsOpen.value = true
-	else if (key === "fold-summary") postSummary()
-}
-
-const saveOptions = computed(() => [
-	{ label: "Save as copy", key: "saveas", icon: () => h(Icon, { name: "carbon:copy", size: 15 }) },
-	{ label: "Export JSON", key: "export", icon: () => h(Icon, { name: "carbon:download", size: 15 }) }
-])
-function onSaveMenu(key: string) {
-	if (key === "saveas") openSaveAs()
-	else if (key === "export") exportJson()
-}
-
-// D36: Save updates in place only when the PUT can succeed (useBuilder.canUpdateInPlace); a non-admin on a shared
-// or another analyst's playbook gets "Save as copy", which opens the modal with a customer picker.
-// RB-14: the chip button's visible label (and the start of its accessible name): the alert's name, else "Run inputs"
-const alertChipLabel = computed(() => {
-	const name = alertSummary.value?.alert_name
-	return typeof name === "string" && name.trim() ? visibleText(name) : "Run inputs"
-})
 const saveLabel = computed(() => (isSavedPlaybook.value && !canUpdateInPlace.value ? "Save as copy" : "Save"))
 // RB-32: content that changes inside a row held to the bar's width may not resize the bar, so measure again
 // (unref: an older context may not carry every one of them)
-watch(
-	() => [foldPresent.value, unref(summaryButtonLabel), saveLabel.value, approvalsBadge.value, promptsBadge.value, unref(canCancelRun), unref(running)],
-	() => nextTick(measureBar)
-)
 const saveAsSubmitLabel = computed(() => (isSavedPlaybook.value || loadedKind.value === "template" ? "Save copy" : "Save"))
 const sharedCopyNote = computed(() => !isAdmin.value && isSavedPlaybook.value && pbStoredScope.value === null)
 // Another analyst's customer-scoped playbook: only its creator or an admin may change it (R20), so say why Save copies.
@@ -691,12 +523,9 @@ function onSaveShortcut(e: KeyboardEvent) {
 }
 onMounted(() => {
 	window.addEventListener("keydown", onSaveShortcut)
-	nextTick(measureBar)
 })
 onBeforeUnmount(() => {
 	window.removeEventListener("keydown", onSaveShortcut)
-	if (frame) cancelAnimationFrame(frame)
-	frame = 0
 })
 
 const BANNER_ICON: Record<Banner["kind"], string> = {
@@ -718,135 +547,96 @@ function bannerIcon(kind: Banner["kind"]): string {
 	flex-shrink: 0; display: flex; flex-direction: column;
 	max-height: max(112px, calc(100% - 50svh)); /* rb-cap: the notices, then the bar, scroll inside so the canvas keeps half the window */
 	overflow-y: auto;
-	> .rb-head, > .rb-subhead { flex-shrink: 0; }
+	> .rb-head { flex-shrink: 0; }
 }
 
-/* RB-32: the title and the actions share one row (nowrap): the title takes what the actions leave, never less than
-   TOOLBAR_TITLE_MIN (its inline min-width), and its name wraps inside it (RB-41: the chips have a row of their own). The actions are planned to fit beside
-   it (toolbarOverflow.ts:planToolbarLayout); only when even the actions that never fold don't fit (a header under about
-   620px) does the title take a row of its own (--stacked) and the actions the full width of the next. */
+/* one row: where this is on the left, the two modes in the middle, the mode's command and Approvals on the right.
+   The three parts are a grid (1fr auto 1fr), so the mode switch stays centred whatever the name's length. */
 .rb-head {
-	display: flex; align-items: center; justify-content: space-between; flex-wrap: nowrap; gap: 12px; row-gap: 8px;
-	padding: 10px 14px; border-bottom: 1px solid var(--rb-line);
-	&.rb-head--stacked {
-		flex-wrap: wrap;
-		.rb-title { flex: 1 1 100%; }
-		.rb-head-actions { flex: 1 1 100%; }
+	display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 10px;
+	min-height: 48px; padding: 0 12px; background: var(--rb-pane); border-bottom: 1px solid var(--rb-hair);
+	font-size: 13px;
+	&.rb-head--covered { grid-template-columns: minmax(0, 1fr) auto; }
+}
+.rb-head-left {
+	display: flex; align-items: center; gap: 10px; min-width: 0;
+	.rb-back { flex-shrink: 1; min-width: 0; max-width: 100%; padding-left: 6px; }
+	.rb-back-name { min-width: 0; overflow-wrap: anywhere; text-align: left; }
+	.rb-page-name { margin: 0; font: 600 14px/1.3 var(--rb-disp); }
+	/* the library's three places, as tabs the bar's height */
+	.rb-places { display: flex; align-items: stretch; align-self: stretch; gap: 16px; min-width: 0; }
+	.rb-place { min-height: 48px; margin-bottom: 0; }
+	span.rb-place { cursor: default; }
+	.rb-name-box { display: grid; flex: 0 1 auto; min-width: 120px; max-width: 560px; }
+	/* one line of the name, no height: the box is as wide as it needs, up to its maximum and the room left */
+	.rb-name-sizer {
+		height: 0; min-width: 0; padding: 0 14px; font: 600 14px/1.3 var(--rb-disp); visibility: hidden;
+		overflow: hidden; /* rb-clip: an unseen copy of the name, there to size the field */
+		white-space: pre;
 	}
-	/* RB-41: the chip row below continues the header; the line moves under it */
-	&.rb-head--sub { border-bottom-color: transparent; padding-bottom: 6px; }
-	.rb-title {
-		display: flex; align-items: center; flex-wrap: wrap; gap: 8px; row-gap: 6px; flex: 1 1 auto; font-size: 15px; font-weight: 600;
-		.rb-app-name { min-width: 0; overflow-wrap: anywhere; }
-		/* RB-41: kept for screen readers on a narrow header (the icon and the page still say where this is) */
-		.rb-app-name--sr {
-			position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; border: 0;
-			overflow: hidden; /* rb-clip: sr-only, the app's name on a narrow header (no playbook text) */
-			clip: rect(0, 0, 0, 0); /* rb-clip: sr-only */
-			white-space: nowrap; /* rb-nowrap: sr-only */
-		}
-		.rb-source-chip {
-			flex-shrink: 0; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em;
-			padding: 2px 8px; border: 1px solid transparent; border-radius: 999px; color: var(--rb-fg-2); background: var(--rb-sunken);
-			&.src-saved { color: var(--rb-ink-success); background: color-mix(in srgb, var(--success-color) 14%, transparent); }
-			&.src-template { color: var(--rb-ink-info); background: color-mix(in srgb, var(--info-color) 14%, transparent); }
-			&.src-run { color: var(--rb-ink-primary); background: color-mix(in srgb, var(--primary-color) 14%, transparent); }
-		}
-		.rb-name-input {
-			min-width: 160px; max-width: 360px; font-size: 16px; font-weight: 600;
-			border-radius: var(--border-radius); transition: box-shadow 0.12s;
-			:deep(textarea) { overflow-wrap: anywhere; }
-			/* RB-32: reads as editable on hover */
-			&:hover:not(:focus-within) { box-shadow: inset 0 -1px 0 var(--rb-line); }
-			/* RB-32: the builder's focus style (spec 7.5); naive draws no focus ring with bordered=false, and a text field
-			   matches :focus-visible on every focus */
-			&:has(textarea:focus-visible) { outline: 2px solid var(--primary-color); outline-offset: 2px; }
-		}
-		.rb-dirty {
-			display: inline-flex; align-items: center; gap: 5px; flex-shrink: 0;
-			font-size: 11.5px; font-weight: 600; color: var(--rb-ink-warning);
-			.rb-dirty-dot { width: 7px; height: 7px; border-radius: 999px; background: var(--warning-color); }
-		}
+	.rb-name-input {
+		width: 100%; min-width: 0; font: 600 14px/1.3 var(--rb-disp);
+		border-radius: var(--rb-r); transition: box-shadow 0.12s;
+		--n-color: transparent; --n-color-focus: transparent;
+		:deep(textarea) { overflow-wrap: anywhere; }
+		:deep(.n-input__textarea-el), :deep(.n-input__textarea-mirror) { padding-top: 4px; padding-bottom: 4px; }
+		/* RB-32: reads as editable on hover */
+		&:hover:not(:focus-within) { box-shadow: inset 0 -1px 0 var(--rb-line); }
+		/* RB-32: the builder's focus style (spec 7.5); naive draws no focus ring with bordered=false, and a text field
+		   matches :focus-visible on every focus */
+		&:has(textarea:focus-visible) { outline: 2px solid var(--primary-color); outline-offset: 2px; }
 	}
-	/* RB-32: one row that never wraps; the lowest-priority actions fold into ⋯ instead (toolbarOverflow.ts). Only when
-	   Dry run, Save, Launch, Cancel run and ⋯ alone don't fit the full width (a bar under about 400px) does it wrap (--wrap). */
-	.rb-head-actions {
-		display: flex; align-items: center; flex-wrap: nowrap; gap: 8px; margin-left: auto; justify-content: flex-end;
-		flex: 0 0 auto; min-width: 0; max-width: 100%;
-		> * { flex-shrink: 0; }
-		&.rb-head-actions--wrap { flex-wrap: wrap; }
+	.rb-settings-btn { margin-left: -6px; }
+	.rb-source-chip {
+		/* never narrower than its longest word (it would run under the mode switch): the name gives way instead */
+		display: inline-flex; flex-wrap: wrap; column-gap: 4px; flex-shrink: 1; min-width: min-content;
+		font-size: 12px; line-height: 1.3; color: var(--rb-fg-3);
 	}
-	.rb-summary-posted {
-		display: inline-flex; align-items: flex-start; gap: 5px; min-width: 0; max-width: 100%; overflow-wrap: anywhere;
-		font-size: 12px; font-weight: 600; line-height: 1.4; color: var(--rb-ink-success);
-		:deep(svg) { flex-shrink: 0; margin-top: 1px; }
-		span { min-width: 0; }
+	.rb-dirty {
+		display: inline-flex; align-items: center; gap: 5px; flex-shrink: 0;
+		font-size: 12px; font-weight: 500; color: var(--rb-ink-warning);
+		.rb-dirty-dot { width: 7px; height: 7px; border-radius: 999px; background: var(--warning-color); }
 	}
 }
-
-/* RB-41: the Issues, alert and blast-radius chips, a row of their own under the name that wraps */
-.rb-subhead {
-	display: flex; align-items: center; flex-wrap: wrap; gap: 6px; row-gap: 5px; min-width: 0;
-	padding: 0 14px 8px; border-bottom: 1px solid var(--rb-line);
-	.rb-issues-chip {
-		display: inline-flex; align-items: center; gap: 4px; flex-shrink: 0; cursor: pointer;
-		font-size: 11px; font-weight: 600; padding: 2px 9px; border-radius: 999px;
-		color: var(--rb-ink-error); background: color-mix(in srgb, var(--error-color) 12%, transparent);
-		border: 1px solid color-mix(in srgb, var(--error-color) 30%, transparent);
-		&:hover { border-color: var(--error-color); }
-		&:focus-visible { outline: 2px solid var(--primary-color); outline-offset: 1px; }
-		/* D22: warnings only (amber), and a clean Validate (green) */
-		&.sev-warning {
-			color: var(--rb-ink-warning); background: color-mix(in srgb, var(--warning-color) 12%, transparent);
-			border-color: color-mix(in srgb, var(--warning-color) 30%, transparent);
-			&:hover { border-color: var(--warning-color); }
-		}
-		&.sev-clean {
-			color: var(--rb-ink-success); background: color-mix(in srgb, var(--success-color) 12%, transparent);
-			border-color: color-mix(in srgb, var(--success-color) 30%, transparent);
-			&:hover { border-color: var(--success-color); }
-		}
-		/* nothing listed, but nothing vouches for a clean graph either */
-		&.sev-neutral {
-			color: var(--rb-fg-2); background: var(--rb-surface);
-			border-color: var(--rb-line);
-			&:hover { border-color: var(--primary-color); }
-		}
-	}
-	.rb-alert-chip {
-		display: inline-flex; align-items: center; flex-wrap: wrap; gap: 5px; max-width: 100%; min-width: 0;
-		padding: 2px 9px; border: 1px solid var(--rb-line); border-radius: 999px; text-align: left;
-		background: color-mix(in srgb, var(--primary-color) 8%, var(--rb-surface)); color: var(--rb-fg);
-		font-size: 11px; font-weight: 600; transition: border-color 0.12s;
-		.rb-alert-chip-id { font-weight: 700; color: var(--rb-ink-primary); }
-		.rb-alert-chip-open {
-			min-width: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left;
-			overflow-wrap: anywhere; cursor: pointer;
-			&:focus-visible { outline: 2px solid var(--primary-color); outline-offset: 1px; border-radius: 2px; }
-		}
-		.rb-alert-chip-name { min-width: 0; overflow-wrap: anywhere; }
-		.rb-sr-only {
-			position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; border: 0;
-			overflow: hidden; /* rb-clip: sr-only, hides no readable text (the button's visible label is shown) */
-			clip: rect(0, 0, 0, 0); /* rb-clip: sr-only */
-			white-space: nowrap; /* rb-nowrap: sr-only */
-		}
-		&:hover, &:focus-within { border-color: var(--primary-color); }
-	}
-	.rb-blast {
-		display: inline-flex; align-items: center; flex-wrap: wrap; gap: 5px; margin-left: 2px; min-width: 0; max-width: 100%;
-		.rb-blast-chip {
-			display: inline-flex; align-items: center; gap: 4px; min-width: 0; overflow-wrap: anywhere;
-			font-size: 11px; font-weight: 600; padding: 2px 8px; border: 1px solid transparent; border-radius: 999px;
-			color: var(--rb-fg-2); background: var(--rb-sunken);
-			&.tone-primary { color: var(--rb-ink-primary); background: color-mix(in srgb, var(--primary-color) 14%, transparent); }
-			&.tone-warning { color: var(--rb-ink-warning); background: color-mix(in srgb, var(--warning-color) 14%, transparent); }
-			&.tone-error { color: var(--rb-ink-error); background: color-mix(in srgb, var(--error-color) 14%, transparent); }
-		}
+.rb-head-actions {
+	display: flex; align-items: center; justify-content: flex-end; gap: 8px; min-width: 0;
+	> * { flex-shrink: 0; }
+	.rb-save-btn { --n-border-radius: var(--rb-r); font-weight: 600; }
+}
+/* a narrow bar keeps the commands and drops the words that only decorate */
+.rb-topbar { container-type: inline-size; }
+@container (max-width: 1000px) {
+	.rb-head-left .rb-source-chip { display: none; }
+	/* the dot stays; its words are kept for a screen reader */
+	.rb-head-left .rb-dirty-text {
+		position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; border: 0;
+		overflow: hidden; /* rb-clip: sr-only, the dirty mark's words on a narrow bar */
+		clip: rect(0, 0, 0, 0); /* rb-clip: sr-only */
+		white-space: nowrap; /* rb-nowrap: sr-only */
 	}
 }
+@container (max-width: 820px) {
+	.rb-head-left .rb-back-label { display: none; }
+	.rb-head { gap: 8px; padding: 0 10px; }
+}
+@container (max-width: 640px) {
+	.rb-head { grid-template-columns: minmax(0, 1fr) auto; row-gap: 6px; padding-top: 6px; padding-bottom: 6px; }
+	.rb-head-actions { grid-column: 1 / -1; justify-content: flex-start; flex-wrap: wrap; }
+}
 
-/* RB-41: the notices: scrolls inside itself once the bar reaches its cap, never shorter than one line while it holds one */
+/* the issues chip is a tag that opens the Playbook tab: red with an error, amber with warnings, green when clean */
+.rb-issues-chip {
+	border: 1px solid transparent; cursor: pointer; font-family: inherit;
+	color: var(--rb-ink-error); background: color-mix(in srgb, var(--error-color) 16%, transparent);
+	&:hover { border-color: currentColor; }
+	&:focus-visible { outline: 2px solid var(--primary-color); outline-offset: 1px; }
+	/* D22: warnings only (amber), and a clean Validate (green) */
+	&.sev-warning { color: var(--rb-ink-warning); background: color-mix(in srgb, var(--warning-color) 14%, transparent); }
+	&.sev-clean { color: var(--rb-ink-success); background: color-mix(in srgb, var(--success-color) 14%, transparent); }
+	/* nothing listed, but nothing vouches for a clean graph either */
+	&.sev-neutral { color: var(--rb-fg-2); background: var(--rb-fill); }
+}
+
 .rb-notices {
 	flex: 0 1 auto; min-height: 0;
 	max-height: 40svh; /* rb-cap: the notices scroll inside, every one of them in full */
@@ -856,7 +646,7 @@ function bannerIcon(kind: Banner["kind"]): string {
 .rb-notices-toggle {
 	display: flex; align-items: flex-start; gap: 7px; width: 100%; padding: 6px 14px; text-align: left; cursor: pointer;
 	font: inherit; font-size: 12px; font-weight: 600; line-height: 1.45; overflow-wrap: anywhere;
-	color: var(--rb-fg-2); background: var(--rb-sunken); border: 0; border-bottom: 1px solid var(--rb-line);
+	color: var(--rb-fg-2); background: var(--rb-pane); border: 0; border-bottom: 1px solid var(--rb-hair);
 	> :first-child { flex-shrink: 0; margin-top: 1px; }
 	&:hover { color: var(--rb-fg); }
 	&:focus-visible { outline: 2px solid var(--primary-color); outline-offset: -2px; }
@@ -874,37 +664,6 @@ function bannerIcon(kind: Banner["kind"]): string {
 	white-space: nowrap; /* rb-nowrap: sr-only */
 }
 
-/* Editor | Apps segmented control */
-.rb-seg {
-	display: inline-flex; flex-wrap: wrap; align-items: center; gap: 2px; padding: 2px;
-	border: 1px solid var(--rb-line); border-radius: 7px; background: var(--rb-sunken);
-	button {
-		display: inline-flex; align-items: center; gap: 4px; padding: 2px 9px; border: none; border-radius: 5px;
-		background: transparent; color: var(--rb-fg-2); font-size: 12px; font-weight: 600; cursor: pointer;
-		min-height: 22px; line-height: 1.25;
-		&[aria-pressed="true"] { background: var(--rb-surface); color: var(--rb-fg); box-shadow: var(--rb-card-shadow); }
-		&:hover:not([aria-pressed="true"]):not(:disabled):not([aria-disabled="true"]) { color: var(--rb-fg); background: var(--rb-hover); }
-		&:focus-visible { outline: 2px solid var(--primary-color); outline-offset: 1px; }
-	}
-}
-
-/* D38: how many approvals wait for this caller, the full number; RB-32: the same badges beside ⋯ once folded */
-.rb-seg-badge, .rb-more-badge {
-	display: inline-flex; align-items: center; justify-content: center; min-width: 16px; padding: 0 5px;
-	border-radius: 999px; font-size: 11px; font-weight: 700; font-variant-numeric: tabular-nums;
-	color: var(--rb-ink-error); background: color-mix(in srgb, var(--error-color) 16%, transparent);
-}
-/* RB-9D: the prompts' own badge, in words and another tint than the approvals' */
-.rb-seg-badge--prompt, .rb-more-badge--prompt {
-	color: var(--rb-ink-info); background: color-mix(in srgb, var(--info-color) 16%, transparent);
-}
-
-/* RB-32: ⋯ and, with the Approvals button folded into it, its counts (decoration: the button's name says them) */
-.rb-more {
-	display: inline-flex; align-items: center; gap: 4px;
-	.rb-more-badges { display: inline-flex; align-items: center; gap: 3px; pointer-events: none; }
-}
-
 /* Save as modal */
 .rb-saveas { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 10px 12px; }
 .rb-saveas-label { font-size: 12px; font-weight: 600; color: var(--rb-fg-2); }
@@ -913,7 +672,7 @@ function bannerIcon(kind: Banner["kind"]): string {
 
 .rb-banner {
 	display: flex; align-items: flex-start; gap: 7px; padding: 6px 14px; font-size: 12px; font-weight: 500;
-	line-height: 1.45; border-bottom: 1px solid var(--rb-line); overflow-wrap: anywhere;
+	line-height: 1.45; border-bottom: 1px solid var(--rb-hair); overflow-wrap: anywhere;
 	> :first-child { flex-shrink: 0; margin-top: 1px; }
 	&.k-simulate { color: var(--rb-ink-warning); background: color-mix(in srgb, var(--warning-color) 10%, transparent); }
 	&.k-artifacts { color: var(--rb-ink-warning); background: color-mix(in srgb, var(--warning-color) 10%, transparent); }

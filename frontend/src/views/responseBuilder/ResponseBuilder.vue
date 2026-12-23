@@ -4,17 +4,28 @@
 
 		<div class="rb-stage">
 			<!-- the editor stays mounted (hidden, never display: none) under the Apps page and the approvals queue, so the canvas keeps its size -->
-			<div ref="bodyRef" class="rb-body" :class="{ covered: editorCovered }" :inert="editorCovered || undefined">
+			<div ref="bodyRef" class="rb-body" :class="{ covered: pageCovered }" :inert="editorCovered || undefined">
 				<!-- Build pane (left): Add block / Configure (SOAR section 2.2) -->
-				<ResizablePane side="left" :pane="ws.left" :state="ws.leftState.value" :ws :covered="cover.coveredRail === 'left'" icon="carbon:add-alt" label="Build">
-					<BuildPane />
+				<!-- the left pane follows the mode: the catalogue in Build, the run (inputs, launch, timeline) in Run -->
+				<ResizablePane
+					side="left"
+					:pane="ws.left"
+					:state="ws.leftState.value"
+					:ws
+					:covered="cover.coveredRail === 'left'"
+					:inert="runExpandedOn || undefined"
+					:icon="mode === 'build' ? 'carbon:add-alt' : 'carbon:play-filled-alt'"
+					:label="mode === 'build' ? 'Blocks' : 'Run'"
+				>
+					<BuildPane v-if="mode === 'build'" />
+					<RunPane v-else />
 				</ResizablePane>
 
 				<!-- Canvas. RB-41: inert while a sheet or the maximized Data pane hides it, so its blocks leave the Tab order -->
 				<section
 					class="rb-canvas"
-					:inert="cover.canvas || undefined"
-					:class="{ 'is-drop-target': dropDepth > 0, 'rb-canvas--empty': !nodes.length, 'rb-animating': animating }"
+					:inert="cover.canvas || runExpandedOn || undefined"
+					:class="{ 'is-drop-target': dropDepth > 0, 'rb-canvas--empty': !nodes.length, 'rb-animating': animating, 'rb-canvas--readonly': canvasReadOnly }"
 					@dragenter="onCanvasDragEnter"
 					@dragover="onCanvasDragOver"
 					@dragleave="onCanvasDragLeave"
@@ -37,8 +48,11 @@
 						:min-zoom="0.3"
 						:max-zoom="1.8"
 						:delete-key-code="null"
+						:nodes-draggable="!canvasReadOnly"
+						:nodes-connectable="!canvasReadOnly"
 						:multi-selection-key-code="['Meta', 'Control']"
-						:is-valid-connection
+						:is-valid-connection="connectionCheck"
+						:style="canvasVars"
 						fit-view-on-init
 						@pane-ready="onPaneReady"
 						@nodes-initialized="onNodesInitialized"
@@ -63,7 +77,7 @@
 								:issue="issueMarks.get(nodeProps.id) ?? null"
 								:shuffle-runs-blocked
 								@add-after="openBlockMenu"
-								@open-config="openBlockConfig"
+								@open-config="openBlockDecision"
 								@view-results="openBlockResults"
 							/>
 						</template>
@@ -73,15 +87,32 @@
 								:selected="nodeProps.id === selectedId"
 								:view="terminalViews[nodeProps.id]"
 								:direction="layoutDirection"
+								:zoom="cardZoom"
 								@add-after="openBlockMenu"
 							/>
 						</template>
 						<template #edge-playbook="edgeProps">
-							<PlaybookEdge v-bind="edgeProps" :run-state="edgeRunStates[edgeProps.id] ?? null" :on-delete="removeEdgeById" :on-insert="openEdgeMenu" />
+							<PlaybookEdge
+								v-bind="edgeProps"
+								:run-state="edgeRunStates[edgeProps.id] ?? null"
+								:idle="liveRunOnCanvas"
+								:zoom="cardZoom"
+								:on-delete="removeEdgeById"
+								:on-insert="openEdgeMenu"
+							/>
 						</template>
-						<Background :gap="16" />
+						<template #edge-spine="edgeProps">
+							<SpineEdge v-bind="edgeProps" :run-state="spineStateOf(edgeProps)" :zoom="cardZoom" />
+						</template>
+						<!-- the dot grid: 1px dots every 16px of the screen at every zoom (it moves with the canvas) -->
+						<Background :gap="16 / canvasZoom" :size="2 / canvasZoom" />
 						<CanvasToolbar />
 					</VueFlow>
+					<!-- Run reads the graph: nothing on it can be moved, added or deleted until Build -->
+					<span v-if="canvasReadOnly && nodes.length" class="rbc-tag rb-canvas-readonly" data-testid="rb-canvas-readonly">
+						<Icon name="carbon:locked" :size="12" />
+						{{ runUnderWay ? "Read-only while running" : "Read-only in Run" }}
+					</span>
 
 					<!-- RB-30: a playbook, template or run being opened waits for the block library: said, never a silent click -->
 					<div v-if="blockLibraryLoading" class="rb-canvas-loading" role="status" data-testid="rb-block-library-loading">
@@ -92,16 +123,16 @@
 					<!-- RB-30: a reopened run none of whose blocks this CoPilot can draw: the run is evidence, never a blank page to build on -->
 					<div v-if="!nodes.length && replayRunId" class="rb-canvas-empty" data-testid="rb-run-undrawable">
 						<Icon name="carbon:warning-alt" :size="28" class="rb-canvas-empty-icon" />
-						<p>This CoPilot can't draw any of run {{ visibleText(replayRunId) }}'s blocks. Its log in the Debugger lists every one.</p>
+						<p>This CoPilot can't draw any of run {{ visibleText(replayRunId) }}'s blocks. Its run log lists every one.</p>
 						<div class="rb-canvas-empty-actions">
-							<n-button size="small" type="primary" class="rb-canvas-empty-btn" @click="openDebugger">
-								<template #icon><Icon name="carbon:debug" :size="14" /></template>
-								Open the Debugger
-							</n-button>
-							<n-button size="small" secondary class="rb-canvas-empty-btn" @click="editAsNewPlaybook">
-								<template #icon><Icon name="carbon:edit" :size="14" /></template>
+							<button type="button" class="rbc-btn rbc-btn--pri rb-canvas-empty-btn" @click="openDebugger">
+								<Icon name="carbon:debug" :size="14" />
+								Open the run log
+							</button>
+							<button type="button" class="rbc-btn rbc-btn--ter rb-canvas-empty-btn" @click="editAsNewPlaybook">
+								<Icon name="carbon:edit" :size="14" />
 								Edit as new playbook
-							</n-button>
+							</button>
 						</div>
 					</div>
 
@@ -110,14 +141,14 @@
 						<Icon name="carbon:flow" :size="28" class="rb-canvas-empty-icon" />
 						<p>Build a response: add your first block, or start from a template.</p>
 						<div class="rb-canvas-empty-actions">
-							<n-button size="small" type="primary" class="rb-canvas-empty-btn" @click="addFirstBlock">
-								<template #icon><Icon name="carbon:add-alt" :size="14" /></template>
+							<button type="button" class="rbc-btn rbc-btn--pri rb-canvas-empty-btn" @click="addFirstBlock">
+								<Icon name="carbon:add-alt" :size="14" />
 								Add your first block
-							</n-button>
-							<n-button size="small" secondary class="rb-canvas-empty-btn" @click="openLibrary">
-								<template #icon><Icon name="carbon:catalog" :size="14" /></template>
+							</button>
+							<button type="button" class="rbc-btn rbc-btn--ter rb-canvas-empty-btn" @click="openLibrary">
+								<Icon name="carbon:catalog" :size="14" />
 								Start from a template
-							</n-button>
+							</button>
 						</div>
 					</div>
 				</section>
@@ -129,13 +160,16 @@
 					:state="ws.rightState.value"
 					:ws
 					:covered="cover.coveredRail === 'right'"
-					icon="carbon:data-view-alt"
-					label="Data"
+					:inert="runExpandedOn || undefined"
+					:icon="mode === 'build' ? 'carbon:settings-adjust' : 'carbon:data-view-alt'"
+					:label="mode === 'build' ? 'Settings' : 'Data'"
 				>
 					<DataPanel />
 				</ResizablePane>
 
 				<!-- RB-41: the scrim over what a sheet leaves of the stage; a click closes the sheet (overlays have none: DE-5b) -->
+				<!-- Run, expanded: the run as a page over the whole body (its summary, its steps, the flow map) -->
+				<RunExpanded v-if="runExpandedOn" class="rb-runx-view" />
 				<div
 					v-if="cover.scrim"
 					class="rb-scrim"
@@ -165,14 +199,27 @@
 			/>
 
 			<!-- D38: the approvals queue (?view=approvals): every approval the caller can decide, across runs -->
-			<ApprovalsQueue v-if="approvalsView" class="rb-apps-view" />
+			<!-- the approvals queue is a panel beside the editor (which stays in view, inert, behind a scrim) -->
+			<div v-if="approvalsView" class="rb-approvals-scrim" aria-hidden="true" data-testid="rb-approvals-scrim" @click="apps.showEditor()" />
+			<aside v-if="approvalsView" class="rb-approvals-drawer" aria-label="Approvals" data-testid="rb-approvals-drawer">
+				<ApprovalsQueue>
+					<!-- the panel's close button sits in its title row, after Refresh -->
+					<template #close>
+						<button
+							type="button"
+							class="rbc-btn rbc-btn--q rbc-btn--s rbc-btn--i rb-approvals-close"
+							aria-label="Close approvals"
+							title="Close (Esc)"
+							@click="apps.showEditor()"
+						>
+							<Icon name="carbon:close" :size="16" />
+						</button>
+					</template>
+				</ApprovalsQueue>
+			</aside>
+			<!-- the library is the start page: pick a playbook, then build or run it -->
+			<LibraryPanel />
 		</div>
-
-		<!-- saved-playbook library (D18): three-tab drawer -->
-		<LibraryPanel />
-
-		<!-- D18: playbook settings behind the top bar's gear -->
-		<PlaybookSettings />
 
 		<!-- D19: the keyboard-shortcut sheet (opened by "?") -->
 		<ShortcutSheet v-model:show="shortcutSheetOpen" />
@@ -217,14 +264,15 @@
 </template>
 
 <script setup lang="ts">
-// The Response Builder's layout shell (D07): a top bar over a three-pane stage — the Build pane, the canvas
-// and the Data pane — with the Apps page over it, the library drawer and the critical-asset modal. All state
+// The Response Builder's layout shell: a top bar over a three-pane stage — the left pane, the canvas and the right
+// pane — with the Apps page over it, the library drawer and the critical-asset modal. The two panes follow the
+// mode: in Build the catalogue (BuildPane) and the inspector, in Run the run (RunPane) and its data. All state
 // and behaviour live in createBuilder() (useBuilder.ts), provided here and read by the panes through
 // useBuilderContext(); this file owns only the layout and the canvas, library and modal markup.
 import { Background } from "@vue-flow/background"
 import { VueFlow } from "@vue-flow/core"
 import { NButton, NInput, NModal } from "naive-ui"
-import { computed, provide, ref, useId } from "vue"
+import { computed, onMounted, provide, ref, useId } from "vue"
 import Icon from "@/components/common/Icon.vue"
 import ApprovalsQueue from "@/components/responseBuilder/ApprovalsQueue.vue"
 import AppsPage from "@/components/responseBuilder/AppsPage.vue"
@@ -232,14 +280,18 @@ import BlockMenu from "@/components/responseBuilder/BlockMenu.vue"
 import BuildPane from "@/components/responseBuilder/BuildPane.vue"
 import CanvasToolbar from "@/components/responseBuilder/CanvasToolbar.vue"
 import DataPanel from "@/components/responseBuilder/DataPanel.vue"
+import { spineRunState, START_ID } from "@/components/responseBuilder/graphView"
 import LibraryPanel from "@/components/responseBuilder/LibraryPanel.vue"
+import { canvasScale } from "@/components/responseBuilder/overlap"
 import PlaybookEdge from "@/components/responseBuilder/PlaybookEdge.vue"
 import PlaybookNode from "@/components/responseBuilder/PlaybookNode.vue"
-import PlaybookSettings from "@/components/responseBuilder/PlaybookSettings.vue"
 import ResizablePane from "@/components/responseBuilder/ResizablePane.vue"
+import RunExpanded from "@/components/responseBuilder/RunExpanded.vue"
+import RunPane from "@/components/responseBuilder/RunPane.vue"
 import { CANVAS_BLOCK_KEYS, CANVAS_BLOCK_KEYS_ID, CANVAS_EDGE_KEYS, CANVAS_EDGE_KEYS_ID, CANVAS_TERMINAL_KEYS, CANVAS_TERMINAL_KEYS_ID } from "@/components/responseBuilder/shortcuts"
 import ShortcutSheet from "@/components/responseBuilder/ShortcutSheet.vue"
 import { SHUFFLE_APP_ID } from "@/components/responseBuilder/shuffle"
+import SpineEdge from "@/components/responseBuilder/SpineEdge.vue"
 import TerminalNode from "@/components/responseBuilder/TerminalNode.vue"
 import TopBar from "@/components/responseBuilder/TopBar.vue"
 import { visibleText } from "@/components/responseBuilder/untrustedText"
@@ -250,6 +302,7 @@ import { BuilderKey, createBuilder } from "./useBuilder"
 import "@vue-flow/core/dist/style.css"
 import "@vue-flow/core/dist/theme-default.css"
 import "@/components/responseBuilder/tokens.scss"
+import "@/components/responseBuilder/console.scss"
 
 const bodyRef = ref<HTMLElement | null>(null)
 // DE-5c: the page ends above CoPilot's footer: its measured height (0 without one) is subtracted from the builder's
@@ -268,6 +321,7 @@ const {
 	appsView,
 	approvalsView,
 	editorCovered,
+	pageCovered,
 	nodes,
 	flowNodes,
 	flowEdges,
@@ -280,7 +334,7 @@ const {
 	onNodesChange,
 	onNodeClick,
 	onNodeDoubleClick,
-	openBlockConfig,
+	openBlockDecision,
 	openBlockResults,
 	onConnect,
 	isValidConnection,
@@ -306,6 +360,7 @@ const {
 	openDebugger,
 	editAsNewPlaybook,
 	layoutDirection,
+	canvasZoom,
 	cardZoom,
 	animating,
 	pulseId,
@@ -323,11 +378,21 @@ const {
 	criticalTyped,
 	criticalMatches,
 	confirmCritical,
-	shortcutSheetOpen
+	shortcutSheetOpen,
+	mode,
+	canvasReadOnly,
+	runExpanded
 } = b
+
+// An empty editor opens on the library (the start page); a playbook, a run or the Apps page in the URL stays as it is.
+onMounted(() => {
+	if (!nodes.value.length && !editorCovered.value) openLibrary()
+})
 
 // RB-41: what a floating pane covers (a sheet or the maximized Data pane: the canvas is inert behind it)
 const cover = computed(() => floatCover(ws.leftState.value, ws.rightState.value))
+// Run, expanded: a page over the editor body; the panes and the canvas under it leave the Tab order
+const runExpandedOn = computed(() => mode.value === "run" && runExpanded.value)
 function closeCoveringSheet() {
 	const side = cover.value.scrim
 	if (side) ws.collapse(side)
@@ -342,6 +407,26 @@ const critDescribedBy = computed(() => (critHasWs.value ? `${CRIT_TEXT_ID} ${CRI
 
 // SH4: Shuffle refusing the customer's runs, said on every Shuffle block card (placing stays allowed)
 const shuffleRunsBlocked = computed(() => cat.model.value.apps.find(a => a.id === SHUFFLE_APP_ID)?.warning ?? null)
+
+// The canvas's look. Below the Detail zoom what sits between the cards grows, so it reads as at 100% (--rb-cz, read by
+// the canvas rules below; the cards, terminals and connections take the zoom themselves). In Run, the connections a
+// live run has not reached step back, and the read-only tag says whether a run is under way.
+const canvasVars = computed(() => ({ "--rb-cz": String(canvasScale(cardZoom.value)) }))
+const liveRunOnCanvas = computed(() => canvasReadOnly.value && b.runNodes.value.length > 0 && b.runStatus.value?.dry_run !== true)
+const runUnderWay = computed(() => b.running.value || b.runStatus.value?.status === "running" || b.runStatus.value?.status === "awaiting_approval")
+// Vue Flow asks is-valid-connection about every edge it is handed (each time the edges are set again, as when a run's
+// results arrive), not only about a connection being dragged, and drops the ones refused, writing the shorter list back
+// through v-model. A run is shown as it was launched, so in Run nothing is refused here (its ports can't be connected
+// anyway: nodes-connectable is off).
+const ANY_CONNECTION = () => true
+/** How the run on the canvas went through a Start / End connection, from the block it joins; null with no run on it (a dry run's lines stay as drawn). */
+function spineStateOf(e: { source: string; target: string }) {
+	if (!canvasReadOnly.value || !b.runNodes.value.length || b.runStatus.value?.dry_run === true) return null
+	const fromStart = e.source === START_ID
+	const block = nodes.value.find(n => n.id === (fromStart ? e.target : e.source))
+	return spineRunState(fromStart ? "start" : "end", block?.data.result?.status)
+}
+const connectionCheck = computed(() => (canvasReadOnly.value ? ANY_CONNECTION : isValidConnection))
 </script>
 
 <style scoped lang="scss">
@@ -355,6 +440,8 @@ const shuffleRunsBlocked = computed(() => cat.model.value.apps.find(a => a.id ==
 	height: calc(100svh - var(--toolbar-height, 80px) - var(--rb-footer-h, 0px));
 	min-height: 400px;
 	color: var(--rb-fg);
+	background: var(--rb-body);
+	font-size: 13px;
 }
 
 /* the stage holds the editor and, over it, the Apps page */
@@ -362,20 +449,42 @@ const shuffleRunsBlocked = computed(() => cat.model.value.apps.find(a => a.id ==
 .rb-body { position: relative; display: flex; flex: 1; min-height: 0; min-width: 0; }
 .rb-body.covered { visibility: hidden; }
 .rb-apps-view { position: absolute; inset: 0; z-index: 10; }
+/* over the canvas and the right pane, from the left pane's edge (its inline `left`) */
+/* the expanded run is a page over the whole editor body (its own left column replaces the Run pane, inert under it) */
+.rb-runx-view { position: absolute; inset: 0; z-index: 25; }
+/* the approvals panel (board A6): 420px at the editor's right edge, full height, the rest dimmed (a click on it closes
+   the panel). Its title row and tabs stay; its list scrolls (ApprovalsQueue). */
+.rb-approvals-scrim { position: absolute; inset: 0; z-index: 20; background: color-mix(in srgb, var(--rb-body) 50%, transparent); }
+.rb-approvals-drawer {
+	position: absolute; top: 0; right: 0; bottom: 0; z-index: 21; width: min(420px, 100%);
+	display: flex; flex-direction: column; min-height: 0;
+	border-left: 1px solid var(--rb-line); background: var(--rb-raise); box-shadow: var(--rb-ov-shadow);
+}
 /* RB-41: under a sheet (z-index 20), over the canvas and the rails */
 .rb-scrim { position: absolute; top: 0; right: 0; bottom: 0; z-index: 19; background: color-mix(in srgb, var(--rb-sunken) 40%, transparent); }
 
 /* canvas */
-.rb-canvas { position: relative; flex: 1; min-width: 0; background: var(--rb-canvas); }
+/* the Console look's ground: the body plane under a 16px dot grid (Vue Flow's Background, below) */
+.rb-canvas { position: relative; flex: 1; min-width: 0; background: var(--rb-body); }
 .rb-canvas.is-drop-target { outline: 2px dashed var(--primary-color); outline-offset: -4px; }
+/* Run reads the graph: the "+" of a block, and a connection's insert and delete buttons, are Build's */
+.rb-canvas--readonly :deep(.pb-add),
+.rb-canvas--readonly :deep(.tn-add),
+.rb-canvas--readonly :deep(.pe-btn) { display: none; }
+/* the read-only mark: console's tag (rbc-tag), at the canvas's bottom right, on the toolbar's row: at the top it
+   covered a card's name as a playbook opened; on a solid ground, since cards pass under it */
+.rb-canvas .rb-canvas-readonly {
+	position: absolute; bottom: 18px; right: 12px; z-index: 5; pointer-events: none;
+	background: linear-gradient(var(--rb-fill), var(--rb-fill)), var(--rb-body);
+}
 .rb-canvas :deep(.vue-flow__background pattern circle) { fill: var(--rb-dots); }
 .rb-canvas-empty {
 	position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
 	max-width: min(420px, calc(100% - 32px));
 	display: flex; flex-direction: column; align-items: center; justify-content: center;
 	gap: 12px; pointer-events: none; color: var(--rb-fg-2); font-size: 13px; text-align: center;
-	padding: 18px 22px; background: var(--rb-surface); border: 1px solid var(--rb-line);
-	border-radius: 14px; box-shadow: var(--rb-menu-shadow);
+	padding: 18px 22px; background: var(--rb-raise); border: 1px solid var(--rb-line);
+	border-radius: var(--rb-r); box-shadow: var(--rb-ov-shadow);
 }
 .rb-canvas-empty p { margin: 0; line-height: 1.5; }
 .rb-canvas-empty-icon { color: var(--rb-ink-primary); }
@@ -390,10 +499,10 @@ const shuffleRunsBlocked = computed(() => cat.model.value.apps.find(a => a.id ==
 	display: inline-flex;
 	align-items: center;
 	gap: 6px;
-	padding: 4px 12px;
-	border-radius: 12px;
-	border: 1px solid var(--rb-line);
-	background: var(--rb-surface);
+	padding: 4px 10px;
+	border-radius: var(--rb-r);
+	border: 1px solid var(--rb-hair);
+	background: var(--rb-pane);
 	color: var(--rb-fg-2);
 	font-size: 12px;
 	pointer-events: none;
@@ -409,8 +518,15 @@ const shuffleRunsBlocked = computed(() => cat.model.value.apps.find(a => a.id ==
 @media (prefers-reduced-motion: reduce) {
 	.rb-canvas.rb-animating :deep(.vue-flow__node) { transition: none; }
 }
-/* keyboard focus on a block (Vue Flow's theme removes its outline) */
+/* the data links (Vue Flow's default edge, styled inline by graphView) keep their dashes; below the Detail zoom their line grows like every other connection's */
+.rb-canvas :deep(.vue-flow__edge-default .vue-flow__edge-path) { stroke-width: calc(1px * var(--rb-cz, 1)) !important; }
+/* a connection being dragged from a port: the edge ink, the weight of a drawn connection */
+.rb-canvas :deep(.vue-flow__connection-path) { stroke: var(--rb-edge); stroke-width: calc(1.5px * var(--rb-cz, 1)); }
+/* keyboard focus on a block or a terminal (Vue Flow's theme removes its outline) */
 .rb-canvas :deep(.vue-flow__node:focus-visible .pb-node) { outline: 2px solid var(--primary-color); outline-offset: 2px; }
+.rb-canvas :deep(.vue-flow__node:focus-visible .tn-pill) { outline: 2px solid var(--primary-color); outline-offset: 2px; }
+/* a terminal's details open on keyboard focus too (hover and selection: TerminalNode's own rules) */
+.rb-canvas :deep(.vue-flow__node:focus-visible .tn-details) { display: flex; }
 /* reveal the "+" (D11) when a block or the Start anchor has keyboard focus */
 .rb-canvas :deep(.vue-flow__node:focus-visible .pb-add),
 .rb-canvas :deep(.vue-flow__node:focus-visible .tn-add) { opacity: 1; pointer-events: auto; }

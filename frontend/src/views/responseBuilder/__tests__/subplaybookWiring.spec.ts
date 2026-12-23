@@ -211,7 +211,9 @@ describe("an inner prompt (D24)", () => {
 		expect(sub?.status).toBe("awaiting_prompt")
 		expect(sub?.summary).toBe("0/5 inner")
 		expect(sub?.inner_rollup).toEqual({ settled: 0, total: 5 })
-		expect(canvas(b, "tail")?.status).toBe("skipped")
+		// behind the open prompt nothing is decided: not started, though the server's row says skipped for now
+		expect(canvas(b, "tail")?.status).toBe("pending")
+		expect(b.runStatus.value?.nodes.find(n => n.node_id === "tail")?.status).toBe("skipped")
 		const inner = b.subplaybookInner("sub")
 		expect(inner[0].nodeId).toBe("sub/ask")
 		expect(inner[0].prompt).toEqual({ question: "Contain this host?", options: ["Quarantine", "Skip"] })
@@ -355,8 +357,24 @@ describe("review fixes (D24)", () => {
 		expect(sub?.inner_rollup).toEqual({ settled: 1, total: 5 })
 		expect(sub?.summary).toBe("1/5 inner")
 		expect(sub?.finished_at).toBeNull()
-		// the inner rows still to run read as waiting, not skipped
-		expect(b.subplaybookInner("sub").filter(r => r.deferred).map(r => r.nodeId)).toEqual(["sub/dec", "sub/q", "sub/note"])
+		// the inner rows still to run read as not started, not skipped
+		expect(b.runNodes.value.filter(r => r.status === "pending").map(r => r.node_id)).toEqual(expect.arrayContaining(["sub/dec", "sub/q", "sub/note"]))
+		expect(b.runNodes.value.some(r => r.status === "skipped")).toBe(false)
+	})
+
+	it("the run's rows follow its flow, whatever order the server lists them in", async () => {
+		const b = await makeBuilder()
+		loadCanvas(b)
+		const listed = rows({ ask: "awaiting_prompt", dec: "skipped", q: "skipped", note: "skipped", exit: "skipped", tail: "skipped" }, ASK_DATA).reverse()
+		answer("r1", run("r1", "awaiting_approval", listed))
+		await b.launch(false)
+		await settle()
+		const at = b.runNodes.value.map(r => r.node_id)
+		expect(at[0]).toBe("sub/ask")
+		expect(at.indexOf("sub/dec")).toBeLessThan(at.indexOf("sub/q"))
+		expect(at.at(-1)).toBe("tail")
+		// the Data pane's stepping reads the same order
+		expect(b.runOrderIds.value).toEqual(["sub", "tail"])
 	})
 
 	it("an error rollup names the inner block that failed", async () => {

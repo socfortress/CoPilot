@@ -136,6 +136,10 @@ function answer(id: string, st: PlaybookRunStatusResponse | Promise<StatusAnswer
 	list.push(() => (st instanceof Promise ? st : Promise.resolve({ data: st })))
 	answers.set(id, list)
 }
+/** A toast's words: its content is a string, or a render function (naive-ui draws either inside its card). */
+function toastText(content: unknown): string {
+	return typeof content === "function" ? mount(defineComponent({ render: content as () => ReturnType<typeof h> })).text() : String(content)
+}
 function statusCalls(id: string): number {
 	return api.runStatus.mock.calls.filter(c => c[0] === id).length
 }
@@ -254,7 +258,7 @@ describe("decisions (D27)", () => {
 		expect(statusCalls("r1")).toBe(opened + 1)
 		expect(canvasStatus(b, "q1")).toBe("ok")
 		expect(b.running.value).toBe(false)
-		expect(ui.message.success.mock.calls.some(c => c[0] === runDoneText(done))).toBe(true)
+		expect(ui.message.success.mock.calls.some(c => toastText(c[0]).startsWith(runDoneText(done)))).toBe(true)
 	})
 
 	it("a poll read before a decision never paints over its answer", async () => {
@@ -342,7 +346,7 @@ describe("withdraw (D28)", () => {
 		expect(canvasStatus(b, "c1")).toBe("skipped")
 		expect(b.runStatus.value?.status).toBe("completed")
 		// the run was never live, so no completion toast
-		expect(ui.message.success.mock.calls.some(c => String(c[0]).startsWith("Run completed"))).toBe(false)
+		expect(ui.message.success.mock.calls.some(c => toastText(c[0]).startsWith("Run completed"))).toBe(false)
 	})
 
 	it("a refused withdraw shows the server's message", async () => {
@@ -472,8 +476,8 @@ describe("review fixes (D26-D29)", () => {
 		await b.approveNode("q1")
 		answer("r1", run("r1", "failed", [q1("error", { decided_by: "ana" }), after("skipped")]))
 		await vi.advanceTimersByTimeAsync(800)
-		expect(ui.message.error.mock.calls.some(c => String(c[0]).startsWith("Run failed"))).toBe(true)
-		expect(ui.message.success.mock.calls.some(c => String(c[0]).startsWith("Run failed"))).toBe(false)
+		expect(ui.message.error.mock.calls.some(c => toastText(c[0]).startsWith("Run failed"))).toBe(true)
+		expect(ui.message.success.mock.calls.some(c => toastText(c[0]).startsWith("Run failed"))).toBe(false)
 	})
 
 	it("a failed read is retried with a back-off; giving up tells the analyst and the card, and Refresh reads again", async () => {

@@ -13,7 +13,6 @@ import { defineComponent, h, nextTick, ref } from "vue"
 import { actionsData, artifactsData, libraryData } from "@/components/responseBuilder/__tests__/fixtures/catalogSources"
 import { nodeTypesD13 } from "@/components/responseBuilder/__tests__/fixtures/d13"
 import { shuffleDefs } from "@/components/responseBuilder/__tests__/fixtures/shuffle"
-import { START_ID } from "@/components/responseBuilder/graphView"
 import { createBuilder } from "../useBuilder"
 
 const api = vi.hoisted(() => ({
@@ -185,17 +184,25 @@ describe("a use-case template validated for another customer than a launch sends
 		expect(api.run).not.toHaveBeenCalled()
 	})
 
-	it("the dialog's other button opens the Run inputs (Start selected), still without launching", async () => {
+	it("the dialog's other button opens the Run inputs (Run, the inputs unfolded in its pane), still without launching", async () => {
 		const b = await makeBuilder()
 		api.validateGraph.mockResolvedValue(CLEAN)
 		await b.loadUsecaseTemplate(SHUFFLE_TEMPLATE, "acme")
 		await flushPromises()
 		b.selectedId.value = null
+		b.setMode("build")
+		b.runInputsOpen.value = false
+		const reveal = vi.spyOn(b.ws, "reveal")
 		b.launchGuarded()
 		const opts = ui.dialog.warning.mock.calls[0][0]
 		opts.onNegativeClick()
 		await flushPromises()
-		expect(b.selectedId.value).toBe(START_ID)
+		expect(b.mode.value).toBe("run")
+		expect(b.runInputsOpen.value).toBe(true)
+		expect(reveal).toHaveBeenCalledWith("left")
+		// the inputs sit in the Run pane: Start is no longer selected to show them
+		expect(b.selectedId.value).toBeNull()
+		reveal.mockRestore()
 		expect(api.run).not.toHaveBeenCalled()
 		expect(api.validateGraph).toHaveBeenCalledTimes(1)
 	})

@@ -1,7 +1,9 @@
 /**
  * DE-5 through the builder itself (createBuilder): on a laptop (a 1167px window, where both panes are rails) a
- * double-click on a block opens the Build pane over the canvas on its Configure tab, and a card's "View results" opens
- * the Data pane on that block's results, never a block pinned there earlier. A plain click still only selects.
+ * double-click on a block opens its settings over the canvas (Build: the right pane's Block tab; in Run, its results),
+ * a card's "View results" opens the Data pane on that block's results, never a block pinned there earlier, and its
+ * "Review approval" / "Answer" (openBlockDecision) opens the Run pane (left), where the decision is taken. Start and
+ * End belong to the run: a double-click opens the Run pane. A plain click still only selects.
  */
 import type { VueWrapper } from "@vue/test-utils"
 import type { FlowNode } from "../useBuilder"
@@ -141,6 +143,7 @@ describe("card actions and the double-click (DE-5)", () => {
 		b.dataPinnedId.value = "n2"
 		b.dataTab.value = "logs"
 		b.openBlockResults("n1")
+		expect(b.mode.value).toBe("run")
 		expect(b.selectedId.value).toBe("n1")
 		expect(b.dataTab.value).toBe("results")
 		expect(b.dataPinnedId.value).toBeNull()
@@ -148,33 +151,92 @@ describe("card actions and the double-click (DE-5)", () => {
 		expect(b.ws.rightState.value).toBe("overlay")
 	})
 
-	it("a double-click on a block opens the Build pane over the canvas on its Configure tab", async () => {
+	it("a double-click on a block (Build) opens its settings over the canvas: the right pane, on its Block tab", async () => {
 		const b = await withBlocks()
+		expect(b.mode.value).toBe("build")
+		b.inspectorTab.value = "playbook"
 		const before = b.configureRequest.value
 		b.onNodeDoubleClick({ node: { id: "n1" } })
 		expect(b.selectedId.value).toBe("n1")
-		expect(b.ws.overlayOpen.value).toBe("left")
-		expect(b.ws.leftState.value).toBe("overlay")
-		expect(b.leftView.value).toBe("configure")
+		expect(b.mode.value).toBe("build")
+		expect(b.inspectorTab.value).toBe("block")
+		expect(b.ws.overlayOpen.value).toBe("right")
+		expect(b.ws.rightState.value).toBe("overlay")
+		expect(b.ws.leftState.value).toBe("rail")
 		expect(b.configureRequest.value).toBe(before + 1)
 	})
 
-	it("a double-click on Start opens its run inputs in the Build pane", async () => {
+	it("openBlockConfig goes back to Build from Run: the block's settings, in the right pane", async () => {
 		const b = await withBlocks()
-		b.onNodeDoubleClick({ node: { id: b.START_ID } })
-		expect(b.selectedId.value).toBe(b.START_ID)
-		expect(b.ws.leftState.value).toBe("overlay")
-		expect(b.leftView.value).toBe("start")
+		b.openBlockResults("n2")
+		expect(b.mode.value).toBe("run")
+		b.inspectorTab.value = "playbook"
+		const before = b.configureRequest.value
+		b.openBlockConfig("n1")
+		expect(b.selectedId.value).toBe("n1")
+		expect(b.mode.value).toBe("build")
+		expect(b.inspectorTab.value).toBe("block")
+		expect(b.ws.overlayOpen.value).toBe("right")
+		expect(b.configureRequest.value).toBe(before + 1)
 	})
 
-	it("review approval / Answer (openBlockConfig) moves the overlay from the Data pane to the Build pane", async () => {
+	it("a double-click on a block in Run opens its results, not its settings", async () => {
+		const b = await withBlocks()
+		b.setMode("run")
+		b.dataPinnedId.value = "n2"
+		b.dataTab.value = "logs"
+		const before = b.configureRequest.value
+		b.onNodeDoubleClick({ node: { id: "n1" } })
+		expect(b.selectedId.value).toBe("n1")
+		expect(b.mode.value).toBe("run")
+		expect(b.dataTab.value).toBe("results")
+		expect(b.dataPinnedId.value).toBeNull()
+		expect(b.ws.overlayOpen.value).toBe("right")
+		expect(b.configureRequest.value).toBe(before)
+	})
+
+	for (const [name, id] of [
+		["Start", "START_ID"],
+		["End", "END_ID"]
+	] as const) {
+		it(`a double-click on ${name} opens the Run pane (left), in Run, from either mode`, async () => {
+			const b = await withBlocks()
+			for (const from of ["build", "run"] as const) {
+				b.setMode(from)
+				b.ws.collapse("left")
+				b.onNodeDoubleClick({ node: { id: b[id] } })
+				expect(b.selectedId.value, from).toBe(b[id])
+				expect(b.mode.value, from).toBe("run")
+				expect(b.ws.overlayOpen.value, from).toBe("left")
+				expect(b.ws.leftState.value, from).toBe("overlay")
+			}
+		})
+	}
+
+	it("review approval / Answer (openBlockDecision) moves the overlay from the Data pane to the Run pane, in Run", async () => {
 		const b = await withBlocks()
 		b.openBlockResults("n2")
 		expect(b.ws.overlayOpen.value).toBe("right")
-		b.openBlockConfig("n1")
+		const before = b.configureRequest.value
+		b.openBlockDecision("n1")
 		expect(b.selectedId.value).toBe("n1")
+		expect(b.mode.value).toBe("run")
 		expect(b.ws.overlayOpen.value).toBe("left")
-		expect(b.leftView.value).toBe("configure")
+		expect(b.ws.leftState.value).toBe("overlay")
+		expect(b.ws.rightState.value).toBe("rail")
+		expect(b.configureRequest.value).toBe(before)
+	})
+
+	it("review approval / Answer from Build (a block's settings open) switches to Run and opens the Run pane", async () => {
+		const b = await withBlocks()
+		b.onNodeDoubleClick({ node: { id: "n2" } })
+		expect(b.mode.value).toBe("build")
+		expect(b.ws.overlayOpen.value).toBe("right")
+		b.openBlockDecision("n1")
+		expect(b.selectedId.value).toBe("n1")
+		expect(b.mode.value).toBe("run")
+		expect(b.ws.overlayOpen.value).toBe("left")
+		expect(b.ws.rightState.value).toBe("rail")
 	})
 
 	it("an unknown block changes nothing", async () => {
@@ -183,7 +245,9 @@ describe("card actions and the double-click (DE-5)", () => {
 		const before = b.configureRequest.value
 		b.openBlockResults("ghost")
 		b.openBlockConfig("ghost")
+		b.openBlockDecision("ghost")
 		expect(b.selectedId.value).toBeNull()
+		expect(b.mode.value).toBe("build")
 		expect(b.dataTab.value).toBe("logs")
 		expect(b.ws.overlayOpen.value).toBeNull()
 		expect(b.configureRequest.value).toBe(before)
@@ -195,6 +259,8 @@ describe("card actions and the double-click (DE-5)", () => {
 		expect(b.selectedId.value).toBe("n1")
 		expect(b.ws.overlayOpen.value).toBeNull()
 		expect(b.ws.leftState.value).toBe("rail")
+		expect(b.ws.rightState.value).toBe("rail")
+		expect(b.mode.value).toBe("build")
 	})
 	it("a double-click on a block stops there, so it never reaches the zoom pane (Start and End have no nopan class)", async () => {
 		const b = await withBlocks()
@@ -202,7 +268,8 @@ describe("card actions and the double-click (DE-5)", () => {
 		const stop = vi.spyOn(event, "stopPropagation")
 		b.onNodeDoubleClick({ event, node: { id: b.START_ID } })
 		expect(stop).toHaveBeenCalledTimes(1)
-		expect(b.leftView.value).toBe("start")
+		expect(b.selectedId.value).toBe(b.START_ID)
+		expect(b.mode.value).toBe("run")
 	})
 
 	it("through the DOM: a dblclick handled on a node wrapper never reaches the pane above it", async () => {

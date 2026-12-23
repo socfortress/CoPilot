@@ -320,4 +320,14 @@ describe("an edge that would close a data cycle is refused (PB-11)", () => {
 		b.onConnect({ source: "case", target: "cm" })
 		expect(b.edges.value.map(e => `${e.source}>${e.target}`)).toEqual(["case>cm"])
 	})
+
+	// Vue Flow drops every edge this refuses: a playbook opened with the library's Run lost all its connections
+	it("being in Run is no reason to refuse a connection the playbook already has", async () => {
+		const b = await loaded()
+		b.edges.value = []
+		b.setMode("run")
+		await nextTick()
+		expect(b.canvasReadOnly.value).toBe(true)
+		expect(b.isValidConnection({ source: "case", target: "cm" })).toBe(true)
+	})
 })

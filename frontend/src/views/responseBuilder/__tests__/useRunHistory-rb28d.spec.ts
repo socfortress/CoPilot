@@ -9,6 +9,7 @@ import type { RunHistoryItem } from "@/types/playbooks.d"
 import { flushPromises, mount } from "@vue/test-utils"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { defineComponent, h, reactive, ref } from "vue"
+import { ENTRY, openEntry } from "@/components/responseBuilder/__tests__/libraryPage"
 import LibraryPanel from "@/components/responseBuilder/LibraryPanel.vue"
 import {
 	emptyHistoryState,
@@ -165,7 +166,10 @@ describe("libraryPanel while pages come back short (RB-28D)", () => {
 		const w = mount(LibraryPanel, {
 			global: { provide: { [BuilderKey]: ctx({ historyState: historyState({ hasMore: true, cursor: "c" }), loadHistory: vi.fn(), loadOlderHistory }) } }
 		})
+		await openEntry(w, ENTRY.runs)
 		await flushPromises()
+		// older runs can still be loaded: the count says there are more than the ones listed
+		expect(w.find('[data-test="lib-nav"][data-key="runs"] [data-test="lib-nav-count"]').text()).toBe("0+")
 		expect(w.text()).not.toContain(HISTORY_EMPTY)
 		expect(w.find("[data-test=\"history-none-yet\"]").text()).toContain(HISTORY_NONE_YET)
 		await w.find("[data-test=\"history-load-older\"]").trigger("click")
@@ -176,7 +180,9 @@ describe("libraryPanel while pages come back short (RB-28D)", () => {
 		const w = mount(LibraryPanel, {
 			global: { provide: { [BuilderKey]: ctx({ historyState: historyState({ hasMore: false, cursor: null }), loadHistory: vi.fn(), loadOlderHistory: vi.fn() }) } }
 		})
+		await openEntry(w, ENTRY.runs)
 		await flushPromises()
+		expect(w.find('[data-test="lib-nav"][data-key="runs"] [data-test="lib-nav-count"]').text()).toBe("0")
 		expect(w.text()).toContain(HISTORY_EMPTY)
 		expect(w.find("[data-test=\"history-load-older\"]").exists()).toBe(false)
 	})

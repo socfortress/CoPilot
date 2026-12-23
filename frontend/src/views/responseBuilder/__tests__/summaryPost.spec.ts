@@ -5,6 +5,7 @@ import type { SummaryRunState } from "../summaryPost"
  * customer and saying the customer sees it in their portal, and posted only on the positive click.
  */
 import { describe, expect, it, vi } from "vitest"
+import outcomeSrc from "@/components/responseBuilder/RunOutcome.vue?raw"
 import topBarSrc from "@/components/responseBuilder/TopBar.vue?raw"
 import {
 	apiErrorText,
@@ -155,12 +156,21 @@ describe("apiErrorText", () => {
 
 describe("responseBuilder wiring", () => {
 	it("drives the button and the dialog from the run's own state", () => {
-		// the summary wiring moved into useBuilder.ts (D07); the button's v-if stays in the top bar
+		// the summary wiring moved into useBuilder.ts (D07); the button's v-if is the run's outcome's (RunOutcome.vue, the
+		// Run pane): the one place a summary is posted from
 		expect(builderSrc).toMatch(/summaryButtonState\(summaryState\.value\)/)
-		// only a ready run gets the button; a posted one shows who posted it as text (CF-5)
-		// (RB-32: the bar shows each only while it hasn't folded into the ⋯ menu, which then lists it instead)
-		expect(topBarSrc).toMatch(/v-if="summaryButton === 'ready'(?: && !isFolded\('summary'\))?"/)
-		expect(topBarSrc).toMatch(/v-else-if="summaryButton === 'posted'(?: && !isFolded\('summary'\))?"/)
+		// only a ready run gets a button that can be pressed (before the run ends it is off, saying when it comes); a posted
+		// one shows who posted it as text (CF-5). What shows follows the builder's summaryButton.
+		expect(outcomeSrc).toMatch(/if \(summaryButton\.value === "posted"\) return "posted"/)
+		expect(outcomeSrc).toMatch(/if \(summaryButton\.value === "ready"\) return "ready"/)
+		expect(outcomeSrc).toMatch(/data-test="post-summary"\s+:disabled="summaryKind === 'pending' \|\| postingSummary"/)
+		expect(outcomeSrc).toMatch(/<div v-if="summaryKind === 'posted'" class="rb-end-posted" data-testid="rb-summary-posted"/)
+		// the button asks first (postSummary wraps confirmSummaryPost), never posts by itself
+		expect(outcomeSrc).toMatch(/@click="postSummary"/)
+		expect(outcomeSrc).not.toContain("submitSummary")
+		// the top bar offers none
+		expect(topBarSrc).not.toContain("summaryButton")
+		expect(topBarSrc).not.toContain("postSummary")
 		expect(builderSrc).toMatch(/confirmSummaryPost\(dialog, summaryState\.value, submitSummary\)/)
 		// the run's alert comes from the run's status, never only from the builder's URL
 		expect(builderSrc).toMatch(/runAlertId\.value = st\.alert_id \?\? null/)
@@ -168,6 +178,6 @@ describe("responseBuilder wiring", () => {
 		// CF-5: "posted" comes from the run's status, never a per-session marker
 		expect(builderSrc).not.toContain("summaryPostedFor")
 		expect(builderSrc).toMatch(/posted: runStatus\.value\?\.summary_posted \?\? null/)
-		expect(topBarSrc).toContain("{{ summaryButtonLabel }}")
+		expect(outcomeSrc.match(/\{\{ summaryButtonLabel \}\}/g)).toHaveLength(2)
 	})
 })

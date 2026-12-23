@@ -1,8 +1,13 @@
 /**
- * TopBar (D18): the identity top bar. The dirty dot shows only when dirty; the primary Save (and Ctrl/Cmd+S)
- * calls saveOrSaveAs (the context decides PUT-in-place vs Save as); the Save dropdown's "Save as copy" opens
- * Save as and "Export JSON" exports; the Save-as modal's button calls saveAsCopy; the Issues chip lists the
- * issues and selecting one calls selectIssueBlock; the name field caps at 120 with maxlength (never a slice).
+ * TopBar (D18): the identity top bar. Left: back to the library, the playbook's source and editable name (capped at
+ * 120 with maxlength, never a slice), the dirty mark only when dirty. Centre: the two modes, Build | Run. Right: in
+ * Build the issues chip (it counts the issues and opens the Playbook tab, where they are listed) and the primary Save
+ * (and Ctrl/Cmd+S), which calls saveOrSaveAs (the context decides PUT-in-place vs Save as); in Run the run's status;
+ * always Approvals with its waiting counts. The Save-as modal's button calls saveAsCopy. Below the bar, the notices.
+ *
+ * What left the bar is tested where it lives now: Validate, the issues list and the blast-radius chips in
+ * PlaybookTab-issues.spec.ts, Save as copy, Export and Clear in PlaybookTab.spec.ts; Dry run, Launch, Cancel run, Post
+ * summary and the alert the run acts on in RunPane-commands.spec.ts.
  */
 import { mount } from "@vue/test-utils"
 import { describe, expect, it, vi } from "vitest"
@@ -20,19 +25,6 @@ vi.mock("naive-ui", () => ({
 		emits: ["click"],
 		setup: (p, { slots, emit }) => () => h("button", { class: "n-button-stub", disabled: p.disabled, onClick: () => emit("click") }, slots.default?.())
 	}),
-	NButtonGroup: defineComponent({ name: "NButtonGroup", setup: (_p, { slots }) => () => h("div", { class: "n-bgroup" }, slots.default?.()) }),
-	NDropdown: defineComponent({
-		name: "NDropdown",
-		props: { options: { type: Array, default: () => [] } },
-		emits: ["select"],
-		setup: (p, { slots, emit }) => () =>
-			h("div", { class: "n-dropdown-stub" }, [
-				slots.default?.(),
-				...(p.options as { label: string; key: string }[]).map(o =>
-					h("button", { class: "dd-opt", "data-key": o.key, onClick: () => emit("select", o.key) }, o.label)
-				)
-			])
-	}),
 	NInput: defineComponent({
 		name: "NInput",
 		props: { value: String, maxlength: Number, type: String, size: String, placeholder: String, bordered: Boolean, autosize: [Boolean, Object] },
@@ -44,10 +36,6 @@ vi.mock("naive-ui", () => ({
 		name: "NModal",
 		props: { show: Boolean },
 		setup: (p, { slots }) => () => (p.show ? h("div", { class: "n-modal-stub" }, [slots.default?.(), slots.footer?.()]) : null)
-	}),
-	NPopover: defineComponent({
-		name: "NPopover",
-		setup: (_p, { slots }) => () => h("div", { class: "n-popover-stub" }, [slots.trigger?.(), slots.default?.()])
 	}),
 	NSelect: defineComponent({
 		name: "NSelect",
@@ -64,44 +52,32 @@ vi.mock("naive-ui", () => ({
 
 function ctx(over: Record<string, unknown> = {}) {
 	return {
-		alertSummary: ref(null),
-		chips: ref([]),
 		appsView: ref(false),
 		approvalsView: ref(false),
-		editorCovered: ref(false),
+		pageCovered: ref(false),
+		libraryOpen: ref(false),
+		closeLibrary: vi.fn(),
+		mode: ref<"build" | "run">("build"),
+		setMode: vi.fn(),
+		showPlaybookTab: vi.fn(),
 		approvalsQueue: { badge: ref(0), badgeMore: ref(false) },
 		apps: { showEditor: vi.fn(), enterApps: vi.fn(), enterApprovals: vi.fn() },
-		showRunInputs: vi.fn(),
 		openLibrary: vi.fn(),
 		nodes: ref([{ id: "a" }]),
-		running: ref(false),
-		launch: vi.fn(),
-		summaryButton: ref("hidden"),
-		summaryButtonLabel: ref("Post summary"),
-		summaryPostedHint: ref(""),
-		postingSummary: ref(false),
-		runAlertId: ref<number | null>(null),
-		postSummary: vi.fn(),
 		clearAll: vi.fn(),
 		banners: ref([]),
 		loadedKind: ref("saved"),
 		sourceLabelText: ref("Saved"),
 		pbName: ref("My playbook"),
-		pbScope: ref<string | null>(null),
 		isDirty: ref(false),
 		issues: ref<{ nodeId: string; name: string; kind: string; detail: string }[]>([]),
 		issueCount: ref(0),
-		selectIssueBlock: vi.fn(),
-		settingsOpen: ref(false),
 		saving: ref(false),
 		saveOrSaveAs: vi.fn(),
 		openSaveAs: vi.fn(),
 		saveAsCopy: vi.fn(),
-		exportJson: vi.fn(),
 		saveAsOpen: ref(false),
 		saveName: ref(""),
-		launchGuarded: vi.fn(),
-		customerCode: ref(""),
 		// D36
 		isSavedPlaybook: ref(true),
 		isAdmin: ref(true),
@@ -111,12 +87,8 @@ function ctx(over: Record<string, unknown> = {}) {
 		pbStoredScope: ref<string | null>("acme"),
 		pbCreatedBy: ref<string | null>("alice"),
 		// D22
-		issuesOpen: ref(false),
-		validating: ref(false),
-		validateNow: vi.fn(),
 		issueCheckedClean: ref(false),
 		issueCheckPartial: ref(false),
-		runOrderIds: ref<string[]>([]),
 		...over
 	}
 }
@@ -156,16 +128,6 @@ describe("topBar identity (D18)", () => {
 		expect(e.defaultPrevented).toBe(true)
 	})
 
-	it("the Save dropdown opens Save as and exports JSON", async () => {
-		const openSaveAs = vi.fn()
-		const exportJson = vi.fn()
-		const w = render(ctx({ openSaveAs, exportJson }))
-		await w.find('.dd-opt[data-key="saveas"]').trigger("click")
-		expect(openSaveAs).toHaveBeenCalledTimes(1)
-		await w.find('.dd-opt[data-key="export"]').trigger("click")
-		expect(exportJson).toHaveBeenCalledTimes(1)
-	})
-
 	it("the Save-as modal's button calls saveAsCopy with the typed name", async () => {
 		const saveAsCopy = vi.fn()
 		const w = render(ctx({ saveAsOpen: ref(true), saveName: ref("A copy"), saveAsCopy }))
@@ -175,39 +137,136 @@ describe("topBar identity (D18)", () => {
 		expect(saveAsCopy).toHaveBeenCalledWith("A copy")
 	})
 
-	it("the Issues chip lists the issues and selecting one calls selectIssueBlock", async () => {
-		const selectIssueBlock = vi.fn()
-		const issues = ref([
-			{ nodeId: "n1", name: "block-one", kind: "missing-input", detail: "Action" },
-			{ nodeId: "n2", name: "dec", kind: "no-branch", detail: "No True / False branch" }
-		])
-		const w = render(ctx({ issues, issueCount: ref(2), selectIssueBlock }))
-		const rows = w.findAll(".rb-issue-row")
-		expect(rows.length).toBe(2)
-		expect(w.text()).toContain("block-one")
-		await rows[1].trigger("click")
-		expect(selectIssueBlock).toHaveBeenCalledWith("n2")
+	it("the back button opens the library", async () => {
+		const c = ctx()
+		const w = render(c)
+		const back = w.find('[data-testid="rb-back-library"]')
+		expect(back.text()).toBe("Playbooks")
+		await back.trigger("click")
+		expect(c.openLibrary).toHaveBeenCalledTimes(1)
+		expect(w.find('[data-testid="rb-back-editor"]').exists()).toBe(false)
 	})
 
-	it("the gear opens settings and Launch is guarded", async () => {
-		const settingsOpen = ref(false)
-		const launchGuarded = vi.fn()
-		const w = render(ctx({ settingsOpen, launchGuarded }))
-		const gear = w.findAll(".n-button-stub").find(b => b.text().includes("Settings"))
-		await gear?.trigger("click")
-		expect(settingsOpen.value).toBe(true)
-		const launchBtn = w.findAll(".n-button-stub").find(b => b.text().trim() === "Launch")
-		await launchBtn?.trigger("click")
-		expect(launchGuarded).toHaveBeenCalledTimes(1)
+	it("holds no command that lives in a pane: no Settings, Library, Validate, Clear, Export or run command", () => {
+		for (const mode of ["build", "run"] as const) {
+			const w = render(ctx({ mode: ref(mode), canCancelRun: ref(true), summaryButton: ref("ready"), summaryButtonLabel: ref("Post summary") }))
+			const labels = w.findAll("button").map(b => b.text().trim())
+			for (const gone of ["Settings", "Library", "Validate playbook", "Clear", "Export JSON", "Dry run", "Launch", "Cancel run", "Post summary"])
+				expect(labels, `${mode}: ${gone}`).not.toContain(gone)
+		}
+	})
+})
+
+describe("topBar modes (Build | Run)", () => {
+	it("shows which mode is on and asks the builder for the other", async () => {
+		const c = ctx()
+		const w = render(c)
+		const group = w.find('[data-testid="rb-mode"]')
+		expect(group.attributes("role")).toBe("group")
+		expect(group.attributes("aria-label")).toBe("Mode")
+		const build = w.find('[data-testid="rb-mode-build"]')
+		const run = w.find('[data-testid="rb-mode-run"]')
+		expect(build.text()).toBe("Build")
+		expect(run.text()).toBe("Run")
+		expect(build.attributes("type")).toBe("button")
+		expect(build.attributes("aria-pressed")).toBe("true")
+		expect(run.attributes("aria-pressed")).toBe("false")
+		await run.trigger("click")
+		expect(c.setMode).toHaveBeenLastCalledWith("run")
+		await build.trigger("click")
+		expect(c.setMode).toHaveBeenLastCalledWith("build")
+		c.mode.value = "run"
+		await w.vm.$nextTick()
+		expect(build.attributes("aria-pressed")).toBe("false")
+		expect(run.attributes("aria-pressed")).toBe("true")
+	})
+
+	it("build offers Save; Run shows the run's status in its place, never Save or the issues chip", () => {
+		const build = render(ctx({ issueCount: ref(1), issues: ref([{ nodeId: "a", name: "a", kind: "missing-input", detail: "Action" }]) }))
+		expect(build.find('[data-testid="rb-save"]').exists()).toBe(true)
+		expect(build.find('[data-testid="rb-issues-chip"]').exists()).toBe(true)
+		expect(build.find('[data-testid="rb-run-status"]').exists()).toBe(false)
+
+		const none = render(ctx({ mode: ref("run"), issueCount: ref(1) }))
+		expect(none.find('[data-testid="rb-save"]').exists()).toBe(false)
+		expect(none.find('[data-testid="rb-issues-chip"]').exists()).toBe(false)
+		expect(none.find('[data-testid="rb-run-status"]').text()).toBe("Not launched")
+
+		const done = render(ctx({ mode: ref("run"), runStatus: ref({ run_id: "r1", status: "completed", ok_count: 2, node_count: 2, nodes: [] }) }))
+		const status = done.find('[data-testid="rb-run-status"]')
+		expect(status.classes()).toContain("rb-status-chip")
+		expect(status.text()).not.toBe("Not launched")
+		expect(status.text().length).toBeGreaterThan(0)
+	})
+})
+
+describe("topBar over a page (the library, Apps)", () => {
+	it("over the library: its name, Apps and New playbook; no mode switch, no Save", async () => {
+		const c = ctx({ pageCovered: ref(true), libraryOpen: ref(true) })
+		const w = render(c)
+		expect(w.find(".rb-page-name").text()).toBe("Playbooks")
+		expect(w.find('[data-testid="rb-mode"]').exists()).toBe(false)
+		expect(w.find('[data-testid="rb-save"]').exists()).toBe(false)
+		expect(w.find(".rb-name-input").exists()).toBe(false)
+		await w.find('[data-testid="rb-open-apps"]').trigger("click")
+		expect(c.apps.enterApps).toHaveBeenCalledTimes(1)
+		// back to the playbook on the canvas, by its name
+		const back = w.find('[data-testid="rb-back-editor"]')
+		expect(back.text()).toBe("My playbook")
+		await back.trigger("click")
+		expect(c.closeLibrary).toHaveBeenCalledTimes(1)
+	})
+
+	it("new playbook clears the canvas (Clear asks first when dirty) and closes the library; an empty editor is only closed", async () => {
+		const c = ctx({ pageCovered: ref(true), libraryOpen: ref(true) })
+		await render(c).find('[data-testid="rb-new-playbook"]').trigger("click")
+		expect(c.clearAll).toHaveBeenCalledTimes(1)
+		expect(c.closeLibrary).toHaveBeenCalledTimes(1)
+
+		const empty = ctx({ pageCovered: ref(true), libraryOpen: ref(true), nodes: ref([]) })
+		const w = render(empty)
+		// nothing to go back to: no back button over the library with an empty editor
+		expect(w.find('[data-testid="rb-back-editor"]').exists()).toBe(false)
+		await w.find('[data-testid="rb-new-playbook"]').trigger("click")
+		expect(empty.clearAll).not.toHaveBeenCalled()
+		expect(empty.closeLibrary).toHaveBeenCalledTimes(1)
+	})
+
+	it("over Apps: back shows the editor, and lands on the library when the editor is empty", async () => {
+		const c = ctx({ pageCovered: ref(true), appsView: ref(true) })
+		const w = render(c)
+		expect(w.find(".rb-page-name").text()).toBe("Apps")
+		expect(w.find('[data-testid="rb-open-apps"]').exists()).toBe(false)
+		await w.find('[data-testid="rb-back-editor"]').trigger("click")
+		expect(c.apps.showEditor).toHaveBeenCalledTimes(1)
+		expect(c.openLibrary).not.toHaveBeenCalled()
+
+		const empty = ctx({ pageCovered: ref(true), appsView: ref(true), nodes: ref([]) })
+		const back = render(empty).find('[data-testid="rb-back-editor"]')
+		expect(back.text()).toBe("Playbooks")
+		await back.trigger("click")
+		expect(empty.apps.showEditor).toHaveBeenCalledTimes(1)
+		expect(empty.openLibrary).toHaveBeenCalledTimes(1)
 	})
 })
 
 describe("topBar issues (D22)", () => {
-	it("the ⋯ menu's Validate playbook calls validateNow", async () => {
-		const validateNow = vi.fn()
-		const w = render(ctx({ validateNow }))
-		await w.find('.dd-opt[data-key="validate"]').trigger("click")
-		expect(validateNow).toHaveBeenCalledTimes(1)
+	it("the chip counts the issues and opens the Playbook tab, where they are listed; it lists none itself", async () => {
+		const issues = ref([
+			{ nodeId: "n1", name: "block-one", kind: "missing-input", detail: "Action" },
+			{ nodeId: "n2", name: "dec", kind: "no-branch", detail: "No True / False branch" }
+		])
+		const c = ctx({ issues, issueCount: ref(2) })
+		const w = render(c)
+		const chip = w.find('[data-testid="rb-issues-chip"]')
+		expect(chip.element.tagName).toBe("BUTTON")
+		expect(chip.attributes("type")).toBe("button")
+		expect(chip.text()).toBe("2 issues")
+		expect(chip.attributes("aria-label")).toBe("2 issues to fix: 2 errors, 0 warnings: open the Playbook tab")
+		expect(w.find(".rb-issue-row").exists()).toBe(false)
+		expect(w.text()).not.toContain("block-one")
+		await chip.trigger("click")
+		expect(c.showPlaybookTab).toHaveBeenCalledTimes(1)
 	})
 
 	it("with no issues the chip reads 'No issues' only after a clean Validate", () => {
@@ -216,20 +275,16 @@ describe("topBar issues (D22)", () => {
 		expect(chip.exists()).toBe(true)
 		expect(chip.classes()).toContain("sev-clean")
 		expect(chip.text()).toContain("No issues")
-		expect(clean.text()).toContain("No issues found")
+		expect(chip.attributes("aria-label")).toBe("No issues found: open the Playbook tab")
 		expect(render(ctx()).find(".rb-issues-chip").exists()).toBe(false)
 	})
 
-	it("an empty list with nothing vouching for it is a neutral 'Issues' chip, never the green clean state", () => {
-		// the panel open with every issue fixed since the check (or a refusal whose issues all went stale)
-		const w = render(ctx({ issuesOpen: ref(true) }))
-		const chip = w.find(".rb-issues-chip")
-		expect(chip.exists()).toBe(true)
-		expect(chip.classes()).toContain("sev-neutral")
-		expect(chip.classes()).not.toContain("sev-clean")
-		expect(chip.text()).toContain("Issues")
-		expect(chip.text()).not.toContain("No issues")
-		expect(chip.attributes("aria-label")).toContain("validate again")
+	it("an empty list with nothing vouching for it shows no chip, never the green clean state", () => {
+		// every issue fixed since the check (or a refusal whose issues all went stale): the Playbook tab's list says so
+		const w = render(ctx({ issues: ref([]), issueCount: ref(0) }))
+		expect(w.find(".rb-issues-chip").exists()).toBe(false)
+		expect(w.find(".sev-clean").exists()).toBe(false)
+		expect(w.text()).not.toContain("No issues")
 	})
 
 	it("a clean Validate with a sub-playbook reads 'Checked' (neutral) and says sub-playbooks are checked at launch", () => {
@@ -237,7 +292,7 @@ describe("topBar issues (D22)", () => {
 		const chip = w.find(".rb-issues-chip")
 		expect(chip.classes()).toContain("sev-neutral")
 		expect(chip.text()).toContain("Checked")
-		expect(chip.attributes("aria-label")).toBe("No issues in this graph; sub-playbooks are checked at launch")
+		expect(chip.attributes("aria-label")).toBe("No issues in this graph; sub-playbooks are checked at launch: open the Playbook tab")
 	})
 
 	it("a warnings-only list paints the chip amber; an error keeps it red", () => {
@@ -246,43 +301,6 @@ describe("topBar issues (D22)", () => {
 		expect(w.find(".rb-issues-chip").classes()).toContain("sev-warning")
 		const err = ref([{ key: "e", nodeId: "n1", name: "act", kind: "server", detail: "x", severity: "error", code: "data_cycle" }])
 		expect(render(ctx({ issues: err, issueCount: ref(1) })).find(".rb-issues-chip").classes()).not.toContain("sev-warning")
-	})
-
-	it("lists a server issue with its code, and selecting it calls selectIssueBlock", async () => {
-		const selectIssueBlock = vi.fn()
-		const issues = ref([
-			{
-				key: "s",
-				nodeId: "act",
-				name: "copilot_action_1",
-				kind: "server",
-				detail: "This choice input must be a fixed value, not another block's output.",
-				severity: "error",
-				code: "select_must_be_literal",
-				input: "action_name",
-				inputLabel: "CoPilot Action"
-			}
-		])
-		const w = render(ctx({ issues, issueCount: ref(1), selectIssueBlock }))
-		expect(w.text()).toContain("select_must_be_literal")
-		expect(w.text()).toContain("Input: CoPilot Action (action_name)")
-		await w.find(".rb-issue-row").trigger("click")
-		expect(selectIssueBlock).toHaveBeenCalledWith("act")
-	})
-})
-
-// D23 + D31: the top bar's blast-radius chips render in their tone (a close red, egress amber), in full.
-describe("topBar blast radius tones (D23, D31)", () => {
-	it("renders a close in red and egress in amber", () => {
-		const chips = ref([
-			{ key: "closes-alert", tone: "error", text: "Closes the alert", icon: "carbon:close-outline" },
-			{ key: "egress-indicators", tone: "warning", text: "Sends indicators to: VirusTotal, OpenCTI", icon: "carbon:data-share" }
-		])
-		const w = render(ctx({ chips }))
-		const close = w.findAll(".rb-blast-chip").find(c => c.text() === "Closes the alert")
-		expect(close?.classes()).toContain("tone-error")
-		const egress = w.findAll(".rb-blast-chip").find(c => c.text() === "Sends indicators to: VirusTotal, OpenCTI")
-		expect(egress?.classes()).toContain("tone-warning")
 	})
 })
 
@@ -300,25 +318,8 @@ describe("topBar simulated run banner (D26)", () => {
 	})
 })
 
-// D33: Cancel run shows only when the server says this analyst may cancel (can_cancel), and calls cancelRun.
-describe("topBar Cancel run (D33)", () => {
-	it("renders only with canCancelRun true", () => {
-		const has = (w: ReturnType<typeof render>) => w.findAll(".n-button-stub").some(b => b.text().trim() === "Cancel run")
-		expect(has(render(ctx()))).toBe(false)
-		expect(has(render(ctx({ canCancelRun: ref(false), deciding: ref(null) })))).toBe(false)
-		expect(has(render(ctx({ canCancelRun: ref(true), deciding: ref(null), cancelRun: vi.fn() })))).toBe(true)
-	})
-
-	it("calls cancelRun, and is disabled while another decision is being sent", async () => {
-		const cancelRun = vi.fn()
-		const w = render(ctx({ canCancelRun: ref(true), deciding: ref(null), cancelRun }))
-		const btn = w.findAll(".n-button-stub").find(b => b.text().trim() === "Cancel run")
-		await btn?.trigger("click")
-		expect(cancelRun).toHaveBeenCalledTimes(1)
-		const busy = render(ctx({ canCancelRun: ref(true), deciding: ref({ nodeId: "", kind: "resume" }), cancelRun }))
-		expect(busy.findAll(".n-button-stub").find(b => b.text().trim() === "Cancel run")?.attributes("disabled")).toBeDefined()
-	})
-
+// D34: an interrupted run's banner, with Resume when the server offers it, is one of the bar's notices.
+describe("topBar interrupted run (D34)", () => {
 	it("shows the interrupted-run banner for the run on screen", () => {
 		const w = render(
 			ctx({
@@ -460,40 +461,52 @@ describe("topBar save scope (D36)", () => {
 })
 
 describe("topBar approvals view (D38)", () => {
-	function seg(w: ReturnType<typeof render>, text: string) {
-		const b = w.findAll(".rb-seg button").find(x => x.text().includes(text))
-		if (!b) throw new Error(`no ${text} button`)
-		return b
+	function approvals(w: ReturnType<typeof render>) {
+		return w.find('[data-testid="rb-approvals"]')
 	}
 
-	it("the Approvals segment enters the queue and is pressed while it is shown; Editor is not pressed while covered", async () => {
+	it("the Approvals button enters the queue and is pressed while it is shown; pressed again, it shows the editor", async () => {
 		const c = ctx()
 		const w = render(c)
-		expect(seg(w, "Approvals").attributes("aria-pressed")).toBe("false")
-		expect(seg(w, "Editor").attributes("aria-pressed")).toBe("true")
-		await seg(w, "Approvals").trigger("click")
-		expect((c.apps as { enterApprovals: ReturnType<typeof vi.fn> }).enterApprovals).toHaveBeenCalledTimes(1)
-		const shown = render(ctx({ approvalsView: ref(true), editorCovered: ref(true) }))
-		expect(seg(shown, "Approvals").attributes("aria-pressed")).toBe("true")
-		expect(seg(shown, "Editor").attributes("aria-pressed")).toBe("false")
-		expect(seg(shown, "Apps").attributes("aria-pressed")).toBe("false")
+		expect(approvals(w).text()).toContain("Approvals")
+		expect(approvals(w).attributes("aria-pressed")).toBe("false")
+		await approvals(w).trigger("click")
+		expect(c.apps.enterApprovals).toHaveBeenCalledTimes(1)
+		expect(c.apps.showEditor).not.toHaveBeenCalled()
+		const shownCtx = ctx({ approvalsView: ref(true) })
+		const shown = render(shownCtx)
+		expect(approvals(shown).attributes("aria-pressed")).toBe("true")
+		expect(approvals(shown).classes()).toContain("on")
+		// the queue is a panel beside the editor: the playbook and its mode stay in the bar
+		expect(shown.find('[data-testid="rb-mode"]').exists()).toBe(true)
+		expect(shown.find(".rb-name-input").exists()).toBe(true)
+		await approvals(shown).trigger("click")
+		expect(shownCtx.apps.showEditor).toHaveBeenCalledTimes(1)
+		expect(shownCtx.apps.enterApprovals).not.toHaveBeenCalled()
+	})
+
+	it("is offered in both modes and over a page", () => {
+		expect(approvals(render(ctx({ mode: ref("run") }))).exists()).toBe(true)
+		expect(approvals(render(ctx({ pageCovered: ref(true), libraryOpen: ref(true) }))).exists()).toBe(true)
+		expect(approvals(render(ctx({ pageCovered: ref(true), appsView: ref(true) }))).exists()).toBe(true)
 	})
 
 	it("the badge shows how many approvals wait for this caller, the full number, and is absent at 0", () => {
 		const none = render(ctx())
 		expect(none.find(".rb-seg-badge").exists()).toBe(false)
-		expect(seg(none, "Approvals").attributes("aria-label")).toBe("Approvals, 0 waiting for your decision")
+		expect(approvals(none).attributes("aria-label")).toBe("Approvals, 0 waiting for your decision")
 		const some = render(ctx({ approvalsQueue: { badge: ref(127), badgeMore: ref(false) } }))
 		expect(some.find(".rb-seg-badge").text()).toBe("127")
-		expect(seg(some, "Approvals").attributes("aria-label")).toBe("Approvals, 127 waiting for your decision")
+		expect(approvals(some).find(".rb-seg-badge").attributes("aria-hidden")).toBe("true")
+		expect(approvals(some).attributes("aria-label")).toBe("Approvals, 127 waiting for your decision")
 		const one = render(ctx({ approvalsQueue: { badge: ref(1), badgeMore: ref(false) } }))
-		expect(seg(one, "Approvals").attributes("aria-label")).toBe("Approvals, 1 waiting for your decision")
+		expect(approvals(one).attributes("aria-label")).toBe("Approvals, 1 waiting for your decision")
 	})
 
 	it("sBD-10: reads N+ and 'more than N' when the server listed only the newest approvals", () => {
 		const more = render(ctx({ approvalsQueue: { badge: ref(200), badgeMore: ref(true) } }))
 		expect(more.find(".rb-seg-badge").text()).toBe("200+")
-		expect(seg(more, "Approvals").attributes("aria-label")).toBe("Approvals, more than 200 waiting for your decision")
+		expect(approvals(more).attributes("aria-label")).toBe("Approvals, more than 200 waiting for your decision")
 		const none = render(ctx({ approvalsQueue: { badge: ref(0), badgeMore: ref(true) } }))
 		expect(none.find(".rb-seg-badge").exists()).toBe(false)
 	})
@@ -514,82 +527,6 @@ describe("topBar waiting run (CF-D1)", () => {
 	it("has no waiting banner once the run has finished", () => {
 		const w = render(ctx({ runId: ref("r1"), runStatus: ref({ run_id: "r1", status: "completed", nodes: [] }) }))
 		expect(w.find("[data-testid=rb-run-waiting]").exists()).toBe(false)
-	})
-})
-
-describe("topBar Post summary (CF-5)", () => {
-	it("offers Post summary when ready and reads who posted it, as text with the UTC time in its title, once posted", () => {
-		const ready = render(ctx({ summaryButton: ref("ready"), summaryButtonLabel: ref("Post summary"), runAlertId: ref(17) }))
-		const offer = ready.findAll(".n-button-stub").find(b => b.text().includes("Post summary"))
-		if (!offer) throw new Error("Post summary button not found")
-		expect(offer.attributes("disabled")).toBeUndefined()
-		expect(offer.attributes("title")).toBe("Posts a customer-visible comment on alert #17")
-		expect(ready.find("[data-testid=rb-summary-posted]").exists()).toBe(false)
-
-		const posted = render(
-			ctx({
-				summaryButton: ref("posted"),
-				summaryButtonLabel: ref("Summary posted by alice at 2026-11-24 10:00:00.000"),
-				summaryPostedHint: ref("Posted to alert #17 by alice at 2026-11-24T10:00:00.000Z"),
-				runAlertId: ref(17)
-			})
-		)
-		// No button at all once posted: nothing to click, and no tooltip claiming it would post a comment.
-		expect(posted.findAll(".n-button-stub").some(b => b.text().includes("summary") || b.text().includes("Summary"))).toBe(false)
-		const done = posted.find("[data-testid=rb-summary-posted]")
-		expect(done.exists()).toBe(true)
-		expect(done.text()).toContain("Summary posted by alice at 2026-11-24 10:00:00.000")
-		expect(done.attributes("title")).toBe("Posted to alert #17 by alice at 2026-11-24T10:00:00.000Z")
-	})
-
-	it("lets the posted text wrap: it is no nowrap button and carries no ellipsis", () => {
-		const long = `Summary posted by ${"a.very.long.sso.username".repeat(4)}@example.com at 2026-11-24 10:00:00.000`
-		const w = render(ctx({ summaryButton: ref("posted"), summaryButtonLabel: ref(long), runAlertId: ref(17) }))
-		const done = w.find("[data-testid=rb-summary-posted]")
-		expect(done.element.tagName).toBe("SPAN")
-		expect(done.classes()).toContain("rb-summary-posted")
-		expect(done.text()).toBe(long)
-	})
-
-	it("shows no summary button while it is hidden", () => {
-		const w = render(ctx({ summaryButton: ref("hidden") }))
-		expect(w.findAll(".n-button-stub").some(b => b.text().includes("Summary posted") || b.text().includes("Post summary"))).toBe(false)
-	})
-})
-
-// DE-P1: the alert chip carries the alert id and opens the run inputs through a real button (never a form submit).
-// RB-14: the chip holds two controls, the id (a link to the alert's page, AlertLink) and that button.
-describe("topBar alert chip (DE-P1)", () => {
-	it("carries the alert id and a type=button that shows the run inputs", async () => {
-		const c = ctx({ alertSummary: ref({ alert_id: 42, alert_name: "Suspicious logon", customer_code: "acme" }) })
-		const w = render(c)
-		const chip = w.find(".rb-alert-chip")
-		expect(chip.exists()).toBe(true)
-		expect(chip.text()).toContain("#42")
-		const open = chip.find(".rb-alert-chip-open")
-		expect(open.element.tagName).toBe("BUTTON")
-		expect(open.attributes("type")).toBe("button")
-		expect(open.text()).toContain("Suspicious logon")
-		await open.trigger("click")
-		expect(c.showRunInputs).toHaveBeenCalledTimes(1)
-	})
-
-	// RB-14 (review): the button's accessible name starts with its visible label (no aria-label replacing it), and an
-	// alert without a name still gets a visible, clickable label.
-	it("names the button by its visible label, and shows 'Run inputs' for an alert without a name", async () => {
-		const c = ctx({ alertSummary: ref({ alert_id: 42, alert_name: "Suspicious logon", customer_code: "acme" }) })
-		const w = render(c)
-		const open = w.find(".rb-alert-chip-open")
-		expect(open.attributes("aria-label")).toBeUndefined()
-		expect(open.text()).toBe("Suspicious logon: show the run inputs")
-		for (const name of ["", "   "]) {
-			const c2 = ctx({ alertSummary: ref({ alert_id: 7, alert_name: name, customer_code: "acme" }) })
-			const w2 = render(c2)
-			const b = w2.find(".rb-alert-chip-open")
-			expect(b.find(".rb-alert-chip-name").text()).toBe("Run inputs")
-			await b.trigger("click")
-			expect(c2.showRunInputs).toHaveBeenCalledTimes(1)
-		}
 	})
 })
 

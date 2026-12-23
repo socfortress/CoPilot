@@ -1,9 +1,10 @@
 /**
  * SH11, "Open Start · run inputs" through the builder itself (createBuilder.openRunInputs): from the Apps page it goes
- * back to the editor, selects Start so the Build pane shows its run inputs, and focuses the customer field only once
- * the editor is uncovered. Leaving the Apps page is a router navigation, and until it lands the editor body is
- * `inert` (focus() inside it does nothing): the host here renders the field disabled while covered, which the focus
- * skips the same way, so a focus taken before the route changed would be lost.
+ * back to the editor, switches to Run with the run inputs unfolded (the Run pane's "Runs on", the left pane; Start is
+ * no longer selected for it), and focuses the customer field only once the editor is uncovered. Leaving the Apps page
+ * is a router navigation, and until it lands the editor body is `inert` (focus() inside it does nothing): the host here
+ * renders the field disabled while covered, which the focus skips the same way, so a focus taken before the route
+ * changed would be lost.
  */
 import type { VueWrapper } from "@vue/test-utils"
 import { flushPromises, mount } from "@vue/test-utils"
@@ -85,23 +86,28 @@ afterAll(() => vi.unstubAllGlobals())
 type Builder = ReturnType<typeof createBuilder>
 let wrapper: VueWrapper | null = null
 
-/** A host standing in for ResponseBuilder: the Start view's customer field, unusable while the editor is covered. */
+/**
+ * A host standing in for ResponseBuilder: the Run pane's run inputs (shown as RunPane shows them: in Run, unfolded when
+ * `runInputsOpen` says so, else while there is no alert and no run to summarize) with the customer field, unusable
+ * while the editor is covered.
+ */
 async function makeBuilder(opts: { lockedCustomer?: boolean } = {}): Promise<Builder> {
 	const holder: { b: Builder | null } = { b: null }
 	const Host = defineComponent({
 		setup() {
 			const b = createBuilder({ bodyRef: ref(null) })
 			holder.b = b
+			const inputsShown = () => b.mode.value === "run" && (b.runInputsOpen.value ?? (!b.alertSummary.value && !b.runId.value))
 			return () =>
 				h("div", { class: "rb-body", "data-covered": b.editorCovered.value ? "1" : "0" }, [
-					b.leftView.value === "start"
+					inputsShown()
 						? h("section", { class: "rb-run-inputs" }, [
 								h("div", { "data-run-input": "customer" }, [
 									h("input", { "data-test": "customer", disabled: b.editorCovered.value || !!opts.lockedCustomer })
 								]),
 								h("button", { "data-test": "first-button", disabled: b.editorCovered.value }, "Back")
 							])
-						: h("p", { "data-test": "not-start" }, "Add")
+						: h("p", { "data-test": "no-inputs" }, b.mode.value === "run" ? "Runs on: one line" : "Add")
 				])
 		}
 	})
@@ -150,15 +156,19 @@ afterEach(() => {
 })
 
 describe("openRunInputs (SH11)", () => {
-	it("from the Apps page: leaves it, selects Start and focuses the customer field once the editor is uncovered", async () => {
+	it("from the Apps page: leaves it, opens Run on its run inputs and focuses the customer field once the editor is uncovered", async () => {
 		const b = await makeBuilder()
 		if (nav.route) nav.route.query = { view: "apps", app: "shuffle" }
 		await settle()
 		expect(b.appsView.value).toBe(true)
 		expect(b.editorCovered.value).toBe(true)
+		expect(b.mode.value).toBe("build")
 
 		b.openRunInputs()
-		expect(b.selectedId.value).toBe(b.START_ID)
+		expect(b.mode.value).toBe("run")
+		expect(b.runInputsOpen.value).toBe(true)
+		// the inputs are the Run pane's now: Start isn't selected for them
+		expect(b.selectedId.value).toBeNull()
 		expect(nav.replace).toHaveBeenCalledTimes(1)
 		// the route hasn't changed yet: the editor is still covered and nothing is focused
 		await nextTick()
@@ -170,23 +180,52 @@ describe("openRunInputs (SH11)", () => {
 		await settle()
 		expect(b.appsView.value).toBe(false)
 		expect(b.editorCovered.value).toBe(false)
-		expect(b.leftView.value).toBe("start")
+		expect(b.mode.value).toBe("run")
+		expect(b.ws.leftState.value).not.toBe("rail")
 		expect(wrapper?.find("[data-test=customer]").exists()).toBe(true)
 		expect(document.activeElement?.getAttribute("data-test")).toBe("customer")
 	})
 
-	it("from the editor: selects Start and focuses the customer field without navigating", async () => {
+	it("from the editor: opens Run on its run inputs and focuses the customer field without navigating", async () => {
 		const b = await makeBuilder()
 		expect(b.editorCovered.value).toBe(false)
+		expect(wrapper?.find("[data-test=customer]").exists()).toBe(false)
 		b.openRunInputs()
 		await settle()
 		expect(nav.replace).not.toHaveBeenCalled()
-		expect(b.selectedId.value).toBe(b.START_ID)
-		expect(b.leftView.value).toBe("start")
+		expect(b.mode.value).toBe("run")
+		expect(b.runInputsOpen.value).toBe(true)
+		expect(b.selectedId.value).toBeNull()
+		expect(b.ws.leftState.value).not.toBe("rail")
 		expect(document.activeElement?.getAttribute("data-test")).toBe("customer")
 	})
 
-	it("a locked customer field: focus goes to the Start view's first control, never left on <body>", async () => {
+	it("in Run with the inputs folded to their line (as after a launch): unfolds them and focuses the customer field", async () => {
+		const b = await makeBuilder()
+		b.setMode("run")
+		b.runInputsOpen.value = false
+		b.ws.collapse("left")
+		await settle()
+		expect(wrapper?.find("[data-test=customer]").exists()).toBe(false)
+		expect(wrapper?.find("[data-test=no-inputs]").text()).toBe("Runs on: one line")
+		b.openRunInputs()
+		await settle()
+		expect(b.mode.value).toBe("run")
+		expect(b.runInputsOpen.value).toBe(true)
+		expect(b.ws.leftState.value).not.toBe("rail")
+		expect(document.activeElement?.getAttribute("data-test")).toBe("customer")
+	})
+
+	it("leaves the selection alone: Start is not selected for the inputs", async () => {
+		const b = await makeBuilder()
+		b.selectedId.value = b.END_ID
+		b.openRunInputs()
+		await settle()
+		expect(b.selectedId.value).toBe(b.END_ID)
+		expect(b.runInputsOpen.value).toBe(true)
+	})
+
+	it("a locked customer field: focus goes to the run inputs' first control, never left on <body>", async () => {
 		const b = await makeBuilder({ lockedCustomer: true })
 		b.openRunInputs()
 		await settle()

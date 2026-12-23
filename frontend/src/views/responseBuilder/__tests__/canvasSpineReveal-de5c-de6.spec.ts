@@ -1,7 +1,8 @@
 import type { VueFlowStore } from "@vue-flow/core"
 /**
  * DE-5c + DE-6 through the builder itself (createBuilder, a 1167px laptop window):
- * - DE-5c: "View results", "Review approval" / "Answer" (openBlockConfig) and the double-click first pan a card that is
+ * - DE-5c: "View results" (the Data pane, right), "Review approval" / "Answer" (openBlockDecision: the Run pane, left)
+ *   and the double-click (openBlockConfig: the block's settings, the right pane in Build) first pan a card that is
  *   partly outside the canvas fully into view (setViewport, same zoom, the smallest move), before its pane opens; a card
  *   already in view, Start/End and a builder with no canvas yet don't move anything. The visible part is the canvas once
  *   the pane is open: here (overlay) the pane floats over its own side; at 1400px (docked) a folded pane's width is taken
@@ -168,8 +169,9 @@ function attachFlow(b: Builder, opts: { width?: number; height?: number; zoom?: 
 	return { viewport, dimensions, calls, setViewport }
 }
 
-// The fake canvas: 800×600. Its foot keeps the canvas toolbar clear; the Data pane floats over its right 440px and the
-// Build pane over its left 380px (their default widths) on this overlay-mode window.
+// The fake canvas: 800×600. Its foot keeps the canvas toolbar clear; the right pane (a block's settings in Build, the
+// Data pane in Run) floats over its right 440px and the left pane (the catalogue in Build, the Run pane in Run) over its
+// left 380px (their default widths) on this overlay-mode window.
 const FOOT = 600 - CANVAS_TOOLBAR_SAFE - REVEAL_MARGIN
 const DATA_LEFT_EDGE = 800 - RIGHT_PANE.def
 const BUILD_RIGHT_EDGE = PANE_WIDTH.def
@@ -192,7 +194,22 @@ describe("a card is panned fully into view before its pane opens (DE-5c)", () =>
 		expect(b.selectedId.value).toBe("low")
 	})
 
-	it("review approval / Answer (openBlockConfig) and a double-click pan the same way before the Build pane opens", async () => {
+	it("review approval / Answer (openBlockDecision) pans the same way before the Run pane opens", async () => {
+		const b = await makeBuilder()
+		b.nodes.value = [block("low", 300, 500)]
+		await flushPromises()
+		const f = attachFlow(b)
+		b.openBlockDecision("low")
+		expect(f.setViewport).toHaveBeenCalledTimes(1)
+		expect(f.calls[0].overlayAtCall).toBeNull()
+		// out from under the Run pane, which floats over the canvas's left side
+		expect(f.calls[0].vp).toEqual({ x: BUILD_RIGHT_EDGE + REVEAL_MARGIN - 300, y: FOOT - 720, zoom: 1 })
+		expect(b.ws.overlayOpen.value).toBe("left")
+		expect(b.mode.value).toBe("run")
+		expect(b.selectedId.value).toBe("low")
+	})
+
+	it("openBlockConfig and a double-click (Build) pan the same way before the block's settings open in the right pane", async () => {
 		const b = await makeBuilder()
 		b.nodes.value = [block("low", 300, 500)]
 		await flushPromises()
@@ -200,14 +217,31 @@ describe("a card is panned fully into view before its pane opens (DE-5c)", () =>
 		b.openBlockConfig("low")
 		expect(f.setViewport).toHaveBeenCalledTimes(1)
 		expect(f.calls[0].overlayAtCall).toBeNull()
-		// out from under the Build pane, which floats over the canvas's left side
-		expect(f.calls[0].vp).toEqual({ x: BUILD_RIGHT_EDGE + REVEAL_MARGIN - 300, y: FOOT - 720, zoom: 1 })
-		expect(b.ws.overlayOpen.value).toBe("left")
+		// up above the toolbar's foot, and left of where the settings pane will float (the canvas's right side)
+		expect(f.calls[0].vp).toEqual({ x: DATA_LEFT_EDGE - REVEAL_MARGIN - (300 + 280), y: FOOT - 720, zoom: 1 })
+		expect(b.ws.overlayOpen.value).toBe("right")
+		expect(b.mode.value).toBe("build")
+		expect(b.inspectorTab.value).toBe("block")
 		// back where it was, then a double-click
 		f.viewport.value = { x: 0, y: 0, zoom: 1 }
 		b.onNodeDoubleClick({ node: { id: "low" } })
 		expect(f.setViewport).toHaveBeenCalledTimes(2)
-		expect(f.calls[1].vp.y).toBe(FOOT - 720)
+		expect(f.calls[1].vp).toEqual(f.calls[0].vp)
+		expect(b.ws.overlayOpen.value).toBe("right")
+	})
+
+	it("a double-click in Run pans for the Data pane, where the block's results open", async () => {
+		const b = await makeBuilder()
+		b.nodes.value = [block("low", 300, 500)]
+		await flushPromises()
+		const f = attachFlow(b)
+		b.setMode("run")
+		b.onNodeDoubleClick({ node: { id: "low" } })
+		expect(f.setViewport).toHaveBeenCalledTimes(1)
+		expect(f.calls[0].overlayAtCall).toBeNull()
+		expect(f.calls[0].vp).toEqual({ x: DATA_LEFT_EDGE - REVEAL_MARGIN - (300 + 280), y: FOOT - 720, zoom: 1 })
+		expect(b.ws.overlayOpen.value).toBe("right")
+		expect(b.dataTab.value).toBe("results")
 	})
 
 	it("uses the card's painted size: a taller card moves further", async () => {
@@ -232,27 +266,54 @@ describe("a card is panned fully into view before its pane opens (DE-5c)", () =>
 
 	it("a card already fully in view of what the pane leaves doesn't move the canvas", async () => {
 		const b = await makeBuilder()
-		// n1 left of where the Data pane floats, n2 right of where the Build pane floats
+		// n1 left of where the right pane floats (results, settings), n2 right of where the Run pane floats
 		b.nodes.value = [block("n1", 40, 40), block("n2", 450, 40)]
 		await flushPromises()
 		const f = attachFlow(b)
 		b.openBlockResults("n1")
-		b.openBlockConfig("n2")
+		b.openBlockConfig("n1")
+		expect(b.ws.overlayOpen.value).toBe("right")
+		b.openBlockDecision("n2")
 		expect(f.setViewport).not.toHaveBeenCalled()
 		expect(b.ws.overlayOpen.value).toBe("left")
 	})
 
-	it("a card on the canvas's left is moved out from under the Build pane that opens over it", async () => {
+	it("a card on the canvas's left is moved out from under the Run pane that opens over it (a decision)", async () => {
 		const b = await makeBuilder()
 		b.nodes.value = [block("n1", 40, 40)]
 		await flushPromises()
 		const f = attachFlow(b)
-		b.openBlockConfig("n1")
+		b.openBlockDecision("n1")
 		expect(f.calls).toHaveLength(1)
 		expect(f.calls[0].vp).toEqual({ x: BUILD_RIGHT_EDGE + REVEAL_MARGIN - 40, y: 0, zoom: 1 })
 		const left = 40 + f.calls[0].vp.x
 		expect(left).toBeGreaterThanOrEqual(BUILD_RIGHT_EDGE)
 		expect(left + 280).toBeLessThanOrEqual(800)
+	})
+
+	it("a card on the canvas's right is moved out from under its settings pane, which opens over it (Build)", async () => {
+		const b = await makeBuilder()
+		b.nodes.value = [block("n2", 450, 40)]
+		await flushPromises()
+		const f = attachFlow(b)
+		b.openBlockConfig("n2")
+		expect(f.calls).toHaveLength(1)
+		expect(f.calls[0].vp).toEqual({ x: DATA_LEFT_EDGE - REVEAL_MARGIN - (450 + 280), y: 0, zoom: 1 })
+		const left = 450 + f.calls[0].vp.x
+		expect(left + 280).toBeLessThanOrEqual(DATA_LEFT_EDGE)
+		expect(b.ws.overlayOpen.value).toBe("right")
+	})
+
+	it("start and End move nothing: their Run pane just opens", async () => {
+		const b = await makeBuilder()
+		b.nodes.value = [block("low", 300, 500)]
+		await flushPromises()
+		const f = attachFlow(b)
+		b.openBlockConfig(b.START_ID)
+		b.onNodeDoubleClick({ node: { id: b.END_ID } })
+		expect(f.setViewport).not.toHaveBeenCalled()
+		expect(b.ws.overlayOpen.value).toBe("left")
+		expect(b.mode.value).toBe("run")
 	})
 
 	it("a card at the bottom-left lands above the canvas toolbar, its action row clear of it", async () => {
@@ -301,7 +362,10 @@ describe("at a docked width the card is revealed in the canvas the opening pane 
 		b.openBlockResults("edge")
 		expect(b.ws.leftState.value).toBe("docked")
 		b.openBlockConfig("edge")
+		b.openBlockDecision("edge")
 		expect(f.setViewport).not.toHaveBeenCalled()
+		expect(b.ws.rightState.value).toBe("docked")
+		expect(b.ws.leftState.value).toBe("docked")
 	})
 
 	it("the maximized Data pane covers the canvas: nothing to reveal", async () => {
@@ -419,7 +483,7 @@ describe("the Start → roots and leaves → End spine on the canvas (DE-6)", ()
 		}
 	})
 
-	it("no spine edge ever gets a run state, so it stays neutral during a run", async () => {
+	it("no spine edge is one of the run's own edge states, nor drawn as a playbook's connection", async () => {
 		const b = await makeBuilder()
 		chain(b)
 		await flushPromises()
@@ -429,7 +493,7 @@ describe("the Start → roots and leaves → End spine on the canvas (DE-6)", ()
 		expect(spine.length).toBeGreaterThan(0)
 		for (const s of spine) {
 			expect(s.id in states).toBe(false)
-			expect("type" in s && s.type).toBeFalsy()
+			expect("type" in s && s.type).toBe("spine")
 		}
 		for (const id of Object.keys(states)) expect(id.startsWith("spine:")).toBe(false)
 	})

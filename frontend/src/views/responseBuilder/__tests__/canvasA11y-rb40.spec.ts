@@ -299,12 +299,54 @@ describe("enter on Start or End configures nothing (RB-40)", () => {
 			await flushPromises()
 			expect(reveal).not.toHaveBeenCalled()
 			expect(b.selectedId.value).toBe("b")
-			// the control: Enter on a block's own element configures it
+			// the control: Enter on a block's own element configures it (Build: the right pane's Block tab)
+			b.inspectorTab.value = "playbook"
 			anchor.setAttribute("data-id", "a")
 			anchor.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", code: "Enter", bubbles: true }))
 			await flushPromises()
-			expect(reveal).toHaveBeenCalledWith("left")
+			expect(reveal).toHaveBeenCalledTimes(1)
+			expect(reveal).toHaveBeenCalledWith("right")
 			expect(b.selectedId.value).toBe("a")
+			expect(b.mode.value).toBe("build")
+			expect(b.inspectorTab.value).toBe("block")
+		} finally {
+			anchor.remove()
+			reveal.mockRestore()
+		}
+	})
+
+	it("in Run, Enter on Start or End opens nothing either; on a block it opens that block's results, never its settings", async () => {
+		const b = await makeBuilder()
+		chain(b)
+		await flushPromises()
+		b.setMode("run")
+		b.selectedId.value = "b"
+		b.dataTab.value = "logs"
+		b.inspectorTab.value = "playbook"
+		const configured = b.configureRequest.value
+		const reveal = vi.spyOn(b.ws, "reveal")
+		const anchor = document.createElement("div")
+		anchor.className = "vue-flow__node"
+		anchor.setAttribute("data-id", b.END_ID)
+		anchor.tabIndex = 0
+		document.body.appendChild(anchor)
+		try {
+			anchor.focus()
+			anchor.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", code: "Enter", bubbles: true }))
+			await flushPromises()
+			expect(reveal).not.toHaveBeenCalled()
+			expect(b.selectedId.value).toBe("b")
+			expect(b.dataTab.value).toBe("logs")
+			anchor.setAttribute("data-id", "a")
+			anchor.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", code: "Enter", bubbles: true }))
+			await flushPromises()
+			expect(reveal).toHaveBeenCalledTimes(1)
+			expect(reveal).toHaveBeenCalledWith("right")
+			expect(b.selectedId.value).toBe("a")
+			expect(b.mode.value).toBe("run")
+			expect(b.dataTab.value).toBe("results")
+			expect(b.inspectorTab.value).toBe("playbook")
+			expect(b.configureRequest.value).toBe(configured)
 		} finally {
 			anchor.remove()
 			reveal.mockRestore()

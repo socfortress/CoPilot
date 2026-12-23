@@ -21,7 +21,7 @@ import { actionsData, artifactsData, libraryData } from "@/components/responseBu
 import { nodeTypesD13 } from "@/components/responseBuilder/__tests__/fixtures/d13"
 import { boundsOf, FIT_DEADLINE_MS, READABLE_FIT_ZOOM } from "@/components/responseBuilder/canvasFit"
 import { END_ID, START_ID } from "@/components/responseBuilder/graphView"
-import { MAX_RESOLVE_PASSES, OVERLAP_MARGIN, OVERVIEW_ZOOM } from "@/components/responseBuilder/overlap"
+import { COMPACT_ZOOM, MAX_RESOLVE_PASSES, OVERLAP_MARGIN } from "@/components/responseBuilder/overlap"
 import { resetCatalog } from "@/components/responseBuilder/useCatalog"
 import { RAIL_WIDTH } from "@/components/responseBuilder/workspace"
 import { createBuilder } from "../useBuilder"
@@ -171,7 +171,8 @@ async function makeBuilder(canvas?: { width: number; height: number }): Promise<
 	})
 	// A forced re-measure: every listed card reports what it paints now (full layout, or overview at overview zoom).
 	const updateNodeInternals = vi.fn((ids?: string[]) => {
-		const overview = b.cardZoom.value < OVERVIEW_ZOOM
+		// below the Detail zoom (Compact and Overview alike) a card does not paint its real size
+		const overview = b.cardZoom.value < COMPACT_ZOOM
 		const changes: NodeChange[] = []
 		for (const id of ids ?? []) {
 			const s = (overview ? domOverview.get(id) : undefined) ?? (overview ? undefined : dom.get(id))
@@ -672,6 +673,18 @@ describe("sizes left on reused node ids by another canvas", () => {
 		{ id: "extract_indicator_1", type: "virustotal_ioc", position: { x: 0, y: 0 } },
 		{ id: "decision_1", type: "virustotal_ioc", position: { x: 330, y: 0 } }
 	]
+
+	it("a direction change re-measures the handles once they are rendered on their new sides, not before", async () => {
+		const { b, flow } = await openFourBlockRun("TB")
+		measure(b, FOUR_SIZES)
+		await flushFrames()
+		flow.updateNodeInternals.mockClear()
+		b.setDirection("LR")
+		// read now, the terminals' handles (whose box doesn't change with the direction) would keep their old side
+		expect(flow.updateNodeInternals).not.toHaveBeenCalled()
+		await nextTick()
+		expect(flow.updateNodeInternals).toHaveBeenCalledWith()
+	})
 
 	it("a run opened, then the saved playbook with the same ids loaded: not moved, no toast, not dirty", async () => {
 		const { b, flow } = await openFourBlockRun("TB")

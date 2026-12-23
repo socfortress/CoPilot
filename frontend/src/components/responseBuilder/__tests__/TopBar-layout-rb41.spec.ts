@@ -1,8 +1,10 @@
 /**
- * RB-41: the top bar keeps the canvas tall on a short window. The Issues, alert and blast-radius chips sit on a row of
- * their own under the name (.rb-subhead), not in the title; the notices show the most severe one expanded under a 900px
- * window (two from there) and fold the rest behind one "N more notices" toggle that names each of them and lists them
- * in full when opened; RunUnavailableNotice's live region stays mounted first. The CSS caps are pinned on the source.
+ * RB-41: the top bar keeps the canvas tall on a short window. The bar is one row (back, the name, the two modes, the
+ * mode's command, Approvals): the Issues chip sits with Save, never in the title, and the alert and blast-radius chips
+ * are not in the bar at all (the Run pane and the Playbook tab show them), so there is no chip row. The notices show
+ * the most severe one expanded under a 900px window (two from there) and fold the rest behind one "N more notices"
+ * toggle that names each of them and lists them in full when opened; RunUnavailableNotice's live region stays mounted
+ * first. The CSS caps are pinned on the source.
  */
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
@@ -11,7 +13,6 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import { defineComponent, h, nextTick, ref } from "vue"
 import { BuilderKey } from "@/views/responseBuilder/useBuilder"
 import { RUN_UNAVAILABLE_TEXT } from "../runState"
-import { showAppName, TITLE_APP_NAME_MIN_HEAD } from "../toolbarOverflow"
 import TopBar from "../TopBar.vue"
 
 vi.mock("@/components/common/Icon.vue", () => ({
@@ -24,19 +25,6 @@ vi.mock("naive-ui", () => ({
 		emits: ["click"],
 		setup: (p, { slots, emit }) => () => h("button", { class: "n-button-stub", disabled: p.disabled, onClick: () => emit("click") }, slots.default?.())
 	}),
-	NButtonGroup: defineComponent({ name: "NButtonGroup", setup: (_p, { slots }) => () => h("div", { class: "n-bgroup" }, slots.default?.()) }),
-	NDropdown: defineComponent({
-		name: "NDropdown",
-		props: { options: { type: Array, default: () => [] } },
-		emits: ["select"],
-		setup: (p, { slots, emit }) => () =>
-			h("div", { class: "n-dropdown-stub" }, [
-				slots.default?.(),
-				...(p.options as { label: string; key: string }[]).map(o =>
-					h("button", { class: "dd-opt", "data-key": o.key, onClick: () => emit("select", o.key) }, o.label)
-				)
-			])
-	}),
 	NInput: defineComponent({
 		name: "NInput",
 		props: { value: String, maxlength: Number, type: String, size: String, placeholder: String, bordered: Boolean, autosize: [Boolean, Object] },
@@ -48,10 +36,6 @@ vi.mock("naive-ui", () => ({
 		name: "NModal",
 		props: { show: Boolean },
 		setup: (p, { slots }) => () => (p.show ? h("div", { class: "n-modal-stub" }, [slots.default?.(), slots.footer?.()]) : null)
-	}),
-	NPopover: defineComponent({
-		name: "NPopover",
-		setup: (_p, { slots }) => () => h("div", { class: "n-popover-stub" }, [slots.trigger?.(), slots.default?.()])
 	}),
 	NSelect: defineComponent({
 		name: "NSelect",
@@ -68,44 +52,31 @@ vi.mock("naive-ui", () => ({
 
 function ctx(over: Record<string, unknown> = {}) {
 	return {
-		alertSummary: ref(null),
-		chips: ref([]),
 		appsView: ref(false),
 		approvalsView: ref(false),
-		editorCovered: ref(false),
+		pageCovered: ref(false),
+		libraryOpen: ref(false),
+		closeLibrary: vi.fn(),
+		mode: ref<"build" | "run">("build"),
+		setMode: vi.fn(),
+		showPlaybookTab: vi.fn(),
 		approvalsQueue: { badge: ref(0), badgeMore: ref(false) },
 		apps: { showEditor: vi.fn(), enterApps: vi.fn(), enterApprovals: vi.fn() },
-		showRunInputs: vi.fn(),
 		openLibrary: vi.fn(),
 		nodes: ref([{ id: "a" }]),
-		running: ref(false),
-		launch: vi.fn(),
-		summaryButton: ref("hidden"),
-		summaryButtonLabel: ref("Post summary"),
-		summaryPostedHint: ref(""),
-		postingSummary: ref(false),
-		runAlertId: ref<number | null>(null),
-		postSummary: vi.fn(),
 		clearAll: vi.fn(),
 		banners: ref([]),
 		loadedKind: ref("saved"),
 		sourceLabelText: ref("Saved"),
 		pbName: ref("My playbook"),
-		pbScope: ref<string | null>(null),
 		isDirty: ref(false),
 		issues: ref<{ nodeId: string; name: string; kind: string; detail: string }[]>([]),
 		issueCount: ref(0),
-		selectIssueBlock: vi.fn(),
-		settingsOpen: ref(false),
 		saving: ref(false),
 		saveOrSaveAs: vi.fn(),
-		openSaveAs: vi.fn(),
 		saveAsCopy: vi.fn(),
-		exportJson: vi.fn(),
 		saveAsOpen: ref(false),
 		saveName: ref(""),
-		launchGuarded: vi.fn(),
-		customerCode: ref(""),
 		// D36
 		isSavedPlaybook: ref(true),
 		isAdmin: ref(true),
@@ -115,15 +86,13 @@ function ctx(over: Record<string, unknown> = {}) {
 		pbStoredScope: ref<string | null>("acme"),
 		pbCreatedBy: ref<string | null>("alice"),
 		// D22
-		issuesOpen: ref(false),
-		validating: ref(false),
-		validateNow: vi.fn(),
 		issueCheckedClean: ref(false),
 		issueCheckPartial: ref(false),
-		runOrderIds: ref<string[]>([]),
 		...over
 	}
 }
+
+const BAR_SRC = readFileSync(join(__dirname, "..", "TopBar.vue"), "utf-8")
 
 function render(c: Record<string, unknown>) {
 	return mount(TopBar, { global: { provide: { [BuilderKey]: c } } })
@@ -132,6 +101,16 @@ function render(c: Record<string, unknown>) {
 const awaiting = { run_id: "r1", status: "awaiting_approval", nodes: [{ node_id: "q1", node_type: "velociraptor_quarantine", status: "awaiting_approval" }] }
 const SIM_RUN = "Simulated run: no endpoint was changed by this run, every change action said it was simulated"
 const SIM_MODE = "Simulation mode: Velociraptor actions are simulated"
+const ACTIONS = "CoPilot Actions couldn't be loaded"
+const ARTIFACTS = "Velociraptor can't be reached"
+/** Two notices of consequence and one that only informs. */
+function severe() {
+  return ref([
+		{ kind: "simulate", text: SIM_MODE },
+		{ kind: "actions", text: ACTIONS },
+		{ kind: "artifacts", text: ARTIFACTS }
+	])
+}
 
 function waitingSimulated(over: Record<string, unknown> = {}) {
 	return ctx({
@@ -154,10 +133,11 @@ function setHeight(px: number) {
 }
 afterEach(() => setHeight(innerHeight))
 
-describe("topBar chip row (RB-41)", () => {
-	it("puts the Issues, alert and blast chips in .rb-subhead, never in the title", () => {
+describe("topBar is one row (RB-41)", () => {
+	it("puts the Issues chip with Save, never in the title; the alert and the blast chips are not in the bar", () => {
 		const w = render(
 			ctx({
+				isDirty: ref(true),
 				issueCount: ref(2),
 				issues: ref([{ nodeId: "a", name: "A", kind: "error", detail: "missing input" }]),
 				alertSummary: ref({ alert_id: 42, alert_name: "Suspicious logon", customer_code: "acme" }),
@@ -167,58 +147,56 @@ describe("topBar chip row (RB-41)", () => {
 				])
 			})
 		)
-		const sub = w.find("[data-testid=rb-subhead]")
-		expect(sub.exists()).toBe(true)
-		expect(sub.find(".rb-issues-chip").exists()).toBe(true)
-		expect(sub.find(".rb-alert-chip").exists()).toBe(true)
-		expect(sub.findAll(".rb-blast-chip").map(c => c.text())).toEqual(["3 blocks", "Sends indicators to: VirusTotal, OpenCTI"])
-		const title = w.find(".rb-title")
-		for (const sel of [".rb-issues-chip", ".rb-alert-chip", ".rb-blast", ".rb-blast-chip"]) expect(title.find(sel).exists()).toBe(false)
+		const actions = w.find(".rb-head-actions")
+		expect(actions.find(".rb-issues-chip").exists()).toBe(true)
+		// right before Save
+		expect(actions.find(".rb-issues-chip").element.nextElementSibling?.getAttribute("data-testid")).toBe("rb-save")
+		const title = w.find(".rb-head-left")
+		expect(title.find(".rb-issues-chip").exists()).toBe(false)
 		// the title keeps the name, the source chip and the dirty marker
 		expect(title.find(".rb-name-input").exists()).toBe(true)
 		expect(title.find(".rb-source-chip").exists()).toBe(true)
-		expect(w.find(".rb-head").classes()).toContain("rb-head--sub")
+		expect(title.find(".rb-dirty").exists()).toBe(true)
+		// what a run acts on and touches is said in the Run pane and the Playbook tab, not here
+		expect(w.text()).not.toContain("Suspicious logon")
+		expect(w.text()).not.toContain("#42")
+		expect(w.text()).not.toContain("3 blocks")
+		expect(w.text()).not.toContain("Sends indicators to")
 	})
 
-	it("has no chip row without a chip", () => {
-		const w = render(ctx())
-		expect(w.find("[data-testid=rb-subhead]").exists()).toBe(false)
-		expect(w.find(".rb-head").classes()).not.toContain("rb-head--sub")
-	})
-
-	it("shows the row for the blast chips alone", () => {
-		const w = render(ctx({ chips: ref([{ key: "blocks", icon: "carbon:flow", text: "1 block", tone: "muted" }]) }))
-		expect(w.find("[data-testid=rb-subhead] .rb-blast-chip").text()).toBe("1 block")
+	it("has no chip row under the bar, with or without a chip: the notices follow the bar", () => {
+		for (const c of [ctx(), ctx({ issueCount: ref(1), issues: ref([{ nodeId: "a", name: "A", kind: "error", detail: "missing input" }]) })]) {
+			const w = render(c)
+			expect(w.find("[data-testid=rb-subhead]").exists()).toBe(false)
+			expect(Array.from(w.find(".rb-topbar").element.children).map(e => e.className.split(" ")[0])).toEqual(["rb-head", "rb-notices"])
+		}
 	})
 })
 
 describe("topBar notice stack (RB-41)", () => {
-	it("at 768px: the waiting run expanded, the two simulation notices behind one toggle naming both", async () => {
+	it("a waiting simulated run takes one line, naming its three notices; Show opens them", async () => {
 		setHeight(768)
 		const w = render(waitingSimulated())
 		await nextTick()
 		const notices = w.find("[data-testid=rb-notices]")
 		expect(notices.classes()).toContain("rb-notices--any")
-		// shown, not folded
-		const waiting = notices.find("[data-testid=rb-run-waiting]")
-		expect(waiting.exists()).toBe(true)
-		expect(waiting.element.closest("[data-rb-folded]")).toBeNull()
 		const toggle = w.find("[data-testid=rb-notices-toggle]")
-		expect(toggle.find(".rb-notices-summary").text()).toBe("2 more notices: Simulated run · Simulation mode")
+		expect(toggle.find(".rb-notices-summary").text()).toBe("3 notices: Waiting for approval · Simulated run · Simulation mode")
 		expect(toggle.find(".rb-notices-action").text()).toBe("Show")
 		expect(toggle.attributes("aria-expanded")).toBe("false")
 		// the folded notices, in severity order after the toggle, each hidden and each named by aria-controls
 		const folded = w.findAll("[data-rb-folded]")
-		expect(folded.map(f => f.find(".rb-banner").classes().find(c => c.startsWith("k-")))).toEqual(["k-simulated-run", "k-simulate"])
+		expect(folded.map(f => f.attributes("data-notice-key"))).toEqual(["waiting", "b-simulated-run", "b-simulate"])
 		expect(toggle.attributes("aria-controls")).toBe(folded.map(f => f.attributes("id")).join(" "))
 		for (const f of folded) expect((f.element as HTMLElement).style.display).toBe("none")
 		const order = Array.from(notices.element.children).map(c => c.getAttribute("data-notice-key") ?? c.className)
 		expect(order.indexOf("rb-notices-more")).toBeLessThan(order.indexOf("b-simulated-run"))
-		expect(order.indexOf("waiting")).toBeLessThan(order.indexOf("rb-notices-more"))
+		expect(order.indexOf("rb-notices-more")).toBeLessThan(order.indexOf("waiting"))
 		await toggle.trigger("click")
 		expect(toggle.attributes("aria-expanded")).toBe("true")
 		expect(toggle.find(".rb-notices-action").text()).toBe("Hide")
 		for (const f of folded) expect((f.element as HTMLElement).style.display).toBe("")
+		expect(w.find("[data-testid=rb-run-waiting-refresh]").exists()).toBe(true)
 		expect(w.find(".rb-banner.k-simulated-run").text()).toBe(SIM_RUN)
 		expect(w.find(".rb-banner.k-simulate").text()).toBe(SIM_MODE)
 		await toggle.trigger("click")
@@ -227,14 +205,13 @@ describe("topBar notice stack (RB-41)", () => {
 
 	it("at 1000px: two notices expanded, one folded", async () => {
 		setHeight(768)
-		const w = render(waitingSimulated())
+		const w = render(ctx({ banners: severe() }))
 		setHeight(1000)
 		await nextTick()
 		await nextTick()
 		const notices = w.find("[data-testid=rb-notices]")
-		expect(notices.find("[data-testid=rb-run-waiting]").exists()).toBe(true)
 		const shown = notices.findAll(".rb-banner").filter(b => !b.element.closest("[data-rb-folded]"))
-		expect(shown.map(b => b.text())).toEqual([SIM_RUN])
+		expect(shown.map(b => b.text())).toEqual([ACTIONS, ARTIFACTS])
 		expect(w.find("[data-testid=rb-notices-toggle] .rb-notices-summary").text()).toBe("1 more notice: Simulation mode")
 	})
 
@@ -294,14 +271,14 @@ describe("topBar notice stack (RB-41)", () => {
 
 	it("a notice that folds keeps its element (never remounted), only hidden", async () => {
 		setHeight(1000)
-		const w = render(waitingSimulated())
+		const w = render(ctx({ banners: severe() }))
 		await nextTick()
-		const before = w.find("[data-notice-key=b-simulated-run]").element
+		const before = w.find("[data-notice-key=b-artifacts]").element
 		expect(before.hasAttribute("data-rb-folded")).toBe(false)
 		setHeight(768)
 		await nextTick()
 		await nextTick()
-		const after = w.find("[data-notice-key=b-simulated-run]").element
+		const after = w.find("[data-notice-key=b-artifacts]").element
 		expect(after).toBe(before)
 		expect(after.getAttribute("data-rb-folded")).toBe("true")
 		expect((after as HTMLElement).style.display).toBe("none")
@@ -309,18 +286,18 @@ describe("topBar notice stack (RB-41)", () => {
 
 	it("opens the disclosure when the notice holding focus folds, so the focused control is never hidden", async () => {
 		setHeight(1000)
-		const w = mount(TopBar, { attachTo: document.body, global: { provide: { [BuilderKey]: waitingSimulated() } } })
+		const w = mount(TopBar, { attachTo: document.body, global: { provide: { [BuilderKey]: ctx({ banners: severe() }) } } })
 		await nextTick()
-		const sim = w.find("[data-notice-key=b-simulated-run]").element as HTMLElement
-		sim.setAttribute("tabindex", "-1")
-		sim.focus()
-		expect(document.activeElement).toBe(sim)
+		const held = w.find("[data-notice-key=b-artifacts]").element as HTMLElement
+		held.setAttribute("tabindex", "-1")
+		held.focus()
+		expect(document.activeElement).toBe(held)
 		setHeight(768)
 		await nextTick()
 		await nextTick()
 		expect(w.find("[data-testid=rb-notices-toggle]").attributes("aria-expanded")).toBe("true")
-		expect(sim.style.display).toBe("")
-		expect(document.activeElement).toBe(sim)
+		expect(held.style.display).toBe("")
+		expect(document.activeElement).toBe(held)
 		w.unmount()
 	})
 
@@ -350,17 +327,17 @@ describe("topBar notice stack (RB-41)", () => {
 		const w = render(
 			waitingSimulated({
 				banners: ref([
-					{ kind: "simulate", text: SIM_MODE },
-					{ kind: "actions", text: "CoPilot Actions couldn't be loaded" }
+					{ kind: "simulated-run-live", text: "Simulated run: a change action ran without saying so" },
+					{ kind: "actions", text: ACTIONS }
 				])
 			})
 		)
 		await nextTick()
 		const live = w.find("[data-testid=rb-notices-live]")
 		expect(live.attributes("role")).toBe("status")
-		expect(live.text()).toBe("2 more notices: CoPilot Actions unavailable · Simulation mode")
+		expect(live.text()).toBe("2 more notices: Waiting for approval · CoPilot Actions unavailable")
 		const toggle = w.find("[data-testid=rb-notices-toggle]")
-		// the waiting run is shown; the error-toned CoPilot Actions notice folds, so the line is drawn as an error
+		// the change that may have run is shown; the error-toned CoPilot Actions notice folds, so the line is drawn as an error
 		expect(toggle.classes()).toContain("tone-error")
 		expect(toggle.classes()).not.toContain("tone-warning")
 		// always mounted, empty when nothing folds
@@ -381,21 +358,28 @@ describe("topBar title row (RB-41 review)", () => {
 		expect(autosize()).toEqual({ minRows: 1, maxRows: 4 })
 	})
 
-	it("the app's name is kept for screen readers only on a header under 1100px, shown from there or unmeasured", () => {
-		expect(TITLE_APP_NAME_MIN_HEAD).toBe(1100)
-		expect(showAppName(700)).toBe(false)
-		expect(showAppName(1099)).toBe(false)
-		expect(showAppName(1100)).toBe(true)
-		expect(showAppName(0)).toBe(true)
-		// unmeasured (jsdom), the name is shown, in full
+	it("the page's name, 'Playbooks', is the back button's label, shown in full", () => {
 		const w = render(ctx())
-		expect(w.find(".rb-app-name").text()).toBe("Playbooks")
-		expect(w.find(".rb-app-name").classes()).not.toContain("rb-app-name--sr")
+		const back = w.find("[data-testid=rb-back-library]")
+		expect(back.find(".rb-back-label").text()).toBe("Playbooks")
+	})
+
+	// The old bar kept "Playbooks" for screen readers when a narrow header hid it (rb-app-name--sr). It is the back
+	// button's only label now: where a narrow bar hides it, the button must keep a name of its own.
+	it("the name is kept for screen readers where a narrow bar hides it: the back button never loses its name", () => {
+		const style = BAR_SRC.slice(BAR_SRC.indexOf("<style"))
+		const hiddenOutright = /\.rb-back-label[^{}]*\{[^}]*display:\s*none/.test(style)
+		const back = render(ctx()).find("[data-testid=rb-back-library]")
+		const named = !!(back.attributes("aria-label") || back.attributes("aria-labelledby") || back.attributes("title"))
+		expect(
+			!hiddenOutright || named,
+			"under 820px .rb-back-label is display: none and the button has no aria-label: an icon-only button with no accessible name"
+		).toBe(true)
 	})
 })
 
 describe("topBar caps (RB-41)", () => {
-	const SRC = readFileSync(join(__dirname, "..", "TopBar.vue"), "utf-8")
+	const SRC = BAR_SRC
 
 	it("the bar never takes more than the window less half its height, scrolling inside past that", () => {
 		const at = SRC.indexOf("\n.rb-topbar {")
@@ -414,10 +398,16 @@ describe("topBar caps (RB-41)", () => {
 		expect(block).toContain("overflow-y: auto")
 	})
 
-	it("the chip row wraps", () => {
-		const at = SRC.indexOf("\n.rb-subhead {")
-		const line = SRC.slice(at, SRC.indexOf("\n", at + 2))
-		expect(SRC.slice(at, at + 200)).toContain("flex-wrap: wrap")
-		expect(line).toContain(".rb-subhead {")
+	it("the bar itself is one row: nothing in it stacks a second row over the canvas above 640px", () => {
+		const style = SRC.slice(SRC.indexOf("<style"))
+		const at = style.indexOf("\n.rb-head {")
+		const block = style.slice(at, style.indexOf("\n}", at))
+		expect(block).toContain("display: grid")
+		expect(block).not.toContain("flex-wrap")
+		// only a bar under 640px gives its commands a second row
+		const narrow = style.indexOf("@container (max-width: 640px)")
+		expect(narrow).toBeGreaterThan(-1)
+		expect(style.slice(narrow, style.indexOf("\n}", narrow))).toMatch(/\.rb-head-actions \{[^}]*flex-wrap: wrap;/)
+		expect(style.indexOf("grid-column: 1 / -1")).toBeGreaterThan(narrow)
 	})
 })
