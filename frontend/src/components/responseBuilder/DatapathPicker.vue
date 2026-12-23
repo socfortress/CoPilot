@@ -742,8 +742,10 @@ function onLeafPrimary(leaf: MergedLeaf) {
 	display: flex;
 	flex-direction: column;
 	min-width: 0;
-	background: var(--rb-surface);
-	box-shadow: var(--rb-menu-shadow);
+	background: var(--rb-pane);
+	color: var(--rb-fg);
+	font-size: 13px;
+	line-height: 1.35;
 	&:focus {
 		outline: none;
 	}
@@ -752,14 +754,14 @@ function onLeafPrimary(leaf: MergedLeaf) {
 	display: flex;
 	align-items: center;
 	gap: 8px;
-	padding: 8px 12px;
-	border-bottom: 1px solid var(--rb-line);
+	min-height: 44px;
+	padding: 6px 12px;
+	border-bottom: 1px solid var(--rb-hair);
 	.rb-dp-title {
 		flex: 1;
 		min-width: 0;
 		overflow-wrap: anywhere;
-		font-size: 13px;
-		font-weight: 700;
+		font: 600 13px/1.3 var(--rb-disp);
 		color: var(--rb-fg);
 	}
 }
@@ -770,8 +772,8 @@ function onLeafPrimary(leaf: MergedLeaf) {
 	border: none;
 	background: transparent;
 	cursor: pointer;
-	font-size: 11.5px;
-	font-weight: 600;
+	font-size: 12px;
+	font-weight: 500;
 	color: var(--rb-ink-primary);
 	&:hover {
 		text-decoration: underline;
@@ -787,11 +789,16 @@ function onLeafPrimary(leaf: MergedLeaf) {
 	background: transparent;
 	color: var(--rb-fg-2);
 	cursor: pointer;
-	padding: 2px;
-	border-radius: 5px;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 22px;
+	height: 22px;
+	padding: 0;
+	border-radius: var(--rb-rs);
 	&:hover {
-		color: var(--primary-color);
-		background: var(--rb-hover);
+		color: var(--rb-fg);
+		background: var(--rb-fill);
 	}
 	&:focus-visible {
 		outline: 2px solid var(--primary-color);
@@ -802,12 +809,13 @@ function onLeafPrimary(leaf: MergedLeaf) {
 	display: flex;
 	align-items: center;
 	gap: 6px;
-	margin: 8px 12px 0;
-	padding: 3px 8px;
-	border: 1px solid var(--rb-line);
-	border-radius: 7px;
-	background: var(--rb-sunken);
-	color: var(--rb-fg-2);
+	margin: 10px 12px 0;
+	min-height: 28px;
+	padding: 3px 10px;
+	border: 1px solid transparent;
+	border-radius: var(--rb-r);
+	background: var(--rb-fill);
+	color: var(--rb-fg-3);
 	&:focus-within {
 		border-color: var(--primary-color);
 	}
@@ -818,21 +826,22 @@ function onLeafPrimary(leaf: MergedLeaf) {
 	border: none;
 	background: transparent;
 	color: var(--rb-fg);
-	font-size: 12px;
+	font: inherit;
 	&:focus {
 		outline: none;
 	}
 	&::placeholder {
 		color: var(--rb-fg-3);
+		opacity: 1;
 	}
 }
 .rb-dp-toggle {
 	display: inline-flex;
 	align-items: center;
 	gap: 5px;
-	margin: 7px 12px 0;
-	font-size: 11.5px;
-	font-weight: 600;
+	margin: 8px 12px 0;
+	font-size: 12px;
+	font-weight: 500;
 	color: var(--rb-fg-2);
 	cursor: pointer;
 	input {
@@ -843,29 +852,34 @@ function onLeafPrimary(leaf: MergedLeaf) {
 	flex: 1;
 	min-height: 0;
 	overflow-y: auto;
+	scrollbar-width: thin;
+	scrollbar-color: var(--rb-line) transparent;
 	padding: 6px 8px 12px;
 }
 .rb-dp-group {
-	margin: 8px 4px 3px;
+	margin: 10px 4px 4px;
 	font-size: 11px;
-	font-weight: 700;
-	text-transform: uppercase;
-	letter-spacing: 0.04em;
+	font-weight: 600;
+	letter-spacing: 0.01em;
 	color: var(--rb-fg-2);
 }
 .rb-dp-row {
 	display: flex;
+	flex-wrap: wrap;
 	align-items: center;
-	gap: 8px;
+	gap: 4px 8px;
 	width: 100%;
+	min-height: 34px;
 	padding: 6px 8px;
 	border: none;
-	border-radius: 7px;
+	border-radius: var(--rb-r);
 	background: transparent;
+	color: inherit;
+	font: inherit;
 	text-align: left;
 	cursor: pointer;
 	&.active {
-		background: var(--rb-hover);
+		background: var(--rb-fill);
 	}
 	&.disabled {
 		cursor: not-allowed;
@@ -880,13 +894,13 @@ function onLeafPrimary(leaf: MergedLeaf) {
 	display: flex;
 	flex-direction: column;
 	gap: 1px;
-	flex: 1;
+	flex: 1 1 11em;
 	min-width: 0;
 }
 .rb-dp-row-label {
 	min-width: 0;
 	overflow-wrap: anywhere;
-	font-size: 12.5px;
+	font-size: 13px;
 	font-weight: 600;
 	color: var(--rb-fg);
 }
@@ -901,24 +915,28 @@ function onLeafPrimary(leaf: MergedLeaf) {
 	overflow-wrap: anywhere;
 	font-family: var(--rb-mono);
 	font-size: 11px;
-	color: var(--rb-ink-primary);
+	color: var(--rb-fg-2);
 }
 .rb-dp-row-tags {
 	display: flex;
 	align-items: center;
+	flex-wrap: wrap;
+	justify-content: flex-end;
 	gap: 5px;
-	flex-shrink: 0;
+	margin-left: auto;
+	min-width: 0;
 	color: var(--rb-fg-3);
 }
 .rb-dp-tag {
 	display: inline-flex;
 	align-items: center;
 	gap: 3px;
-	padding: 0 6px;
-	border-radius: 999px;
-	background: var(--rb-sunken);
+	min-height: 20px;
+	padding: 1px 7px;
+	border-radius: var(--rb-rs);
+	background: var(--rb-fill);
 	font-size: 11px;
-	font-weight: 600;
+	font-weight: 500;
 	color: var(--rb-fg-2);
 	&.warn {
 		color: var(--rb-ink-warning);
@@ -930,15 +948,17 @@ function onLeafPrimary(leaf: MergedLeaf) {
 		color: var(--rb-fg-2);
 	}
 }
+/* one field: its path, type and state run on, its action sits at the end of the last line that has room */
 .rb-dp-leaf {
 	display: flex;
-	flex-direction: column;
-	gap: 5px;
-	padding: 8px;
-	margin-bottom: 4px;
-	border: 1px solid var(--rb-line);
-	border-radius: 8px;
-	background: var(--rb-surface);
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 5px 7px;
+	padding: 8px 10px;
+	margin: 0 4px 6px;
+	border: 1px solid var(--rb-hair);
+	border-radius: var(--rb-r);
+	background: var(--rb-raise);
 	&.active {
 		border-color: var(--primary-color);
 	}
@@ -951,27 +971,27 @@ function onLeafPrimary(leaf: MergedLeaf) {
 	white-space: normal;
 	overflow-wrap: anywhere;
 }
-.rb-dp-leaf-head {
-	display: flex;
-	flex-wrap: wrap;
-	align-items: center;
-	gap: 5px 7px;
-	min-width: 0;
-}
+.rb-dp-leaf-head { display: contents; }
+.rb-dp-desc,
+.rb-dp-val,
+.rb-dp-step-sub,
+.rb-dp-leaf > .rb-dp-note { flex: 1 1 100%; }
 .rb-dp-leaf-path {
 	min-width: 0;
+	padding: 0;
+	background: none;
 	overflow-wrap: anywhere;
 	font-family: var(--rb-mono);
-	font-size: 11.5px;
+	font-size: 12px;
 	color: var(--rb-fg);
 }
 .rb-dp-pill {
-	padding: 0 6px;
-	border: 1px solid var(--rb-line);
-	border-radius: 999px;
-	background: var(--rb-sunken);
+	min-height: 20px;
+	padding: 1px 7px;
+	border-radius: var(--rb-rs);
+	background: var(--rb-fill);
 	font-size: 11px;
-	font-weight: 600;
+	font-weight: 500;
 	color: var(--rb-fg-2);
 }
 .rb-dp-note {
@@ -1013,9 +1033,9 @@ function onLeafPrimary(leaf: MergedLeaf) {
 	max-height: 120px; /* rb-cap: scrolls inside */
 	overflow-y: auto;
 	min-width: 0;
-	padding: 5px 7px;
-	border-radius: 6px;
-	background: var(--rb-sunken);
+	padding: 5px 8px;
+	border-radius: var(--rb-rs);
+	background: var(--rb-fill);
 	font-family: var(--rb-mono);
 	font-size: 11px;
 	color: var(--rb-fg-2);
@@ -1023,28 +1043,31 @@ function onLeafPrimary(leaf: MergedLeaf) {
 .rb-dp-leaf-actions {
 	display: flex;
 	flex-wrap: wrap;
+	justify-content: flex-end;
 	gap: 6px;
+	margin-left: auto;
+	min-width: 0;
 }
 .rb-dp-act {
 	display: inline-flex;
 	align-items: center;
 	gap: 4px;
-	padding: 3px 9px;
-	border: 1px solid var(--rb-line);
-	border-radius: 6px;
-	background: var(--rb-surface);
+	min-height: 22px;
+	padding: 1px 8px;
+	border: 1px solid transparent;
+	border-radius: var(--rb-rs);
+	background: var(--rb-fill);
 	cursor: pointer;
-	font-size: 11.5px;
-	font-weight: 600;
+	font: 500 12px/1.2 var(--font-family);
 	color: var(--rb-fg);
 	overflow-wrap: anywhere;
 	min-width: 0;
 	&.primary {
-		border-color: var(--primary-color);
+		background: color-mix(in srgb, var(--primary-color) 14%, transparent);
 		color: var(--rb-ink-primary);
 	}
 	&:hover:not(:disabled) {
-		background: var(--rb-hover);
+		background: color-mix(in srgb, var(--rb-fg) 14%, transparent);
 	}
 	&:disabled {
 		cursor: not-allowed;
@@ -1057,28 +1080,30 @@ function onLeafPrimary(leaf: MergedLeaf) {
 }
 .rb-dp-empty {
 	padding: 10px 8px;
-	font-size: 11.5px;
-	line-height: 1.5;
+	font-size: 12px;
+	line-height: 1.45;
 	color: var(--rb-fg-2);
 	overflow-wrap: anywhere;
 }
 .rb-dp-optional {
-	margin-top: 10px;
+	margin: 10px 4px 0;
 }
 .rb-dp-custom {
-	margin-top: 10px;
-	padding-top: 8px;
-	border-top: 1px solid var(--rb-line);
+	margin: 10px 4px 0;
+	padding-top: 10px;
+	border-top: 1px solid var(--rb-hair);
+	> .rb-dp-group { margin: 0 0 6px; }
 }
 .rb-dp-custom-row {
 	display: flex;
 	align-items: center;
 	gap: 6px;
-	padding: 3px 8px;
-	border: 1px solid var(--rb-line);
-	border-radius: 7px;
-	background: var(--rb-sunken);
-	color: var(--rb-fg-2);
+	min-height: 28px;
+	padding: 3px 10px;
+	border: 1px solid transparent;
+	border-radius: var(--rb-r);
+	background: var(--rb-fill);
+	color: var(--rb-fg-3);
 	&:focus-within {
 		border-color: var(--primary-color);
 	}
@@ -1092,7 +1117,7 @@ function onLeafPrimary(leaf: MergedLeaf) {
 	color: var(--rb-fg-2);
 	code {
 		font-family: var(--rb-mono);
-		color: var(--rb-ink-primary);
+		color: var(--rb-fg);
 	}
 	&.warn {
 		color: var(--rb-ink-warning);

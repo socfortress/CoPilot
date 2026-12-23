@@ -1,722 +1,854 @@
 <template>
 	<div v-if="selectedNode" class="rb-config">
-		<!-- header: type tile, name + pencil, App › Action, status, actions -->
-		<div class="rb-cfg-head">
-			<span class="rb-cfg-tile" :class="`cat-${category}`"><Icon :name="rbIcon(selectedNode.data.def.icon)" :size="18" /></span>
+		<!-- header: the category tile, the name over App › Action, the risk word, the "more" menu (rename, notes, block id) -->
+		<div class="rbc-ph rb-cfg-head">
+			<span class="rbc-tile rbc-tile--lg rb-cfg-tile" :class="`rbc-cat-${category}`"><Icon :name="rbIcon(selectedNode.data.def.icon)" :size="18" /></span>
 			<div class="rb-cfg-id">
-				<div class="rb-cfg-name">
-					<span class="rb-cfg-name-text">{{ selectedNode.data.name || selectedNode.data.def.label }}</span>
-					<button type="button" class="rb-icon-btn" title="Rename this block" aria-label="Rename this block" @click="editName">
-						<Icon name="carbon:edit" :size="13" />
-					</button>
+				<div class="rbc-ph-name rb-cfg-name">
+					<Breakable class="rb-cfg-name-text" :text="selectedNode.data.name || selectedNode.data.def.label" />
 				</div>
-				<div class="rb-cfg-breadcrumb">{{ visibleText(breadcrumb) }}</div>
-				<!-- DE-7: a logic block's sentence, its operands whole (untrusted text, each in its own bdi) -->
-				<div v-if="sentence" class="rb-cfg-sentence" data-test="cfg-sentence"><BlockSentence :sentence size="panel" /></div>
+				<div class="rbc-ph-sub rb-cfg-breadcrumb">{{ visibleText(breadcrumb) }}</div>
 			</div>
 			<span class="rb-cfg-actions">
-				<span v-if="status" class="rb-cfg-status" :class="`tone-${status.tone}`">
-					<Icon :name="status.icon" :size="12" />
-					{{ status.word }}
+				<span v-if="riskTag" class="rbc-tag rb-cfg-risk" :class="riskTag.cls" data-test="cfg-risk">
+					{{ riskTag.word }}
 				</span>
-				<span v-if="attempt" class="rb-cfg-attempt">
-					<Icon name="carbon:repeat" :size="12" />
-					{{ attempt }}
-				</span>
-				<button class="rb-icon-btn" title="Duplicate block (same settings)" aria-label="Duplicate block" @click="duplicateNode(selectedNode.id)">
-					<Icon name="carbon:copy" :size="14" />
-				</button>
-				<button class="rb-icon-btn rb-danger" title="Delete block" aria-label="Delete block" @click="removeNode(selectedNode.id)">
-					<Icon name="carbon:trash-can" :size="14" />
-				</button>
-				<button class="rb-icon-btn" title="Close" aria-label="Close" @click="selectedId = null">
+				<n-popover
+					v-model:show="moreOpen"
+					trigger="click"
+					placement="bottom-end"
+					:show-arrow="false"
+					raw
+					class="rb-scope rb-cfg-more-pop"
+				>
+					<template #trigger>
+						<button
+							ref="moreBtnRef"
+							type="button"
+							class="rbc-btn rbc-btn--q rbc-btn--s rbc-btn--i"
+							:class="{ 'rbc-btn--on': moreOpen }"
+							:title="MORE_LABEL"
+							:aria-label="MORE_LABEL"
+							aria-haspopup="dialog"
+							:aria-expanded="moreOpen ? 'true' : 'false'"
+							data-test="cfg-more"
+						>
+							<Icon name="carbon:overflow-menu-horizontal" :size="16" />
+						</button>
+					</template>
+					<!-- Rename, notes, the block id and Close: the header's own commands, once (Duplicate and Delete are the footer's) -->
+					<div class="rb-cfg-more" role="dialog" :aria-label="MORE_LABEL" data-test="cfg-more-panel" @keydown.esc.stop.prevent="closeMore">
+						<div class="rbc-fld rb-field">
+							<label class="rbc-lb" :for="cfgId('name')">Name</label>
+							<n-input
+								ref="nameInputRef"
+								size="small"
+								:value="nameDraft"
+								:status="nameError ? 'error' : undefined"
+								placeholder="block name"
+								:input-props="{
+									'id': cfgId('name'),
+									'aria-describedby': nameError ? cfgId('name-err') : undefined,
+									'aria-invalid': nameError ? 'true' : undefined
+								}"
+								@update:value="onNameInput"
+							/>
+							<span v-if="nameError" :id="cfgId('name-err')" class="rb-field-err">{{ nameError }}</span>
+							<button type="button" class="rbc-link rb-link-btn" @click="onUseAutoName">Use auto name</button>
+						</div>
+						<div class="rbc-fld rb-field">
+							<label class="rbc-lb" :for="cfgId('note')">Note</label>
+							<n-input
+								size="small"
+								type="textarea"
+								:autosize="{ minRows: 2, maxRows: 6 }"
+								:value="selectedNode.data.notes || ''"
+								:maxlength="BLOCK_NOTES_MAX"
+								placeholder="Notes for other analysts (optional)"
+								:input-props="{ id: cfgId('note') }"
+								@update:value="onNotesInput"
+							/>
+						</div>
+						<div class="rbc-fld rb-field">
+							<span class="rbc-lb">Block id</span>
+							<div class="rb-cfg-copy">
+								<code><Breakable :text="selectedNode.id" mono /></code>
+								<button type="button" class="rbc-btn rbc-btn--q rbc-btn--s rbc-btn--i" title="Copy block id" aria-label="Copy block id" @click="copyId">
+									<Icon name="carbon:copy" :size="13" />
+								</button>
+								<span v-if="copied" class="rb-field-help" role="status">copied</span>
+							</div>
+						</div>
+						<div class="rb-cfg-more-foot">
+							<button type="button" class="rbc-btn rbc-btn--ter rbc-btn--s" data-test="cfg-close" @click="closeBlock">
+								<Icon name="carbon:close" :size="13" />
+								Close block settings
+							</button>
+						</div>
+					</div>
+				</n-popover>
+				<!-- where the pane floats over the canvas (an overlay, a sheet, maximized) the block also closes from its header -->
+				<button
+					v-if="paneFloats"
+					type="button"
+					class="rbc-btn rbc-btn--q rbc-btn--s rbc-btn--i"
+					title="Close"
+					aria-label="Close"
+					data-test="cfg-close-x"
+					@click="closeBlock"
+				>
 					<Icon name="carbon:close" :size="14" />
 				</button>
 			</span>
-			<!-- the Build pane's fold control, in this header row and apart from Close (DE-1) -->
-			<PaneFoldButton />
 		</div>
 
-		<!-- last run -->
-		<div v-if="status && lastRunText" class="rb-cfg-lastrun">
-			<span>{{ visibleText(lastRunText) }}</span>
-		</div>
+		<div ref="bodyRef" class="rbc-pb rb-cfg-body">
+			<!-- the last run of this block: its status in the shared vocabulary, a re-run attempt, what it did -->
+			<div v-if="status || attempt" class="rb-cfg-run" data-test="cfg-last-run">
+				<span v-if="status" class="rbc-tag rb-cfg-status" :class="[`tone-${status.tone}`, toneTag(status.tone)]">
+					<Icon :name="status.icon" :size="12" />
+					{{ status.word }}
+				</span>
+				<span v-if="attempt" class="rbc-tag rbc-tag--warn rb-cfg-attempt">
+					<Icon name="carbon:repeat" :size="12" />
+					{{ attempt }}
+				</span>
+				<span v-if="status && lastRunText" class="rb-cfg-lastrun">{{ visibleText(lastRunText) }}</span>
+			</div>
 
-		<!-- SH4: Shuffle is refusing this customer's runs: said on every Shuffle block (configuring stays allowed) -->
-		<ShuffleRunsBlocked v-if="runsBlocked" :text="runsBlocked" live />
+			<!-- SH4: Shuffle is refusing this customer's runs: said on every Shuffle block (configuring stays allowed) -->
+			<ShuffleRunsBlocked v-if="runsBlocked" :text="runsBlocked" live />
 
-		<!-- the block's own decision cards: approval gate (D28, D29) and prompt, above the tabs; a sub-playbook's
-		     rolled-up result (D24) carries none of its own: its inner blocks' cards are listed below -->
-		<NodeCards
-			v-if="
-				!runGone
-					&& ownResult
-					&& (ownResult.status === 'awaiting_approval'
-						|| ownResult.status === 'running'
-						|| ownResult.status === 'awaiting_prompt'
-						|| ownResult.status === 'interrupted'
-						|| (ownResult.status === 'error' && shuffleBlock))
-			"
-			:node-id="selectedNode.id"
-			:result="ownResult"
-			:risk="selectedNode.data.def.risk"
-			:untrusted="ownResult.status === 'awaiting_prompt' ? [] : untrustedInputs(selectedNode)"
-			:prompt="ownResult.status === 'awaiting_prompt' ? { question: promptQuestion(selectedNode), options: promptOptions(selectedNode) } : null"
-		/>
-		<!-- RB-28D: the run can no longer be read by this analyst: no decision card (a sub-playbook's inner ones below
-		     included, its result being their rollup), and this says why -->
-		<RunUnavailableNotice v-if="runGone && result" compact />
+			<!-- the block's decisions in a run (approval, prompt, recovery) are the Run pane's: BlockDecisions.vue -->
 
-		<!-- D24: a sub-playbook block's inner blocks, with their own approval / prompt cards -->
-		<SubplaybookInner v-if="selectedNode.data.def.type === 'subplaybook'" :block-id="selectedNode.id" />
+			<!-- what the block does: a logic block read as a sentence (DE-7: its operands whole, untrusted text, each in its own
+			     bdi), then the action's or the block type's description -->
+			<div v-if="sentence" class="rb-cfg-sentence" data-test="cfg-sentence"><BlockSentence :sentence size="panel" /></div>
+			<!-- its first sentence; the rest of a long one opens in place -->
+			<p v-if="summaryText" class="rbc-mu rb-cfg-desc" :class="{ 'rb-action-desc': summaryFromAction }" data-test="cfg-desc">
+				<span>{{ visibleText(summary.rest && !summaryOpen ? summary.lead : summary.whole) }}</span>
+				<button
+					v-if="summary.rest"
+					type="button"
+					class="rbc-link rb-cfg-desc-more"
+					:aria-expanded="summaryOpen ? 'true' : 'false'"
+					:aria-label="summaryOpen ? 'Less about what this block does' : 'More about what this block does'"
+					data-test="cfg-desc-more"
+					@click="summaryOpen = !summaryOpen"
+				>
+					{{ summaryOpen ? "Less" : "More" }}
+				</button>
+			</p>
 
-		<n-tabs v-model:value="activeTab" size="small" type="segment" class="rb-cfg-tabs">
-			<!-- ----- Configure ----- -->
-			<n-tab-pane name="configure" tab="Configure">
-				<!-- RB-12D: this block's configuration isn't in place on this deployment (the server's fixed reason, as text) -->
-				<div v-if="mayNotRun" class="rb-cfg-mnr" role="note" data-test="cfg-may-not-run">
-					<Icon name="carbon:warning-alt" :size="14" />
-					<span class="rb-cfg-mnr-text">
-						<strong>{{ MAY_NOT_RUN_WORD }}</strong>
-						<span v-for="(r, i) in mayNotRun" :key="i">{{ visibleText(r) }}</span>
-						<span class="rb-cfg-mnr-note">A warning only: the run still decides whether it can run.</span>
-					</span>
+			<!-- a change runs only once approved, as the approver (the whole rule: Advanced, "Approval rules") -->
+			<div v-if="needsApproval" class="rbc-al rbc-al--warn" role="note" data-test="cfg-needs-approval">
+				<Icon name="carbon:locked" :size="16" class="rbc-al-icon" />
+				<div>
+					<b>{{ NEEDS_APPROVAL_WORD }}.</b>
+					{{ NEEDS_APPROVAL_TEXT }}
 				</div>
+			</div>
+
+			<!-- RB-12D: this block's configuration isn't in place on this deployment (the server's fixed reason, as text) -->
+			<div v-if="mayNotRun" class="rbc-al rbc-al--warn rb-cfg-mnr" role="note" data-test="cfg-may-not-run">
+				<Icon name="carbon:warning-alt" :size="16" class="rbc-al-icon" />
+				<span class="rb-cfg-mnr-text">
+					<strong>{{ MAY_NOT_RUN_WORD }}</strong>
+					<span v-for="(r, i) in mayNotRun" :key="i">{{ visibleText(r) }}</span>
+					<span class="rb-cfg-mnr-note">A warning only: the run still decides whether it can run.</span>
+				</span>
+			</div>
+
+			<!-- the chosen action / artifact, with Change action -->
+			<div v-if="actionEntry" class="rbc-fld rb-action-card">
+				<div class="rb-fld-head">
+					<span class="rbc-lb">{{ actionWord }}</span>
+					<button type="button" class="rbc-link rb-link-btn" @click="openPicker">Change action</button>
+				</div>
+				<div class="rbc-inp rbc-inp--v rb-action-head">
+					<span class="rbc-tile rbc-tile--sm rb-action-tile" :class="`rbc-cat-${actionEntry.category}`"><Icon :name="rbIcon(actionEntry.icon)" :size="13" /></span>
+					<div class="rb-action-id">
+						<div class="rb-action-name">{{ visibleText(actionEntry.displayName) }}</div>
+						<code class="rb-action-ident"><Breakable :text="actionEntry.identifier" mono /></code>
+					</div>
+				</div>
+				<p v-if="nameRefText" class="rb-action-facts" data-test="shuffle-name-ref">{{ visibleText(nameRefText) }}</p>
+				<p v-for="(fact, i) in shuffleFacts" :key="`sf${i}`" class="rb-action-facts">{{ visibleText(fact) }}</p>
+				<!-- SH10: the label now resolves to an action this block's type can't hold (the customer changed tools) -->
+				<p v-if="typeHoldWarning" class="rb-field-err" data-test="any-tool-type-hold">{{ visibleText(typeHoldWarning) }}</p>
+				<!-- SH10: the label doesn't resolve for this customer: what to do about it -->
+				<p v-if="anyToolNextStep" class="rb-field-help" data-test="any-tool-next-step">{{ visibleText(anyToolNextStep) }}</p>
+				<!-- SH4: what the workflow runs, step by step, before it is run -->
+				<ShuffleWorkflowSteps v-if="workflowStepsShown.length" :steps="workflowStepsShown" :total="actionEntry?.meta.shuffle?.steps ?? null" />
+				<!-- SB-15: why the workflow needs approval (a User Input trigger, …), each line the server's text -->
+				<ShuffleRiskReasons :reasons="actionEntry?.meta.shuffle?.riskReasons ?? []" />
+				<!-- SBD-4: which of CoPilot's argument keys its steps send to an address, recipient, URL or header -->
+				<ShuffleDestKeys
+					v-if="!runsBlock"
+					:keys="actionEntry?.meta.shuffle?.destKeys ?? []"
+					:whole="actionEntry?.meta.shuffle?.wholeArgumentToDestination === true"
+				/>
+				<!-- what running it does (a change's rule is the notice above, whole in Advanced) -->
+				<p v-if="actionRisk && !needsApproval" class="rb-action-risk">{{ visibleText(actionRisk) }}</p>
+			</div>
+			<div v-else-if="isActionBlock" class="rbc-fld rb-field">
+				<span class="rbc-lb">{{ actionWord }}</span>
+				<button type="button" class="rbc-btn rbc-btn--ter rb-link-btn rb-cfg-choose" @click="openPicker">
+					<Icon name="carbon:settings-adjust" :size="14" />
+					{{ chooseText }}
+				</button>
+				<span v-if="nameRefText" class="rb-field-help" data-test="shuffle-name-ref">{{ visibleText(nameRefText) }}</span>
+				<span v-if="actionUnavailable" class="rb-field-help" data-test="shuffle-unavailable">{{ visibleText(actionUnavailable) }}</span>
+				<span v-if="anyToolNextStep" class="rb-field-help" data-test="any-tool-next-step">{{ visibleText(anyToolNextStep) }}</span>
+				<span v-if="shuffleStored" class="rb-field-help" data-test="shuffle-stored">
+					runs: <code><Breakable :text="shuffleStored" mono /></code>
+				</span>
+			</div>
+
+			<!-- SH6: a workflow block with no workflow yet (a template's): this customer's workflows, with their steps and risk.
+			     SB-6: a "Recent runs" block always picks here, from every workflow whatever its risk (nothing runs) -->
+			<div v-if="workflowPrompt" class="rbc-fld rb-field rb-wf-pick" data-test="shuffle-workflow-pick">
+				<!-- RB-33: the visible question names the list of choices it heads -->
+				<span :id="cfgId('wf-label')" class="rbc-lb rb-wf-label">{{ runsBlock ? RUNS_PICK_LABEL : "Pick one of this customer's workflows" }}</span>
+				<!-- SB-6: the workflow the block lists, named whether or not the customer's list is read (never a border alone) -->
+				<span v-if="runsChosen" class="rb-field-help rb-wf-chosen-line" data-test="shuffle-runs-chosen">
+					{{ RUNS_CHOSEN_LABEL }} <code><Breakable :text="runsChosen" mono /></code>
+				</span>
+				<ul v-if="workflowChoices.length" class="rb-wf-list" :aria-labelledby="cfgId('wf-label')">
+					<li v-for="c in workflowChoices" :key="c.entry.key">
+						<button
+							type="button"
+							class="rb-wf-row"
+							:class="{ on: c.current }"
+							:disabled="!!c.refusal"
+							:data-wf="c.entry.identifier"
+							:aria-pressed="runsBlock ? c.current : undefined"
+							@click="pickWorkflow(c)"
+						>
+							<span class="rb-wf-name">{{ visibleText(c.entry.displayName) }}</span>
+							<span v-if="c.current" class="rb-wf-chosen" data-test="shuffle-runs-selected">
+								<Icon name="carbon:checkmark" :size="12" />
+								{{ RUNS_CHOSEN_WORD }}
+							</span>
+							<span class="rb-wf-risk" :class="`tone-${SHUFFLE_RISK_BADGE[c.risk].tone}`">
+								<Icon :name="SHUFFLE_RISK_BADGE[c.risk].icon" :size="12" />
+								{{ SHUFFLE_RISK_BADGE[c.risk].word }}
+							</span>
+							<span v-if="c.riskUnchecked" class="rb-wf-risk tone-warning" data-test="shuffle-risk-unchecked" :title="runsBlock ? RISK_UNCHECKED_HINT : RISK_UNCHECKED_RUN_HINT">
+								<Icon name="carbon:warning-alt" :size="12" />
+								{{ RISK_UNCHECKED_TAG }}
+							</span>
+							<span v-if="c.summary" class="rb-wf-summary">{{ visibleText(c.summary) }}</span>
+							<!-- SB-15: why it needs approval, each line the server's text (spans: a button holds no list) -->
+							<span v-if="c.reasons.length" class="rb-wf-reasons" data-test="shuffle-risk-reasons">
+								<span class="rb-wf-reasons-head">
+									<Icon name="carbon:locked" :size="11" />
+									{{ RISK_REASONS_HEAD }}
+								</span>
+								<span v-for="(r, ri) in c.reasons" :key="ri" class="rb-wf-reason">{{ visibleText(r) }}</span>
+							</span>
+							<!-- SBD-4: where its steps send CoPilot's argument (spans: valid inside the button); not on a "Recent runs"
+							     block: listing runs passes no argument -->
+							<ShuffleDestKeys v-if="!runsBlock" class="rb-wf-dest" :keys="c.destKeys" :whole="c.wholeArgument" dense />
+							<span v-if="c.refusal" class="rb-wf-refusal">{{ visibleText(c.refusal) }}</span>
+						</button>
+					</li>
+				</ul>
+				<span v-else-if="workflowsLoading" class="rb-field-help">Loading workflows</span>
+				<span v-else-if="workflowsListed" class="rb-field-help">This customer's Shuffle lists no workflows.</span>
+				<template v-else-if="workflowsUnread">
+					<span class="rb-field-help" data-test="shuffle-workflows-unread">{{ visibleText(workflowsUnread) }}</span>
+					<button v-if="workflowsRetry" type="button" class="rbc-link rb-link-btn" data-test="shuffle-workflows-retry" @click="retryWorkflows">
+						<Icon name="carbon:renew" :size="12" />
+						Try again
+					</button>
+				</template>
+				<span v-if="runsStoredMissing" class="rb-field-help" data-test="shuffle-runs-missing">{{ visibleText(runsStoredMissing) }}</span>
+				<p v-if="runsBlock" class="rb-field-help" data-test="shuffle-runs-note">{{ RUNS_NOTE }}</p>
+			</div>
+
+			<!-- the block's inputs -->
+			<template v-for="(inp, ii) in configurableInputs" :key="inp.name">
+				<!-- sub-playbook picker -->
+				<div v-if="isSubplaybookInput(selectedNode, inp)" class="rbc-fld rb-field">
+					<label :id="cfgId(`sub-${ii}-label`)" class="rbc-lb" :for="cfgId(`sub-${ii}`)">{{ inp.label }}</label>
+					<n-select
+						v-select-label="{ labelledby: cfgId(`sub-${ii}-label`), describedby: inp.help ? cfgId(`sub-${ii}-help`) : undefined, expanded: !!menuOpen.sub }"
+						size="small"
+						filterable
+						v-bind="WIDE_SELECT"
+						:loading="playbookOptionsLoading"
+						:value="currentSubplaybook(selectedNode) || null"
+						:options="subplaybookOptions"
+						:render-label="bdiLabel"
+						placeholder="Pick a playbook to run here"
+						:input-props="{ 'id': cfgId(`sub-${ii}`), 'aria-labelledby': cfgId(`sub-${ii}-label`), 'aria-describedby': inp.help ? cfgId(`sub-${ii}-help`) : undefined }"
+						@update:value="onPickSubplaybook"
+						@update:show="menuOpen.sub = $event"
+					/>
+					<span v-if="currentSubplaybook(selectedNode)" class="rb-field-help">
+						runs: <code><Breakable :text="subplaybookLabel(selectedNode)" mono /></code>
+					</span>
+					<span v-else-if="!subplaybookOptions.length && !playbookOptionsLoading && libraryShown.answered" class="rb-field-help">
+						No saved playbooks or templates found.
+					</span>
+					<!-- RB-31: a failed library read says so with Retry (never "none found"); a stale list says it couldn't refresh -->
+					<LibraryLoadNote :view="libraryShown" @retry="retryLibrary" />
+					<span v-if="inp.help" :id="cfgId(`sub-${ii}-help`)" class="rb-field-help">{{ inp.help }}</span>
+				</div>
+				<!-- SH2: an action the catalogue doesn't know: its credentials can't be listed, so its id is typed -->
+				<div v-else-if="shuffleAction && inp.name === 'credential_id'" class="rbc-fld rb-field" data-test="shuffle-credential-raw">
+					<label class="rbc-lb" :for="cfgId(`cred-${ii}`)">{{ inp.label }}</label>
+					<n-input
+						size="small"
+						:value="literalOf('credential_id')"
+						placeholder="saved credential id (optional)"
+						:input-props="{ 'id': cfgId(`cred-${ii}`), 'aria-describedby': cfgId(`cred-${ii}-help`) }"
+						@update:value="onPickCredential"
+					/>
+					<span :id="cfgId(`cred-${ii}-help`)" class="rb-field-help">{{ visibleText(rawCredentialHelp) }}</span>
+				</div>
+				<!-- every other input: one compact control, its source and its explanations behind it -->
+				<div v-else class="rb-cfg-input">
+					<BindingField
+						:input="inp"
+						:node="selectedNode"
+						:pickers
+						:described-by="fileBlock && inp.name === 'file_id' && fileIdIssue ? fileIdIssueId : null"
+					/>
+					<!-- SB-5: a Shuffle datastore block's key, category and value: what the server would refuse in a typed value
+					     (its help, shown above, states the rule), the value's live byte count; a read listing its category
+					     keeps a bound key on screen, since the engine still refuses fetched data there, with a way to clear it -->
+					<DatastoreFieldNotes
+						v-if="datastoreBlock"
+						:node-type="selectedNode.data.def.type"
+						:input-name="inp.name"
+						:bindings="selectedNode.data.bindings"
+						:foreach="selectedNode.data.foreach"
+					/>
+					<!-- SB-17D: this customer's datastore, read only: a category or key picked is typed into the block (hidden
+					     while the category is bound to anything but a typed value); one browser per block, so another block's
+					     keys are never offered for this one -->
+					<ShuffleDatastoreBrowser
+						v-if="datastoreBlock && inp.name === 'category' && cat && dsCategoryLiteral !== null"
+						:key="`ds-browser-${selectedNode.id}`"
+						:catalog="cat"
+						:purpose="datastorePurpose"
+						:category="dsCategoryLiteral"
+						:key-pickable="dsKeyPickable"
+						:list-mode="datastoreListMode"
+						@pick-category="onDatastorePickCategory"
+						@use="onDatastoreUseKey"
+					/>
+					<!-- SB-26: "Read a Shuffle file": a typed id the server would refuse, and this customer's files to pick one
+					     from (read only; one browser per block). Hidden while the id is bound to anything but a typed value -->
+					<!-- a live region present while the block is shown, so the note is announced as it appears -->
+					<div v-if="fileBlock && inp.name === 'file_id'" role="status" aria-live="polite" data-test="file-id-status">
+						<p v-if="fileIdIssue" :id="fileIdIssueId" class="rb-file-id-err" data-test="file-id-invalid">{{ fileIdIssue }}</p>
+					</div>
+					<ShuffleFilesBrowser
+						v-if="fileBlock && inp.name === 'file_id' && cat && fileIdLiteral !== null"
+						:key="`sf-browser-${selectedNode.id}`"
+						:catalog="cat"
+						:selected="fileIdLiteral"
+						@use="onUseFile"
+					/>
+					<button
+						v-if="datastoreListKeyBound && inp.name === 'key'"
+						type="button"
+						class="rbc-btn rbc-btn--ter rbc-btn--s rb-ds-clear"
+						data-test="ds-clear-key"
+						@click="clearDatastoreKey"
+					>
+						<Icon name="carbon:close" :size="12" />
+						Clear the key
+					</button>
+					<p v-if="datastoreListMode && inp.name === 'mode' && !selectedNode.data.foreach" class="rb-ds-list-note" data-test="ds-list-mode">{{ LIST_MODE_NOTE }}</p>
+					<!-- CF-7: a Decision reading a block's block_status compares it to one of its fixed values in one click -->
+					<p v-if="inp.name === 'compare' && statusNote" class="rb-status-note">{{ visibleText(statusNote) }}</p>
+					<div v-if="inp.name === 'compare' && statusChips.length" class="rb-status-chips" role="group" aria-label="Compare to how the block ended">
+						<button
+							v-for="c in statusChips"
+							:key="c.value"
+							type="button"
+							class="rbc-btn rbc-btn--s rb-status-chip"
+							:class="{ 'on': chipActive(c.value), 'rbc-btn--on': chipActive(c.value) }"
+							:aria-pressed="chipActive(c.value) ? 'true' : 'false'"
+							@click="pickStatus(c.value)"
+						>
+							<Icon v-if="chipActive(c.value)" name="carbon:checkmark" :size="12" />
+							{{ c.label }}
+						</button>
+					</div>
+					<div v-if="shuffleWorkflow && inp.name === 'execution_argument'" class="rb-shuffle-note">
+						<span>Sent to the workflow as its execution argument: a JSON object, or empty to send none.</span>
+						<span v-if="executionArgumentNotJson" class="rb-shuffle-warn">Not a JSON object: the run refuses it.</span>
+					</div>
+					<div v-if="shuffleAction && inp.name === 'arguments'" class="rb-shuffle-note">
+						<span>{{ argumentsFallbackText }}</span>
+					</div>
+				</div>
+			</template>
+
+			<!-- SH10: an "any tool" block's value: given to the one input of the customer's chosen tool that takes it -->
+			<div v-if="valueInputDef" class="rb-field" data-test="any-tool-value">
+				<BindingField :input="valueInputDef" :node="selectedNode" :pickers />
+			</div>
+
+			<!-- SH2: the Shuffle app's saved credential, from the customer's Shuffle org -->
+			<div v-if="shuffleCredentials" class="rbc-fld rb-field" data-test="shuffle-credential">
+				<label :id="cfgId('cred-label')" class="rbc-lb">Saved credential ({{ visibleText(shuffleCredentials.appName) }})</label>
+				<n-select
+					v-if="shuffleCredentials.select"
+					v-select-label="{ labelledby: cfgId('cred-label'), describedby: credentialDescribedBy, expanded: !!menuOpen.cred }"
+					size="small"
+					v-bind="WIDE_SELECT"
+					:clearable="!shuffleCredentials.required"
+					:value="shuffleCredentialValue || null"
+					:options="shuffleCredentials.options"
+					:placeholder="shuffleCredentials.placeholder"
+					@update:value="onPickCredential"
+					@update:show="menuOpen.cred = $event"
+				/>
+				<span v-if="shuffleCredentials.tiesNote" :id="cfgId('cred-ties')" class="rb-field-help" data-test="any-tool-credential-ties">{{ visibleText(shuffleCredentials.tiesNote) }}</span>
+				<span v-if="shuffleCredentialIssue" :id="cfgId('cred-issue')" class="rb-field-err">{{ visibleText(shuffleCredentialIssue) }}</span>
+				<span v-if="credentialAutopickText" :id="cfgId('cred-autopick')" class="rb-field-help" data-test="shuffle-credential-autopick">{{ visibleText(credentialAutopickText) }}</span>
+				<span v-if="sharedCredentialText" :id="cfgId('cred-shared')" class="rb-field-help" data-test="shuffle-credential-shared">{{ sharedCredentialText }}</span>
+				<!-- SH8: none saved where one is needed: the credential is added in Shuffle, never in CoPilot -->
+				<ShuffleCredentialSetup v-if="shuffleCredentials.setup.needed" :app-name="shuffleCredentials.appName" :url="shuffleCredentials.setupUrl" />
+				<!-- SB-8D: re-read the customer's Shuffle credentials (none saved, one to pick, or one not valid) -->
+				<ShuffleCredentialRecheck :needed="credentialRecheckNeeded" :app-id="actionEntry?.meta.shuffle?.appId ?? null" />
+			</div>
+
+			<!-- SH4: the Shuffle runner (environment) the action runs on; empty = automatic -->
+			<div v-if="runnerPicker" class="rbc-fld rb-field" data-test="shuffle-runner">
+				<label :id="cfgId('runner-label')" class="rbc-lb">Runner</label>
+				<n-select
+					v-select-label="{ labelledby: cfgId('runner-label'), describedby: runnerDescribedBy, expanded: !!menuOpen.runner }"
+					size="small"
+					v-bind="WIDE_SELECT"
+					:value="literalOf('environment')"
+					:options="runnerSelectOptions"
+					:loading="runnersLoading"
+					@update:value="onPickRunner"
+					@update:show="menuOpen.runner = $event"
+				/>
+				<ul v-if="runners.views.length" class="rb-runner-list" aria-label="This customer's Shuffle runners">
+					<li v-for="r in runners.views" :key="r.name" class="rb-runner" :class="`st-${r.online === true ? 'on' : r.online === false ? 'off' : 'unknown'}`">
+						<Icon :name="r.stateIcon" :size="12" />
+						<span>{{ visibleText(runnerOptionLabel(r)) }}</span>
+					</li>
+				</ul>
+				<span v-if="runnerIssue" :id="cfgId('runner-issue')" class="rb-field-err" data-test="shuffle-runner-warning">{{ visibleText(runnerIssue) }}</span>
+				<span v-if="runners.error" :id="cfgId('runner-error')" class="rb-field-help" data-test="shuffle-runner-error">
+					Runners couldn't be listed: {{ visibleText(runners.error) }}. Automatic still works.
+				</span>
+				<span v-else-if="runnersLoading" class="rb-field-help">Loading runners</span>
+				<span v-else-if="runners.loaded && !runners.views.length" class="rb-field-help">
+					This customer's Shuffle lists no runners: Automatic lets Shuffle pick one.
+				</span>
+				<span v-if="sharedView?.usable && sharedView.text" class="rb-field-help" data-test="shuffle-runner-shared">{{ visibleText(sharedView.text) }}</span>
+			</div>
+
+			<!-- PB-12: typed parameters that are not a JSON object: the run refuses them (Validate names it too) -->
+			<div v-if="parametersNotObject" class="rb-shuffle-note" data-test="parameters-not-object">
+				<span class="rb-shuffle-warn">Parameters are not a JSON object: the run refuses them.</span>
+			</div>
+			<!-- the chosen action / artifact's parameters (one JSON literal, shown per parameter) -->
+			<div v-if="paramRows.length || extraArgs.length" class="rb-params">
+				<div class="rb-params-label">{{ shuffleAction ? "Arguments" : "Parameters" }}</div>
+				<!-- RB-33: the row word read before each parameter's name, never shown -->
+				<span :id="cfgId('param-word')" hidden>{{ shuffleAction ? ARGUMENT_WORD : PARAMETER_WORD }}</span>
+				<template v-for="(p, i) in shownParams" :key="p.name">
+					<div class="rbc-fld rb-param">
+						<div class="rb-param-label">
+							<span :id="cfgId(`p-${i}-name`)" class="rbc-lb rb-param-name">{{ visibleText(p.label || p.name) }}</span>
+							<span :id="cfgId(`p-${i}-req`)" class="rb-bf-req" :class="{ required: p.required }">{{ p.required ? "Required" : "Optional" }}</span>
+							<span v-if="p.type" class="rb-bf-chip">{{ visibleText(p.type) }}</span>
+						</div>
+						<!-- SH2: one argument bound on its own (`arg.<name>`): a run input, a block output or a typed value -->
+						<template v-if="shuffleAction && argBound(p.name)">
+							<BindingField
+								:input="argInputDef(p)"
+								:node="selectedNode"
+								:pickers
+								:destination-inputs="actionEntry?.meta.shuffle?.destinationInputs ?? []"
+								:name-prefix="ARGUMENT_WORD"
+							/>
+							<button
+								:id="cfgId(`p-${i}-unbind`)"
+								type="button"
+								class="rbc-link rb-link-btn"
+								:aria-labelledby="`${cfgId(`p-${i}-unbind`)} ${paramLabelledBy(i)}`"
+								@click="unbindArgument(p.name)"
+							>
+								<Icon name="carbon:close" :size="12" />
+								Type the value instead
+							</button>
+						</template>
+						<n-select
+							v-else-if="p.enum && p.enum.length"
+							v-select-label="{ labelledby: paramLabelledBy(i), describedby: paramDescribedBy(p, i), expanded: !!menuOpen[`param:${p.name}`] }"
+							size="small"
+							v-bind="WIDE_SELECT"
+							:value="paramText(p.name) || null"
+							:options="p.enum.map(o => ({ label: visibleText(o), value: o }))"
+							:placeholder="p.default != null ? `default: ${visibleText(String(p.default))}` : 'select'"
+							@update:value="v => writeParam(p.name, v)"
+							@update:show="menuOpen[`param:${p.name}`] = $event"
+						/>
+						<BoolParamField
+							v-else-if="isBoolParam(p)"
+							:value="paramText(p.name)"
+							:default-value="p.default"
+							:label="p.label || p.name"
+							:labelledby="paramLabelledBy(i)"
+							:describedby="paramDescribedBy(p, i)"
+							@update:value="v => writeParam(p.name, v)"
+						/>
+						<n-input-number
+							v-else-if="isNumberParam(p.name)"
+							size="small"
+							:value="numberValue(p.name)"
+							:placeholder="p.default != null ? `default: ${visibleText(String(p.default))}` : 'number'"
+							:input-props="{ 'aria-labelledby': paramLabelledBy(i), 'aria-describedby': paramDescribedBy(p, i) }"
+							@update:value="v => writeParam(p.name, v === null || v === undefined ? '' : String(v))"
+						/>
+						<n-input
+							v-else
+							size="small"
+							type="textarea"
+							:autosize="{ minRows: 1, maxRows: 8 }"
+							:value="paramText(p.name)"
+							:placeholder="paramPlaceholder(p)"
+							:input-props="{ 'aria-labelledby': paramLabelledBy(i), 'aria-describedby': paramDescribedBy(p, i) }"
+							@update:value="v => writeParam(p.name, v)"
+						/>
+						<span v-if="argIssue(p.name)" :id="cfgId(`p-${i}-err`)" class="rb-param-err">{{ argIssue(p.name) }}</span>
+						<!-- what the parameter is and what it reads when left empty, under its control -->
+						<div v-if="p.description" :id="cfgId(`p-${i}-desc`)" class="rb-param-desc">{{ visibleText(p.description) }}</div>
+						<div v-if="p.default != null && p.default !== ''" :id="cfgId(`p-${i}-default`)" class="rb-param-default">Default: {{ visibleText(String(p.default)) }}</div>
+						<button
+							v-if="shuffleAction && !argBound(p.name) && argInputName(p.name)"
+							:id="cfgId(`p-${i}-bind`)"
+							type="button"
+							class="rbc-link rb-link-btn"
+							:aria-labelledby="`${cfgId(`p-${i}-bind`)} ${paramLabelledBy(i)}`"
+							@click="bindArgument(p.name)"
+						>
+							<Icon name="carbon:link" :size="12" />
+							Bind to a run input or block output
+						</button>
+					</div>
+				</template>
+				<!-- SH2: values held for properties the action no longer lists (the run refuses them): shown, removable -->
+				<div v-for="(x, xi) in extraArgs" :key="`x-${x.name}`" class="rbc-fld rb-param" data-test="shuffle-extra-arg">
+					<div class="rb-param-label">
+						<span :id="cfgId(`x-${xi}-name`)" class="rbc-lb rb-param-name">{{ visibleText(x.name) }}</span>
+						<span class="rb-bf-chip">{{ x.bound ? "bound" : "typed" }}</span>
+					</div>
+					<div v-if="x.value" class="rb-param-default">{{ visibleText(x.value) }}</div>
+					<span v-if="categoryRef" class="rb-field-help" data-test="any-tool-extra-arg">{{ ANY_TOOL_ARG_HELP }}</span>
+					<span v-else class="rb-param-err">{{ NOT_AN_INPUT }}</span>
+					<button
+						:id="cfgId(`x-${xi}-remove`)"
+						type="button"
+						class="rbc-link rb-link-btn"
+						:aria-labelledby="`${cfgId(`x-${xi}-remove`)} ${cfgId('param-word')} ${cfgId(`x-${xi}-name`)}`"
+						@click="removeExtraArgument(x)"
+					>
+						<Icon name="carbon:trash-can" :size="12" />
+						Remove
+					</button>
+				</div>
+				<button v-if="hiddenOptionalCount" type="button" class="rbc-link rb-link-btn" @click="showOptional = !showOptional">
+					{{ showOptional ? `Hide optional ${paramWord}` : `Show optional ${paramWord} (${hiddenOptionalCount})` }}
+				</button>
+			</div>
+
+			<!-- SB-5: a Shuffle datastore block's key or category bound to fetched data: refused whatever its risk -->
+			<div v-if="datastoreRefusedRows.length" class="rbc-al rbc-al--warn rb-taint-warn" data-test="ds-taint-warn">
+				<Icon name="carbon:warning-alt-filled" :size="16" class="rbc-al-icon" />
+				<div>
+					<strong>Fetched data can't choose the datastore entry.</strong>
+					{{ DATASTORE_UNTRUSTED_TEXT }}. The engine refuses these inputs until they read a typed value or an alert entity:
+					<ul>
+						<li v-for="r in datastoreRefusedRows" :key="r.input">
+							<code>{{ visibleText(r.input) }}</code> ← from <code>{{ visibleText(r.origin.name) }}</code>
+						</li>
+					</ul>
+				</div>
+			</div>
+
+			<!-- SB-26: "Read a Shuffle file"'s file id bound to fetched data: refused whatever its risk (SB-26B: but for a Shuffle block's own output) -->
+			<div v-if="fileRefusedRows.length" class="rbc-al rbc-al--warn rb-taint-warn" data-test="file-taint-warn">
+				<Icon name="carbon:warning-alt-filled" :size="16" class="rbc-al-icon" />
+				<div>
+					<strong>Fetched data can't choose the Shuffle file.</strong>
+					{{ FILE_UNTRUSTED_ID }}. The engine refuses this input until it reads a typed file id or a Shuffle block's own output:
+					<ul>
+						<li v-for="r in fileRefusedRows" :key="r.input">
+							<code>{{ visibleText(r.input) }}</code> ← from <code>{{ visibleText(r.origin.name) }}</code>
+						</li>
+					</ul>
+				</div>
+			</div>
+
+			<!-- SB-26B: the file id bound straight to a Shuffle block that still can't give it: why (its own inputs fed, or it loops) -->
+			<div v-if="fileShuffleRefusedRows.length" class="rbc-al rbc-al--warn rb-taint-warn" data-test="file-shuffle-refused">
+				<Icon name="carbon:warning-alt-filled" :size="16" class="rbc-al-icon" />
+				<div>
+					<strong>This Shuffle block can't give the file id here.</strong>
+					<ul>
+						<li v-for="r in fileShuffleRefusedRows" :key="r.input" data-test="file-shuffle-refused-row">
+							<code>{{ visibleText(r.input) }}</code> ← from <code>{{ visibleText(r.shuffle.name) }}</code>:
+							{{ fileShuffleRefusalText(r.kind) }}<template v-if="r.origin">
+								(fetched data from <code>{{ visibleText(r.origin.name) }}</code>)
+							</template>.
+						</li>
+					</ul>
+				</div>
+			</div>
+
+			<!-- change block: inputs carrying untrusted data the engine refuses -->
+			<div v-if="refusedRows.length" class="rbc-al rbc-al--warn rb-taint-warn">
+				<Icon name="carbon:warning-alt-filled" :size="16" class="rbc-al-icon" />
+				<div>
+					<strong>Fetched data in a command the endpoint runs.</strong>
+					The engine refuses these inputs until they read only typed values:
+					<ul>
+						<li v-for="r in refusedRows" :key="r.input">
+							<code>{{ visibleText(r.input) }}</code> ← from <code>{{ visibleText(r.origin.name) }}</code>
+						</li>
+					</ul>
+				</div>
+			</div>
+
+			<!-- where the run goes from here: read only (a connection is drawn on the canvas; its branch is changed in Advanced) -->
+			<div class="rbc-fld rb-cfg-conns" data-test="cfg-connections">
+				<span class="rbc-lb">Connections</span>
 				<!-- DE-7: where a Decision's branches lead (a dot beside each word, never colour alone) -->
 				<div v-if="branches" class="rb-cfg-branches" data-test="cfg-branches">
 					<span class="rb-cfg-branches-label">Branches: </span>
 					<template v-for="(g, gi) in branches" :key="g.branch">
 						<span v-if="gi" class="rb-br-between"> · </span>
-						<span class="rb-br-group" :data-branch="g.branch">
-							<span class="rb-br-dot" :class="`rb-br-dot--${g.branch}`" aria-hidden="true" />
-							<span class="rb-br-word">{{ g.word }}</span>
-							<span class="rb-br-arrow"> → </span>
-							<template v-if="g.targets.length">
-								<template v-for="(t, i) in g.targets" :key="`${g.branch}:${i}`">
-									<span v-if="i" class="rb-br-sep">, </span>
-									<bdi class="rb-br-target"><Breakable :text="t" mono /></bdi>
+						<span class="rbc-kv rb-br-group" :data-branch="g.branch">
+							<span class="rb-br-k">
+								<span class="rb-br-dot" :class="`rb-br-dot--${g.branch}`" aria-hidden="true" />
+								<span class="rb-br-word">{{ g.word }}</span>
+							</span>
+							<span class="rb-br-v">
+								<span class="rb-br-arrow"> → </span>
+								<template v-if="g.targets.length">
+									<template v-for="(t, i) in g.targets" :key="`${g.branch}:${i}`">
+										<span v-if="i" class="rb-br-sep">, </span>
+										<bdi class="rb-br-target"><Breakable :text="t" mono /></bdi>
+									</template>
 								</template>
-							</template>
-							<span v-else class="rb-br-empty">{{ BRANCH_EMPTY }}</span>
+								<span v-else class="rb-br-empty">{{ BRANCH_EMPTY }}</span>
+							</span>
 						</span>
 					</template>
 					<p v-if="branchEmpty" class="rb-field-help rb-br-hint" data-test="cfg-branches-hint">{{ BRANCH_HINT }}</p>
 				</div>
-				<!-- the chosen action / artifact, with Change action -->
-				<div v-if="actionEntry" class="rb-action-card">
-					<div class="rb-action-head">
-						<span class="rb-action-tile" :class="`cat-${actionEntry.category}`"><Icon :name="rbIcon(actionEntry.icon)" :size="16" /></span>
-						<div class="rb-action-id">
-							<div class="rb-action-name">{{ visibleText(actionEntry.displayName) }}</div>
-							<code class="rb-action-ident"><Breakable :text="actionEntry.identifier" mono /></code>
-						</div>
-					</div>
-					<p v-if="nameRefText" class="rb-action-facts" data-test="shuffle-name-ref">{{ visibleText(nameRefText) }}</p>
-					<p v-for="(fact, i) in shuffleFacts" :key="`sf${i}`" class="rb-action-facts">{{ visibleText(fact) }}</p>
-					<!-- SH10: the label now resolves to an action this block's type can't hold (the customer changed tools) -->
-					<p v-if="typeHoldWarning" class="rb-field-err" data-test="any-tool-type-hold">{{ visibleText(typeHoldWarning) }}</p>
-					<!-- SH10: the label doesn't resolve for this customer: what to do about it -->
-					<p v-if="anyToolNextStep" class="rb-field-help" data-test="any-tool-next-step">{{ visibleText(anyToolNextStep) }}</p>
-					<!-- SH4: what the workflow runs, step by step, before it is run -->
-					<ShuffleWorkflowSteps v-if="workflowStepsShown.length" :steps="workflowStepsShown" :total="actionEntry?.meta.shuffle?.steps ?? null" />
-					<!-- SB-15: why the workflow needs approval (a User Input trigger, …), each line the server's text -->
-					<ShuffleRiskReasons :reasons="actionEntry?.meta.shuffle?.riskReasons ?? []" />
-					<!-- SBD-4: which of CoPilot's argument keys its steps send to an address, recipient, URL or header -->
-					<ShuffleDestKeys
-						v-if="!runsBlock"
-						:keys="actionEntry?.meta.shuffle?.destKeys ?? []"
-						:whole="actionEntry?.meta.shuffle?.wholeArgumentToDestination === true"
-					/>
-					<p v-if="actionDesc" class="rb-action-desc">{{ visibleText(actionDesc) }}</p>
-					<p v-if="actionRisk" class="rb-action-risk">{{ visibleText(actionRisk) }}</p>
-					<button type="button" class="rb-link-btn" @click="openPicker">
-						<Icon name="carbon:settings-adjust" :size="12" />
-						Change action
-					</button>
+				<div v-else class="rbc-kv" data-test="cfg-conn-next">
+					<span class="rbc-mu">Next</span>
+					<span v-if="nextTargets.length" class="rb-conn-v">
+						<Icon name="carbon:arrow-right" :size="14" class="rbc-mu3" />
+						<span>
+							<template v-for="(t, i) in nextTargets" :key="i">
+								<span v-if="i">, </span>
+								<bdi><Breakable :text="t" /></bdi>
+							</template>
+						</span>
+					</span>
+					<span v-else class="rb-conn-v rbc-mu3">{{ BRANCH_EMPTY }}</span>
 				</div>
-				<div v-else-if="isActionBlock" class="rb-field">
-					<button type="button" class="rb-link-btn" @click="openPicker">
-						<Icon name="carbon:settings-adjust" :size="12" />
-						{{ chooseText }}
-					</button>
-					<span v-if="nameRefText" class="rb-field-help" data-test="shuffle-name-ref">{{ visibleText(nameRefText) }}</span>
-					<span v-if="actionUnavailable" class="rb-field-help" data-test="shuffle-unavailable">{{ visibleText(actionUnavailable) }}</span>
-					<span v-if="anyToolNextStep" class="rb-field-help" data-test="any-tool-next-step">{{ visibleText(anyToolNextStep) }}</span>
-					<span v-if="shuffleStored" class="rb-field-help" data-test="shuffle-stored">
-						runs: <code><Breakable :text="shuffleStored" mono /></code>
+				<!-- CF-7: the failure path of a block that can fail: its target, or how to connect one -->
+				<div v-if="failureRow" class="rbc-kv" data-test="cfg-conn-failure">
+					<span class="rbc-mu">On failure</span>
+					<span v-if="failureRow.targets.length" class="rb-conn-v">
+						<Icon name="carbon:arrow-right" :size="14" class="rbc-mu3" />
+						<span>
+							<template v-for="(t, i) in failureRow.targets" :key="i">
+								<span v-if="i">, </span>
+								<bdi><Breakable :text="t" /></bdi>
+							</template>
+						</span>
+					</span>
+					<span v-else class="rb-conn-v rbc-mu3">
+						<i class="rbc-dot rbc-dot--err" aria-hidden="true" />
+						{{ FAILURE_NOT_CONNECTED }}
 					</span>
 				</div>
+			</div>
 
-				<!-- SH6: a workflow block with no workflow yet (a template's): this customer's workflows, with their steps and risk.
-				     SB-6: a "Recent runs" block always picks here, from every workflow whatever its risk (nothing runs) -->
-				<div v-if="workflowPrompt" class="rb-field rb-wf-pick" data-test="shuffle-workflow-pick">
-					<!-- RB-33: the visible question names the list of choices it heads -->
-					<span :id="cfgId('wf-label')" class="rb-wf-label">{{ runsBlock ? RUNS_PICK_LABEL : "Pick one of this customer's workflows" }}</span>
-					<!-- SB-6: the workflow the block lists, named whether or not the customer's list is read (never a border alone) -->
-					<span v-if="runsChosen" class="rb-field-help rb-wf-chosen-line" data-test="shuffle-runs-chosen">
-						{{ RUNS_CHOSEN_LABEL }} <code><Breakable :text="runsChosen" mono /></code>
-					</span>
-					<ul v-if="workflowChoices.length" class="rb-wf-list" :aria-labelledby="cfgId('wf-label')">
-						<li v-for="c in workflowChoices" :key="c.entry.key">
-							<button
-								type="button"
-								class="rb-wf-row"
-								:class="{ on: c.current }"
-								:disabled="!!c.refusal"
-								:data-wf="c.entry.identifier"
-								:aria-pressed="runsBlock ? c.current : undefined"
-								@click="pickWorkflow(c)"
-							>
-								<span class="rb-wf-name">{{ visibleText(c.entry.displayName) }}</span>
-								<span v-if="c.current" class="rb-wf-chosen" data-test="shuffle-runs-selected">
-									<Icon name="carbon:checkmark" :size="12" />
-									{{ RUNS_CHOSEN_WORD }}
-								</span>
-								<span class="rb-wf-risk" :class="`tone-${SHUFFLE_RISK_BADGE[c.risk].tone}`">
-									<Icon :name="SHUFFLE_RISK_BADGE[c.risk].icon" :size="12" />
-									{{ SHUFFLE_RISK_BADGE[c.risk].word }}
-								</span>
-								<span v-if="c.riskUnchecked" class="rb-wf-risk tone-warning" data-test="shuffle-risk-unchecked" :title="runsBlock ? RISK_UNCHECKED_HINT : RISK_UNCHECKED_RUN_HINT">
+			<!-- what later blocks can read from this one -->
+			<div v-if="outputRows" class="rbc-fld rb-cfg-outputs" data-test="cfg-outputs">
+				<span class="rbc-lb">Output, for later blocks</span>
+				<div v-for="o in outputRows.rows" :key="o.key" class="rbc-kv rb-cfg-output" :class="{ child: o.child }">
+					<span class="rbc-mono rbc-t12 rb-cfg-output-path"><Breakable :text="o.copyText" mono /></span>
+					<span class="rbc-mu3 rbc-t12 rb-cfg-output-type">{{ o.typeWord }}</span>
+				</div>
+				<p v-if="outputRows.empty" class="rb-field-help">{{ outputRows.empty }}</p>
+			</div>
+
+			<!-- the block type's (or the Shuffle action's) full documentation -->
+			<section v-if="aboutEntry" class="rb-cfg-disc" :class="{ open: disc.about }">
+				<button
+					type="button"
+					class="rb-cfg-disc-head"
+					:aria-expanded="disc.about ? 'true' : 'false'"
+					:aria-controls="cfgId('disc-about')"
+					data-test="cfg-disc-about"
+					@click="disc.about = !disc.about"
+				>
+					<Icon :name="disc.about ? 'carbon:chevron-down' : 'carbon:chevron-right'" :size="14" />
+					<span>{{ isActionBlock ? "About this action" : "About this block" }}</span>
+				</button>
+				<div v-if="disc.about" :id="cfgId('disc-about')" class="rb-cfg-disc-body rb-cfg-about">
+					<ActionDoc :entry="aboutEntry" :app="aboutApp" />
+				</div>
+			</section>
+
+			<!-- the loop, the approval rule, the data-safety chains, each connection's branch -->
+			<section class="rb-cfg-disc" :class="{ open: disc.advanced }">
+				<button
+					type="button"
+					class="rb-cfg-disc-head"
+					:aria-expanded="disc.advanced ? 'true' : 'false'"
+					:aria-controls="cfgId('disc-advanced')"
+					data-test="cfg-disc-advanced"
+					@click="disc.advanced = !disc.advanced"
+				>
+					<Icon :name="disc.advanced ? 'carbon:chevron-down' : 'carbon:chevron-right'" :size="14" />
+					<span>Advanced</span>
+					<span v-if="advancedNote" class="rbc-tag rb-cfg-disc-note" :class="advancedNote.cls">{{ advancedNote.text }}</span>
+				</button>
+				<div v-if="disc.advanced" :id="cfgId('disc-advanced')" class="rb-cfg-disc-body">
+					<div class="rb-adv-block">
+						<div class="rbc-lb rb-config-label">For each (run per list item)</div>
+						<!-- SB-7: a change block, a Shuffle write or change block and "Recent runs" never loop (the server refuses them) -->
+						<template v-if="foreachRefused">
+							<span class="rb-field-help">{{ foreachRefused }}</span>
+							<!-- RB-2D: a saved loop the server refuses still says what it loops over (the list to filter first) -->
+							<span v-if="selectedNode.data.foreach" class="rb-field-help" data-test="foreach-refused-source">
+								loops over: <code><Breakable :text="foreachText(selectedNode)" mono /></code>
+							</span>
+							<button v-if="selectedNode.data.foreach" type="button" class="rbc-link rb-link-btn" @click="clearForeach">
+								<Icon name="carbon:close" :size="12" />
+								Stop looping
+							</button>
+							<span v-if="selectedNode.data.foreach && readsCurrentItem" class="rb-field-help" data-test="foreach-refused-clears">
+								{{ STOP_LOOPING_CLEARS_TEXT }}
+							</span>
+						</template>
+						<template v-else>
+							<button type="button" class="rbc-link rb-link-btn" @click="foreachPickerOpen = true">
+								<Icon name="carbon:repeat" :size="12" />
+								{{ selectedNode.data.foreach ? "Change the list" : "Choose a list to loop over" }}
+							</button>
+							<button v-if="selectedNode.data.foreach" type="button" class="rbc-link rb-link-btn" @click="clearForeach">
+								<Icon name="carbon:close" :size="12" />
+								Stop looping
+							</button>
+							<span v-if="selectedNode.data.foreach" class="rb-field-help">
+								loops over: <code><Breakable :text="foreachText(selectedNode)" mono /></code>
+							</span>
+							<DatapathPicker v-if="foreachPickerOpen" :node="selectedNode" mode="foreach" @close="foreachPickerOpen = false" />
+							<span v-if="foreachHint" class="rb-field-help rb-foreach-note">{{ foreachHint }}</span>
+							<!-- SB-9: a looping datastore block that reads no item is refused; said here, where the loop was chosen -->
+							<template v-if="foreachItemUnused">
+								<p class="rb-ds-adv-warn" data-test="foreach-item-unused">
 									<Icon name="carbon:warning-alt" :size="12" />
-									{{ RISK_UNCHECKED_TAG }}
-								</span>
-								<span v-if="c.summary" class="rb-wf-summary">{{ visibleText(c.summary) }}</span>
-								<!-- SB-15: why it needs approval, each line the server's text (spans: a button holds no list) -->
-								<span v-if="c.reasons.length" class="rb-wf-reasons" data-test="shuffle-risk-reasons">
-									<span class="rb-wf-reasons-head">
-										<Icon name="carbon:locked" :size="11" />
-										{{ RISK_REASONS_HEAD }}
-									</span>
-									<span v-for="(r, ri) in c.reasons" :key="ri" class="rb-wf-reason">{{ visibleText(r) }}</span>
-								</span>
-								<!-- SBD-4: where its steps send CoPilot's argument (spans: valid inside the button); not on a "Recent runs"
-								     block: listing runs passes no argument -->
-								<ShuffleDestKeys v-if="!runsBlock" class="rb-wf-dest" :keys="c.destKeys" :whole="c.wholeArgument" dense />
-								<span v-if="c.refusal" class="rb-wf-refusal">{{ visibleText(c.refusal) }}</span>
-							</button>
-						</li>
-					</ul>
-					<span v-else-if="workflowsLoading" class="rb-field-help">Loading workflows</span>
-					<span v-else-if="workflowsListed" class="rb-field-help">This customer's Shuffle lists no workflows.</span>
-					<template v-else-if="workflowsUnread">
-						<span class="rb-field-help" data-test="shuffle-workflows-unread">{{ visibleText(workflowsUnread) }}</span>
-						<button v-if="workflowsRetry" type="button" class="rb-link-btn" data-test="shuffle-workflows-retry" @click="retryWorkflows">
-							<Icon name="carbon:renew" :size="12" />
-							Try again
-						</button>
-					</template>
-					<span v-if="runsStoredMissing" class="rb-field-help" data-test="shuffle-runs-missing">{{ visibleText(runsStoredMissing) }}</span>
-					<p v-if="runsBlock" class="rb-field-help" data-test="shuffle-runs-note">{{ RUNS_NOTE }}</p>
-				</div>
-
-				<!-- the block's inputs -->
-				<template v-for="(inp, ii) in configurableInputs" :key="inp.name">
-					<!-- sub-playbook picker -->
-					<div v-if="isSubplaybookInput(selectedNode, inp)" class="rb-field">
-						<label :id="cfgId(`sub-${ii}-label`)" :for="cfgId(`sub-${ii}`)">{{ inp.label }}</label>
-						<n-select
-							v-select-label="{ labelledby: cfgId(`sub-${ii}-label`), describedby: inp.help ? cfgId(`sub-${ii}-help`) : undefined, expanded: !!menuOpen.sub }"
-							size="small"
-							filterable
-							v-bind="WIDE_SELECT"
-							:loading="playbookOptionsLoading"
-							:value="currentSubplaybook(selectedNode) || null"
-							:options="subplaybookOptions"
-							:render-label="bdiLabel"
-							placeholder="Pick a playbook to run here"
-							:input-props="{ 'id': cfgId(`sub-${ii}`), 'aria-labelledby': cfgId(`sub-${ii}-label`), 'aria-describedby': inp.help ? cfgId(`sub-${ii}-help`) : undefined }"
-							@update:value="onPickSubplaybook"
-							@update:show="menuOpen.sub = $event"
-						/>
-						<span v-if="currentSubplaybook(selectedNode)" class="rb-field-help">
-							runs: <code><Breakable :text="subplaybookLabel(selectedNode)" mono /></code>
-						</span>
-						<span v-else-if="!subplaybookOptions.length && !playbookOptionsLoading && libraryShown.answered" class="rb-field-help">
-							No saved playbooks or templates found.
-						</span>
-						<!-- RB-31: a failed library read says so with Retry (never "none found"); a stale list says it couldn't refresh -->
-						<LibraryLoadNote :view="libraryShown" @retry="retryLibrary" />
-						<span v-if="inp.help" :id="cfgId(`sub-${ii}-help`)" class="rb-field-help">{{ inp.help }}</span>
+									<span>{{ DATASTORE_FOREACH_ITEM_UNUSED_TEXT }}</span>
+								</p>
+								<span v-if="foreachItemRemedy" class="rb-field-help" data-test="foreach-item-remedy">{{ foreachItemRemedy }}</span>
+							</template>
+						</template>
 					</div>
-					<!-- SH2: an action the catalogue doesn't know: its credentials can't be listed, so its id is typed -->
-					<div v-else-if="shuffleAction && inp.name === 'credential_id'" class="rb-field" data-test="shuffle-credential-raw">
-						<label :for="cfgId(`cred-${ii}`)">{{ inp.label }}</label>
-						<n-input
-							size="small"
-							:value="literalOf('credential_id')"
-							placeholder="saved credential id (optional)"
-							:input-props="{ 'id': cfgId(`cred-${ii}`), 'aria-describedby': cfgId(`cred-${ii}-help`) }"
-							@update:value="onPickCredential"
-						/>
-						<span :id="cfgId(`cred-${ii}-help`)" class="rb-field-help">{{ visibleText(rawCredentialHelp) }}</span>
+
+					<div v-if="approvalRule" class="rb-adv-block">
+						<div class="rbc-lb rb-config-label">Approval rules</div>
+						<p class="rb-field-help">{{ visibleText(approvalRule) }}</p>
 					</div>
-					<!-- every other input: the full-width self-explaining editor -->
-					<template v-else>
-						<BindingField
-							:input="inp"
-							:node="selectedNode"
-							:pickers
-							:described-by="fileBlock && inp.name === 'file_id' && fileIdIssue ? fileIdIssueId : null"
-						/>
-						<!-- SB-5: a Shuffle datastore block's key, category and value: what the server would refuse in a typed value
-						     (its help, shown above, states the rule), the value's live byte count; a read listing its category
-						     keeps a bound key on screen, since the engine still refuses fetched data there, with a way to clear it -->
-						<DatastoreFieldNotes
-							v-if="datastoreBlock"
-							:node-type="selectedNode.data.def.type"
-							:input-name="inp.name"
-							:bindings="selectedNode.data.bindings"
-							:foreach="selectedNode.data.foreach"
-						/>
-						<!-- SB-17D: this customer's datastore, read only: a category or key picked is typed into the block (hidden
-						     while the category is bound to anything but a typed value); one browser per block, so another block's
-						     keys are never offered for this one -->
-						<ShuffleDatastoreBrowser
-							v-if="datastoreBlock && inp.name === 'category' && cat && dsCategoryLiteral !== null"
-							:key="`ds-browser-${selectedNode.id}`"
-							:catalog="cat"
-							:purpose="datastorePurpose"
-							:category="dsCategoryLiteral"
-							:key-pickable="dsKeyPickable"
-							:list-mode="datastoreListMode"
-							@pick-category="onDatastorePickCategory"
-							@use="onDatastoreUseKey"
-						/>
-						<!-- SB-26: "Read a Shuffle file": a typed id the server would refuse, and this customer's files to pick one
-						     from (read only; one browser per block). Hidden while the id is bound to anything but a typed value -->
-						<!-- a live region present while the block is shown, so the note is announced as it appears -->
-						<div v-if="fileBlock && inp.name === 'file_id'" role="status" aria-live="polite" data-test="file-id-status">
-							<p v-if="fileIdIssue" :id="fileIdIssueId" class="rb-file-id-err" data-test="file-id-invalid">{{ fileIdIssue }}</p>
-						</div>
-						<ShuffleFilesBrowser
-							v-if="fileBlock && inp.name === 'file_id' && cat && fileIdLiteral !== null"
-							:key="`sf-browser-${selectedNode.id}`"
-							:catalog="cat"
-							:selected="fileIdLiteral"
-							@use="onUseFile"
-						/>
-						<button
-							v-if="datastoreListKeyBound && inp.name === 'key'"
-							type="button"
-							class="rb-ds-clear"
-							data-test="ds-clear-key"
-							@click="clearDatastoreKey"
-						>
-							<Icon name="carbon:close" :size="12" />
-							Clear the key
-						</button>
-						<p v-if="datastoreListMode && inp.name === 'mode' && !selectedNode.data.foreach" class="rb-ds-list-note" data-test="ds-list-mode">{{ LIST_MODE_NOTE }}</p>
-						<!-- CF-7: a Decision reading a block's block_status compares it to one of its fixed values in one click -->
-						<p v-if="inp.name === 'compare' && statusNote" class="rb-status-note">{{ visibleText(statusNote) }}</p>
-						<div v-if="inp.name === 'compare' && statusChips.length" class="rb-status-chips" role="group" aria-label="Compare to how the block ended">
-							<button
-								v-for="c in statusChips"
-								:key="c.value"
-								type="button"
-								class="rb-status-chip"
-								:class="{ on: chipActive(c.value) }"
-								:aria-pressed="chipActive(c.value) ? 'true' : 'false'"
-								@click="pickStatus(c.value)"
-							>
-								<Icon v-if="chipActive(c.value)" name="carbon:checkmark" :size="12" />
-								{{ c.label }}
-							</button>
-						</div>
-						<div v-if="shuffleWorkflow && inp.name === 'execution_argument'" class="rb-shuffle-note">
-							<span>Sent to the workflow as its execution argument: a JSON object, or empty to send none.</span>
-							<span v-if="executionArgumentNotJson" class="rb-shuffle-warn">Not a JSON object: the run refuses it.</span>
-						</div>
-						<div v-if="shuffleAction && inp.name === 'arguments'" class="rb-shuffle-note">
-							<span>{{ argumentsFallbackText }}</span>
-						</div>
-					</template>
-				</template>
 
-				<!-- SH10: an "any tool" block's value: given to the one input of the customer's chosen tool that takes it -->
-				<div v-if="valueInputDef" class="rb-field" data-test="any-tool-value">
-					<BindingField :input="valueInputDef" :node="selectedNode" :pickers />
-				</div>
+					<div v-if="safetyChains.length" class="rb-adv-block">
+						<div class="rbc-lb rb-config-label">Data safety chains</div>
+						<ul class="rb-chain-list">
+							<li v-for="r in safetyChains" :key="r.input">
+								<code>{{ visibleText(r.input) }}</code>
+								<template v-for="hop in r.chain" :key="hop.id">
+									← <code>{{ visibleText(hop.name) }}</code>
+								</template>
+							</li>
+						</ul>
+					</div>
 
-				<!-- SH2: the Shuffle app's saved credential, from the customer's Shuffle org -->
-				<div v-if="shuffleCredentials" class="rb-field" data-test="shuffle-credential">
-					<label :id="cfgId('cred-label')">Saved credential ({{ visibleText(shuffleCredentials.appName) }})</label>
-					<n-select
-						v-if="shuffleCredentials.select"
-						v-select-label="{ labelledby: cfgId('cred-label'), describedby: credentialDescribedBy, expanded: !!menuOpen.cred }"
-						size="small"
-						v-bind="WIDE_SELECT"
-						:clearable="!shuffleCredentials.required"
-						:value="shuffleCredentialValue || null"
-						:options="shuffleCredentials.options"
-						:placeholder="shuffleCredentials.placeholder"
-						@update:value="onPickCredential"
-						@update:show="menuOpen.cred = $event"
-					/>
-					<span v-if="shuffleCredentials.tiesNote" :id="cfgId('cred-ties')" class="rb-field-help" data-test="any-tool-credential-ties">{{ visibleText(shuffleCredentials.tiesNote) }}</span>
-					<span v-if="shuffleCredentialIssue" :id="cfgId('cred-issue')" class="rb-field-err">{{ visibleText(shuffleCredentialIssue) }}</span>
-					<span v-if="credentialAutopickText" :id="cfgId('cred-autopick')" class="rb-field-help" data-test="shuffle-credential-autopick">{{ visibleText(credentialAutopickText) }}</span>
-					<span v-if="sharedCredentialText" :id="cfgId('cred-shared')" class="rb-field-help" data-test="shuffle-credential-shared">{{ sharedCredentialText }}</span>
-					<!-- SH8: none saved where one is needed: the credential is added in Shuffle, never in CoPilot -->
-					<ShuffleCredentialSetup v-if="shuffleCredentials.setup.needed" :app-name="shuffleCredentials.appName" :url="shuffleCredentials.setupUrl" />
-					<!-- SB-8D: re-read the customer's Shuffle credentials (none saved, one to pick, or one not valid) -->
-					<ShuffleCredentialRecheck :needed="credentialRecheckNeeded" :app-id="actionEntry?.meta.shuffle?.appId ?? null" />
-				</div>
-
-				<!-- SH4: the Shuffle runner (environment) the action runs on; empty = automatic -->
-				<div v-if="runnerPicker" class="rb-field" data-test="shuffle-runner">
-					<label :id="cfgId('runner-label')">Runner</label>
-					<n-select
-						v-select-label="{ labelledby: cfgId('runner-label'), describedby: runnerDescribedBy, expanded: !!menuOpen.runner }"
-						size="small"
-						v-bind="WIDE_SELECT"
-						:value="literalOf('environment')"
-						:options="runnerSelectOptions"
-						:loading="runnersLoading"
-						@update:value="onPickRunner"
-						@update:show="menuOpen.runner = $event"
-					/>
-					<ul v-if="runners.views.length" class="rb-runner-list" aria-label="This customer's Shuffle runners">
-						<li v-for="r in runners.views" :key="r.name" class="rb-runner" :class="`st-${r.online === true ? 'on' : r.online === false ? 'off' : 'unknown'}`">
-							<Icon :name="r.stateIcon" :size="12" />
-							<span>{{ visibleText(runnerOptionLabel(r)) }}</span>
-						</li>
-					</ul>
-					<span v-if="runnerIssue" :id="cfgId('runner-issue')" class="rb-field-err" data-test="shuffle-runner-warning">{{ visibleText(runnerIssue) }}</span>
-					<span v-if="runners.error" :id="cfgId('runner-error')" class="rb-field-help" data-test="shuffle-runner-error">
-						Runners couldn't be listed: {{ visibleText(runners.error) }}. Automatic still works.
-					</span>
-					<span v-else-if="runnersLoading" class="rb-field-help">Loading runners</span>
-					<span v-else-if="runners.loaded && !runners.views.length" class="rb-field-help">
-						This customer's Shuffle lists no runners: Automatic lets Shuffle pick one.
-					</span>
-					<span v-if="sharedView?.usable && sharedView.text" class="rb-field-help" data-test="shuffle-runner-shared">{{ visibleText(sharedView.text) }}</span>
-				</div>
-
-				<!-- PB-12: typed parameters that are not a JSON object: the run refuses them (Validate names it too) -->
-				<div v-if="parametersNotObject" class="rb-shuffle-note" data-test="parameters-not-object">
-					<span class="rb-shuffle-warn">Parameters are not a JSON object: the run refuses them.</span>
-				</div>
-				<!-- the chosen action / artifact's parameters (one JSON literal, shown per parameter) -->
-				<div v-if="paramRows.length || extraArgs.length" class="rb-params">
-					<div class="rb-params-label">{{ shuffleAction ? "Arguments" : "Parameters" }}</div>
-					<!-- RB-33: the row word read before each parameter's name, never shown -->
-					<span :id="cfgId('param-word')" hidden>{{ shuffleAction ? ARGUMENT_WORD : PARAMETER_WORD }}</span>
-					<template v-for="(p, i) in shownParams" :key="p.name">
-						<div class="rb-param">
-							<div class="rb-param-label">
-								<span :id="cfgId(`p-${i}-name`)" class="rb-param-name">{{ visibleText(p.label || p.name) }}</span>
-								<span :id="cfgId(`p-${i}-req`)" class="rb-bf-req" :class="{ required: p.required }">{{ p.required ? "Required" : "Optional" }}</span>
-								<span v-if="p.type" class="rb-bf-chip">{{ visibleText(p.type) }}</span>
-							</div>
-							<div v-if="p.description" :id="cfgId(`p-${i}-desc`)" class="rb-param-desc">{{ visibleText(p.description) }}</div>
-							<div v-if="p.default != null && p.default !== ''" :id="cfgId(`p-${i}-default`)" class="rb-param-default">Default: {{ visibleText(String(p.default)) }}</div>
-							<!-- SH2: one argument bound on its own (`arg.<name>`): a run input, a block output or a typed value -->
-							<template v-if="shuffleAction && argBound(p.name)">
-								<BindingField
-									:input="argInputDef(p)"
-									:node="selectedNode"
-									:pickers
-									:destination-inputs="actionEntry?.meta.shuffle?.destinationInputs ?? []"
-									:name-prefix="ARGUMENT_WORD"
+					<div v-if="outgoingEdges(selectedNode.id).length" class="rb-adv-block">
+						<div class="rbc-lb rb-config-label">Connection branches</div>
+						<!-- RB-33: read before each connection's "→ <target>", never shown -->
+						<span :id="cfgId('conn-word')" hidden>{{ CONNECTION_WORD }}</span>
+						<div v-for="(e, ei) in outgoingEdges(selectedNode.id)" :key="e.id" class="rb-field rb-field-sm">
+							<label :id="cfgId(`conn-${ei}`)">→ {{ visibleText(edgeLabel(e.target)) }}</label>
+							<div class="rb-conn-row">
+								<n-select
+									v-select-label="{ labelledby: `${cfgId('conn-word')} ${cfgId(`conn-${ei}`)}`, expanded: !!menuOpen[`conn:${e.id}`] }"
+									size="small"
+									v-bind="WIDE_SELECT"
+									:value="e.branch || '__none__'"
+									:options="branchOptionsFor(EDGE_BRANCH_OPTIONS, selectedNode.data.def, e.branch)"
+									@update:value="v => setEdgeBranch(e.id, v)"
+									@update:show="menuOpen[`conn:${e.id}`] = $event"
 								/>
 								<button
-									:id="cfgId(`p-${i}-unbind`)"
 									type="button"
-									class="rb-link-btn"
-									:aria-labelledby="`${cfgId(`p-${i}-unbind`)} ${paramLabelledBy(i)}`"
-									@click="unbindArgument(p.name)"
+									class="rbc-btn rbc-btn--q rbc-btn--i rb-danger"
+									title="Delete connection"
+									:aria-label="`Delete connection to ${visibleText(edgeLabel(e.target))}`"
+									@click="removeEdgeById(e.id)"
 								>
-									<Icon name="carbon:close" :size="12" />
-									Type the value instead
+									<Icon name="carbon:trash-can" :size="14" />
 								</button>
-							</template>
-							<n-select
-								v-else-if="p.enum && p.enum.length"
-								v-select-label="{ labelledby: paramLabelledBy(i), describedby: paramDescribedBy(p, i), expanded: !!menuOpen[`param:${p.name}`] }"
-								size="small"
-								v-bind="WIDE_SELECT"
-								:value="paramText(p.name) || null"
-								:options="p.enum.map(o => ({ label: visibleText(o), value: o }))"
-								:placeholder="p.default != null ? `default: ${visibleText(String(p.default))}` : 'select'"
-								@update:value="v => writeParam(p.name, v)"
-								@update:show="menuOpen[`param:${p.name}`] = $event"
-							/>
-							<BoolParamField
-								v-else-if="isBoolParam(p)"
-								:value="paramText(p.name)"
-								:default-value="p.default"
-								:label="p.label || p.name"
-								:labelledby="paramLabelledBy(i)"
-								:describedby="paramDescribedBy(p, i)"
-								@update:value="v => writeParam(p.name, v)"
-							/>
-							<n-input-number
-								v-else-if="isNumberParam(p.name)"
-								size="small"
-								:value="numberValue(p.name)"
-								:placeholder="p.default != null ? `default: ${visibleText(String(p.default))}` : 'number'"
-								:input-props="{ 'aria-labelledby': paramLabelledBy(i), 'aria-describedby': paramDescribedBy(p, i) }"
-								@update:value="v => writeParam(p.name, v === null || v === undefined ? '' : String(v))"
-							/>
-							<n-input
-								v-else
-								size="small"
-								type="textarea"
-								:autosize="{ minRows: 1, maxRows: 8 }"
-								:value="paramText(p.name)"
-								:placeholder="paramPlaceholder(p)"
-								:input-props="{ 'aria-labelledby': paramLabelledBy(i), 'aria-describedby': paramDescribedBy(p, i) }"
-								@update:value="v => writeParam(p.name, v)"
-							/>
-							<button
-								v-if="shuffleAction && !argBound(p.name) && argInputName(p.name)"
-								:id="cfgId(`p-${i}-bind`)"
-								type="button"
-								class="rb-link-btn"
-								:aria-labelledby="`${cfgId(`p-${i}-bind`)} ${paramLabelledBy(i)}`"
-								@click="bindArgument(p.name)"
-							>
-								<Icon name="carbon:link" :size="12" />
-								Bind to a run input or block output
-							</button>
-							<span v-if="argIssue(p.name)" :id="cfgId(`p-${i}-err`)" class="rb-param-err">{{ argIssue(p.name) }}</span>
-						</div>
-					</template>
-					<!-- SH2: values held for properties the action no longer lists (the run refuses them): shown, removable -->
-					<div v-for="(x, xi) in extraArgs" :key="`x-${x.name}`" class="rb-param" data-test="shuffle-extra-arg">
-						<div class="rb-param-label">
-							<span :id="cfgId(`x-${xi}-name`)" class="rb-param-name">{{ visibleText(x.name) }}</span>
-							<span class="rb-bf-chip">{{ x.bound ? "bound" : "typed" }}</span>
-						</div>
-						<div v-if="x.value" class="rb-param-default">{{ visibleText(x.value) }}</div>
-						<span v-if="categoryRef" class="rb-field-help" data-test="any-tool-extra-arg">{{ ANY_TOOL_ARG_HELP }}</span>
-						<span v-else class="rb-param-err">{{ NOT_AN_INPUT }}</span>
-						<button
-							:id="cfgId(`x-${xi}-remove`)"
-							type="button"
-							class="rb-link-btn"
-							:aria-labelledby="`${cfgId(`x-${xi}-remove`)} ${cfgId('param-word')} ${cfgId(`x-${xi}-name`)}`"
-							@click="removeExtraArgument(x)"
-						>
-							<Icon name="carbon:trash-can" :size="12" />
-							Remove
-						</button>
-					</div>
-					<button v-if="hiddenOptionalCount" type="button" class="rb-link-btn" @click="showOptional = !showOptional">
-						{{ showOptional ? `Hide optional ${paramWord}` : `Show optional ${paramWord} (${hiddenOptionalCount})` }}
-					</button>
-				</div>
-
-				<!-- SB-5: a Shuffle datastore block's key or category bound to fetched data: refused whatever its risk -->
-				<div v-if="datastoreRefusedRows.length" class="rb-taint-warn" data-test="ds-taint-warn">
-					<Icon name="carbon:warning-alt-filled" :size="14" />
-					<div>
-						<strong>Fetched data can't choose the datastore entry.</strong>
-						{{ DATASTORE_UNTRUSTED_TEXT }}. The engine refuses these inputs until they read a typed value or an alert entity:
-						<ul>
-							<li v-for="r in datastoreRefusedRows" :key="r.input">
-								<code>{{ visibleText(r.input) }}</code> ← from <code>{{ visibleText(r.origin.name) }}</code>
-							</li>
-						</ul>
-					</div>
-				</div>
-
-				<!-- SB-26: "Read a Shuffle file"'s file id bound to fetched data: refused whatever its risk (SB-26B: but for a Shuffle block's own output) -->
-				<div v-if="fileRefusedRows.length" class="rb-taint-warn" data-test="file-taint-warn">
-					<Icon name="carbon:warning-alt-filled" :size="14" />
-					<div>
-						<strong>Fetched data can't choose the Shuffle file.</strong>
-						{{ FILE_UNTRUSTED_ID }}. The engine refuses this input until it reads a typed file id or a Shuffle block's own output:
-						<ul>
-							<li v-for="r in fileRefusedRows" :key="r.input">
-								<code>{{ visibleText(r.input) }}</code> ← from <code>{{ visibleText(r.origin.name) }}</code>
-							</li>
-						</ul>
-					</div>
-				</div>
-
-				<!-- SB-26B: the file id bound straight to a Shuffle block that still can't give it: why (its own inputs fed, or it loops) -->
-				<div v-if="fileShuffleRefusedRows.length" class="rb-taint-warn" data-test="file-shuffle-refused">
-					<Icon name="carbon:warning-alt-filled" :size="14" />
-					<div>
-						<strong>This Shuffle block can't give the file id here.</strong>
-						<ul>
-							<li v-for="r in fileShuffleRefusedRows" :key="r.input" data-test="file-shuffle-refused-row">
-								<code>{{ visibleText(r.input) }}</code> ← from <code>{{ visibleText(r.shuffle.name) }}</code>:
-								{{ fileShuffleRefusalText(r.kind) }}<template v-if="r.origin">
-									(fetched data from <code>{{ visibleText(r.origin.name) }}</code>)
-								</template>.
-							</li>
-						</ul>
-					</div>
-				</div>
-
-				<!-- change block: inputs carrying untrusted data the engine refuses -->
-				<div v-if="refusedRows.length" class="rb-taint-warn">
-					<Icon name="carbon:warning-alt-filled" :size="14" />
-					<div>
-						<strong>Fetched data in a command the endpoint runs.</strong>
-						The engine refuses these inputs until they read only typed values:
-						<ul>
-							<li v-for="r in refusedRows" :key="r.input">
-								<code>{{ visibleText(r.input) }}</code> ← from <code>{{ visibleText(r.origin.name) }}</code>
-							</li>
-						</ul>
-					</div>
-				</div>
-			</n-tab-pane>
-
-			<!-- ----- Info ----- -->
-			<n-tab-pane name="info" tab="Info">
-				<div class="rb-field">
-					<label :for="cfgId('name')">Name</label>
-					<n-input
-						ref="nameInputRef"
-						size="small"
-						:value="nameDraft"
-						:status="nameError ? 'error' : undefined"
-						placeholder="block name"
-						:input-props="{
-							'id': cfgId('name'),
-							'aria-describedby': nameError ? cfgId('name-err') : undefined,
-							'aria-invalid': nameError ? 'true' : undefined
-						}"
-						@update:value="onNameInput"
-					/>
-					<span v-if="nameError" :id="cfgId('name-err')" class="rb-field-err">{{ nameError }}</span>
-					<button type="button" class="rb-link-btn" @click="onUseAutoName">Use auto name</button>
-				</div>
-				<div class="rb-field">
-					<label :for="cfgId('note')">Note</label>
-					<n-input
-						size="small"
-						type="textarea"
-						:autosize="{ minRows: 2, maxRows: 6 }"
-						:value="selectedNode.data.notes || ''"
-						:maxlength="BLOCK_NOTES_MAX"
-						placeholder="Notes for other analysts (optional)"
-						:input-props="{ id: cfgId('note') }"
-						@update:value="onNotesInput"
-					/>
-				</div>
-				<div v-if="selectedNode.data.def.description" class="rb-cfg-desc">{{ visibleText(selectedNode.data.def.description) }}</div>
-				<div class="rb-field">
-					<label>Block id</label>
-					<div class="rb-cfg-copy">
-						<code><Breakable :text="selectedNode.id" mono /></code>
-						<button type="button" class="rb-icon-btn" title="Copy block id" aria-label="Copy block id" @click="copyId">
-							<Icon name="carbon:copy" :size="13" />
-						</button>
-						<span v-if="copied" class="rb-field-help">copied</span>
-					</div>
-				</div>
-				<ActionDoc v-if="infoEntry" :entry="infoEntry" :app="infoApp" />
-			</n-tab-pane>
-
-			<!-- ----- Advanced ----- -->
-			<n-tab-pane name="advanced" tab="Advanced">
-				<div class="rb-adv-block">
-					<div class="rb-config-label">For each (run per list item)</div>
-					<!-- SB-7: a change block, a Shuffle write or change block and "Recent runs" never loop (the server refuses them) -->
-					<template v-if="foreachRefused">
-						<span class="rb-field-help">{{ foreachRefused }}</span>
-						<!-- RB-2D: a saved loop the server refuses still says what it loops over (the list to filter first) -->
-						<span v-if="selectedNode.data.foreach" class="rb-field-help" data-test="foreach-refused-source">
-							loops over: <code><Breakable :text="foreachText(selectedNode)" mono /></code>
-						</span>
-						<button v-if="selectedNode.data.foreach" type="button" class="rb-link-btn" @click="clearForeach">
-							<Icon name="carbon:close" :size="12" />
-							Stop looping
-						</button>
-						<span v-if="selectedNode.data.foreach && readsCurrentItem" class="rb-field-help" data-test="foreach-refused-clears">
-							{{ STOP_LOOPING_CLEARS_TEXT }}
-						</span>
-					</template>
-					<template v-else>
-						<button type="button" class="rb-link-btn" @click="foreachPickerOpen = true">
-							<Icon name="carbon:repeat" :size="12" />
-							{{ selectedNode.data.foreach ? "Change the list" : "Choose a list to loop over" }}
-						</button>
-						<button v-if="selectedNode.data.foreach" type="button" class="rb-link-btn" @click="clearForeach">
-							<Icon name="carbon:close" :size="12" />
-							Stop looping
-						</button>
-						<span v-if="selectedNode.data.foreach" class="rb-field-help">
-							loops over: <code><Breakable :text="foreachText(selectedNode)" mono /></code>
-						</span>
-						<DatapathPicker v-if="foreachPickerOpen" :node="selectedNode" mode="foreach" @close="foreachPickerOpen = false" />
-						<span v-if="foreachHint" class="rb-field-help rb-foreach-note">{{ foreachHint }}</span>
-						<!-- SB-9: a looping datastore block that reads no item is refused; said here, where the loop was chosen -->
-						<template v-if="foreachItemUnused">
-							<p class="rb-ds-adv-warn" data-test="foreach-item-unused">
-								<Icon name="carbon:warning-alt" :size="12" />
-								<span>{{ DATASTORE_FOREACH_ITEM_UNUSED_TEXT }}</span>
-							</p>
-							<span v-if="foreachItemRemedy" class="rb-field-help" data-test="foreach-item-remedy">{{ foreachItemRemedy }}</span>
-						</template>
-					</template>
-				</div>
-
-				<div v-if="approvalRule" class="rb-adv-block">
-					<div class="rb-config-label">Approval rules</div>
-					<p class="rb-field-help">{{ visibleText(approvalRule) }}</p>
-				</div>
-
-				<div v-if="safetyChains.length" class="rb-adv-block">
-					<div class="rb-config-label">Data safety chains</div>
-					<ul class="rb-chain-list">
-						<li v-for="r in safetyChains" :key="r.input">
-							<code>{{ visibleText(r.input) }}</code>
-							<template v-for="hop in r.chain" :key="hop.id">
-								← <code>{{ visibleText(hop.name) }}</code>
-							</template>
-						</li>
-					</ul>
-				</div>
-
-				<div v-if="outgoingEdges(selectedNode.id).length" class="rb-adv-block">
-					<div class="rb-config-label">Connections</div>
-					<!-- RB-33: read before each connection's "→ <target>", never shown -->
-					<span :id="cfgId('conn-word')" hidden>{{ CONNECTION_WORD }}</span>
-					<div v-for="(e, ei) in outgoingEdges(selectedNode.id)" :key="e.id" class="rb-field rb-field-sm">
-						<label :id="cfgId(`conn-${ei}`)">→ {{ visibleText(edgeLabel(e.target)) }}</label>
-						<div class="rb-conn-row">
-							<n-select
-								v-select-label="{ labelledby: `${cfgId('conn-word')} ${cfgId(`conn-${ei}`)}`, expanded: !!menuOpen[`conn:${e.id}`] }"
-								size="small"
-								v-bind="WIDE_SELECT"
-								:value="e.branch || '__none__'"
-								:options="branchOptionsFor(EDGE_BRANCH_OPTIONS, selectedNode.data.def, e.branch)"
-								@update:value="v => setEdgeBranch(e.id, v)"
-								@update:show="menuOpen[`conn:${e.id}`] = $event"
-							/>
-							<button
-								type="button"
-								class="rb-icon-btn rb-danger"
-								title="Delete connection"
-								:aria-label="`Delete connection to ${visibleText(edgeLabel(e.target))}`"
-								@click="removeEdgeById(e.id)"
-							>
-								<Icon name="carbon:trash-can" :size="13" />
-							</button>
+							</div>
 						</div>
 					</div>
-				</div>
 
-				<div v-if="incomingEdges.length" class="rb-adv-block">
-					<div class="rb-config-label">Runs after</div>
-					<ul class="rb-chain-list">
-						<li v-for="e in incomingEdges" :key="e.id"><code>{{ visibleText(edgeLabel(e.source)) }}</code></li>
-					</ul>
+					<div v-if="incomingEdges.length" class="rb-adv-block">
+						<div class="rbc-lb rb-config-label">Runs after</div>
+						<ul class="rb-chain-list">
+							<li v-for="e in incomingEdges" :key="e.id"><code>{{ visibleText(edgeLabel(e.source)) }}</code></li>
+						</ul>
+					</div>
 				</div>
-			</n-tab-pane>
-		</n-tabs>
+			</section>
+		</div>
+
+		<!-- the block as a whole: copy it, or take it off the canvas -->
+		<div class="rbc-pf rb-cfg-foot">
+			<button
+				type="button"
+				class="rbc-btn rbc-btn--ter"
+				title="Duplicate block (same settings)"
+				aria-label="Duplicate block"
+				data-test="cfg-duplicate"
+				@click="duplicateNode(selectedNode.id)"
+			>
+				<Icon name="carbon:copy" :size="14" />
+				Duplicate
+			</button>
+			<span class="rbc-x" />
+			<button type="button" class="rbc-btn rbc-btn--err" title="Delete block" aria-label="Delete block" data-test="cfg-delete" @click="removeNode(selectedNode.id)">
+				<Icon name="carbon:trash-can" :size="14" />
+				Delete
+			</button>
+		</div>
 
 		<!-- Change action: the catalogue scoped to this app, in pick mode -->
 		<div v-if="pickerOpen" class="rb-picker-overlay">
-			<div class="rb-picker-bar">
-				<span>Change action</span>
-				<button type="button" class="rb-icon-btn" title="Close" aria-label="Close" @click="closePicker">
+			<div class="rbc-hd rb-picker-bar">
+				<span class="rbc-x">Change action</span>
+				<button type="button" class="rbc-btn rbc-btn--q rbc-btn--s rbc-btn--i" title="Close" aria-label="Close" @click="closePicker">
 					<Icon name="carbon:close" :size="14" />
 				</button>
 			</div>
@@ -724,8 +856,8 @@
 			<div v-if="pendingPick" class="rb-picker-confirm">
 				<span>Switching to <strong>{{ visibleText(pendingPick.displayName) }}</strong> clears the parameters you set.</span>
 				<div class="rb-picker-confirm-actions">
-					<n-button size="small" type="primary" @click="applyPick(pendingPick)">Continue</n-button>
-					<n-button size="small" tertiary @click="pendingPick = null">Cancel</n-button>
+					<button type="button" class="rbc-btn rbc-btn--pri" @click="applyPick(pendingPick)">Continue</button>
+					<button type="button" class="rbc-btn rbc-btn--ter" @click="pendingPick = null">Cancel</button>
 				</div>
 			</div>
 			<AppsBrowser
@@ -741,17 +873,18 @@
 </template>
 
 <script setup lang="ts">
-// The selected block's configuration (D15): a tabbed panel (Configure · Info · Advanced) wrapping the
-// builder context's existing writers. The header names the block and its App › Action; the approval and
-// prompt cards sit above the tabs. Configure shows a compact action card with a "Change action"
-// catalogue (pick mode), a full-width BindingField per input, the chosen action's parameters, and a taint
-// warning. Info holds the name, note, description, block id and the block type's documentation. Advanced
-// holds For each, the approval rule, the data-safety chains, and the connections.
+// The selected block's settings (D15; the Console look's board A2): one panel wrapping the builder context's
+// existing writers. The header names the block over its App › Action, with its risk word and a "more" menu
+// (rename, notes, block id, Close). The body says what the block does, that a change needs approval, then one
+// field per input (BindingField: one compact control, its source and explanations behind it), the chosen
+// action's parameters, the taint warnings, where its connections lead and what it outputs. The block type's
+// documentation ("About") and For each, the approval rule, the data-safety chains and each connection's branch
+// ("Advanced") are disclosures at the end, closed until opened. The footer holds Duplicate and Delete.
 import type { CatalogApp, CatalogEntry } from "./catalog"
 import type { FileShuffleRefusalRow, TaintRow } from "./datapaths"
 import type { Pickers } from "./pickerNotes"
 import type { PlaybookNodeInputDef, PlaybookParamRow, ShuffleRisk } from "@/types/playbooks.d"
-import { NButton, NInput, NInputNumber, NSelect, NTabPane, NTabs } from "naive-ui"
+import { NInput, NInputNumber, NPopover, NSelect } from "naive-ui"
 import { computed, nextTick, reactive, ref, useId, watch } from "vue"
 import Icon from "@/components/common/Icon.vue"
 import { useBuilderContext } from "@/views/responseBuilder/useBuilder"
@@ -768,6 +901,7 @@ import {
 	APP_OF_TYPE,
 	applyPreset,
 	categoryEntryFor,
+	RISK_WORD,
 	shuffleAppsNamed,
 	shuffleCategoryViews,
 	shuffleNewestNamed,
@@ -782,16 +916,15 @@ import { writeClipboard } from "./clipboard"
 import DatapathPicker from "./DatapathPicker.vue"
 import { refusedDatastore, refusedFileId, refusedFileShuffleSources, refusedUntrusted, taintChain } from "./datapaths"
 import DatastoreFieldNotes from "./DatastoreFieldNotes.vue"
+import { FAILURE_BRANCH } from "./edgeRouting"
 import { branchOptionsFor, nodeRefSourceOf, readsBlockStatus, statusChipPlan, statusSideNote } from "./failurePaths"
 import { ARGUMENT_WORD, CONNECTION_WORD, PARAMETER_WORD } from "./fieldNames"
+import { dependencyIds, END_ID, spineEnds } from "./graphView"
 import { rbIcon } from "./icons"
 import { libraryLoadView } from "./libraryLoad"
 import LibraryLoadNote from "./LibraryLoadNote.vue"
 import { blockMayNotRun, MAY_NOT_RUN_WORD } from "./mayNotRun"
-import NodeCards from "./NodeCards.vue"
-import PaneFoldButton from "./PaneFoldButton.vue"
 import { emptyPickers, pickersFailure, pickersFromResponse } from "./pickerNotes"
-import RunUnavailableNotice from "./RunUnavailableNotice.vue"
 import { idList, vSelectLabel } from "./selectLabel"
 import { bdiLabel, WIDE_SELECT } from "./selectMenu"
 import {
@@ -863,13 +996,9 @@ import {
 import ShuffleRunsBlocked from "./ShuffleRunsBlocked.vue"
 import { RISK_REASONS_HEAD } from "./shuffleWaiting"
 import ShuffleWorkflowSteps from "./ShuffleWorkflowSteps.vue"
-import SubplaybookInner from "./SubplaybookInner.vue"
-import { isRollup } from "./subplaybookRuns"
 import { visibleText } from "./untrustedText"
 
 const ctx = useBuilderContext()
-// RB-28D: the open run can no longer be read by this analyst (its read answered 404): its decision cards go
-const runGone = computed(() => !!ctx.runUnavailableNotice?.value)
 // RB-12D: the selected block's "may not run" reasons (its type unavailable, or a `block_unavailable` warning on it)
 const mayNotRun = computed(() => {
 	const n = ctx.selectedNode?.value
@@ -923,16 +1052,19 @@ const {
 	entities,
 	setEdgeBranch,
 	EDGE_BRANCH_OPTIONS,
-	removeEdgeById,
-	// approval card (ApprovalCard.vue reads its own decisions) + prompt
-	untrustedInputs,
-	promptQuestion,
-	promptOptions
+	removeEdgeById
 } = ctx
 
-const activeTab = ref<"configure" | "info" | "advanced">("configure")
 const nameInputRef = ref<InstanceType<typeof NInput> | null>(null)
-// D16: the Advanced tab's "For each" list is chosen through the datapath picker (foreach mode), reusing the
+// The header's "more" menu (a popover): the block's name, note and id, and Close. Opened from its button only.
+const MORE_LABEL = "Rename, notes, block id"
+const moreOpen = ref(false)
+const moreBtnRef = ref<HTMLButtonElement | null>(null)
+/** The body's scroller: back to its top when another block opens or the block is opened again from its card. */
+const bodyRef = ref<HTMLElement | null>(null)
+// The disclosures at the end of the body: closed until opened; Advanced starts open on a loop the run refuses.
+const disc = reactive({ about: false, advanced: false })
+// D16: Advanced's "For each" list is chosen through the datapath picker (foreach mode), reusing the
 // same component as the input-side picker. v-if-gated and closed by default.
 const foreachPickerOpen = ref(false)
 // RB-2D: what Stop looping does to the block's "Current item" inputs (setForeachNode empties them)
@@ -958,10 +1090,55 @@ const foreachItemUnused = computed(() => {
 })
 const foreachItemRemedy = computed(() => (selectedNode.value ? datastoreItemRemedy(selectedNode.value.data.def.type) : null))
 
+/** A loop the run refuses as it is: said on Advanced's header, which then starts open. */
+const advancedIssue = computed(() => foreachItemUnused.value || (!!foreachRefused.value && !!selectedNode.value?.data.foreach))
+const advancedNote = computed(() => {
+	if (advancedIssue.value) return { text: "Check the loop", cls: "rbc-tag--warn" }
+	return selectedNode.value?.data.foreach ? { text: "Loops", cls: "" } : null
+})
+disc.advanced = advancedIssue.value
+
 const category = computed(() => (selectedNode.value ? categoryOf(selectedNode.value.data.def) : "investigate"))
+// The header's word for what kind of block this is: the block's action type (the backend's `action_type`, which
+// mirrors categoryOf: a change is "contain", a fetch "investigate"), in a word. Always a word: the tint (the
+// category tile's hue) only repeats it.
+const CATEGORY_TAG: Readonly<Record<string, { word: string; cls: string }>> = {
+	investigate: { word: "Read", cls: "rbc-tag--info" },
+	write: { word: "Write", cls: "rbc-tag--pri" },
+	change: { word: "Contain", cls: "rbc-tag--err" },
+	prompt: { word: "Prompt", cls: "rbc-tag--warn" },
+	logic: { word: "Logic", cls: "" },
+	playbook: { word: "Playbook", cls: "" }
+}
+const riskTag = computed(() => (selectedNode.value ? (own(CATEGORY_TAG, category.value) ?? null) : null))
+// A change runs only once approved, as the approver: the short notice (the whole rule is Advanced's "Approval rules")
+const NEEDS_APPROVAL_WORD = RISK_WORD.change
+const NEEDS_APPROVAL_TEXT = "It runs as the approver, after their own checks."
+const needsApproval = computed(() => selectedNode.value?.data.def.risk === "change")
+/** A status tone as a tag tint (the word and the icon say the status; the tint repeats it). */
+const TONE_TAG: Readonly<Record<string, string>> = { success: "rbc-tag--ok", error: "rbc-tag--err", warning: "rbc-tag--warn", info: "rbc-tag--info", primary: "rbc-tag--pri" }
+function toneTag(tone: string): string {
+	return own(TONE_TAG, tone) ?? ""
+}
+// Where the pane floats over the canvas (under 1280px, a sheet, maximized) the header also holds a Close button
+const paneFloats = computed(() => ["overlay", "sheet", "maximized"].includes(ctx.ws?.rightState?.value ?? ""))
+function closeBlock() {
+	moreOpen.value = false
+	selectedId.value = null
+}
+/** Esc in the "more" menu closes it and gives focus back to its button (the block stays open). */
+function closeMore() {
+	moreOpen.value = false
+	moreBtnRef.value?.focus()
+}
+// the menu opens on its Name box, as the pencil did
+watch(moreOpen, async open => {
+	if (!open) return
+	await nextTick()
+	await nextTick()
+	nameInputRef.value?.focus?.()
+})
 const result = computed(() => selectedNode.value?.data.result ?? null)
-// D24: the block's own result, never a sub-playbook's rolled-up one (whose decisions are on its inner rows).
-const ownResult = computed(() => (result.value && !isRollup(result.value) ? result.value : null))
 const status = computed(() => (result.value?.status ? resultStatusView(result.value) : null))
 // D34: "Re-run attempt N" once an interrupted block was run again (R18 `attempt`); '' otherwise.
 const attempt = computed(() => attemptText(result.value?.attempt))
@@ -1210,11 +1387,31 @@ const actionEntry = computed<CatalogEntry | null>(() => {
 const breadcrumb = computed(() => {
 	const node = selectedNode.value
 	if (!node) return ""
+	// "App · action" under the name (the chosen action's whole path is in its documentation, under About)
 	const entry = actionEntry.value
-	if (entry) return buildActionDoc(entry, appById(entry.appId)).breadcrumb.join(" › ")
-	return node.data.def.label
+	if (entry) return [appById(entry.appId)?.label || entry.appId, entry.displayName].filter(Boolean).join(" · ")
+	const app = appById(node.data.def.app || own(APP_OF_TYPE, node.data.def.type))
+	return [app?.label, node.data.def.label].filter(Boolean).join(" · ")
 })
 const actionDesc = computed(() => actionEntry.value?.description || (selectedNode.value ? selectedActionDesc(selectedNode.value) : ""))
+// What the block does, in the body's first lines: the chosen action's or artifact's description, else the block type's
+const summaryFromAction = computed(() => !!actionDesc.value)
+const summaryText = computed(() => actionDesc.value || selectedNode.value?.data.def.description || "")
+/** A description past this many characters shows its first sentence, and the rest under "More". */
+const SUMMARY_LONG = 160
+const FIRST_SENTENCE = /^(.{40,}?[.!?])\s+(?=[A-Z])(.+)$/s
+const summary = computed(() => {
+	// a change's own "Needs approval." is the notice right under it
+	const whole = needsApproval.value ? summaryText.value.replace(/\s+Needs approval\.$/, "") : summaryText.value
+	const m = whole.length > SUMMARY_LONG ? FIRST_SENTENCE.exec(whole) : null
+	return { whole, lead: m ? m[1] : whole, rest: m ? m[2] : "" }
+})
+const summaryOpen = ref(false)
+/** The label of the chosen action's field: what kind of thing the block runs. */
+const actionWord = computed(() => {
+	if (shuffleWorkflow.value) return "Workflow"
+	return nodeType.value === "velociraptor_collect" ? "Artifact" : "Action"
+})
 const actionRisk = computed(() => (actionEntry.value ? buildActionDoc(actionEntry.value, appById(actionEntry.value.appId)).risk.sentence : ""))
 /** Why a Shuffle block's action or workflow isn't shown: the Shuffle app's state, else not in the catalogue. */
 const shuffleMissing = computed(() => {
@@ -1839,6 +2036,41 @@ const incomingEdges = computed(() => {
 function edgeLabel(id: string): string {
 	return labelOf(id) ?? id
 }
+// --- Connections, read only: where the run goes next, and the failure path (CF-7) --------------------------
+const FAILURE_NOT_CONNECTED = "not connected: drag from the red port"
+function targetName(id: string): string {
+	return id === END_ID ? "End" : edgeLabel(id)
+}
+const outgoing = computed(() => {
+	const node = selectedNode.value
+	return node && outgoingEdges ? outgoingEdges(node.id) : []
+})
+/**
+ * The blocks the run goes to when this one is done: every connection but a failure edge. With none drawn, the blocks
+ * that read its output run after it (the canvas's dashed lines), and a block nothing follows leads to End (its spine).
+ */
+const nextTargets = computed(() => {
+	const node = selectedNode.value
+	if (!node) return []
+	const drawn = outgoing.value.filter(e => e.branch !== FAILURE_BRANCH).map(e => targetName(e.target))
+	if (drawn.length) return drawn
+	const readers = nodeList.value.filter(n => n.id !== node.id && dependencyIds(n).includes(node.id)).map(n => targetName(n.id))
+	if (readers.length) return readers
+	return spineEnds(nodeList.value, edges?.value ?? []).leaves.includes(node.id) ? ["End"] : []
+})
+/**
+ * The failure path: its targets, or none yet on a block that can fail (then how to connect one). A Decision's failure
+ * edges are a group of its Branches line, so only the unconnected state is said here for one. Null when it has none
+ * and can't fail.
+ */
+const failureRow = computed(() => {
+	const node = selectedNode.value
+	if (!node) return null
+	const targets = outgoing.value.filter(e => e.branch === FAILURE_BRANCH).map(e => targetName(e.target))
+	const canFail = node.data.def.can_fail === true
+	if (branches.value) return canFail && !targets.length ? { targets } : null
+	return targets.length || canFail ? { targets } : null
+})
 
 // --- Info: the block type's documentation + the block id ----------------------
 const infoEntry = computed<CatalogEntry | null>(() => {
@@ -1848,7 +2080,19 @@ const infoEntry = computed<CatalogEntry | null>(() => {
 	if (shuffleBlock.value) return actionEntry.value
 	return catalogModel.value.byKey.get(`node:${node.data.def.type}`) ?? null
 })
-const infoApp = computed(() => (infoEntry.value ? appById(infoEntry.value.appId) : null))
+/** What "About" documents: the block type, else (a block the catalogue lists by its actions or artifacts) the chosen one. */
+const aboutEntry = computed<CatalogEntry | null>(() => infoEntry.value ?? actionEntry.value)
+const aboutApp = computed(() => (aboutEntry.value ? appById(aboutEntry.value.appId) : null))
+/**
+ * What later blocks can read from this one: the documentation's output datapaths (each path and its type). A block
+ * type the catalogue lists only by its options (Quarantine, Run a command) is read from one of those entries: the
+ * outputs are the block type's, whatever the option.
+ */
+const outputRows = computed(() => {
+	const type = selectedNode.value?.data.def.type
+	const entry = aboutEntry.value ?? catalogModel.value?.entries.find(e => e.nodeType === type) ?? null
+	return entry ? buildActionDoc(entry, appById(entry.appId)).outputs : null
+})
 const copied = ref(false)
 async function copyId() {
 	if (!selectedNode.value) return
@@ -2018,24 +2262,27 @@ function onUseAutoName() {
 	if (selectedNode.value) useAutoName(selectedNode.value)
 	seedName()
 }
-function editName() {
-	activeTab.value = "info"
-	nextTick(() => nameInputRef.value?.focus?.())
+/** Back to the block's settings from their top: the "more" menu closed, the body scrolled up. */
+function toTop() {
+	moreOpen.value = false
+	if (bodyRef.value) bodyRef.value.scrollTop = 0
 }
 watch(() => selectedNode.value?.id, () => {
 	seedName()
-	activeTab.value = "configure"
+	toTop()
+	disc.about = false
+	summaryOpen.value = false
+	disc.advanced = advancedIssue.value
 	showOptional.value = false
 	foreachPickerOpen.value = false
 	closePicker()
 })
-// DE-5: a double-click on the block, or its card's "Review approval" / "Answer", opens the Configure tab even when this
-// block was already open on Info or Advanced. (A stub context without it, in a unit test, reads as no request.)
+// DE-5: a double-click on the block (or its card's Configure) shows its settings from their top, even when this block
+// was already open with the "more" menu up or scrolled down. (A stub context without it, in a unit test, reads as no
+// request.)
 watch(
 	() => ctx.configureRequest?.value ?? 0,
-	() => {
-		activeTab.value = "configure"
-	}
+	() => toTop()
 )
 watch(
 	() => selectedNode.value?.data.name,
@@ -2046,239 +2293,191 @@ watch(
 </script>
 
 <style scoped lang="scss">
+/* The block's settings fill the pane: the header and the footer stay, the body between them scrolls. */
 .rb-config {
 	position: relative;
-	padding: 12px 14px;
+	display: flex;
+	flex-direction: column;
+	flex: 1 1 auto;
+	height: 100%;
+	min-height: 0;
 	min-width: 0;
 	color: var(--rb-fg);
+	font-size: 13px;
+	line-height: 1.35;
+	/* the Console's filled field (28px, 13px, no border until hovered or focused) on naive's inputs and selects */
+	:deep(.n-input),
+	:deep(.n-base-selection) {
+		--n-font-size: 13px !important;
+		--n-border-radius: var(--rb-r) !important;
+		--n-color: var(--rb-fill) !important;
+		--n-color-focus: var(--rb-fill) !important;
+		--n-color-active: var(--rb-fill) !important;
+		--n-border: 1px solid transparent !important;
+		--n-border-hover: 1px solid var(--rb-line) !important;
+		--n-border-focus: 1px solid var(--primary-color) !important;
+		--n-border-active: 1px solid var(--primary-color) !important;
+		--n-box-shadow-focus: none !important;
+		--n-box-shadow-active: none !important;
+		--n-placeholder-color: var(--rb-fg-3) !important;
+	}
 }
-/* DE-1: the header stays at the top of the Build pane's scroller, so Close and Hide Build are always in reach
-   (sticky stays in flow: nothing in it is absolutely positioned). It wraps rather than crushing the name: the
-   actions and Hide Build drop to a second line, kept at its end (justify-content), before the name gets narrow. */
+/* DE-1: the header is outside the scroller, so it is always in reach. It wraps rather than crushing the name: the
+   risk word and the menu drop to a second line, kept at its end (justify-content), before the name gets narrow. */
 .rb-cfg-head {
-	position: sticky;
-	top: 0;
-	z-index: 1;
-	display: flex;
 	flex-wrap: wrap;
 	justify-content: flex-end;
-	align-items: flex-start;
-	gap: 8px;
-	margin: -12px -14px 8px;
-	padding: 12px 14px 8px;
-	border-bottom: 1px solid var(--rb-line);
-	background: var(--rb-surface);
-	> .rb-pane-fold { margin-left: 0; }
-}
-.rb-cfg-tile {
-	display: inline-flex;
-	align-items: center;
-	justify-content: center;
-	width: 30px;
-	height: 30px;
-	flex-shrink: 0;
-	border-radius: 8px;
-	background: var(--rb-sunken);
-	color: var(--rb-cat-investigate);
-	&.cat-write { color: var(--rb-cat-write); }
-	&.cat-change { color: var(--rb-cat-change); }
-	&.cat-logic { color: var(--rb-cat-logic); }
-	&.cat-prompt { color: var(--rb-cat-prompt); }
-	&.cat-playbook { color: var(--rb-cat-playbook); }
 }
 .rb-cfg-id {
 	flex: 1 1 10em;
 	min-width: 0;
 }
 .rb-cfg-name {
-	display: flex;
-	align-items: center;
-	gap: 4px;
 	min-width: 0;
-	.rb-cfg-name-text { min-width: 0; overflow-wrap: anywhere; font-size: 13px; font-weight: 700; }
+	.rb-cfg-name-text { min-width: 0; overflow-wrap: anywhere; }
 }
 .rb-cfg-breadcrumb {
 	min-width: 0;
 	overflow-wrap: anywhere;
-	font-size: 11px;
-	color: var(--rb-fg-2);
-}
-/* DE-7: the header's sentence and a Decision's Branches line */
-.rb-cfg-sentence {
-	min-width: 0;
-	margin-top: 4px;
-	overflow-wrap: anywhere;
-}
-.rb-cfg-branches {
-	display: flex;
-	flex-wrap: wrap;
-	align-items: baseline;
-	gap: 4px;
-	min-width: 0;
-	margin-bottom: 10px;
-	font-size: 12px;
-	color: var(--rb-fg);
-	overflow-wrap: anywhere;
-}
-.rb-cfg-branches-label {
-	white-space: pre-wrap;
-	font-weight: 600;
-	color: var(--rb-fg-2);
-}
-.rb-br-group {
-	display: inline;
-	min-width: 0;
-}
-.rb-br-dot {
-	display: inline-block;
-	width: 8px;
-	height: 8px;
-	margin-right: 4px;
-	border-radius: 999px;
-	vertical-align: baseline;
-}
-.rb-br-dot--true {
-	background: var(--rb-branch-true);
-}
-.rb-br-dot--false {
-	background: var(--rb-branch-false);
-}
-.rb-br-dot--failure {
-	background: var(--rb-branch-failure);
-	border-radius: 2px;
-}
-.rb-br-dot--always {
-	background: var(--rb-fg-3);
-}
-.rb-br-word {
-	font-weight: 600;
-}
-.rb-br-arrow,
-.rb-br-sep,
-.rb-br-between {
-	white-space: pre-wrap;
-	color: var(--rb-fg-2);
-}
-.rb-br-empty {
-	color: var(--rb-ink-warning);
-}
-.rb-br-hint {
-	flex-basis: 100%;
-	margin: 0;
-	font-size: 11px;
-	color: var(--rb-fg-2);
 }
 .rb-cfg-actions {
 	display: flex;
 	flex-wrap: wrap;
 	justify-content: flex-end;
 	align-items: center;
-	gap: 2px;
+	gap: 6px;
 	flex: 0 1 auto;
 	min-width: 0;
 }
-.rb-cfg-status {
-	display: inline-flex;
-	align-items: center;
-	gap: 3px;
-	padding: 1px 7px;
-	border-radius: 999px;
-	background: var(--rb-sunken);
-	font-size: 11px;
-	font-weight: 600;
-	color: var(--rb-fg-2);
-	&.tone-success { color: var(--rb-ink-success); }
-	&.tone-error { color: var(--rb-ink-error); }
-	&.tone-warning { color: var(--rb-ink-warning); }
-	&.tone-info { color: var(--rb-ink-info); }
-}
-.rb-cfg-attempt {
-	display: inline-flex;
-	align-items: center;
-	gap: 3px;
-	padding: 1px 7px;
-	border-radius: 999px;
-	background: color-mix(in srgb, var(--warning-color) 12%, transparent);
-	font-size: 11px;
-	font-weight: 600;
-	color: var(--rb-ink-warning);
+.rb-cfg-risk { overflow-wrap: anywhere; }
+.rb-cfg-body {
+	flex: 1 1 0;
+	min-width: 0;
+	overflow-y: auto;
 	overflow-wrap: anywhere;
+	scrollbar-width: thin;
+	scrollbar-color: var(--rb-line) transparent;
+	p { margin: 0; }
 }
-.rb-cfg-lastrun {
-	margin-bottom: 10px;
-	font-size: 11.5px;
-	color: var(--rb-fg-2);
-	overflow-wrap: anywhere;
+/* the "more" menu: the block's name, note and id, on a raised surface under its button */
+.rb-cfg-more {
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+	width: min(296px, calc(100vw - 32px));
+	padding: 12px;
+	border: 1px solid var(--rb-line);
+	border-radius: var(--rb-r);
+	background: var(--rb-raise);
+	box-shadow: var(--rb-ov-shadow);
+	color: var(--rb-fg);
+	font-size: 13px;
+	line-height: 1.35;
+	/* the Console's filled field (28px, 13px, no border until hovered or focused) on naive's inputs and selects */
+	:deep(.n-input),
+	:deep(.n-base-selection) {
+		--n-font-size: 13px !important;
+		--n-border-radius: var(--rb-r) !important;
+		--n-color: var(--rb-fill) !important;
+		--n-color-focus: var(--rb-fill) !important;
+		--n-color-active: var(--rb-fill) !important;
+		--n-border: 1px solid transparent !important;
+		--n-border-hover: 1px solid var(--rb-line) !important;
+		--n-border-focus: 1px solid var(--primary-color) !important;
+		--n-border-active: 1px solid var(--primary-color) !important;
+		--n-box-shadow-focus: none !important;
+		--n-box-shadow-active: none !important;
+		--n-placeholder-color: var(--rb-fg-3) !important;
+	}
 }
-.rb-cfg-tabs {
-	margin-top: 4px;
-}
-.rb-cfg-desc {
-	margin-bottom: 10px;
-	font-size: 12px;
-	line-height: 1.5;
-	color: var(--rb-fg-2);
-	overflow-wrap: anywhere;
+.rb-cfg-more-foot {
+	display: flex;
+	justify-content: flex-end;
+	padding-top: 10px;
+	border-top: 1px solid var(--rb-hair);
 }
 .rb-cfg-copy {
 	display: flex;
 	align-items: center;
 	gap: 6px;
 	min-width: 0;
-	code { min-width: 0; font-family: var(--rb-mono); color: var(--rb-ink-primary); }
+	code { min-width: 0; font-family: var(--rb-mono); font-size: 12px; color: var(--rb-fg); }
 }
-.rb-action-card {
-	margin-bottom: 12px;
-	padding: 10px 11px;
-	border: 1px solid var(--rb-line);
-	border-radius: 8px;
-	background: var(--rb-sunken);
-}
-.rb-action-head {
+/* the block's last run: its status, a re-run attempt, what it did */
+.rb-cfg-run {
 	display: flex;
-	align-items: flex-start;
-	gap: 8px;
-}
-.rb-action-tile {
-	display: inline-flex;
+	flex-wrap: wrap;
 	align-items: center;
-	justify-content: center;
-	width: 26px;
-	height: 26px;
-	flex-shrink: 0;
-	border-radius: 7px;
-	background: var(--rb-surface);
-	color: var(--rb-cat-investigate);
-	&.cat-write { color: var(--rb-cat-write); }
-	&.cat-change { color: var(--rb-cat-change); }
-	&.cat-logic { color: var(--rb-cat-logic); }
-	&.cat-prompt { color: var(--rb-cat-prompt); }
-	&.cat-playbook { color: var(--rb-cat-playbook); }
+	gap: 6px;
+	min-width: 0;
 }
-.rb-action-id { flex: 1; min-width: 0; }
-.rb-action-name { min-width: 0; overflow-wrap: anywhere; font-size: 12.5px; font-weight: 700; }
-.rb-action-ident { min-width: 0; font-family: var(--rb-mono); font-size: 11px; color: var(--rb-fg-2); }
-.rb-action-desc,
-.rb-action-risk {
-	margin: 6px 0 0;
-	font-size: 11.5px;
-	line-height: 1.5;
+.rb-config .rb-cfg-status {
+	font-weight: 600;
+	&.tone-success { color: var(--rb-ink-success); }
+	&.tone-error { color: var(--rb-ink-error); }
+	&.tone-warning { color: var(--rb-ink-warning); }
+	&.tone-info { color: var(--rb-ink-info); }
+}
+.rb-cfg-attempt { overflow-wrap: anywhere; }
+.rb-cfg-lastrun {
+	flex: 1 1 12em;
+	min-width: 0;
+	font-size: 12px;
 	color: var(--rb-fg-2);
 	overflow-wrap: anywhere;
 }
-.rb-action-risk { color: var(--rb-ink-warning); }
-.rb-action-facts {
-	margin: 6px 0 0;
-	font-size: 11.5px;
-	line-height: 1.5;
-	color: var(--rb-fg);
+/* DE-7: the block read as a sentence */
+.rb-cfg-sentence {
+	min-width: 0;
 	overflow-wrap: anywhere;
 }
+.rb-cfg-desc {
+	line-height: 1.45;
+	overflow-wrap: anywhere;
+	white-space: normal;
+	> span { white-space: pre-line; }
+}
+.rb-cfg-desc-more { margin-left: 4px; }
+/* a field's label row: the label, then a command at its end */
+.rb-fld-head {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	justify-content: space-between;
+	gap: 4px 10px;
+	min-width: 0;
+}
+/* one input: its field, then the notes and pickers that belong to it */
+.rb-cfg-input {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	min-width: 0;
+}
+/* the chosen action: its tile, name and identifier on the filled surface */
+/* (the root class in front where a rule adjusts a console.scss primitive: it outranks `.rb-scope .rbc-*`) */
+.rb-config .rb-action-head {
+	align-items: flex-start;
+	gap: 8px;
+	padding: 6px 10px;
+}
+.rb-action-tile { margin-top: 1px; }
+.rb-action-id { flex: 1; min-width: 0; }
+.rb-action-name { min-width: 0; overflow-wrap: anywhere; font-weight: 600; }
+.rb-action-ident { min-width: 0; padding: 0; background: none; font-family: var(--rb-mono); font-size: 11px; color: var(--rb-fg-2); }
+.rb-action-risk,
+.rb-action-facts {
+	font-size: 12px;
+	line-height: 1.45;
+	color: var(--rb-fg-2);
+	overflow-wrap: anywhere;
+}
+.rb-action-facts { color: var(--rb-fg); }
+.rb-cfg-choose { align-self: flex-start; }
 .rb-shuffle-note {
 	display: flex;
 	flex-direction: column;
 	gap: 2px;
-	margin: -6px 0 10px;
 	min-width: 0;
 	font-size: 11px;
 	line-height: 1.45;
@@ -2292,7 +2491,7 @@ watch(
 	display: flex;
 	flex-direction: column;
 	gap: 6px;
-	margin: 2px 0 0;
+	margin: 0;
 	padding: 0;
 	list-style: none;
 	max-height: 360px; /* rb-cap: scrolls inside, every workflow reachable */
@@ -2305,19 +2504,20 @@ watch(
 	gap: 4px 8px;
 	width: 100%;
 	min-width: 0;
-	padding: 7px 9px;
-	border: 1px solid var(--rb-line);
-	border-radius: 8px;
-	background: var(--rb-surface);
+	padding: 7px 10px;
+	border: 1px solid var(--rb-hair);
+	border-radius: var(--rb-r);
+	background: var(--rb-raise);
 	color: var(--rb-fg);
+	font: inherit;
 	text-align: left;
 	cursor: pointer;
 	overflow-wrap: anywhere;
 	&:hover:not(:disabled) { border-color: var(--primary-color); }
 	&:focus-visible { outline: 2px solid var(--primary-color); outline-offset: 1px; }
-	&:disabled { cursor: not-allowed; background: var(--rb-sunken); color: var(--rb-fg-2); }
+	&:disabled { cursor: not-allowed; background: var(--rb-fill); color: var(--rb-fg-2); }
 }
-.rb-wf-name { min-width: 0; overflow-wrap: anywhere; font-size: 12.5px; font-weight: 600; }
+.rb-wf-name { min-width: 0; overflow-wrap: anywhere; font-size: 13px; font-weight: 600; }
 .rb-wf-risk {
 	display: inline-flex;
 	align-items: center;
@@ -2334,7 +2534,7 @@ watch(
 	flex-basis: 100%;
 	min-width: 0;
 	overflow-wrap: anywhere;
-	font-size: 11.5px;
+	font-size: 12px;
 	line-height: 1.45;
 	color: var(--rb-fg-2);
 }
@@ -2346,7 +2546,7 @@ watch(
 	gap: 2px;
 	flex-basis: 100%;
 	min-width: 0;
-	font-size: 11.5px;
+	font-size: 12px;
 	line-height: 1.45;
 	color: var(--rb-fg-2);
 	overflow-wrap: anywhere;
@@ -2368,7 +2568,7 @@ watch(
 	align-items: center;
 	gap: 3px;
 	font-size: 11px;
-	font-weight: 700;
+	font-weight: 600;
 	color: var(--rb-ink-primary);
 }
 .rb-wf-chosen-line { overflow-wrap: anywhere; }
@@ -2377,7 +2577,7 @@ watch(
 	display: flex;
 	flex-direction: column;
 	gap: 2px;
-	margin: 2px 0 0;
+	margin: 0;
 	padding: 0;
 	list-style: none;
 	.rb-runner {
@@ -2394,79 +2594,47 @@ watch(
 }
 .rb-picker-refusal {
 	padding: 8px 12px;
-	border-bottom: 1px solid var(--rb-line);
-	font-size: 11.5px;
-	line-height: 1.5;
+	border-bottom: 1px solid var(--rb-hair);
+	font-size: 12px;
+	line-height: 1.45;
 	color: var(--rb-ink-warning);
 	overflow-wrap: anywhere;
 }
 .rb-config-label {
-	font-size: 11px;
-	font-weight: 700;
-	text-transform: uppercase;
-	letter-spacing: 0.04em;
-	margin-bottom: 4px;
-	color: var(--rb-fg-2);
+	margin-bottom: 2px;
 }
-.rb-icon-btn {
-	border: none;
-	background: transparent;
-	color: var(--rb-fg-2);
-	cursor: pointer;
-	padding: 2px;
-	border-radius: 5px;
-	&:hover { color: var(--primary-color); background: var(--rb-hover); }
-	&.rb-danger:hover { color: var(--error-color); }
-	&:focus-visible { outline: 2px solid var(--primary-color); outline-offset: 1px; }
-}
+/* a text command with its icon ("Change action", "Stop looping") */
 .rb-link-btn {
 	display: inline-flex;
 	align-items: center;
 	gap: 4px;
 	align-self: flex-start;
-	margin-top: 4px;
-	padding: 0;
-	border: none;
-	background: transparent;
-	cursor: pointer;
-	font-size: 11.5px;
-	font-weight: 600;
-	color: var(--rb-ink-primary);
-	&:hover { text-decoration: underline; }
-	&:focus-visible { outline: 2px solid var(--primary-color); outline-offset: 2px; border-radius: 3px; }
 }
+.rb-danger { color: var(--rb-ink-error); }
 .rb-field {
-	display: flex;
-	flex-direction: column;
-	gap: 3px;
-	margin-bottom: 10px;
 	min-width: 0;
 	label,
 	.rb-wf-label {
-		display: flex; align-items: center; gap: 4px; min-width: 0; overflow-wrap: anywhere;
-		font-size: 11px; font-weight: 600; color: var(--rb-fg-2);
+		min-width: 0; overflow-wrap: anywhere;
 	}
 	.rb-field-help {
 		display: flex; align-items: flex-start; flex-wrap: wrap; gap: 3px; min-width: 0; overflow-wrap: anywhere;
-		font-size: 11px; color: var(--rb-fg-2);
-		code { min-width: 0; font-family: var(--rb-mono); color: var(--rb-ink-primary); }
+		font-size: 11px; line-height: 1.45; color: var(--rb-fg-2);
+		code { min-width: 0; font-family: var(--rb-mono); color: var(--rb-fg); }
 	}
-	.rb-field-err { font-size: 11px; color: var(--rb-ink-error); overflow-wrap: anywhere; }
-	&.rb-field-sm { margin-bottom: 6px; }
+	.rb-field-err { font-size: 11px; line-height: 1.45; color: var(--rb-ink-error); overflow-wrap: anywhere; }
+	&.rb-field-sm {
+		display: flex; flex-direction: column; gap: 4px;
+		label { font-size: 12px; color: var(--rb-fg-2); }
+	}
 }
-.rb-cfg-mnr {
-	display: flex;
-	align-items: flex-start;
-	gap: 6px;
-	min-width: 0;
-	margin-bottom: 10px;
-	padding: 6px 8px;
-	border-radius: 6px;
-	color: var(--rb-ink-warning);
-	background: color-mix(in srgb, var(--warning-color) var(--rb-tint), transparent);
-	font-size: 12px;
-	line-height: 1.45;
+/* the same help and error lines where they sit outside a field (the action's card) */
+.rb-field-help {
+	min-width: 0; overflow-wrap: anywhere; font-size: 11px; line-height: 1.45; color: var(--rb-fg-2);
+	code { min-width: 0; font-family: var(--rb-mono); color: var(--rb-fg); }
 }
+.rb-field-err { font-size: 11px; line-height: 1.45; color: var(--rb-ink-error); overflow-wrap: anywhere; }
+.rb-cfg-mnr { font-size: 12px; }
 .rb-cfg-mnr-text {
 	display: flex;
 	flex-direction: column;
@@ -2477,94 +2645,48 @@ watch(
 .rb-cfg-mnr-note {
 	color: var(--rb-fg-2);
 }
-.rb-bf-req {
-	font-size: 11px;
-	font-weight: 600;
-	color: var(--rb-fg-2);
-	&.required { color: var(--rb-ink-error); }
-}
+/* "required" / "optional" and the type: small muted words beside the label (a word each, never colour alone) */
+.rb-bf-req,
 .rb-bf-chip {
-	padding: 0 6px;
-	border: 1px solid var(--rb-line);
-	border-radius: 999px;
-	background: var(--rb-sunken);
 	font-size: 11px;
-	font-weight: 600;
-	color: var(--rb-fg-2);
+	color: var(--rb-fg-3);
 	overflow-wrap: anywhere;
 }
-.rb-bf-mt { margin-top: 5px; }
+.rb-bf-req { text-transform: lowercase; }
+.rb-bf-chip::before { content: "· "; }
 .rb-params {
-	margin: 4px 0 10px;
-	padding: 8px 10px;
-	border: 1px dashed var(--rb-line);
-	border-radius: 8px;
-	.rb-params-label {
-		font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em;
-		color: var(--rb-fg-2); margin-bottom: 8px;
-	}
-}
-.rb-param {
 	display: flex;
 	flex-direction: column;
-	gap: 4px;
-	margin-bottom: 10px;
+	gap: 12px;
 	min-width: 0;
+	padding-top: 12px;
+	border-top: 1px solid var(--rb-hair);
+	.rb-params-label { font: 600 13px/1.3 var(--rb-disp); color: var(--rb-fg); }
 }
+.rb-param { min-width: 0; }
 .rb-param-label {
-	display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 6px; min-width: 0;
-	.rb-param-name { min-width: 0; overflow-wrap: anywhere; font-size: 12px; font-weight: 700; color: var(--rb-fg); }
+	display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 6px; min-width: 0;
+	.rb-param-name { min-width: 0; overflow-wrap: anywhere; }
 }
-.rb-param-desc { font-size: 11.5px; line-height: 1.45; color: var(--rb-fg-2); overflow-wrap: anywhere; }
-.rb-param-default { font-size: 11.5px; font-family: var(--rb-mono); color: var(--rb-fg-2); overflow-wrap: anywhere; }
-.rb-ds-clear {
-	display: inline-flex;
-	align-items: center;
-	align-self: flex-start;
-	gap: 5px;
-	margin: -6px 0 12px;
-	padding: 3px 9px;
-	border: 1px solid var(--rb-line);
-	border-radius: 7px;
-	background: var(--rb-sunken);
-	color: var(--rb-ink-primary);
-	font-size: 12px;
-	font-weight: 600;
-	cursor: pointer;
-	&:hover {
-		background: var(--rb-hover);
-	}
-	&:focus-visible {
-		outline: 2px solid var(--primary-color);
-		outline-offset: 1px;
-	}
-}
+.rb-param-desc { font-size: 11px; line-height: 1.45; color: var(--rb-fg-2); overflow-wrap: anywhere; }
+.rb-param-default { font-size: 11px; line-height: 1.45; font-family: var(--rb-mono); color: var(--rb-fg-3); overflow-wrap: anywhere; }
+.rb-ds-clear { align-self: flex-start; }
 .rb-file-id-err {
-	margin: -6px 0 12px;
 	min-width: 0;
 	overflow-wrap: anywhere;
-	font-size: 11.5px;
+	font-size: 11px;
 	line-height: 1.45;
 	color: var(--rb-ink-error);
 }
 .rb-ds-list-note {
-	margin: -6px 0 12px;
 	min-width: 0;
 	overflow-wrap: anywhere;
-	font-size: 11.5px;
+	font-size: 11px;
 	line-height: 1.45;
 	color: var(--rb-fg-2);
 }
 .rb-taint-warn {
-	display: flex;
-	gap: 7px;
-	margin: 6px 0 2px;
-	padding: 9px 10px;
-	border-radius: 7px;
-	border: 1px solid var(--warning-color);
-	background: color-mix(in srgb, var(--warning-color) 10%, transparent);
-	font-size: 11.5px; line-height: 1.5; color: var(--rb-fg-2); min-width: 0; overflow-wrap: anywhere;
-	> :first-child { color: var(--rb-ink-warning); flex-shrink: 0; margin-top: 1px; }
+	font-size: 12px; line-height: 1.45; color: var(--rb-fg-2); min-width: 0; overflow-wrap: anywhere;
 	strong { color: var(--rb-fg); }
 	ul { margin: 4px 0 0; padding-left: 16px; }
 	code {
@@ -2572,31 +2694,139 @@ watch(
 		background: color-mix(in srgb, var(--warning-color) 16%, transparent);
 	}
 }
+/* Connections: where each path leads */
+.rb-config .rb-cfg-conns .rbc-kv { align-items: center; font-size: 13px; }
+.rb-conn-v {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	min-width: 0;
+	text-align: right;
+	overflow-wrap: anywhere;
+}
+/* DE-7: a Decision's branches, one row each (the label and the separators read aloud and copy, they take no room) */
+.rb-cfg-branches {
+	display: flex;
+	flex-direction: column;
+	min-width: 0;
+	font-size: 13px;
+	color: var(--rb-fg);
+	overflow-wrap: anywhere;
+}
+.rb-cfg-branches-label,
+.rb-br-between {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	margin: -1px;
+	overflow: hidden; /* rb-clip: read aloud and copied with the line, never shown: each branch has its own row */
+	clip-path: inset(50%);
+	white-space: pre-wrap;
+}
+.rb-config .rb-br-group { min-width: 0; }
+.rb-br-target :deep(.rb-brk) { font-family: inherit; }
+.rb-br-k {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	flex: none;
+	color: var(--rb-fg-2);
+}
+.rb-br-v {
+	min-width: 0;
+	text-align: right;
+}
+.rb-br-dot {
+	display: inline-block;
+	width: 8px;
+	height: 8px;
+	flex: none;
+	border-radius: 999px;
+}
+.rb-br-dot--true {
+	background: var(--rb-branch-true);
+}
+.rb-br-dot--false {
+	background: var(--rb-branch-false);
+}
+.rb-br-dot--failure {
+	background: var(--rb-branch-failure);
+	border-radius: 2px;
+}
+.rb-br-dot--always {
+	background: var(--rb-fg-3);
+}
+.rb-br-arrow,
+.rb-br-sep {
+	white-space: pre-wrap;
+	color: var(--rb-fg-3);
+}
+.rb-br-empty {
+	color: var(--rb-ink-warning);
+}
+.rb-br-hint {
+	margin: 2px 0 0;
+}
+/* Output, for later blocks: each datapath and its type; an item field sits under its list */
+.rb-config .rb-cfg-output {
+	align-items: baseline;
+	&.child .rb-cfg-output-path { padding-left: 12px; }
+}
+.rb-cfg-output-path { min-width: 0; overflow-wrap: anywhere; }
+.rb-cfg-output-type { flex: none; text-align: right; text-transform: lowercase; }
+/* the disclosures at the end: closed until opened */
+.rb-cfg-disc {
+	min-width: 0;
+	border-top: 1px solid var(--rb-hair);
+	padding-top: 10px;
+}
+.rb-cfg-disc-head {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	width: 100%;
+	min-height: 24px;
+	padding: 0;
+	border: 0;
+	background: none;
+	color: var(--rb-fg-2);
+	font: 600 12px/1.3 var(--font-family);
+	text-align: left;
+	cursor: pointer;
+	&:hover { color: var(--rb-fg); }
+	&:focus-visible { outline: 2px solid var(--primary-color); outline-offset: 2px; border-radius: 2px; }
+}
+.rb-cfg-disc-note { margin-left: auto; }
+.rb-cfg-disc-body {
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+	min-width: 0;
+	padding-top: 10px;
+}
+/* the block's documentation inside About: its Star and "Add to playbook" belong to the catalogue (here the block
+   is already on the canvas and nothing listens to them), and its footer flows with the text rather than sticking */
+.rb-cfg-about {
+	:deep(.rb-doc) { min-height: 0; background: none; }
+	:deep(.rb-doc-star),
+	:deep(.rb-doc-btn.primary) { display: none; }
+	:deep(.rb-doc-bar) { position: static; }
+	/* in line with the settings around it, not inset a second time */
+	:deep(.rb-doc-head) { padding: 0 0 12px; }
+	:deep(.rb-doc-body) { padding: 12px 0; }
+	:deep(.rb-doc-bar) { padding-inline: 0; }
+}
 .rb-adv-block {
-	margin-bottom: 12px;
-	padding-bottom: 10px;
-	border-bottom: 1px solid var(--rb-line);
-	&:last-child { border-bottom: none; }
-	/* the Advanced tab's help lines (a for-each refusal, the Shuffle 10-item note): the inspector's 11px secondary help, each on its own line */
-	> .rb-field-help {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: flex-start;
-		gap: 3px;
-		margin: 4px 0 0;
-		min-width: 0;
-		font-size: 11px;
-		line-height: 1.45;
-		color: var(--rb-fg-2);
-		overflow-wrap: anywhere;
-		code { min-width: 0; font-family: var(--rb-mono); color: var(--rb-ink-primary); }
-	}
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	min-width: 0;
 	/* SB-9: a looping datastore block that reads no item (the server's refusal, in its warning ink) */
 	> .rb-ds-adv-warn {
 		display: flex;
 		align-items: flex-start;
 		gap: 4px;
-		margin: 6px 0 0;
+		margin: 2px 0 0;
 		min-width: 0;
 		font-size: 11px;
 		line-height: 1.45;
@@ -2608,17 +2838,16 @@ watch(
 .rb-chain-list {
 	margin: 0;
 	padding-left: 16px;
-	font-size: 11.5px;
+	font-size: 12px;
 	line-height: 1.6;
 	color: var(--rb-fg-2);
 	overflow-wrap: anywhere;
-	code { font-family: var(--rb-mono); color: var(--rb-ink-primary); }
+	code { padding: 0; background: none; font-family: var(--rb-mono); font-size: inherit; color: var(--rb-fg); }
 }
 /* CF-7: why some quick-picks are left out where the Decision sits (whole text, wraps) */
 .rb-status-note {
-	margin: 6px 0 0;
-	font-size: 11.5px;
-	line-height: 1.5;
+	font-size: 11px;
+	line-height: 1.45;
 	color: var(--rb-fg-2);
 	overflow-wrap: anywhere;
 }
@@ -2627,35 +2856,7 @@ watch(
 	display: flex;
 	flex-wrap: wrap;
 	gap: 6px;
-	margin-top: 6px;
 }
-.rb-status-chip {
-	display: inline-flex;
-	align-items: center;
-	gap: 4px;
-	padding: 2px 10px;
-	border-radius: 999px;
-	border: 1px solid var(--rb-line);
-	background: var(--rb-surface);
-	color: var(--rb-fg-2);
-	font-size: 12px;
-	cursor: pointer;
-	&:hover {
-		border-color: var(--primary-color);
-		color: var(--rb-fg);
-	}
-	&:focus-visible {
-		outline: 2px solid var(--primary-color);
-		outline-offset: 1px;
-	}
-	&.on {
-		border-color: var(--primary-color);
-		color: var(--rb-ink-primary);
-		background: color-mix(in srgb, var(--primary-color) var(--rb-tint), var(--rb-surface));
-		font-weight: 600;
-	}
-}
-
 .rb-conn-row {
 	display: flex;
 	align-items: center;
@@ -2669,24 +2870,15 @@ watch(
 	z-index: 5;
 	display: flex;
 	flex-direction: column;
-	background: var(--rb-surface);
-}
-.rb-picker-bar {
-	display: flex;
-	align-items: center;
-	justify-content: space-between;
-	padding: 8px 12px;
-	border-bottom: 1px solid var(--rb-line);
-	font-size: 13px;
-	font-weight: 700;
+	background: var(--rb-pane);
 }
 .rb-picker-confirm {
 	display: flex;
 	flex-direction: column;
 	gap: 10px;
-	padding: 14px 12px;
-	font-size: 12.5px;
-	line-height: 1.5;
+	padding: 12px;
+	font-size: 13px;
+	line-height: 1.45;
 	color: var(--rb-fg);
 	overflow-wrap: anywhere;
 	.rb-picker-confirm-actions { display: flex; gap: 8px; }

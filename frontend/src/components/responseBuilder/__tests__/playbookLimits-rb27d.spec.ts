@@ -11,6 +11,10 @@ import { DEFAULT_FIELD_LIMITS, descriptionWarning, fieldLimitsFrom, tagsWarning 
 import PlaybookSettings from "../PlaybookSettings.vue"
 
 vi.mock("@/api", () => ({ default: { playbooks: {} } }))
+// the Details disclosure draws a chevron: the icon itself is not under test
+vi.mock("@/components/common/Icon.vue", () => ({
+	default: defineComponent({ name: "Icon", props: { name: String, size: Number }, setup: () => () => h("i", { class: "icon-stub" }) })
+}))
 vi.mock("@vueuse/core", () => ({ useWindowSize: () => ({ width: ref(1200), height: ref(800) }) }))
 vi.mock("naive-ui", () => ({
 	NDrawer: defineComponent({ name: "NDrawer", setup: (_p, { slots }) => () => h("div", slots.default?.()) }),
@@ -81,7 +85,9 @@ describe("playbook field limits (RB-27D)", () => {
 		})
 		const desc = w.findAll(".n-input-stub").find(i => i.attributes("data-type") === "textarea")
 		expect(desc?.attributes("data-maxlength")).toBe("300")
-		expect(desc?.attributes("data-count")).toBe("true")
+		// the count sits beside the label, never over the text
+		expect(desc?.attributes("data-count")).toBe("false")
+		expect(w.get("[data-testid='rb-set-desc-count']").text()).toBe("1 / 300")
 		const tags = w.get(".tags-stub")
 		expect(tags.attributes("data-max")).toBe("5")
 		expect(JSON.parse(tags.attributes("data-input") ?? "{}")).toEqual({ maxlength: 12 })

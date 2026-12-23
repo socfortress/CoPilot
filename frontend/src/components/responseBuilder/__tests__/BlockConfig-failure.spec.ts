@@ -7,13 +7,19 @@
  */
 import type { PlaybookNodeType } from "@/types/playbooks.d"
 import { mount } from "@vue/test-utils"
-import { NSelect, NTabs } from "naive-ui"
+import { NSelect } from "naive-ui"
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
 import { computed, defineComponent, h, nextTick, ref } from "vue"
 import { BuilderKey } from "@/views/responseBuilder/useBuilder"
 import BlockConfig from "../BlockConfig.vue"
 import { buildCatalog } from "../catalog"
 import { categorySources, CUSTOMER } from "./fixtures/shuffle"
+
+/** Advanced is a disclosure at the end of the block's settings: open it (it starts open on a loop the run refuses). */
+async function openAdvanced(w: { find: (s: string) => { attributes: (n: string) => string | undefined; trigger: (e: string) => Promise<unknown> } }) {
+	const head = w.find("[data-test=cfg-disc-advanced]")
+	if (head.attributes("aria-expanded") !== "true") await head.trigger("click")
+}
 
 vi.mock("@/components/common/Icon.vue", () => ({
 	default: defineComponent({
@@ -137,7 +143,7 @@ function render(ctx: Record<string, unknown>) {
 }
 
 async function connectionOptions(w: ReturnType<typeof render>): Promise<string[][]> {
-	w.findComponent(NTabs).vm.$emit("update:value", "advanced")
+	await openAdvanced(w)
 	await nextTick()
 	return w.findAllComponents(NSelect)
 		.map(s => (s.props("options") ?? []) as { label: string }[])

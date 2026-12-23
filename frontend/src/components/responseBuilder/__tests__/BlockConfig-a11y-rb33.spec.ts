@@ -1,5 +1,5 @@
 /**
- * RB-33: every control in a block's Configure, Info and Advanced tabs has an accessible name tied to its visible label
+ * RB-33: every control in a block's settings, its "more" menu and Advanced has an accessible name tied to its visible label
  * (label for + an input id, or aria-labelledby where naive's focusable element isn't the input): the value boxes and
  * selects of a read block, a Decision, a Format (its slots named "Slot N"), a Shuffle action's arguments ("Argument
  * url") and a for-each block's current-item field; help and error text tied with aria-describedby; ids unique per
@@ -7,7 +7,7 @@
  */
 import type { VueWrapper } from "@vue/test-utils"
 import type { PlaybookBinding, PlaybookNodeType, PlaybookParamRow } from "@/types/playbooks.d"
-import { flushPromises, mount } from "@vue/test-utils"
+import { DOMWrapper, flushPromises, mount } from "@vue/test-utils"
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest"
 import { computed, defineComponent, h, nextTick, ref, withDirectives } from "vue"
 import { BuilderKey } from "@/views/responseBuilder/useBuilder"
@@ -282,11 +282,21 @@ function described(el: Element): string {
 		.join(" | ")
 }
 
-async function openTab(w: VueWrapper, name: string) {
-	const tab = w.findAll(".n-tabs-tab").find(t => t.text() === name)
-	if (!tab) throw new Error(`no ${name} tab`)
-	await tab.trigger("click")
+/** Open the Advanced disclosure at the end of the block's settings. */
+async function openAdvanced(w: VueWrapper) {
+	const head = w.find("[data-test=cfg-disc-advanced]")
+	if (head.attributes("aria-expanded") !== "true") await head.trigger("click")
 	await flushPromises()
+}
+
+/** Open the header's "more" menu (rename, notes, block id): a popover, teleported to the body. */
+async function openMore(w: VueWrapper): Promise<Element> {
+	await w.find("[data-test=cfg-more]").trigger("click")
+	await flushPromises()
+	const panels = document.body.querySelectorAll("[data-test=cfg-more-panel]")
+	const panel = panels[panels.length - 1]
+	if (!panel) throw new Error("the more menu did not open")
+	return panel
 }
 
 describe("block configuration fields have accessible names (RB-33)", () => {
@@ -409,13 +419,20 @@ describe("block configuration fields have accessible names (RB-33)", () => {
 		expect(item && described(item)).toContain("The IP to look up")
 	})
 
-	it("names the Info tab's Name and Note by their labels, the Name's error tied to it", async () => {
+	it("names the more menu's Name and Note by their labels, the Name's error tied to it, and its own controls", async () => {
 		const w = await render({ def: READ_DEF })
-		await openTab(w, "Info")
+		const more = w.find("[data-test=cfg-more]")
+		expect(accessibleName(more.element)).toBe("Rename, notes, block id")
+		const panel = await openMore(w)
+		expect(more.attributes("aria-expanded")).toBe("true")
 		expectAllNamed(w)
-		const name = w.findAll("input").find(i => accessibleName(i.element) === "Name")
+		// every control of the menu is named, and its references resolve
+		const inMenu = Array.from(panel.querySelectorAll("input, textarea, button"))
+		expect(inMenu.filter(el => accessibleName(el) === "").map(el => el.outerHTML.slice(0, 160))).toEqual([])
+		expect(brokenRefs(panel)).toEqual([])
+		const name = new DOMWrapper(panel).findAll("input").find(i => accessibleName(i.element) === "Name")
 		expect(name).toBeTruthy()
-		const note = w.findAll("textarea").find(t => accessibleName(t.element) === "Note")
+		const note = new DOMWrapper(panel).findAll("textarea").find(t => accessibleName(t.element) === "Note")
 		expect(note).toBeTruthy()
 		expect(name?.attributes("aria-invalid")).toBeUndefined()
 		await name?.setValue("bad")
@@ -426,7 +443,7 @@ describe("block configuration fields have accessible names (RB-33)", () => {
 
 	it("names each connection's branch select and delete button by its target", async () => {
 		const w = await render({ def: DECISION, edges: [{ id: "e1", source: "b1", target: "vt", branch: null }] })
-		await openTab(w, "Advanced")
+		await openAdvanced(w)
 		expectAllNamed(w)
 		const combo = w.find(`.rb-conn-row ${SELECT_FOCUS_SELECTOR}`)
 		expect(combo.exists()).toBe(true)

@@ -36,7 +36,7 @@
 		</template>
 		<div v-if="state.stray" class="rb-ob-stray">
 			<div class="rb-ob-warn" data-test="optional-stray">{{ state.strayText }}</div>
-			<button type="button" class="rb-ob-clear" data-test="optional-clear" @click="onClear">Clear optional settings</button>
+			<button type="button" class="rbc-btn rbc-btn--ter rbc-btn--s rb-ob-clear" data-test="optional-clear" @click="onClear">Clear optional settings</button>
 		</div>
 	</div>
 </template>
@@ -145,14 +145,13 @@ function onClear() {
 	flex-direction: column;
 	gap: 4px;
 	min-width: 0;
-	padding: 6px 8px;
-	border: 1px solid var(--rb-line);
-	border-radius: 7px;
-	background: var(--rb-sunken);
+	padding: 8px 10px;
+	border: 1px solid var(--rb-hair);
+	border-radius: var(--rb-r);
 }
 .rb-ob-heading {
 	font-size: 11px;
-	font-weight: 700;
+	font-weight: 600;
 	color: var(--rb-fg-2);
 }
 .rb-ob-row {
@@ -182,7 +181,7 @@ function onClear() {
 .rb-ob-field {
 	display: flex;
 	flex-direction: column;
-	gap: 3px;
+	gap: 4px;
 	min-width: 0;
 }
 .rb-ob-warn {
@@ -197,22 +196,5 @@ function onClear() {
 	flex-direction: column;
 	align-items: flex-start;
 	gap: 4px;
-}
-.rb-ob-clear {
-	padding: 2px 9px;
-	border: 1px solid var(--rb-line);
-	border-radius: 6px;
-	background: var(--rb-surface);
-	color: var(--rb-ink-primary);
-	font-size: 11.5px;
-	font-weight: 600;
-	cursor: pointer;
-	&:hover {
-		background: var(--rb-hover);
-	}
-	&:focus-visible {
-		outline: 2px solid var(--primary-color);
-		outline-offset: 1px;
-	}
 }
 </style>

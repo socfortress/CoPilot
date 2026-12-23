@@ -181,7 +181,8 @@ describe("actionDoc component", () => {
 
 	it("keeps table semantics on the stacked layout and labels each cell", () => {
 		const w = render(IP_BLOCK)
-		const table = w.find("table.rb-doc-table")
+		const table = w.findAll("table.rb-doc-table").find(t => t.find("tr.rb-doc-param").exists())
+		if (!table) throw new Error("no parameters table")
 		expect(table.attributes("role")).toBe("table")
 		expect(table.findAll("[role=columnheader]").map(th => th.text())).toEqual(["Parameter", "Required", "Type", "Default", "Description"])
 		const cells = table.findAll("tbody [role=cell]")

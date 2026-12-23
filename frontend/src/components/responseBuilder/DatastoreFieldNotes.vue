@@ -43,8 +43,7 @@ const shown = computed(() => notes.value.help.length > 0 || notes.value.warnings
 	flex-direction: column;
 	gap: 3px;
 	min-width: 0;
-	margin: -6px 0 12px;
-	font-size: 11.5px;
+	font-size: 11px;
 	line-height: 1.45;
 	overflow-wrap: anywhere;
 }
@@ -56,9 +55,9 @@ const shown = computed(() => notes.value.help.length > 0 || notes.value.warnings
 .rb-ds-counter {
 	align-self: flex-start;
 	padding: 0 6px;
-	border: 1px solid var(--rb-line);
-	border-radius: 6px;
-	background: var(--rb-sunken);
+	border: 1px solid var(--rb-hair);
+	border-radius: var(--rb-rs);
+	background: var(--rb-fill);
 	font-size: 11px;
 	font-weight: 600;
 	font-variant-numeric: tabular-nums;

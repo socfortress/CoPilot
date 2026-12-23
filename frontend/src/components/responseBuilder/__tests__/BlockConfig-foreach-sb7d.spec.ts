@@ -6,7 +6,6 @@
 import type { ShuffleData, ShuffleSourceState } from "../catalog"
 import type { PlaybookNodeRun } from "@/types/playbooks.d"
 import { flushPromises, mount } from "@vue/test-utils"
-import { NTabs } from "naive-ui"
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
 import { computed, defineComponent, h, nextTick, ref } from "vue"
 import { BuilderKey } from "@/views/responseBuilder/useBuilder"
@@ -14,6 +13,12 @@ import BlockConfig from "../BlockConfig.vue"
 import { buildCatalog } from "../catalog"
 import { CHANGE_NO_LOOP_TEXT, LOGIC_IN_FOREACH_TEXT, RUNS_IN_FOREACH_TEXT, SHUFFLE_FOREACH_NOTE, SHUFFLE_IN_FOREACH_TEXT } from "../shuffleForeach"
 import { CUSTOMER, shuffleData, shuffleDefs, shuffleSources } from "./fixtures/shuffle"
+
+/** Advanced is a disclosure at the end of the block's settings: open it (it starts open on a loop the run refuses). */
+async function openAdvanced(w: { find: (s: string) => { attributes: (n: string) => string | undefined; trigger: (e: string) => Promise<unknown> } }) {
+	const head = w.find("[data-test=cfg-disc-advanced]")
+	if (head.attributes("aria-expanded") !== "true") await head.trigger("click")
+}
 
 vi.mock("@/components/common/Icon.vue", () => ({
 	default: defineComponent({
@@ -136,7 +141,7 @@ async function advanced(node: ReturnType<typeof shuffleNode>) {
 	const { ctx } = stub(node, catOf(withData({})))
 	const w = render(ctx)
 	await flushPromises()
-	w.findComponent(NTabs).vm.$emit("update:value", "advanced")
+	await openAdvanced(w)
 	await nextTick()
 	return { w, ctx }
 }

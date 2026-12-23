@@ -1,80 +1,54 @@
 <template>
-	<div class="rb-bf">
+	<div class="rbc-fld rb-bf" :class="{ 'rb-bf--open': open }">
 		<div class="rb-bf-label">
 			<!-- RB-33: the row word (an argument's "Argument", a Format slot's "Slot 1") read before the label, never shown -->
 			<span v-if="prefixText" :id="prefixId" hidden>{{ prefixText }}</span>
-			<span :id="nameId" class="rb-bf-name">{{ visibleText(input.label || input.name) }}</span>
+			<span :id="nameId" class="rbc-lb rb-bf-name">{{ visibleText(input.label || input.name) }}</span>
 			<span :id="reqId" class="rb-bf-req" :class="{ required: input.required }">{{ input.required ? "Required" : "Optional" }}</span>
 			<span class="rb-bf-chip" :title="kindOf(input)">{{ typeChip }}</span>
+			<!-- what stands behind the field (its explanations; a typed value's other sources): opened from here, or from
+			     the compact control of a bound value -->
+			<button
+				v-if="hasMore && !bound"
+				:id="toggleId"
+				type="button"
+				class="rbc-btn rbc-btn--q rbc-btn--s rbc-btn--i rb-bf-toggle"
+				:class="{ 'rbc-btn--on': open }"
+				:title="toggleWord"
+				:aria-labelledby="idList(toggleWordId, labelledBy)"
+				:aria-expanded="open ? 'true' : 'false'"
+				:aria-controls="moreId"
+				data-test="bf-more-toggle"
+				@click="open = !open"
+			>
+				<Icon :name="isBindable ? 'carbon:link' : 'carbon:information'" :size="14" />
+			</button>
+			<span :id="toggleWordId" hidden>{{ toggleWord }}</span>
 		</div>
-		<div v-if="acceptsLine" :id="acceptsId" class="rb-bf-accepts">Accepts: {{ visibleText(acceptsLine) }}</div>
-		<div v-if="input.help" :id="helpId" class="rb-bf-help">{{ visibleText(input.help) }}</div>
 
-		<!-- a bindable input (an entity, or a free-text value): choose where the value comes from -->
+		<!-- a bindable input (an entity, or a free-text value) -->
 		<template v-if="isBindable">
-			<!-- RB-33: each input's switch is named by its own label ("<label> value source") -->
-			<span :id="sourceWordId" hidden>{{ VALUE_SOURCE_WORD }}</span>
-			<div class="rb-bf-source" role="group" :aria-labelledby="idList(labelledBy, sourceWordId)">
-				<!-- SB-5: a source closed by the datastore rule stays focusable (aria-disabled), its reason on screen below -->
-				<button
-					v-for="s in SOURCES"
-					:key="s.value"
-					type="button"
-					:aria-pressed="source === s.value ? 'true' : 'false'"
-					:disabled="!sourceEnabled(s.value) && !ruleClosed(s.value)"
-					:aria-disabled="ruleClosed(s.value) ? 'true' : undefined"
-					:aria-describedby="ruleClosed(s.value) ? ruleHintId : undefined"
-					:title="sourceEnabled(s.value) ? '' : disabledHintFor(s.value)"
-					@click="pickSource(s.value)"
-				>
-					{{ s.label }}
-				</button>
-			</div>
-			<div v-if="literalOrEntity" :id="ruleHintId" class="rb-bf-help" data-test="bf-literal-or-entity">
-				{{ closedHint }}.
-			</div>
-			<!-- SB-26: a Shuffle file is chosen while building the playbook: never a run input or the current item -->
-			<div v-else-if="fileIdOnly" :id="ruleHintId" class="rb-bf-help" data-test="bf-file-id-only">
-				{{ FILE_SOURCE_HINT }}.
-			</div>
-
-			<!-- Run input: one of the alert's entities -->
-			<n-select
-				v-if="source === 'entity'"
-				v-select-label="{ labelledby: labelledBy, describedby: describedIds, expanded: menuOpen }"
-				size="small"
-				v-bind="WIDE_SELECT"
-				:value="entityValue"
-				:options="entityOptions"
-				placeholder="Pick a run input"
-				@update:value="v => onBindSelect(node, input.name, v)"
-				@update:show="menuOpen = $event"
-			/>
-
-			<!-- Block output: open the two-level datapath picker (D16) -->
-			<template v-else-if="source === 'node'">
-				<button :id="pickBtnId" type="button" class="rb-bf-pick" :aria-labelledby="idList(pickBtnId, labelledBy)" @click="datapathPickerOpen = true">
-					<Icon name="carbon:data-view-alt" :size="12" />
-					{{ nodeRefPath(node, input.name) ? "Change datapath" : "Choose a datapath" }}
-				</button>
-				<DatapathPicker v-if="datapathPickerOpen" :node :input :name-prefix="prefixText" @close="datapathPickerOpen = false" />
-				<!-- CF-8: read a default when the block didn't run (only where the server allows it) -->
-				<OptionalBindingControl :node :input :name-prefix="prefixText" />
-			</template>
-
-			<!-- Current item: a field of the list this block loops over -->
-			<template v-else-if="source === 'item'">
-				<span :id="itemWordId" hidden>{{ ITEM_FIELD_WORD }}</span>
-				<n-input
-					size="small"
-					:value="itemRefPath(node, input.name)"
-					placeholder="item field (blank = whole item), e.g. ip"
-					:input-props="{ 'aria-labelledby': idList(labelledBy, itemWordId), 'aria-describedby': describedIds }"
-					@update:value="v => setItemRefPath(node, input.name, v)"
-				/>
-			</template>
-
-			<!-- Value: a typed literal -->
+			<!-- bound: one compact control saying where the value comes from and what it reads; it opens the source choice -->
+			<button
+				v-if="bound"
+				:id="summaryId"
+				type="button"
+				class="rbc-inp rbc-inp--v rb-bf-summary"
+				:aria-labelledby="idList(labelledBy, summaryId)"
+				:aria-describedby="describedIds"
+				:aria-expanded="open ? 'true' : 'false'"
+				:aria-controls="moreId"
+				data-test="bf-summary"
+				@click="open = !open"
+			>
+				<Icon name="carbon:link" :size="14" class="rb-bf-summary-link" />
+				<span class="rbc-tag rbc-tag--pri rb-bf-summary-src">{{ sourceWord }}</span>
+				<span class="rb-bf-reads">
+					<code><Breakable :text="readsText" mono /></code>
+				</span>
+				<Icon name="carbon:chevron-down" :size="14" class="rb-bf-summary-chev" />
+			</button>
+			<!-- Value: a typed literal, the filled field itself -->
 			<n-input
 				v-else
 				size="small"
@@ -85,16 +59,6 @@
 				:input-props="{ 'aria-labelledby': labelledBy, 'aria-describedby': describedIds }"
 				@update:value="v => setLiteral(node, input.name, v)"
 			/>
-
-			<div v-if="source !== 'literal'" class="rb-bf-reads">
-				reads: <code><Breakable :text="readsText" mono /></code>
-			</div>
-			<!-- RB-17D: fetched data where the chosen Shuffle action sends the request (or who receives it): the run refuses
-			     it, said while building in the engine's own words; the origin block's name is untrusted text -->
-			<div v-if="destinationRow" :id="refusalId" class="rb-bf-warn rb-bf-refusal" role="alert" data-test="bf-destination-refusal">
-				{{ DESTINATION_UNTRUSTED_WHY }} {{ destinationRefusalText(destinationRow.input) }} From
-				<code>{{ visibleText(destinationRow.origin.name) }}</code>.
-			</div>
 		</template>
 
 		<!-- fixed choice (e.g. an event-search time range) -->
@@ -135,7 +99,7 @@
 			<!-- RB-11: no customer yet, a list that couldn't be loaded (Retry), an empty one, or one cut at the server's cap -->
 			<div v-if="note" :id="noteId" :class="note.tone === 'warn' ? 'rb-bf-warn' : 'rb-bf-help'" role="status" data-test="bf-picker-note">
 				{{ visibleText(note.text) }}
-				<button v-if="note.retry" type="button" class="rb-bf-pick rb-bf-retry" data-test="bf-picker-retry" @click="retryPickers">
+				<button v-if="note.retry" type="button" class="rbc-btn rbc-btn--ter rbc-btn--s rb-bf-pick rb-bf-retry" data-test="bf-picker-retry" @click="retryPickers">
 					<Icon name="carbon:renew" :size="12" />
 					Retry
 				</button>
@@ -153,20 +117,109 @@
 			:input-props="{ 'aria-labelledby': labelledBy, 'aria-describedby': describedIds }"
 			@update:value="v => setLiteral(node, input.name, v)"
 		/>
+
+		<!-- RB-17D: fetched data where the chosen Shuffle action sends the request (or who receives it): the run refuses
+		     it, said while building in the engine's own words; the origin block's name is untrusted text -->
+		<div v-if="isBindable && destinationRow" :id="refusalId" class="rb-bf-warn rb-bf-refusal" role="alert" data-test="bf-destination-refusal">
+			{{ DESTINATION_UNTRUSTED_WHY }} {{ destinationRefusalText(destinationRow.input) }} From
+			<code>{{ visibleText(destinationRow.origin.name) }}</code>.
+		</div>
+
+		<!-- behind the field: what it accepts and is for, and, for a bindable input, where its value comes from (kept in
+		     the page while closed, so the controls stay described by these lines) -->
+		<div v-show="open" :id="moreId" class="rb-bf-more" data-test="bf-more">
+			<div v-if="acceptsLine" :id="acceptsId" class="rb-bf-accepts">Accepts: {{ visibleText(acceptsLine) }}</div>
+			<div v-if="input.help" :id="helpId" class="rb-bf-help">{{ visibleText(input.help) }}</div>
+
+			<template v-if="isBindable">
+				<!-- RB-33: each input's switch is named by its own label ("<label> value source") -->
+				<span :id="sourceWordId" hidden>{{ VALUE_SOURCE_WORD }}</span>
+				<div class="rbc-seg rb-bf-source" role="group" :aria-labelledby="idList(labelledBy, sourceWordId)">
+					<!-- SB-5: a source closed by the datastore rule stays focusable (aria-disabled), its reason on screen below -->
+					<button
+						v-for="s in SOURCES"
+						:key="s.value"
+						type="button"
+						class="rbc-seg-opt"
+						:aria-pressed="source === s.value ? 'true' : 'false'"
+						:disabled="!sourceEnabled(s.value) && !ruleClosed(s.value)"
+						:aria-disabled="ruleClosed(s.value) ? 'true' : undefined"
+						:aria-describedby="ruleClosed(s.value) ? ruleHintId : undefined"
+						:title="sourceEnabled(s.value) ? '' : disabledHintFor(s.value)"
+						@click="pickSource(s.value)"
+					>
+						{{ s.label }}
+					</button>
+				</div>
+				<div v-if="literalOrEntity" :id="ruleHintId" class="rb-bf-help" data-test="bf-literal-or-entity">
+					{{ closedHint }}.
+				</div>
+				<!-- SB-26: a Shuffle file is chosen while building the playbook: never a run input or the current item -->
+				<div v-else-if="fileIdOnly" :id="ruleHintId" class="rb-bf-help" data-test="bf-file-id-only">
+					{{ FILE_SOURCE_HINT }}.
+				</div>
+
+				<!-- Run input: one of the alert's entities -->
+				<n-select
+					v-if="source === 'entity'"
+					v-select-label="{ labelledby: labelledBy, describedby: describedIds, expanded: menuOpen }"
+					size="small"
+					v-bind="WIDE_SELECT"
+					:value="entityValue"
+					:options="entityOptions"
+					placeholder="Pick a run input"
+					@update:value="v => onBindSelect(node, input.name, v)"
+					@update:show="menuOpen = $event"
+				/>
+
+				<!-- Block output: open the two-level datapath picker (D16) -->
+				<template v-else-if="source === 'node'">
+					<button
+						:id="pickBtnId"
+						type="button"
+						class="rbc-btn rbc-btn--ter rb-bf-pick"
+						:aria-labelledby="idList(pickBtnId, labelledBy)"
+						@click="datapathPickerOpen = true"
+					>
+						<Icon name="carbon:data-view-alt" :size="14" />
+						{{ nodeRefPath(node, input.name) ? "Change datapath" : "Choose a datapath" }}
+					</button>
+					<!-- CF-8: read a default when the block didn't run (only where the server allows it) -->
+					<OptionalBindingControl :node :input :name-prefix="prefixText" />
+				</template>
+
+				<!-- Current item: a field of the list this block loops over -->
+				<template v-else-if="source === 'item'">
+					<span :id="itemWordId" hidden>{{ ITEM_FIELD_WORD }}</span>
+					<n-input
+						size="small"
+						:value="itemRefPath(node, input.name)"
+						placeholder="item field (blank = whole item), e.g. ip"
+						:input-props="{ 'aria-labelledby': idList(labelledBy, itemWordId), 'aria-describedby': describedIds }"
+						@update:value="v => setItemRefPath(node, input.name, v)"
+					/>
+				</template>
+			</template>
+		</div>
+		<!-- the datapath picker covers the block's settings while it is open (outside the fold: it is its own layer) -->
+		<DatapathPicker v-if="isBindable && source === 'node' && datapathPickerOpen" :node :input :name-prefix="prefixText" @close="datapathPickerOpen = false" />
 	</div>
 </template>
 
 <script setup lang="ts">
-// One full-width, self-explaining input editor (D15): label, Required/Optional, a type chip, what it
-// accepts, its help and default, and a Source control (Run input | Block output | Current item | Value)
-// for an entity input. Pick lists (event source, assignee, alert tag) are fed from GET /pickers through
-// the parent. Nothing is cut: help and values wrap, the Value editor is an autosize textarea. Reuses the
-// builder context's binding writers so useBuilder.ts stays untouched.
+// One input of a block (D15; the Console look's board A2): its label with "required" / "optional" and its type
+// as small words, then ONE compact control: the field itself for a typed value, a fixed choice or a pick list; for
+// a bound value, a control saying where it comes from and what it reads. What stands behind the field opens in
+// place from that control (or from the small button at the label's end): what it accepts, its help, and the
+// Source choice (Run input | Block output | Current item | Value) with its pickers, unchanged. Pick lists (event
+// source, assignee, alert tag) are fed from GET /pickers through the parent. Nothing is cut: help and values wrap,
+// the Value editor is an autosize textarea. Reuses the builder context's binding writers so useBuilder.ts stays
+// untouched.
 import type { Pickers } from "./pickerNotes"
 import type { PlaybookNodeInputDef } from "@/types/playbooks.d"
 import type { FlowNode } from "@/views/responseBuilder/useBuilder"
 import { NInput, NSelect } from "naive-ui"
-import { computed, ref, useId } from "vue"
+import { computed, ref, useId, watch } from "vue"
 import Icon from "@/components/common/Icon.vue"
 import { useBuilderContext } from "@/views/responseBuilder/useBuilder"
 import { acceptsText, kindOf } from "./actionDoc"
@@ -215,6 +268,10 @@ const helpId = `rb-bf-help-${bfUid}`
 const noteId = `rb-bf-note-${bfUid}`
 const refusalId = `rb-bf-refusal-${bfUid}`
 const pickBtnId = `rb-bf-pick-${bfUid}`
+const summaryId = `rb-bf-summary-${bfUid}`
+const toggleId = `rb-bf-toggle-${bfUid}`
+const toggleWordId = `rb-bf-toggle-word-${bfUid}`
+const moreId = `rb-bf-more-${bfUid}`
 /** Whether the shown select's menu is open (one select renders at a time). */
 const menuOpen = ref(false)
 const prefixText = computed(() => props.namePrefix ?? fieldNamePrefix(props.node.data.def.type, props.input.name))
@@ -314,6 +371,10 @@ const literalOrEntity = computed(() => closedHint.value !== null)
 // SB-26: "Read a Shuffle file"'s file id is chosen while building the playbook: typed or picked (a block's output is
 // judged by its taint, and refused when it is fetched data), never an alert entity or the current item
 const fileIdOnly = computed(() => isFileIdInput(props.node.data.def.type, props.input.name))
+/** A value bound to a run input, a block's output or the current item: shown as one compact control, never as a field. */
+const bound = computed(() => isBindable.value && source.value !== "literal")
+/** The source's word on the compact control (the Source switch's own labels). */
+const sourceWord = computed(() => SOURCES.find(s => s.value === source.value)?.label ?? "")
 // RB-2D: why this block can't loop over a list (a Decision, Prompt, Join or Sub-playbook, a change action, ...), or null:
 // a loop the server refuses has no current item to read, as in the datapath picker
 const loopRefusal = computed(() => foreachRefusal(props.node.data.def.type, props.node.data.def.risk, props.node.data.bindings))
@@ -340,6 +401,30 @@ function disabledHintFor(s: Source): string {
 	if (s === "item" && props.node.data.foreach && loopRefusal.value) return loopRefusal.value
 	return SOURCES.find(x => x.value === s)?.disabledHint ?? ""
 }
+// --- what stands behind the field ------------------------------------------------
+/** Whether the field has anything behind it: a Source choice (a bindable input), or what it accepts and its help. */
+const hasMore = computed(() => isBindable.value || !!acceptsLine.value || !!props.input.help)
+/** The name of the small button at the label's end ("<label> value source" for a bindable input, else its details). */
+const toggleWord = computed(() => (isBindable.value ? "Choose where the value comes from:" : "About this input:"))
+/**
+ * It starts open only where something there needs the analyst: a block output with no datapath chosen yet, or a
+ * source a rule closes for this input (the reason is in there). Otherwise the field stays one control.
+ */
+function needsAttention(): boolean {
+	if (!bound.value) return false
+	if (ruleCloses(source.value)) return true
+	return source.value === "node" && !nodeRefPath(props.node, props.input.name)
+}
+const open = ref(needsAttention())
+// the same field instance serves the next block's input of that name: start over with it
+watch(
+	() => props.node.id,
+	() => {
+		open.value = needsAttention()
+		datapathPickerOpen.value = false
+	}
+)
+
 function defaultEntity(): string {
 	const want = props.input.entity_type
 	if (want && ENTITY_TYPES.some(e => e.key === want)) return want
@@ -348,18 +433,30 @@ function defaultEntity(): string {
 function pickSource(s: Source) {
 	if (!sourceEnabled(s)) return
 	if (s === source.value) return
+	open.value = true
 	if (s === "entity") onBindSelect(props.node, props.input.name, defaultEntity())
 	else if (s === "node") onBindSelect(props.node, props.input.name, nodeOptions.value[0]?.value ?? "__literal__")
 	else if (s === "item") onBindSelect(props.node, props.input.name, ITEM_BINDING)
 	else onBindSelect(props.node, props.input.name, "__literal__")
 }
+// What the control reads, after its source's word: "host", "create_case_1 › case_id", an item's field. bindingText's
+// text without its "input:" / "← " (the tag beside it says that part).
 // CF-8: an optional binding also says what it reads when its block didn't run, whole
 const readsText = computed(() => {
 	const b = props.node.data.bindings[props.input.name]
 	const view = bindingText(b, nodeLabels.value, entities)
-	if (!isOptionalRef(b)) return view.text
-	return `${view.text} · if not run: ${view.fallback || "(empty text)"}`
+	const text = compactRead(view.text)
+	if (!isOptionalRef(b)) return text
+	return `${text} · if not run: ${view.fallback || "(empty text)"}`
 })
+
+function compactRead(text: string): string {
+	if (source.value === "entity") return text.replace(/^input:/, "")
+	const m = /^← (.*):([^:]*)$/s.exec(text)
+	if (!m) return text
+	if (source.value === "item") return m[2] || "whole item"
+	return m[2] ? `${m[1]} › ${m[2]}` : m[1]
+}
 
 // --- fixed choice --------------------------------------------------------------
 // SB-9: a datastore read looping over a list never lists its category, so that option is closed while it loops (a
@@ -416,58 +513,100 @@ const describedIds = computed(() =>
 
 <style scoped lang="scss">
 .rb-bf {
-	display: flex;
-	flex-direction: column;
-	gap: 4px;
 	min-width: 0;
-	margin-bottom: 12px;
-	padding-bottom: 10px;
-	border-bottom: 1px solid var(--rb-line);
 }
+/* the label, then "required" / "optional" and the type as small muted words (a word each, never colour alone) */
 .rb-bf-label {
 	display: flex;
 	flex-wrap: wrap;
-	align-items: baseline;
-	gap: 4px 6px;
+	align-items: center;
+	gap: 2px 6px;
 	min-width: 0;
 	.rb-bf-name {
 		min-width: 0;
 		overflow-wrap: anywhere;
-		font-size: 12.5px;
-		font-weight: 700;
-		color: var(--rb-fg);
 	}
-	.rb-bf-req {
-		font-size: 11px;
-		font-weight: 600;
-		color: var(--rb-fg-2);
-		&.required {
-			color: var(--rb-ink-error);
-		}
-	}
+	.rb-bf-req,
 	.rb-bf-chip {
-		padding: 0 6px;
-		border: 1px solid var(--rb-line);
-		border-radius: 999px;
-		background: var(--rb-sunken);
 		font-size: 11px;
-		font-weight: 600;
-		color: var(--rb-fg-2);
+		color: var(--rb-fg-3);
 		overflow-wrap: anywhere;
 	}
+	.rb-bf-req {
+		text-transform: lowercase;
+	}
+	.rb-bf-chip::before {
+		content: "· ";
+	}
+	/* the small button at the label's end keeps its 22px target without making this row taller than a plain label's */
+	.rb-bf-toggle {
+		margin: -4px 0 -4px auto;
+	}
+}
+/* a bound value: where it comes from and what it reads, one control */
+.rb-bf-summary {
+	width: 100%;
+	min-width: 0;
+	font: inherit;
+	text-align: left;
+	cursor: pointer;
+	&:hover {
+		border-color: var(--rb-line);
+	}
+	&:focus-visible {
+		outline: 2px solid var(--primary-color);
+		outline-offset: 2px;
+	}
+	.rb-bf-summary-link {
+		flex: none;
+		color: var(--rb-ink-primary);
+	}
+	.rb-bf-summary-chev {
+		flex: none;
+		color: var(--rb-fg-3);
+		transition: transform 0.15s;
+	}
+	&[aria-expanded="true"] .rb-bf-summary-chev {
+		transform: rotate(180deg);
+	}
+}
+.rb-bf-reads {
+	flex: 1 1 0;
+	min-width: 0;
+	overflow-wrap: anywhere;
+	font-size: 12px;
+	line-height: 1.35;
+	code {
+		min-width: 0;
+		padding: 0;
+		background: none;
+		font-family: var(--rb-mono);
+		font-size: 12px;
+		color: var(--rb-fg);
+	}
+}
+/* behind the field: its explanations and the source choice, on a quiet inset */
+.rb-bf-more {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	min-width: 0;
+	padding: 8px;
+	border: 1px solid var(--rb-hair);
+	border-radius: var(--rb-r);
 }
 .rb-bf-accepts,
 .rb-bf-help {
 	min-width: 0;
 	overflow-wrap: anywhere;
-	font-size: 11.5px;
+	font-size: 11px;
 	line-height: 1.45;
 	color: var(--rb-fg-2);
 }
 .rb-bf-warn {
 	min-width: 0;
 	overflow-wrap: anywhere;
-	font-size: 11.5px;
+	font-size: 11px;
 	line-height: 1.45;
 	color: var(--rb-ink-warning);
 }
@@ -478,48 +617,24 @@ const describedIds = computed(() =>
 		overflow-wrap: anywhere;
 	}
 }
+/* the Source switch: the Console's segmented control, wrapping where the pane is narrow */
 .rb-bf-source {
-	display: inline-flex;
 	flex-wrap: wrap;
-	gap: 2px;
-	padding: 2px;
-	border: 1px solid var(--rb-line);
-	border-radius: 7px;
-	background: var(--rb-sunken);
-	button {
-		padding: 2px 9px;
-		border: none;
-		border-radius: 5px;
-		background: transparent;
-		color: var(--rb-fg-2);
+	align-self: flex-start;
+	.rbc-seg-opt {
+		min-height: 22px;
+		padding: 0 6px;
 		font-size: 12px;
-		font-weight: 600;
-		cursor: pointer;
-		&[aria-pressed="true"] {
-			background: var(--rb-surface);
-			color: var(--rb-fg);
-			box-shadow: var(--rb-card-shadow);
-		}
-		&:hover:not([aria-pressed="true"]):not(:disabled):not([aria-disabled="true"]) {
-			color: var(--rb-fg);
-			background: var(--rb-hover);
-		}
 		&:disabled,
 		&[aria-disabled="true"] {
 			cursor: not-allowed;
-			opacity: 0.5;
-		}
-		&:focus-visible {
-			outline: 2px solid var(--primary-color);
-			outline-offset: 1px;
+			opacity: 0.45;
 		}
 	}
 }
 .rb-bf-retry {
 	margin-left: 6px;
-	padding: 1px 8px;
 	vertical-align: baseline;
-	font-size: 11.5px;
 }
 .rb-bf-empty {
 	display: block;
@@ -528,43 +643,7 @@ const describedIds = computed(() =>
 	font-size: 12px;
 	color: var(--rb-fg-2);
 }
-.rb-bf-mt {
-	margin-top: 5px;
-}
 .rb-bf-pick {
-	display: inline-flex;
-	align-items: center;
 	align-self: flex-start;
-	gap: 5px;
-	padding: 4px 10px;
-	border: 1px solid var(--rb-line);
-	border-radius: 7px;
-	background: var(--rb-sunken);
-	color: var(--rb-ink-primary);
-	font-size: 12px;
-	font-weight: 600;
-	cursor: pointer;
-	&:hover {
-		background: var(--rb-hover);
-	}
-	&:focus-visible {
-		outline: 2px solid var(--primary-color);
-		outline-offset: 1px;
-	}
-}
-.rb-bf-reads {
-	display: flex;
-	flex-wrap: wrap;
-	align-items: flex-start;
-	gap: 3px;
-	min-width: 0;
-	overflow-wrap: anywhere;
-	font-size: 11px;
-	color: var(--rb-fg-2);
-	code {
-		min-width: 0;
-		font-family: var(--rb-mono);
-		color: var(--rb-ink-primary);
-	}
 }
 </style>

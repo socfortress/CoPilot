@@ -153,6 +153,21 @@ describe("bindingField source control", () => {
 	})
 })
 
+describe("bindingField: what the compact control reads", () => {
+	const value1: PlaybookNodeInputDef = { name: "value1", label: "Value 1", kind: "entity", required: false }
+	const reads = (binding: unknown) => render(value1, null, { value1: binding }).find(".rb-bf-reads").text()
+
+	it("leaves out what the source's tag beside it already says", () => {
+		expect(reads({ entity: "ip" })).toMatch(/^ip/)
+		expect(reads({ node: "fetch_1", path: "text" })).toBe("fetch_one_1 › text")
+		expect(reads({ node: "fetch_1", path: "" })).not.toContain("›")
+	})
+
+	it("still says a block is missing", () => {
+		expect(reads({ node: "gone", path: "text" })).toContain("missing block")
+	})
+})
+
 describe("bindingField: the optional binding (CF-8)", () => {
 	const value1: PlaybookNodeInputDef = { name: "value1", label: "Value 1", kind: "entity", required: false, optional_allowed: true }
 
@@ -167,7 +182,7 @@ describe("bindingField: the optional binding (CF-8)", () => {
 	it("the reads line names an optional binding's default, whole", () => {
 		const long = "x".repeat(700)
 		const reads = render(value1, null, { value1: { node: "fetch_1", path: "text", optional: true, default: long } }).find(".rb-bf-reads").text()
-		expect(reads).toContain("← fetch_one_1:text · if not run: ")
+		expect(reads).toContain("fetch_one_1 › text · if not run: ")
 		expect(reads).not.toContain("optional")
 		expect(reads.replace(/\s+/g, "")).toContain(long)
 		const empty = render(value1, null, { value1: { node: "fetch_1", path: "text", optional: true } }).find(".rb-bf-reads").text()

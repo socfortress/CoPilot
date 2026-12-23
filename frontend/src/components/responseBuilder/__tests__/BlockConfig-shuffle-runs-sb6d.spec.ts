@@ -8,7 +8,6 @@
  */
 import type { ShuffleData, ShuffleSourceState } from "../catalog"
 import { flushPromises, mount } from "@vue/test-utils"
-import { NTabs } from "naive-ui"
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
 import { computed, defineComponent, h, nextTick, ref } from "vue"
 import { BuilderKey } from "@/views/responseBuilder/useBuilder"
@@ -19,6 +18,12 @@ import { RUNS_IN_FOREACH_TEXT } from "../shuffleForeach"
 import { RISK_UNCHECKED_HINT, RISK_UNCHECKED_RUN_HINT, RISK_UNCHECKED_TAG, RUNS_CHOSEN_WORD, RUNS_NOTE } from "../shuffleRuns"
 import { CUSTOMER, SHARED, SHARED_WORKFLOWS, sharedStatus, shuffleData, shuffleDefs, workflowsAnswer } from "./fixtures/shuffle"
 import { runsDef, runsSources } from "./fixtures/shuffleRuns"
+
+/** Advanced is a disclosure at the end of the block's settings: open it (it starts open on a loop the run refuses). */
+async function openAdvanced(w: { find: (s: string) => { attributes: (n: string) => string | undefined; trigger: (e: string) => Promise<unknown> } }) {
+	const head = w.find("[data-test=cfg-disc-advanced]")
+	if (head.attributes("aria-expanded") !== "true") await head.trigger("click")
+}
 
 vi.mock("@/components/common/Icon.vue", () => ({
 	default: defineComponent({
@@ -229,7 +234,7 @@ describe("blockConfig: Recent runs of a Shuffle workflow (SB-6D)", () => {
 
 	it("the Advanced tab refuses a for-each with the server's text", async () => {
 		const { w } = await mounted(runsNode())
-		w.findComponent(NTabs).vm.$emit("update:value", "advanced")
+		await openAdvanced(w)
 		await nextTick()
 		expect(w.text()).toContain(RUNS_IN_FOREACH_TEXT)
 		expect(w.findAll("button").filter(b => b.text().includes("Choose a list to loop over"))).toHaveLength(0)

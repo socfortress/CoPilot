@@ -11,6 +11,10 @@ import PlaybookSettings from "../PlaybookSettings.vue"
 
 const libraryItem = vi.fn()
 vi.mock("@/api", () => ({ default: { playbooks: { libraryItem: (id: string) => libraryItem(id) } } }))
+// the Details disclosure draws a chevron: the icon itself is not under test
+vi.mock("@/components/common/Icon.vue", () => ({
+	default: defineComponent({ name: "Icon", props: { name: String, size: Number }, setup: () => () => h("i", { class: "icon-stub" }) })
+}))
 vi.mock("@vueuse/core", () => ({ useWindowSize: () => ({ width: ref(1200), height: ref(800) }) }))
 vi.mock("naive-ui", () => ({
 	NDrawer: defineComponent({ name: "NDrawer", setup: (_p, { slots }) => () => h("div", { class: "n-drawer" }, slots.default?.()) }),

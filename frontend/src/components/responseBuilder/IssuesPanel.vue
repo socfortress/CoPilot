@@ -1,22 +1,30 @@
 <template>
-	<div class="rb-issues-panel rb-scope" role="region" aria-label="Playbook issues">
+	<div class="rb-issues-panel rb-scope" :class="{ 'rb-issues-panel--float': closable }" role="region" aria-label="Playbook issues">
 		<div class="rb-issues-head">
+			<span class="rbc-lb rb-issues-title">Issues</span>
 			<span class="rb-issues-tally" :class="issues.length ? (tally.errors ? 'sev-error' : 'sev-warning') : checkedClean ? 'sev-clean' : 'sev-neutral'">
 				<Icon :name="issues.length ? 'carbon:warning-alt-filled' : checkedClean ? 'carbon:checkmark-filled' : 'carbon:information'" :size="13" />
 				<span>{{ tallyText }}</span>
 			</span>
 			<span class="rb-issues-actions">
-				<button type="button" class="rb-issues-validate" :disabled="!canValidate || validating" :aria-busy="validating ? 'true' : 'false'" @click="emit('validate')">
-					<Icon name="carbon:checkmark" :size="13" />
-					Validate
+				<button
+					type="button"
+					class="rbc-btn rbc-btn--q rbc-btn--s rb-issues-validate"
+					:disabled="!canValidate || validating"
+					:aria-busy="validating ? 'true' : 'false'"
+					@click="emit('validate')"
+				>
+					<Icon name="carbon:renew" :size="13" />
+					Validate again
 				</button>
-				<button type="button" class="rb-issues-close" aria-label="Close issues" @click="emit('close')">
+				<button v-if="closable" type="button" class="rbc-btn rbc-btn--q rbc-btn--s rbc-btn--i rb-issues-close" aria-label="Close issues" @click="emit('close')">
 					<Icon name="carbon:close" :size="14" />
 				</button>
 			</span>
 		</div>
-		<!-- Always in the DOM (empty when idle), so a screen reader announces each change of its text. -->
-		<div class="rb-issues-status" role="status" aria-live="polite">{{ announce }}</div>
+		<!-- Always in the DOM (empty when idle), so a screen reader announces each change of its text. Shown while the
+		     server is asked; what the answer left is on screen already (the tally, or the empty state), so it is only read. -->
+		<div class="rb-issues-status" :class="{ 'is-read': !validating }" role="status" aria-live="polite">{{ announce }}</div>
 		<!-- SB-8D: a Shuffle credential is missing or must be picked: re-read the customer's credentials (outside the rows).
 		     Kept once used, so its answer (and the focused button) stays after the re-validation clears the issue. -->
 		<div v-if="credentialIssueShown || recheckUsed" class="rb-issues-recheck" @click.capture="recheckUsed = true">
@@ -24,8 +32,8 @@
 		</div>
 
 		<!-- RB-31: the last check was for another customer or alert than a launch sends: said, never "nothing left" -->
-		<p v-if="checkedElsewhere" class="rb-issues-elsewhere" role="note" data-test="issues-elsewhere">
-			<Icon name="carbon:warning-alt" :size="13" />
+		<p v-if="checkedElsewhere" class="rbc-al rbc-al--warn rb-issues-elsewhere" role="note" data-test="issues-elsewhere">
+			<Icon name="carbon:warning-alt" :size="14" class="rbc-al-icon" />
 			<span>{{ checkedElsewhere }}</span>
 		</p>
 
@@ -33,21 +41,23 @@
 			{{ emptyText }}
 		</div>
 		<div v-else-if="issues.length" class="rb-issues-list">
-			<div v-for="g in groups" :key="g.key" class="rb-issue-group" :class="`sev-${g.severity}`">
+			<!-- one card per block (the playbook's own first): its name, "Go to block", then each issue under it -->
+			<div v-for="g in groups" :key="g.key" class="rbc-card rb-issue-group" :class="`sev-${g.severity}`">
 				<div class="rb-issue-group-bar">
 					<button v-if="g.nodeId !== null" type="button" class="rb-issue-group-head" @click="emit('select', g.nodeId)">
-						<Icon :name="sevIcon(g.severity)" :size="13" />
-						<span class="rb-issue-group-name"><Breakable :text="g.name" mono /></span>
-						<span class="rb-issue-group-count">{{ g.issues.length }}</span>
+						<Icon :name="sevIcon(g.severity)" :size="14" />
+						<span class="rb-issue-group-name"><Breakable :text="g.name" /></span>
+						<span v-if="g.issues.length > 1" class="rbc-cnt rbc-cnt--n rb-issue-group-count">{{ g.issues.length }}</span>
+						<span class="rb-issue-goto">Go to block</span>
 					</button>
 					<div v-else class="rb-issue-group-head is-graph">
-						<Icon :name="sevIcon(g.severity)" :size="13" />
+						<Icon :name="sevIcon(g.severity)" :size="14" />
 						<span class="rb-issue-group-name">Playbook</span>
-						<span class="rb-issue-group-count">{{ g.issues.length }}</span>
+						<span v-if="g.issues.length > 1" class="rbc-cnt rbc-cnt--n rb-issue-group-count">{{ g.issues.length }}</span>
 					</div>
 					<button
 						type="button"
-						class="rb-issue-group-toggle"
+						class="rbc-btn rbc-btn--q rbc-btn--s rbc-btn--i rb-issue-group-toggle"
 						:aria-expanded="collapsed[g.key] ? 'false' : 'true'"
 						:aria-controls="`${baseId}-${groupIndex(g.key)}`"
 						:aria-label="collapsed[g.key] ? 'Show these issues' : 'Hide these issues'"
@@ -66,13 +76,12 @@
 						:class="`sev-${i.severity ?? 'error'}`"
 						@click="i.nodeId !== null && emit('select', i.nodeId)"
 					>
-						<Icon :name="sevIcon(i.severity)" :size="12" />
 						<span class="rb-issue-text">
 							<span class="rb-issue-name">
 								<span class="rb-issue-sev">{{ i.severity === "warning" ? "Warning" : "Error" }}</span>
 								{{ visibleText(issueRowText(i)) }}
 							</span>
-							<span class="rb-issue-detail">
+							<span v-if="i.code || i.input || i.inner || i.unplaced || (i.count ?? 1) > 1" class="rb-issue-detail">
 								<code v-if="i.code" class="rb-issue-code">{{ visibleText(i.code) }}</code>
 								<span v-if="i.input">{{ inputText(i) }}</span>
 								<span v-if="i.inner">Inside the sub-playbook block: {{ visibleText(i.inner) }}</span>
@@ -88,9 +97,9 @@
 </template>
 
 <script setup lang="ts">
-// D22: the one issues panel (inside D18's Issues chip popover): D18's client checks and the server's
-// validation issues, grouped by block in run order. A block row (and its group head) selects and centres the
-// block; a graph-level row is plain text. Every issue string is untrusted: mustache + visibleText / Breakable,
+// D22: the one issues list (the right pane's Playbook tab; the Console look's board A3): D18's client checks and
+// the server's validation issues, one card per block in run order. A block's card head ("Go to block") and each
+// of its rows select and centre the block; a graph-level row is plain text. Every issue string is untrusted: mustache + visibleText / Breakable,
 // never as markup, and nothing is cut (the list scrolls).
 import type { BuilderIssue } from "@/types/playbooks.d"
 import { computed, onMounted, ref, useId, watch } from "vue"
@@ -114,8 +123,10 @@ const props = withDefaults(
 		canValidate?: boolean
 		/** RB-31: the last check was for another customer or alert than a launch sends (the sentence), else null. */
 		checkedElsewhere?: string | null
+		/** Whether the panel can be closed (a popover); false when it sits in the Playbook tab. */
+		closable?: boolean
 	}>(),
-	{ order: () => [], validating: false, checkedClean: false, checkedPartial: false, canValidate: true, checkedElsewhere: null }
+	{ order: () => [], validating: false, checkedClean: false, checkedPartial: false, canValidate: true, checkedElsewhere: null, closable: true }
 )
 
 const emit = defineEmits<{
@@ -185,24 +196,37 @@ function inputText(i: BuilderIssue): string {
 .rb-issues-panel {
 	display: flex;
 	flex-direction: column;
-	gap: 6px;
+	gap: 12px;
+	min-width: 0;
+	position: relative;
+	color: var(--rb-fg);
+	font-size: 13px;
+	line-height: 1.35;
+}
+/* as a floating panel (closable) it keeps a width of its own and its list scrolls inside */
+.rb-issues-panel--float {
 	min-width: 260px;
 	max-width: 420px;
-	color: var(--rb-fg);
+	.rb-issues-list {
+		max-height: min(60vh, 480px); /* rb-cap: the list scrolls, nothing is cut */
+		overflow-y: auto;
+	}
 }
 .rb-issues-head {
 	display: flex;
 	align-items: center;
-	justify-content: space-between;
 	flex-wrap: wrap;
-	gap: 8px;
+	gap: 4px 8px;
+	min-height: 22px;
 }
 .rb-issues-tally {
 	display: inline-flex;
 	align-items: center;
-	gap: 5px;
-	font-size: 12px;
+	gap: 4px;
+	min-width: 0;
+	font-size: 11px;
 	font-weight: 600;
+	overflow-wrap: anywhere;
 	&.sev-error {
 		color: var(--rb-ink-error);
 	}
@@ -220,58 +244,24 @@ function inputText(i: BuilderIssue): string {
 	display: inline-flex;
 	align-items: center;
 	gap: 4px;
+	margin-left: auto;
 }
-.rb-issues-validate,
-.rb-issues-close {
-	display: inline-flex;
-	align-items: center;
-	gap: 4px;
-	padding: 2px 8px;
-	border: 1px solid var(--rb-line);
-	border-radius: 6px;
-	background: var(--rb-surface);
-	color: var(--rb-fg);
-	font-size: 12px;
-	font-weight: 600;
-	cursor: pointer;
-	&:hover:not(:disabled) {
-		border-color: var(--primary-color);
-	}
-	&:disabled {
-		opacity: 0.55;
-		cursor: default;
-	}
-	&:focus-visible {
-		outline: 2px solid var(--primary-color);
-		outline-offset: 1px;
-	}
-}
-.rb-issues-close {
-	padding: 2px 4px;
-	border-color: transparent;
-	background: transparent;
-}
-/* idle (empty), the live region stays in the DOM but takes no room */
 .rb-issues-recheck {
-	padding: 0 12px;
 	min-width: 0;
 }
-.rb-issues-status:empty {
+/* idle, or saying what the panel already shows, the live region stays in the DOM but takes no room */
+.rb-issues-status.is-read {
 	position: absolute;
 	width: 1px;
 	height: 1px;
+	margin: -1px;
+	overflow: hidden; /* rb-clip: read aloud only: the tally and the empty state show the same words */
+	clip-path: inset(50%);
 }
 .rb-issues-elsewhere {
-	display: flex;
-	align-items: flex-start;
-	gap: 6px;
 	margin: 0;
-	padding: 6px 9px;
-	border: 1px solid color-mix(in srgb, var(--warning-color) 45%, transparent);
-	border-radius: 7px;
 	font-size: 12px;
-	line-height: 1.45;
-	color: var(--rb-ink-warning);
+	color: var(--rb-fg);
 	overflow-wrap: anywhere;
 	min-width: 0;
 	span {
@@ -282,45 +272,58 @@ function inputText(i: BuilderIssue): string {
 .rb-issues-status,
 .rb-issues-empty {
 	font-size: 12px;
+	line-height: 1.4;
 	color: var(--rb-fg-2);
 	overflow-wrap: anywhere;
 }
 .rb-issues-list {
 	display: flex;
 	flex-direction: column;
-	gap: 6px;
-	max-height: min(60vh, 480px); /* rb-cap: the list scrolls, nothing is cut */
-	overflow-y: auto;
+	gap: 12px;
+	min-width: 0;
+}
+.rb-issue-group {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	min-width: 0;
+	padding: 9px 10px;
 }
 .rb-issue-group-bar {
 	display: flex;
 	align-items: flex-start;
-	gap: 2px;
+	gap: 4px;
+	min-width: 0;
 }
+/* the card's head: the block's name, then "Go to block" at its end (the whole row is the control) */
 .rb-issue-group-head {
 	flex: 1;
 	min-width: 0;
 	display: flex;
 	align-items: flex-start;
-	gap: 6px;
-	padding: 4px 6px;
+	flex-wrap: wrap;
+	gap: 2px 8px;
+	padding: 0;
 	border: none;
-	border-radius: 6px;
+	border-radius: 2px;
 	background: transparent;
 	color: var(--rb-fg);
 	text-align: left;
-	font-size: 12px;
-	font-weight: 600;
+	font: 600 13px/1.35 var(--font-family);
 	cursor: pointer;
+	> :first-child {
+		flex: none;
+		margin-top: 2px;
+	}
 	&.is-graph {
 		cursor: default;
 	}
-	&:hover:not(.is-graph) {
-		background: var(--rb-hover);
+	&:hover:not(.is-graph) .rb-issue-goto {
+		text-decoration: underline;
 	}
 	&:focus-visible {
 		outline: 2px solid var(--primary-color);
-		outline-offset: 1px;
+		outline-offset: 2px;
 	}
 }
 .rb-issue-group.sev-error .rb-issue-group-head > :first-child {
@@ -330,62 +333,49 @@ function inputText(i: BuilderIssue): string {
 	color: var(--rb-ink-warning);
 }
 .rb-issue-group-name {
-	flex: 1;
+	flex: 1 1 6em;
 	min-width: 0;
 	overflow-wrap: anywhere;
 }
 .rb-issue-group-count {
-	flex-shrink: 0;
-	font-size: 11px;
-	color: var(--rb-fg-2);
+	margin-top: 1px;
+}
+.rb-issue-goto {
+	flex: none;
+	font-size: 12px;
+	font-weight: 500;
+	color: var(--rb-ink-primary);
 }
 .rb-issue-group-toggle {
-	display: inline-flex;
-	align-items: center;
-	padding: 4px;
-	border: none;
-	border-radius: 6px;
-	background: transparent;
-	color: var(--rb-fg-2);
-	cursor: pointer;
-	&:hover {
-		background: var(--rb-hover);
-	}
-	&:focus-visible {
-		outline: 2px solid var(--primary-color);
-		outline-offset: 1px;
-	}
+	flex: none;
+	margin: -1px -4px 0 0;
 }
 .rb-issue-rows {
 	display: flex;
 	flex-direction: column;
-	gap: 2px;
-	padding-left: 12px;
+	gap: 6px;
+	min-width: 0;
 }
 .rb-issue-row {
-	display: flex;
-	align-items: flex-start;
-	gap: 6px;
+	display: block;
 	width: 100%;
-	padding: 6px 8px;
+	min-width: 0;
+	padding: 0;
 	text-align: left;
 	border: none;
-	border-radius: 6px;
+	border-radius: 2px;
 	background: transparent;
-	color: var(--rb-ink-error);
-	font-family: var(--font-family);
-	&.sev-warning {
-		color: var(--rb-ink-warning);
-	}
+	color: var(--rb-fg-2);
+	font: inherit;
 }
 button.rb-issue-row {
 	cursor: pointer;
-	&:hover {
-		background: var(--rb-hover);
+	&:hover .rb-issue-name {
+		color: var(--rb-fg);
 	}
 	&:focus-visible {
 		outline: 2px solid var(--primary-color);
-		outline-offset: 1px;
+		outline-offset: 2px;
 	}
 }
 .rb-issue-text {
@@ -396,16 +386,15 @@ button.rb-issue-row {
 }
 .rb-issue-name {
 	font-size: 12px;
-	font-weight: 600;
-	color: var(--rb-fg);
+	line-height: 1.4;
+	color: var(--rb-fg-2);
 	overflow-wrap: anywhere;
 }
+/* the severity in a word, never colour alone */
 .rb-issue-sev {
 	margin-right: 4px;
 	font-size: 11px;
-	font-weight: 700;
-	text-transform: uppercase;
-	letter-spacing: 0.03em;
+	font-weight: 600;
 	color: var(--rb-ink-error);
 }
 .rb-issue-row.sev-warning .rb-issue-sev {
@@ -416,10 +405,13 @@ button.rb-issue-row {
 	flex-wrap: wrap;
 	gap: 2px 8px;
 	font-size: 11px;
-	color: var(--rb-fg-2);
+	line-height: 1.4;
+	color: var(--rb-fg-3);
 	overflow-wrap: anywhere;
 }
 .rb-issue-code {
+	padding: 0;
+	background: none;
 	font-family: var(--rb-mono);
 	font-size: 11px;
 	overflow-wrap: anywhere;

@@ -8,7 +8,6 @@
 import type { BuilderNode } from "../useBlockPlacement"
 import type { PlaybookBinding, PlaybookNodeType } from "@/types/playbooks.d"
 import { flushPromises, mount } from "@vue/test-utils"
-import { NTabs } from "naive-ui"
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
 import { computed, defineComponent, h, nextTick, ref } from "vue"
 import { BuilderKey } from "@/views/responseBuilder/useBuilder"
@@ -18,6 +17,12 @@ import { FILE_ID_INVALID, FILE_IN_FOREACH_TEXT, FILE_SHUFFLE_SOURCE_FED, FILE_SH
 import { CUSTOMER, shuffleSources } from "./fixtures/shuffle"
 import { datastoreReadDef } from "./fixtures/shuffleDatastore"
 import { FILE_A, FILE_B, fileReadDef } from "./fixtures/shuffleFiles"
+
+/** Advanced is a disclosure at the end of the block's settings: open it (it starts open on a loop the run refuses). */
+async function openAdvanced(w: { find: (s: string) => { attributes: (n: string) => string | undefined; trigger: (e: string) => Promise<unknown> } }) {
+	const head = w.find("[data-test=cfg-disc-advanced]")
+	if (head.attributes("aria-expanded") !== "true") await head.trigger("click")
+}
 
 vi.mock("@/components/common/Icon.vue", () => ({
 	default: defineComponent({
@@ -273,7 +278,7 @@ describe("blockConfig: the file id (SB-26D)", () => {
 		const { ctx } = stub(builderNode("f", fileReadDef(), { file_id: FILE_A }))
 		const w = render(ctx)
 		await flushPromises()
-		w.findComponent(NTabs).vm.$emit("update:value", "advanced")
+		await openAdvanced(w)
 		await nextTick()
 		expect(w.text()).toContain(FILE_IN_FOREACH_TEXT)
 		expect(w.findAll("button").filter(b => b.text().includes("Choose a list to loop over"))).toHaveLength(0)

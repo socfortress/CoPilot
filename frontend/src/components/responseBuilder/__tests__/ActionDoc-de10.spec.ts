@@ -1,7 +1,8 @@
 /**
- * DE-10: the action documentation at narrow widths. What the action does comes first (the risk callout, then the
- * Description), then its facts. In the 560px container a table caption is a plain line (with the table a block it
- * had shrunk to one word a line), the facts keep two columns down to 360px, and a parameter row reads its heading,
+ * DE-10 and the Console board A7: the action documentation's order and its narrow widths. An action that changes
+ * something says so first; then what it does, what it needs, what it gives back, and its facts (an action that only
+ * reads says so there). A table's caption is read out, not shown (its heading says it). In the 560px container a line
+ * that would only say "—" is left out, the facts keep two columns down to 300px (the Apps page shows them so in its 340px column), and a parameter row reads its heading,
  * then "Required · Type · Default" on one wrapping line, then its description. jsdom can't evaluate container
  * queries, so the layout rules are read from the component's own styles; nothing is cut (no ellipsis, no clamp).
  */
@@ -55,30 +56,64 @@ function render(key: string) {
 	return mount(ActionDoc, { props: { entry, app }, attachTo: document.body })
 }
 
-describe("actionDoc order (DE-10)", () => {
-	it("the risk callout, then the Description, then the facts", () => {
+describe("actionDoc order (DE-10, board A7)", () => {
+	/** The documentation's parts, by name, in the order they are in the page. */
+	function order(w: ReturnType<typeof render>): string[] {
+		return w
+			.findAll(".rb-doc-body > *")
+			.map(el => {
+				if (el.classes().includes("rb-doc-callout")) return "risk"
+				if (el.element.tagName === "DL") return "facts"
+				return el.find("h3").exists() ? el.find("h3").text().replace(/\s*·.*$/s, "") : ""
+			})
+			.filter(Boolean)
+	}
+
+	it("an action that only reads: what it does, needs and gives back, then its facts and its risk line", () => {
 		const w = render("velociraptor:collect:Windows.System.Pslist")
-		const risk = w.get(".rb-doc-callout").element
-		const desc = w.findAll("section.rb-doc-section").find(s => s.find("h3").text() === "Description")?.element
-		const facts = w.get("dl.rb-doc-facts").element
-		expect(desc).toBeDefined()
-		const follows = (a: Element, b: Element) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0
-		expect(follows(risk, desc as Element)).toBe(true)
-		expect(follows(desc as Element, facts)).toBe(true)
+		expect(order(w)).toEqual(["Description", "Needs", "Parameters", "Gives back", "facts", "risk", "Data safety"])
 		expect(w.findAll("dl.rb-doc-facts dt").length).toBeGreaterThan(0)
+		// what it does is in a word under its name all the same
+		expect(w.get(".rb-doc-riskword").text()).toBe("Read-only")
+		w.unmount()
+	})
+
+	it("an action that changes something says so before anything else, once", () => {
+		const w = render("copilot-actions:WINDOWS-FIREWALL-IP-BLOCK-COPILOT-ACTION")
+		const parts = order(w)
+		expect(parts.slice(0, 2)).toEqual(["risk", "Description"])
+		expect(parts.filter(p => p === "risk")).toHaveLength(1)
 		w.unmount()
 	})
 })
 
 describe("actionDoc at narrow widths (DE-10)", () => {
 	const narrow = containerBlock(560)
-	const narrowest = containerBlock(360)
+	const narrowest = containerBlock(300)
 
-	it("the caption is a plain line, not a shrunk table caption", () => {
-		expect(rule(narrow, ".rb-doc-caption")).toMatch(/display:\s*block/)
+	it("a table's caption is read out, not shown, at every width", () => {
+		const w = render("velociraptor:collect:Windows.System.Pslist")
+		expect(w.findAll("table.rb-doc-table caption").every(c => c.text().length > 0)).toBe(true)
+		w.unmount()
+		expect(rule(STYLE, ".rb-doc-section h3.rb-doc-sr")).toMatch(/clip-path:\s*inset\(50%\)/)
+		expect(STYLE).toMatch(/\.rb-doc-caption,\s*\.rb-doc-section h3\.rb-doc-sr \{/)
+		expect(narrow).not.toContain("rb-doc-caption")
 	})
 
-	it("the facts keep two columns in the 560px container and stack only under 360px", () => {
+	it("a cell that only holds a dash is left out of the narrow lines, and only that one", () => {
+		const w = render("node:virustotal_ioc")
+		const cells = w.findAll("tr.rb-doc-input td:last-child, tr.rb-doc-output td:nth-child(n + 3)")
+		expect(cells.length).toBeGreaterThan(0)
+		for (const c of cells) {
+			const label = c.find(".rb-doc-cell-label").text()
+			const empty = c.text().slice(label.length).trim() === "—"
+			expect(c.classes().includes("rb-doc-cell-none"), c.text()).toBe(empty)
+		}
+		w.unmount()
+		expect(rule(narrow, ".rb-doc-table tr td.rb-doc-cell-none")).toMatch(/display:\s*none/)
+	})
+
+	it("the facts keep two columns in the 560px container and stack only under 300px", () => {
 		expect(rule(narrow, ".rb-doc-facts")).toMatch(/grid-template-columns:\s*max-content minmax\(0, 1fr\)/)
 		expect(narrowest).not.toBe("")
 		expect(rule(narrowest, ".rb-doc-facts")).toMatch(/grid-template-columns:\s*minmax\(0, 1fr\)/)

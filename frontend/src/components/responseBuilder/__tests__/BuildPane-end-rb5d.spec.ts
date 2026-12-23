@@ -1,22 +1,19 @@
 /**
- * RB-5D / RB-6D: the Build pane's End view says why a run ended when its status word can't: a failed run reads
- * "Failed · …" with the engine's fixed reason under it; a live run whose waiting blocks a resume skipped for a changed
- * endpoint mode reads "Stopped: endpoint mode changed · …" in the warning tone with its reason; a clean run has no
- * reason line.
+ * RB-5D / RB-6D: the run's outcome (RunOutcome, the End block's view, which closes the Run pane; it was the Build
+ * pane's End view) says why a run ended when its status word can't: a failed run reads "Failed · …" with the engine's
+ * fixed reason under it; a live run whose waiting blocks a resume skipped for a changed endpoint mode reads
+ * "Stopped: endpoint mode changed · …" in the warning tone with its reason; a clean run has no reason line.
  */
 import { mount } from "@vue/test-utils"
 import { describe, expect, it, vi } from "vitest"
 import { defineComponent, h, ref } from "vue"
 import { BuilderKey } from "@/views/responseBuilder/useBuilder"
 import { ENGINE_FAILED_REASON, ENGINE_FAILED_SUMMARY, MODE_CHANGED_SKIP_SUMMARY, MODE_CHANGED_STOP_REASON } from "../blockView"
-import BuildPane from "../BuildPane.vue"
+import RunOutcome from "../RunOutcome.vue"
 
 vi.mock("@/components/common/Icon.vue", () => ({
 	default: defineComponent({ name: "Icon", props: { name: String, size: Number }, setup: () => () => h("i", { class: "icon-stub" }) })
 }))
-vi.mock("../AppsBrowser.vue", () => ({ default: defineComponent({ name: "AppsBrowser", setup: () => () => h("div", { class: "apps-stub" }) }) }))
-vi.mock("../BlockConfig.vue", () => ({ default: defineComponent({ name: "BlockConfig", setup: () => () => h("div", { class: "cfg-stub" }) }) }))
-vi.mock("../RunInputsPanel.vue", () => ({ default: defineComponent({ name: "RunInputsPanel", setup: () => () => h("div", { class: "ri-stub" }) }) }))
 vi.mock("../Breakable.vue", () => ({
 	default: defineComponent({ name: "Breakable", props: { text: String, mono: Boolean }, setup: p => () => h("span", {}, p.text) })
 }))
@@ -31,12 +28,6 @@ vi.mock("naive-ui", () => ({
 
 function ctx(runStatus: Record<string, unknown>) {
 	return {
-		leftView: ref("end"),
-		selectedNode: ref(null),
-		selectedId: ref<string | null>(null),
-		cat: {},
-		addAfterLabel: ref(null),
-		addEntry: vi.fn(),
 		running: ref(false),
 		runProgress: ref(null),
 		runStatus: ref(runStatus),
@@ -47,18 +38,17 @@ function ctx(runStatus: Record<string, unknown>) {
 		summaryPostedHint: ref(""),
 		postingSummary: ref(false),
 		postSummary: vi.fn(),
-		chips: ref([]),
-		openDebugger: vi.fn()
+		chips: ref([])
 	}
 }
 
 function render(runStatus: Record<string, unknown>) {
-	return mount(BuildPane, { global: { provide: { [BuilderKey]: ctx(runStatus) } } })
+	return mount(RunOutcome, { global: { provide: { [BuilderKey]: ctx(runStatus) } } })
 }
 
 const base = { created_by: "alice", alert_id: null, created_at: null, completed_at: null, dry_run: false }
 
-describe("buildPane End view: how a run ended (RB-5D / RB-6D)", () => {
+describe("runOutcome: how a run ended (RB-5D / RB-6D)", () => {
 	it("a failed run shows its status line and the engine's fixed reason", () => {
 		const w = render({
 			...base,

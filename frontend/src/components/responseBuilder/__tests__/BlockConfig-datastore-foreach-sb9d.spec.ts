@@ -7,7 +7,6 @@
 import type { BuilderNode } from "../useBlockPlacement"
 import type { PlaybookBinding, PlaybookNodeType } from "@/types/playbooks.d"
 import { flushPromises, mount } from "@vue/test-utils"
-import { NTabs } from "naive-ui"
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
 import { computed, defineComponent, h, nextTick, ref } from "vue"
 import { BuilderKey } from "@/views/responseBuilder/useBuilder"
@@ -23,6 +22,12 @@ import {
 } from "../shuffleDatastore"
 import { CUSTOMER, shuffleSources } from "./fixtures/shuffle"
 import { datastoreReadDef, datastoreWriteDef } from "./fixtures/shuffleDatastore"
+
+/** Advanced is a disclosure at the end of the block's settings: open it (it starts open on a loop the run refuses). */
+async function openAdvanced(w: { find: (s: string) => { attributes: (n: string) => string | undefined; trigger: (e: string) => Promise<unknown> } }) {
+	const head = w.find("[data-test=cfg-disc-advanced]")
+	if (head.attributes("aria-expanded") !== "true") await head.trigger("click")
+}
 
 vi.mock("@/components/common/Icon.vue", () => ({
 	default: defineComponent({
@@ -125,7 +130,7 @@ function looping(def: PlaybookNodeType, bindings: Record<string, PlaybookBinding
 async function advanced(ctx: Record<string, unknown>) {
 	const w = render(ctx)
 	await flushPromises()
-	w.findComponent(NTabs).vm.$emit("update:value", "advanced")
+	await openAdvanced(w)
 	await nextTick()
 	return w
 }
@@ -175,8 +180,6 @@ describe("blockConfig: a datastore block in a for-each (SB-9D)", () => {
 		expect(stop).toHaveLength(1)
 		await stop[0].trigger("click")
 		expect(ctx.setForeachNode).toHaveBeenCalledWith(expect.objectContaining({ id: "ds" }), null)
-		w.findComponent(NTabs).vm.$emit("update:value", "configure")
-		await nextTick()
 		expect(w.find("[data-test='ds-notes-mode'] [data-test='ds-warning']").text()).toBe(DATASTORE_LIST_IN_FOREACH_TEXT)
 		expect(w.find("[data-test='ds-list-mode']").exists()).toBe(false)
 		expect(w.text()).not.toContain(LIST_MODE_NOTE)

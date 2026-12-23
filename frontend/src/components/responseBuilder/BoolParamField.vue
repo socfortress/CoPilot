@@ -1,17 +1,17 @@
 <template>
 	<div class="rb-boolp">
 		<div
-			class="rb-boolp-seg"
+			class="rbc-seg rb-boolp-seg"
 			role="group"
 			:aria-labelledby="labelledby || undefined"
 			:aria-label="labelledby ? undefined : visibleText(label)"
 			:aria-describedby="idList(describedby, stateId)"
 		>
-			<button type="button" :aria-pressed="view.choice === 'default' ? 'true' : 'false'" @click="choose('default')">
+			<button type="button" class="rbc-seg-opt" :aria-pressed="view.choice === 'default' ? 'true' : 'false'" @click="choose('default')">
 				{{ view.defaultLabel }}
 			</button>
-			<button type="button" :aria-pressed="view.choice === 'on' ? 'true' : 'false'" @click="choose('on')">On</button>
-			<button type="button" :aria-pressed="view.choice === 'off' ? 'true' : 'false'" @click="choose('off')">Off</button>
+			<button type="button" class="rbc-seg-opt" :aria-pressed="view.choice === 'on' ? 'true' : 'false'" @click="choose('on')">On</button>
+			<button type="button" class="rbc-seg-opt" :aria-pressed="view.choice === 'off' ? 'true' : 'false'" @click="choose('off')">Off</button>
 		</div>
 		<div :id="stateId" class="rb-boolp-state" :class="{ on: view.on, custom: view.custom !== null }">{{ visibleText(view.stateText) }}</div>
 	</div>
@@ -56,43 +56,20 @@ function choose(choice: BoolChoice) {
 	flex-direction: column;
 	gap: 4px;
 }
+/* the Console's segmented switch (console.scss .rbc-seg), at the field's 28px; its options wrap where a default is long */
 .rb-boolp-seg {
-	display: inline-flex;
 	flex-wrap: wrap;
-	align-items: center;
 	align-self: flex-start;
-	gap: 2px;
-	padding: 2px;
-	border: 1px solid var(--rb-line);
-	border-radius: 7px;
-	background: var(--rb-sunken);
-	button {
-		padding: 2px 10px;
-		border: none;
-		border-radius: 5px;
-		background: transparent;
-		color: var(--rb-fg-2);
+	.rbc-seg-opt {
+		min-height: 22px;
+		padding: 0 10px;
 		font-size: 12px;
-		font-weight: 600;
-		cursor: pointer;
 		overflow-wrap: anywhere;
-		&[aria-pressed="true"] {
-			background: var(--rb-surface);
-			color: var(--rb-fg);
-			box-shadow: var(--rb-card-shadow);
-		}
-		&:hover:not([aria-pressed="true"]):not(:disabled):not([aria-disabled="true"]) {
-			color: var(--rb-fg);
-			background: var(--rb-hover);
-		}
-		&:focus-visible {
-			outline: 2px solid var(--primary-color);
-			outline-offset: 1px;
-		}
 	}
 }
 .rb-boolp-state {
-	font-size: 11.5px;
+	font-size: 11px;
+	line-height: 1.45;
 	color: var(--rb-fg-2);
 	overflow-wrap: anywhere;
 	&.on {

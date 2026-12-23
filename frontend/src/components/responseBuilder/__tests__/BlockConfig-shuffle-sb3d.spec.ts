@@ -1,15 +1,16 @@
 import type { ShuffleData, ShuffleSourceState } from "../catalog"
 /**
- * SB-3D: the recovery card on a top-level Shuffle block in BlockConfig. A Shuffle block whose own result is an error
- * the server offers to check in Shuffle (`can_check_shuffle`) shows "Check in Shuffle"; a Shuffle error without the
- * flag or a check's note, and a non-Shuffle block's error, show no recovery card.
+ * SB-3D: the recovery card on a top-level Shuffle block, in the block's decisions (BlockDecisions, which the Run pane
+ * shows under the block's timeline row; BlockConfig rendered it above its tabs before). A Shuffle block whose own
+ * result is an error the server offers to check in Shuffle (`can_check_shuffle`) shows "Check in Shuffle"; a Shuffle
+ * error without the flag or a check's note, and a non-Shuffle block's error, show no recovery card.
  */
 import type { PlaybookNodeRun } from "@/types/playbooks.d"
 import { flushPromises, mount } from "@vue/test-utils"
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
 import { computed, defineComponent, h, ref } from "vue"
 import { BuilderKey } from "@/views/responseBuilder/useBuilder"
-import BlockConfig from "../BlockConfig.vue"
+import BlockDecisions from "../BlockDecisions.vue"
 import { buildCatalog } from "../catalog"
 import { SHUFFLE_CHECK_LABEL } from "../shuffle"
 import { CUSTOMER, shuffleData, shuffleDefs, shuffleSources } from "./fixtures/shuffle"
@@ -21,22 +22,6 @@ vi.mock("@/components/common/Icon.vue", () => ({
 		setup: props => () => h("i", { class: "icon-stub", "data-icon": props.name })
 	})
 }))
-vi.mock("../AppsBrowser.vue", () => ({
-	default: defineComponent({
-		name: "AppsBrowser",
-		props: { catalog: { type: Object, default: null }, density: String, pick: Boolean, scopeAppId: { type: String, default: null } },
-		emits: ["pick", "add"],
-		setup: props => () => h("div", { class: "appsbrowser-stub", "data-scope": props.scopeAppId })
-	})
-}))
-vi.mock("../BindingField.vue", () => ({
-	default: defineComponent({
-		name: "BindingField",
-		props: { input: { type: Object, required: true }, node: Object, pickers: Object },
-		setup: props => () => h("div", { class: "bf-stub", "data-input": (props.input as { name: string }).name })
-	})
-}))
-
 class NoResize {
 	observe() {}
 	unobserve() {}
@@ -128,7 +113,8 @@ function stub(node: ReturnType<typeof shuffleNode>, cat: ReturnType<typeof catOf
 }
 
 function render(ctx: Record<string, unknown>) {
-	return mount(BlockConfig, { global: { provide: { [BuilderKey]: ctx } }, attachTo: document.body })
+	const node = (ctx.selectedNode as { value: ReturnType<typeof shuffleNode> }).value
+	return mount(BlockDecisions, { props: { node: node as any }, global: { provide: { [BuilderKey]: ctx } }, attachTo: document.body })
 }
 
 function errorRun(over: Partial<PlaybookNodeRun> = {}): PlaybookNodeRun {
@@ -143,7 +129,7 @@ function checkButton(w: ReturnType<typeof render>) {
 	return w.findAll("button").find(b => b.text().includes(SHUFFLE_CHECK_LABEL))
 }
 
-describe("blockConfig: Check in Shuffle on a top-level error block (SB-3D)", () => {
+describe("blockDecisions: Check in Shuffle on a top-level error block (SB-3D)", () => {
 	it("a Shuffle block whose error the server offers to check shows the card with the button", async () => {
 		const checkShuffle = vi.fn()
 		const node = withResult("shuffle_action_write", errorRun({ can_check_shuffle: true }))
