@@ -79,7 +79,7 @@
 									{{ SCAN_STATUS_LABELS[lastRecheck.status] }}
 								</n-tag>
 								<button type="button" class="text-primary hover:underline" @click="emit('open-scan', lastRecheck.id)">
-									{{ dayjs(lastRecheck.queued_at).fromNow() }}
+									{{ dayjs(lastRecheck.ended_at ?? lastRecheck.queued_at).fromNow() }}
 								</button>
 							</span>
 						</div>
@@ -174,8 +174,21 @@
 							<li v-for="(step, index) of steps" :key="index" class="flex flex-wrap items-baseline gap-2">
 								<Icon :name="StepIcon" :size="12" class="text-tertiary" />
 								<span class="text-secondary text-xs">{{ stepLabel(step) }}</span>
-								<span v-if="step.source" class="text-tertiary font-mono text-xs">{{ step.source }}</span>
-								<span v-if="step.clue" class="text-default text-xs break-all"><AttackSurfaceText :text="step.clue" /></span>
+								<a
+									v-if="step.source && SOURCES[step.source]"
+									:href="SOURCES[step.source].url"
+									target="_blank"
+									rel="noopener noreferrer"
+									class="text-secondary text-xs underline"
+								>
+									{{ SOURCES[step.source].label }}
+								</a>
+								<span v-else-if="step.source" class="text-tertiary font-mono text-xs">
+									{{ step.source }}
+								</span>
+								<span v-if="step.clue" class="text-default text-xs break-all">
+									<AttackSurfaceText :text="step.clue" />
+								</span>
 							</li>
 							<li v-if="!seed && !steps.length" class="text-tertiary text-xs">Not recorded</li>
 						</ol>
@@ -297,6 +310,7 @@ import {
 	serviceText,
 	SEVERITY_LABELS,
 	SEVERITY_TAGS,
+	SOURCES,
 	stepLabel,
 	TRIAGE_LABELS,
 	TRIAGE_STATUSES

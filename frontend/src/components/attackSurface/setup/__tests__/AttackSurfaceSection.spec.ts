@@ -133,6 +133,27 @@ describe("the Attack Surface section", () => {
 		)
 	})
 
+	it("says that switching off stops a scan under way, and switches off once confirmed", async () => {
+		answered(settingsResponse())
+		api.saveSettings.mockResolvedValue({
+			data: settingsResponse({ settings: settings({ enabled: false }), blocked_by: ["customer_off"] })
+		})
+		await render()
+		await current().find("[data-testid=attack-surface-switch-off]").trigger("click")
+		await flushPromises()
+		const confirm = document.body.querySelector(".n-popconfirm")
+		expect(confirm?.textContent?.replace(/\s+/g, " ")).toContain(
+			"No new scan of this customer starts, and one under way stops within a minute."
+		)
+		confirm?.querySelector<HTMLButtonElement>(".n-button--primary-type")?.click()
+		await flushPromises()
+		expect(api.saveSettings).toHaveBeenCalledWith(
+			"ACME",
+			expect.objectContaining({ expected_version: 3, enabled: false })
+		)
+		expect(current().find("[data-testid=attack-surface-settings-state]").text()).toBe("Off")
+	})
+
 	it("adds a seed and an exclusion, an exclusion only with a reason", async () => {
 		answered(settingsResponse())
 		api.addSeed.mockResolvedValue({ data: { success: true, message: "Seed added", seed: seed({ id: 3 }) } })

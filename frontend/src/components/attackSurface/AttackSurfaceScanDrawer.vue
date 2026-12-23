@@ -51,7 +51,7 @@
 						{{ scan.error }}
 					</n-alert>
 
-					<section class="flex flex-col gap-2">
+					<section v-if="broughtText" class="flex flex-col gap-2">
 						<span :class="SECTION_LABEL">What it brought</span>
 						<span class="text-default text-sm" data-testid="attack-surface-scan-changes">{{ broughtText }}</span>
 						<span v-if="baseline" class="text-tertiary text-xs">
@@ -97,7 +97,6 @@ import Api from "@/api"
 import { SECTION_LABEL } from "@/components/common/section-label"
 import { useSettingsStore } from "@/stores/settings"
 import { getApiErrorMessage } from "@/utils"
-import dayjs from "@/utils/dayjs"
 import {
 	baselineCount,
 	changesText,
@@ -112,7 +111,7 @@ import {
 import AttackSurfaceFacts from "./AttackSurfaceFacts.vue"
 import AttackSurfaceSegments from "./AttackSurfaceSegments.vue"
 import AttackSurfaceText from "./AttackSurfaceText.vue"
-import { dateText } from "./format"
+import { dateText, jobTime } from "./format"
 import { listSegments, namesFound, scanFacts } from "./serviceFacts"
 
 const { customerCode, scanId } = defineProps<{ customerCode: string; scanId: number | null }>()
@@ -145,17 +144,13 @@ const requestedText = computed(() => {
 	if (!current) return ""
 	const parts = [`Queued ${dateText(current.queued_at, dFormats.datetime)}`]
 	if (current.requested_by_username) parts[0] += ` by ${current.requested_by_username}`
-	if (current.started_at && current.finished_at) {
-		parts.push(`took ${dayjs.duration(dayjs(current.finished_at).diff(current.started_at)).humanize()}`)
-	} else if (current.started_at) {
-		parts.push(`started ${dayjs(current.started_at).fromNow()}`)
-	}
-	return parts.join(", ")
+	return [...parts, jobTime(current)].filter(Boolean).join(", ")
 })
 
+/** Nothing for a job that failed or was cancelled: its changes aren't counted, and its error says why it ended. */
 const broughtText = computed(() => {
 	const current = scan.value
-	if (!current) return ""
+	if (!current || current.status === "failed" || current.status === "cancelled") return ""
 	if (isActiveScan(current.status)) return progressText(current) || "Under way: nothing stored yet."
 	return changesText(current.changes) || "Nothing new: what it saw was as before."
 })

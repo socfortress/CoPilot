@@ -553,6 +553,7 @@ def test_scans_are_listed_as_runs_with_their_jobs(monkeypatch):
         assert (manual["ended_at"], manual["requested_by_username"], manual["profile"]) == (None, "admin", "daily")
         assert failed["ended_at"] == "2026-12-20T03:00:00Z"
         running = manual["jobs"][1]
+        assert (running["ended_at"], failed["jobs"][1]["ended_at"]) == (None, "2026-12-20T03:00:00Z")
         assert (running["stage"], running["status"], running["stopping"], running["progress"]["step"]) == (
             "scan",
             "running",
@@ -588,14 +589,17 @@ def test_a_job_shows_what_was_asked_and_not_how_it_was_planned(monkeypatch):
         sent = {"kind": "scan", "targets": ["192.0.2.0/28"], "options": {"max_rate": 150}}
         kept = {"counts": {"up": 2}, "names_found": ["vpn.example.com"]}
         await sky.db.add(settings(), job("scan", sent=sent, summary=kept, runner_version="0.2.0", nmap_version="7.993", plan={"then": []}))
-        await sky.db.add(job("scan", "running", error_code="switched_off"), job("scan", "cancelled", error_code="cancelled"))
+        cancelled = {"started_at": NOW - HOUR, "status_changed_at": NOW - HOUR / 2}
+        await sky.db.add(job("scan", "running", error_code="switched_off"), job("scan", "cancelled", error_code="cancelled", **cancelled))
         found = (await sky.world.ok("GET", "/ACME/scans/1", who="ana"))["scan"]
         assert (found["request"], found["summary"], found["runner_version"], found["nmap_version"]) == (sent, kept, "0.2.0", "7.993")
         assert "runner_job_id" not in found and "result_object_key" not in found
         stopping = (await sky.world.ok("GET", "/ACME/scans/2"))["scan"]
-        assert (stopping["stopping"], stopping["error"]) == (True, "External scanning was switched off.")
+        assert (stopping["stopping"], stopping["error"], stopping["ended_at"]) == (True, "External scanning was switched off.", None)
         stopped = (await sky.world.ok("GET", "/ACME/scans/3"))["scan"]
         assert (stopped["stopping"], stopped["error"]) == (False, "The job was cancelled.")
+        # The runner never finished it, and still it ended.
+        assert (stopped["finished_at"], stopped["ended_at"]) == (None, "2026-12-21T02:30:00Z")
 
     run_scans(scenario, monkeypatch)
 
@@ -635,6 +639,7 @@ def test_the_overview_has_every_customer_in_a_line(monkeypatch):
         acme, globex = answer["customers"]
         last = acme.pop("last_scan")
         assert (last["run_id"], last["status"], last["error"]) == ("last", "failed", "Nmap stopped with an error.")
+        assert last["ended_at"] == "2026-12-21T02:50:00Z"
         assert acme == {
             "customer_code": "ACME",
             "customer_name": "Acme Corp",
@@ -642,6 +647,7 @@ def test_the_overview_has_every_customer_in_a_line(monkeypatch):
             "blocked_by": [],
             "scanning": True,
             "next_window_at": "2026-12-22T01:00:00Z",
+            "timezone": "UTC",
             "addresses": 3,
             "names": 1,
             "open_ports": 5,
@@ -674,6 +680,21 @@ def test_the_next_window_is_that_of_the_scans_a_customer_has(monkeypatch):
         await sky.db.add(settings(daily_enabled=False), settings("GLOBEX", daily_enabled=False, weekly_enabled=False))
         weekly, none = (await sky.world.ok("GET", "/overview"))["customers"]
         assert (weekly["next_window_at"], none["next_window_at"], none["blocked_by"]) == ("2026-12-25T22:00:00Z", None, [])
+
+    run_scans(scenario, monkeypatch)
+
+
+def test_the_next_window_names_the_time_zone_it_is_set_in(monkeypatch):
+    async def scenario(sky):
+        new_york = {**settings().windows, "timezone": "America/New_York"}
+        await sky.db.add(settings(windows=new_york))
+
+        async def lines() -> Dict[str, Any]:
+            answer = await sky.world.ok("GET", "/overview")
+            return {row["customer_code"]: (row["next_window_at"], row["timezone"]) for row in answer["customers"]}
+
+        # 01:00 there. A customer nobody has set up has neither.
+        assert await lines() == {"ACME": ("2026-12-21T06:00:00Z", "America/New_York"), "GLOBEX": (None, None)}
 
     run_scans(scenario, monkeypatch)
 

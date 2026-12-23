@@ -259,8 +259,11 @@ export interface AttackSurfaceScan {
 	error: string | null
 	progress: ScanProgress | null
 	queued_at: string
+	/** copilot-easm's times. `finished_at` is null for a job it didn't finish: one that was cancelled, say. */
 	started_at: string | null
 	finished_at: string | null
+	/** When it ended, however it did. Null until then. */
+	ended_at: string | null
 	warnings: AttackSurfaceNotice[]
 	/** How much of each kind of change it brought. */
 	changes: { news?: Partial<Record<EventKind, number>>; baseline?: Partial<Record<EventKind, number>> }
@@ -313,6 +316,8 @@ export interface AttackSurfaceCustomer {
 	/** Its last port scan that ended, re-checks aside. */
 	last_scan: AttackSurfaceScan | null
 	next_window_at: string | null
+	/** The IANA time zone its windows are set in. Null while nobody has saved its settings. */
+	timezone: string | null
 	addresses: number
 	names: number
 	open_ports: number

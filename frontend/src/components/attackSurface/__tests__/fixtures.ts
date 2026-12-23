@@ -95,6 +95,7 @@ export function scan(over: Partial<AttackSurfaceScan> = {}): AttackSurfaceScan {
 		queued_at: "2026-12-20T19:05:00Z",
 		started_at: "2026-12-20T19:06:00Z",
 		finished_at: "2026-12-20T19:25:00Z",
+		ended_at: "2026-12-20T19:26:00Z",
 		warnings: [],
 		changes: {},
 		...over
@@ -114,6 +115,7 @@ export function customer(over: Partial<AttackSurfaceCustomer> = {}): AttackSurfa
 		scanning: false,
 		last_scan: scan(),
 		next_window_at: "2026-12-22T01:00:00Z",
+		timezone: "UTC",
 		addresses: 6,
 		names: 3,
 		open_ports: 12,

@@ -263,6 +263,13 @@ export function stepLabel(step: DiscoveryStep): string {
 	return STEP_LABELS[step.step] ?? step.step
 }
 
+/** The public sources names are looked up in. ScanMalware's terms ask to be named where a result of its is shown. */
+export const SOURCES: Record<string, { label: string; url: string }> = {
+	crtsh: { label: "crt.sh", url: "https://crt.sh" },
+	scanmalware: { label: "ScanMalware", url: "https://scanmalware.com" },
+	commoncrawl: { label: "Common Crawl", url: "https://commoncrawl.org" }
+}
+
 // --- services ------------------------------------------------------------------------------------------
 
 export function portText(service: { port: number | null; transport: string | null }): string {

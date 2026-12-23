@@ -69,7 +69,7 @@
 			:scanning-enabled="global?.scanning_enabled ?? null"
 			@back="showOverview()"
 		/>
-		<AttackSurfaceOverview v-else @open="openCustomer" />
+		<AttackSurfaceOverview v-else :scanning-enabled="global?.scanning_enabled ?? null" @open="openCustomer" />
 
 		<footer class="text-tertiary border-default mt-2 border-t pt-3 text-xs" data-testid="attack-surface-nmap-notice">
 			Port scanning by the Nmap Security Scanner,
