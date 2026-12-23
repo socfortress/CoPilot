@@ -655,6 +655,28 @@ describe("a saved playbook", () => {
 		expect(positions(b)).toEqual(moved)
 	})
 
+	it("measured at full size, the handles are read again at the size the cards paint, so the connections meet them", async () => {
+		const { b, flow } = await makeBuilder()
+		// the zoom a card layout lands on: under the full cards' threshold, over the overview's
+		flow.viewport.value = { x: 0, y: 0, zoom: 0.67 }
+		await settle()
+		for (const id of ["a", "b", "c"]) {
+			dom.set(id, [300, 200])
+			domOverview.set(id, [300, 90])
+		}
+		const reread = flow.updateNodeInternals.getMockImplementation()
+		const zooms: number[] = []
+		flow.updateNodeInternals.mockImplementation(ids => {
+			zooms.push(b.cardZoom.value)
+			reread?.(ids)
+		})
+		await load(b, playbook("s7", false, STACK))
+		await flushFrames()
+		expect(zooms).toEqual([1, 0.67])
+		// what Vue Flow holds in the end is what is painted
+		expect(flow.nodes.value.find(n => n.id === "a")?.dimensions).toEqual({ width: 300, height: 90 })
+	})
+
 	it("a user edit before the load's measurement disarms the check", async () => {
 		const { b } = await makeBuilder()
 		for (const id of ["a", "b", "c"]) dom.set(id, [300, 500])

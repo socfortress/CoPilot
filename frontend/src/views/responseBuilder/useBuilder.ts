@@ -4904,7 +4904,8 @@ export function createBuilder({ bodyRef }: { bodyRef: Ref<HTMLElement | null> })
 	 * The settle measurement after a reset: Vue Flow re-measures every card and terminal from the DOM
 	 * (updateNodeInternals forces a `dimensions` change for each, even a size unchanged since another canvas), at
 	 * full size even in overview (the cards lay out for zoom 1 inside this frame's microtasks, never painted), so a
-	 * saved playbook's load check is judged on its real sizes at once. Then the memo grows again and a pass runs.
+	 * saved playbook's load check is judged on its real sizes at once. The handles are then read again at the size the
+	 * cards paint, the memo grows again and a pass runs.
 	 */
 	async function settleMeasurements(gen: number) {
 		if (gen !== measureGen) return
@@ -4917,7 +4918,16 @@ export function createBuilder({ bodyRef }: { bodyRef: Ref<HTMLElement | null> })
 				await nextTick()
 			}
 			if (gen === measureGen) store.updateNodeInternals?.(ids)
-			if (overview) measuringFull.value = false
+			if (overview) {
+				measuringFull.value = false
+				await nextTick()
+			}
+			if (gen !== measureGen) return
+			settling = false
+			// That measure also left Vue Flow the handles where the full-size cards had them, and the cards are back to the
+			// size they paint: no resize is reported (nothing painted changed), so the connections would end off the cards
+			// until the next zoom. Settled first, so these smaller sizes never replace the memo's real ones.
+			if (overview) store.updateNodeInternals?.(ids)
 		}
 		if (gen !== measureGen) return
 		settling = false
