@@ -17,6 +17,7 @@ import LibraryPanel from "../LibraryPanel.vue"
 import { entryTime } from "../runLog"
 import { runDoneView } from "../runState"
 import { WAITING_INPUT_VIEW } from "../shuffleWaiting"
+import { ENTRY, openEntry } from "./libraryPage"
 
 vi.mock("../clipboard", () => ({ writeClipboard: async () => true }))
 vi.mock("@/components/common/Icon.vue", () => ({
@@ -156,7 +157,8 @@ describe("recentRunRow (DE-9)", () => {
 })
 
 describe("libraryPanel Recent runs (DE-9)", () => {
-	function render(history: RunHistoryItem[]) {
+	/** The page on its Recent runs entry. */
+	async function render(history: RunHistoryItem[]) {
 		const ctx = {
 			libraryOpen: ref(true),
 			librarySearch: ref(""),
@@ -172,11 +174,13 @@ describe("libraryPanel Recent runs (DE-9)", () => {
 			openRun: vi.fn(),
 			runAge: (iso?: string | null) => (iso ? "2m ago" : "")
 		}
-		return mount(LibraryPanel, { global: { provide: { [BuilderKey]: ctx } } })
+		const w = mount(LibraryPanel, { global: { provide: { [BuilderKey]: ctx } } })
+		await openEntry(w, ENTRY.runs)
+		return w
 	}
 
-	it("a row leads with the name, then a status chip (icon + word), its facts, the whole run id and the time", () => {
-		const w = render([run({ simulated: true, needs_resume: true, status: "interrupted" })])
+	it("a row leads with the name, then a status chip (icon + word), its facts, the whole run id and the time", async () => {
+		const w = await render([run({ simulated: true, needs_resume: true, status: "interrupted" })])
 		const item = w.get(".rb-lib-item .rb-lib-main")
 		const texts = item.findAll("span, time").map(e => e.text()).filter(Boolean)
 		expect(item.text().startsWith("Isolate host")).toBe(true)
@@ -197,8 +201,8 @@ describe("libraryPanel Recent runs (DE-9)", () => {
 		w.unmount()
 	})
 
-	it("an awaiting-approval run reads amber with the lock, as everywhere else", () => {
-		const w = render([run({ status: "awaiting_approval" })])
+	it("an awaiting-approval run reads amber with the lock, as everywhere else", async () => {
+		const w = await render([run({ status: "awaiting_approval" })])
 		const chip = w.get("[data-test=rb-run-status]")
 		expect(chip.text()).toBe("Awaiting approval")
 		expect(chip.classes()).toContain("tone-warning")
@@ -206,28 +210,33 @@ describe("libraryPanel Recent runs (DE-9)", () => {
 		w.unmount()
 	})
 
-	it("an unnamed run leads with 'Unsaved playbook'", () => {
-		const w = render([run({ playbook_name: null })])
+	it("an unnamed run leads with 'Unsaved playbook'", async () => {
+		const w = await render([run({ playbook_name: null })])
 		expect(w.get("[data-test=rb-run-name]").text()).toBe("Unsaved playbook")
 		w.unmount()
 	})
 })
 
 describe("no pane keeps a status map of its own (DE-9)", () => {
-	it("dataPanel, BuildPane, LibraryPanel and DebuggerPanel name no STATUS_LABELS and use the shared vocabulary", () => {
+	it("dataPanel, RunHistory, RunOutcome, LibraryPanel and DebuggerPanel name no STATUS_LABELS and use the shared vocabulary", () => {
 		const dir = join(__dirname, "..")
-		for (const f of ["DataPanel.vue", "BuildPane.vue", "LibraryPanel.vue", "DebuggerPanel.vue"]) {
+		for (const f of ["DataPanel.vue", "RunHistory.vue", "RunOutcome.vue", "LibraryPanel.vue", "DebuggerPanel.vue"]) {
 			const src = readFileSync(join(dir, f), "utf-8")
 			expect(src, f).not.toContain("STATUS_LABELS")
 			expect(src, f).not.toContain("rb-run-dot")
 			expect(/StatusChip|RUN_STATUS_VIEW|runStatusView|recentRunRow/.test(src), f).toBe(true)
 		}
+		// the Run pane says no status of its own: the top bar, its history (RunHistory) and its outcome (RunOutcome) do
+		const pane = readFileSync(join(dir, "RunPane.vue"), "utf-8")
+		expect(pane).not.toContain("STATUS_LABELS")
+		expect(pane).not.toContain("rb-run-dot")
 	})
 })
 
 // DE-9 review: the End card (runOutcomeText) and the run-end toast (runDoneView) take their icon and tone from the
-// same vocabulary as the Build pane's chip (runStatusView, given the block rows), so one run never shows three tones.
-describe("the End card, the toast and the Build pane agree on a run's status (DE-9 review)", () => {
+// same vocabulary as the run outcome's status line (runStatusView, given the block rows), so one run never shows
+// three tones.
+describe("the End card, the toast and the run outcome agree on a run's status (DE-9 review)", () => {
 	interface Row { node_id: string; node_type: string; status: string; summary: string; data?: unknown }
 	const row = (id: string, status: string, data?: unknown): Row => ({ node_id: id, node_type: "x", status, summary: "", data })
 	const cases: [string, string, Row[]][] = [
@@ -249,7 +258,7 @@ describe("the End card, the toast and the Build pane agree on a run's status (DE
 		expect(toast.type).toBe(toastType(view.tone))
 	})
 
-	it("a run waiting only for answers says so on the End card, as the Build pane does", () => {
+	it("a run waiting only for answers says so on the End card, as the run outcome does", () => {
 		const nodes = [row("p", "awaiting_prompt")] as PlaybookNodeRun[]
 		expect(runOutcomeText("awaiting_approval", false, 0, 1, nodes)).toEqual({ icon: "carbon:help-filled", tone: "warning", text: "Waiting for answer" })
 		expect(runOutcomeText("awaiting_approval", false, 0, 1).text).toBe("Awaiting approval")

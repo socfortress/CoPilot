@@ -195,11 +195,10 @@ function tone(status: string): "success" | "error" | "warning" | "muted" {
 
 <style scoped lang="scss">
 .rb-shuffle-run {
-	margin-bottom: 12px;
 	padding: 9px 11px;
-	border: 1px solid var(--rb-line);
-	border-radius: 8px;
-	background: var(--rb-sunken);
+	border: 1px solid var(--rb-hair);
+	border-radius: var(--rb-r);
+	background: var(--rb-raise);
 	min-width: 0;
 	color: var(--rb-fg);
 	font-size: 12px;
@@ -220,8 +219,8 @@ function tone(status: string): "success" | "error" | "warning" | "muted" {
 .rb-shuffle-run-status,
 .rb-shuffle-run-step-status {
 	padding: 0 7px;
-	border-radius: 999px;
-	background: var(--rb-surface);
+	border-radius: var(--rb-rs);
+	background: var(--rb-fill);
 	font-size: 11px;
 	font-weight: 600;
 	color: var(--rb-fg-2);
@@ -275,7 +274,7 @@ function tone(status: string): "success" | "error" | "warning" | "muted" {
 	align-items: center;
 	gap: 4px;
 	padding: 0 7px;
-	border-radius: 999px;
+	border-radius: var(--rb-rs);
 	background: color-mix(in srgb, var(--primary-color) 12%, transparent);
 	font-size: 11px;
 	font-weight: 600;
@@ -315,7 +314,7 @@ function tone(status: string): "success" | "error" | "warning" | "muted" {
 	align-items: center;
 	gap: 4px;
 	padding: 0 7px;
-	border-radius: 999px;
+	border-radius: var(--rb-rs);
 	background: color-mix(in srgb, var(--warning-color) 14%, transparent);
 	font-size: 11px;
 	font-weight: 700;
@@ -327,9 +326,9 @@ function tone(status: string): "success" | "error" | "warning" | "muted" {
 	align-items: center;
 	gap: 4px;
 	padding: 1px 7px;
-	border: 1px solid var(--rb-line);
-	border-radius: 6px;
-	background: var(--rb-surface);
+	border: 1px solid var(--rb-hair);
+	border-radius: var(--rb-rs);
+	background: var(--rb-fill);
 	color: var(--rb-fg);
 	font-size: 11px;
 	font-weight: 600;
@@ -356,7 +355,7 @@ function tone(status: string): "success" | "error" | "warning" | "muted" {
 	color: var(--rb-fg-2);
 	vertical-align: middle;
 	cursor: pointer;
-	&:hover { color: var(--rb-fg); background: var(--rb-surface); }
+	&:hover { color: var(--rb-fg); background: var(--rb-fill); }
 	&:focus-visible { outline: 2px solid var(--primary-color); outline-offset: 1px; }
 }
 .rb-shuffle-run-copied {

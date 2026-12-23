@@ -189,12 +189,13 @@ async function copy(id: string) {
 </script>
 
 <style scoped lang="scss">
+/* a row's own Step results card keeps its room among the row's lines */
+.rb-sfe :deep(.rb-ssr) { margin: 6px 0 8px; }
 .rb-sfe {
-	margin-bottom: 12px;
 	padding: 9px 11px;
-	border: 1px solid var(--rb-line);
-	border-radius: 8px;
-	background: var(--rb-sunken);
+	border: 1px solid var(--rb-hair);
+	border-radius: var(--rb-r);
+	background: var(--rb-raise);
 	min-width: 0;
 	color: var(--rb-fg);
 	font-size: 12px;
@@ -250,8 +251,8 @@ async function copy(id: string) {
 .rb-sfe-status,
 .rb-sfe-tag {
 	padding: 0 7px;
-	border-radius: 999px;
-	background: var(--rb-surface);
+	border-radius: var(--rb-rs);
+	background: var(--rb-fill);
 	font-size: 11px;
 	font-weight: 600;
 	color: var(--rb-fg-2);
@@ -314,7 +315,7 @@ async function copy(id: string) {
 	color: var(--rb-fg-2);
 	font: inherit;
 	cursor: pointer;
-	&:hover { background: var(--rb-surface); color: var(--rb-fg); }
+	&:hover { background: var(--rb-fill); color: var(--rb-fg); }
 	&:focus-visible { outline: 2px solid var(--primary-color); outline-offset: 1px; }
 }
 .rb-sfe-toggle {

@@ -213,16 +213,27 @@ describe("subplaybookInner: what an inner Approve runs (review fixes)", () => {
 		})
 	}
 
-	it("shows the recorded inputs, every key and value whole, before the Approve button", () => {
+	it("shows the recorded inputs, every key and value whole, in the card's Details under the actions", async () => {
 		const w = render(ctx([command()]))
-		const html = w.html()
 		expect(w.text()).toContain("Inputs as launched: what Approve runs")
 		const launched = w.find(".rb-launched")
 		expect(launched.text()).toContain("hostname")
 		expect(launched.text()).toContain("dc01")
 		expect(launched.text()).toContain("quarantine")
 		expect(launched.text().replace(/\s/g, "")).toContain(`linetwo${"w".repeat(200)}`)
-		expect(html.indexOf("rb-launched")).toBeLessThan(html.indexOf("Approve &amp; run"))
+		// the card's Details hold them, in the card, after the actions; closed until opened (a wide card shows them anyway)
+		const details = w.find(".rb-approval .rb-approval-details")
+		expect(details.find(".rb-launched").exists()).toBe(true)
+		const html = w.html()
+		expect(html.indexOf("Approve &amp; run")).toBeLessThan(html.indexOf("rb-launched"))
+		const toggle = details.find("[data-test=approval-details-toggle]")
+		expect(toggle.text()).toBe("Details")
+		expect(toggle.attributes("aria-expanded")).toBe("false")
+		expect(toggle.attributes("aria-controls")).toBe(details.find(".rb-approval-details-body").attributes("id"))
+		expect(details.classes()).not.toContain("is-open")
+		await toggle.trigger("click")
+		expect(toggle.attributes("aria-expanded")).toBe("true")
+		expect(details.classes()).toContain("is-open")
 		expect(w.text()).not.toContain("…")
 	})
 

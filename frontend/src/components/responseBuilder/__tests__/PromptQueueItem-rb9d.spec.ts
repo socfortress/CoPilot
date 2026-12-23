@@ -18,20 +18,6 @@ import PromptQueueItem from "../PromptQueueItem.vue"
 vi.mock("@/components/common/Icon.vue", () => ({
 	default: defineComponent({ name: "Icon", props: { name: String, size: Number }, setup: () => () => h("i", { class: "icon-stub" }) })
 }))
-vi.mock("naive-ui", () => ({
-	NButton: defineComponent({
-		name: "NButton",
-		props: { disabled: Boolean, loading: Boolean, size: String, type: String, secondary: Boolean },
-		emits: ["click"],
-		setup: (p, { slots, emit, attrs }) => () =>
-			h(
-				"button",
-				{ class: "n-button-stub", "data-test": attrs["data-test"], disabled: p.disabled, "data-loading": p.loading ? "yes" : "no", onClick: () => emit("click") },
-				slots.default?.()
-			)
-	})
-}))
-
 function prompt(over: Partial<PlaybookPromptItem> = {}): PlaybookPromptItem {
 	return {
 		kind: "prompt",
@@ -129,8 +115,8 @@ describe("promptQueueItem (RB-9D)", () => {
 
 	it("shows the answering option's spinner and waits while any decision is in flight", () => {
 		const { w } = render(prompt(), { deciding: { runId: "run_9f2c", nodeId: "p1", kind: "respond", option: "Yes" } })
-		expect(options(w)[0].attributes("data-loading")).toBe("yes")
-		expect(options(w)[1].attributes("data-loading")).toBe("no")
+		expect(options(w)[0].attributes("aria-busy")).toBe("true")
+		expect(options(w)[1].attributes("aria-busy")).toBeUndefined()
 		expect(options(w).every(b => b.attributes("disabled") !== undefined)).toBe(true)
 	})
 

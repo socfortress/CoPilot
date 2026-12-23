@@ -66,7 +66,9 @@ export default defineComponent({
 		 * server hid shows its tag, only where the server puts an entry (isDatastoreEntryPath). Off for every other block,
 		 * so no other output can show a CoPilot "Value hidden" tag.
 		 */
-		datastoreEntries: { type: Boolean, default: false }
+		datastoreEntries: { type: Boolean, default: false },
+		/** The host already offers "Copy" for the whole result (the result pane's footer): the JSON toolbar leaves it out. */
+		noCopyAll: { type: Boolean, default: false }
 	},
 	emits: ["open-table"],
 	setup(props, { emit }) {
@@ -446,7 +448,9 @@ export default defineComponent({
 					h("button", { type: "button", class: "jt-tool", "aria-label": "Previous match", disabled: !n, onClick: () => step(-1) }, "↑"),
 					h("button", { type: "button", class: "jt-tool", "aria-label": "Next match", disabled: !n, onClick: () => step(1) }, "↓")
 				]),
-				h("button", { type: "button", class: "jt-tool", onClick: () => void copyText(pretty(raw.value), "Copied the whole result") }, "Copy all"),
+				props.noCopyAll
+					? null
+					: h("button", { type: "button", class: "jt-tool", onClick: () => void copyText(pretty(raw.value), "Copied the whole result") }, "Copy all"),
 				h(
 					"button",
 					{
@@ -511,46 +515,62 @@ export default defineComponent({
 	align-items: center;
 	gap: 4px;
 }
+.jt-search {
+	flex: 1 1 200px;
+	min-width: 0;
+}
 .jt-tool-label,
 .jt-count {
 	font-size: 11px;
 	color: var(--rb-fg-2);
 	font-variant-numeric: tabular-nums;
 }
+/* the Console's small button (console.scss .rbc-btn--ter.rbc-btn--s): a filled 22px control */
 .jt-tool,
 .jt-page-btn {
-	padding: 2px 8px;
-	border: 1px solid var(--rb-line);
-	border-radius: 6px;
-	background: var(--rb-surface);
+	min-height: 22px;
+	padding: 1px 8px;
+	border: 1px solid transparent;
+	border-radius: var(--rb-rs);
+	background: var(--rb-fill);
 	color: var(--rb-fg);
 	font-family: var(--font-family);
-	font-size: 11px;
-	font-weight: 600;
-	line-height: 1.25;
+	font-size: 12px;
+	font-weight: 500;
+	line-height: 1.2;
 	cursor: pointer;
 	&:hover:not(:disabled) {
-		background: var(--rb-hover);
+		background: color-mix(in srgb, var(--rb-fg) 14%, transparent);
 	}
 	&:disabled {
-		cursor: default;
-		opacity: 0.5;
+		cursor: not-allowed;
+		opacity: 0.42;
 	}
 	&[aria-pressed="true"] {
-		border-color: var(--primary-color);
 		color: var(--rb-ink-primary);
+		background: color-mix(in srgb, var(--primary-color) 14%, transparent);
 	}
 }
 .jt-search-input {
-	min-width: 180px;
-	padding: 2px 8px;
-	border: 1px solid var(--rb-line);
-	border-radius: 6px;
-	background: var(--rb-surface);
+	flex: 1 1 140px;
+	min-width: 120px;
+	min-height: 22px;
+	padding: 1px 8px;
+	border: 1px solid transparent;
+	border-radius: var(--rb-rs);
+	background: var(--rb-fill);
 	color: var(--rb-fg);
 	font-family: var(--font-family);
 	font-size: 12px;
 	line-height: 1.45;
+	&::placeholder {
+		color: var(--rb-fg-3);
+		opacity: 1;
+	}
+	&:focus {
+		border-color: var(--primary-color);
+		outline: none;
+	}
 }
 .jt-status {
 	font-size: 11px;
@@ -575,9 +595,9 @@ export default defineComponent({
 	gap: 0 4px;
 	min-width: 0;
 	padding: 1px 2px;
-	border-radius: 4px;
+	border-radius: var(--rb-rs);
 	&:hover {
-		background: var(--rb-hover);
+		background: var(--rb-fill);
 	}
 	&:hover .jt-actions,
 	&:focus-within .jt-actions {
@@ -591,7 +611,7 @@ export default defineComponent({
 .jt-children {
 	margin-left: 8px;
 	padding-left: 10px;
-	border-left: 1px solid var(--rb-line);
+	border-left: 1px solid var(--rb-hair);
 }
 .jt-toggle {
 	flex-shrink: 0;
@@ -693,9 +713,9 @@ export default defineComponent({
 }
 .jt-chip {
 	padding: 0 6px;
-	border: 1px solid var(--rb-line);
-	border-radius: 999px;
-	background: var(--rb-sunken);
+	border: 1px solid transparent;
+	border-radius: var(--rb-rs);
+	background: var(--rb-fill);
 	color: var(--rb-fg-2);
 	font-family: var(--rb-mono);
 	font-size: 11px;

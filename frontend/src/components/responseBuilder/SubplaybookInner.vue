@@ -37,6 +37,7 @@
 				:risk="row.risk"
 				:untrusted="row.untrusted"
 				:prompt="row.prompt"
+				:label="row.label"
 			/>
 			<!-- an error with its check card still says what failed (the card only says how to check it) -->
 			<div v-if="(!cardShown(row) || row.run.status === 'error') && detailOf(row)" class="rb-inner-detail" :class="{ 'is-error': row.run.status === 'error' }">{{ visibleText(detailOf(row)) }}</div>
@@ -170,12 +171,15 @@ watch(
 </script>
 
 <style scoped lang="scss">
+// a block inside a block: a quiet frame on the pane (or the step) it sits in, its rows parted by hairlines
 .rb-inner {
-	margin: 8px 0 10px;
-	padding: 9px 10px;
-	border: 1px solid var(--rb-line);
-	border-radius: 8px;
-	background: var(--rb-sunken);
+	display: flex;
+	flex-direction: column;
+	min-width: 0;
+	margin: 0;
+	border: 1px solid var(--rb-hair);
+	border-radius: var(--rb-r);
+	background: var(--rb-fill);
 }
 .rb-inner-head {
 	display: flex;
@@ -183,75 +187,92 @@ watch(
 	align-items: baseline;
 	justify-content: space-between;
 	gap: 6px;
+	padding: 8px 10px;
 	.rb-inner-title {
-		font-size: 12px;
-		font-weight: 700;
-		color: var(--rb-fg);
+		font-size: 11px;
+		font-weight: 600;
+		line-height: 1.3;
+		letter-spacing: 0.01em;
+		color: var(--rb-fg-2);
 	}
 	.rb-inner-progress {
 		font-family: var(--rb-mono);
 		font-size: 11px;
-		color: var(--rb-fg-2);
+		color: var(--rb-fg-3);
 	}
 }
 .rb-inner-note {
-	margin: 4px 0 0;
+	margin: 0;
+	padding: 0 10px 8px;
 	font-size: 11px;
+	line-height: 1.45;
 	color: var(--rb-fg-2);
 	overflow-wrap: anywhere;
 }
 .rb-inner-row {
-	margin-top: 8px;
-	padding: 6px 8px;
-	border-radius: 6px;
-	background: var(--rb-surface);
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	min-width: 0;
+	padding: 8px 10px;
+	border-top: 1px solid var(--rb-hair);
 	&.is-focused {
 		outline: 2px solid var(--primary-color);
-		outline-offset: -1px;
+		outline-offset: -2px;
+		border-radius: var(--rb-rs);
 	}
 }
 .rb-inner-line {
 	display: flex;
 	flex-wrap: wrap;
 	align-items: center;
-	gap: 6px;
+	gap: 4px 6px;
 	min-width: 0;
 }
 .rb-inner-status {
 	display: inline-flex;
 	align-items: center;
-	gap: 3px;
+	gap: 4px;
+	min-height: 20px;
 	padding: 1px 7px;
-	border-radius: 999px;
-	background: var(--rb-sunken);
+	border-radius: var(--rb-rs);
+	background: var(--rb-fill);
 	font-size: 11px;
-	font-weight: 600;
+	font-weight: 500;
+	line-height: 1.3;
 	color: var(--rb-fg-2);
 	&.tone-success {
 		color: var(--rb-ink-success);
+		background: color-mix(in srgb, var(--success-color) 14%, transparent);
 	}
 	&.tone-error {
 		color: var(--rb-ink-error);
+		background: color-mix(in srgb, var(--error-color) 16%, transparent);
 	}
 	&.tone-warning {
 		color: var(--rb-ink-warning);
+		background: color-mix(in srgb, var(--warning-color) 14%, transparent);
 	}
 	&.tone-info {
 		color: var(--rb-ink-info);
+		background: color-mix(in srgb, var(--info-color) 20%, transparent);
 	}
 }
 .rb-inner-label {
 	min-width: 0;
 	overflow-wrap: anywhere;
 	font-size: 12px;
+	font-weight: 600;
 	color: var(--rb-fg);
 }
 .rb-inner-type {
-	padding: 0 6px;
-	border: 1px solid var(--rb-line);
-	border-radius: 999px;
+	min-height: 20px;
+	padding: 1px 7px;
+	border-radius: var(--rb-rs);
+	background: var(--rb-fill);
 	font-size: 11px;
-	font-weight: 600;
+	font-weight: 500;
+	line-height: 1.5;
 	color: var(--rb-fg);
 	overflow-wrap: anywhere;
 }
@@ -262,25 +283,27 @@ watch(
 	overflow-wrap: anywhere;
 }
 .rb-inner-path {
-	padding: 0 6px;
-	border-radius: 999px;
+	padding: 1px 7px;
+	border-radius: var(--rb-rs);
 	font-size: 11px;
+	line-height: 1.5;
 	color: var(--rb-fg-2);
-	background: color-mix(in srgb, var(--rb-line) 45%, transparent);
+	background: var(--rb-fill);
 	overflow-wrap: anywhere;
 }
 .rb-inner-attempt {
-	padding: 0 6px;
-	border-radius: 999px;
+	padding: 1px 7px;
+	border-radius: var(--rb-rs);
 	font-size: 11px;
-	font-weight: 600;
+	font-weight: 500;
+	line-height: 1.5;
 	color: var(--rb-ink-warning);
-	background: color-mix(in srgb, var(--warning-color) 12%, transparent);
+	background: color-mix(in srgb, var(--warning-color) 14%, transparent);
 	overflow-wrap: anywhere;
 }
 .rb-inner-detail {
-	margin-top: 3px;
 	font-size: 11px;
+	line-height: 1.45;
 	color: var(--rb-fg-2);
 	white-space: pre-wrap;
 	overflow-wrap: anywhere;
@@ -289,21 +312,24 @@ watch(
 	}
 }
 .rb-inner-toggle {
+	align-self: flex-start;
 	display: inline-flex;
 	align-items: center;
 	gap: 4px;
-	margin-top: 8px;
-	padding: 0;
+	margin: 0;
+	padding: 8px 10px;
 	border: none;
+	border-top: 1px solid var(--rb-hair);
+	width: 100%;
 	background: transparent;
 	cursor: pointer;
-	font-size: 11.5px;
-	font-weight: 600;
+	font: 500 12px/1.3 var(--font-family);
+	text-align: left;
 	color: var(--rb-ink-primary);
 	&:focus-visible {
 		outline: 2px solid var(--primary-color);
-		outline-offset: 2px;
-		border-radius: 3px;
+		outline-offset: -2px;
+		border-radius: var(--rb-rs);
 	}
 }
 </style>

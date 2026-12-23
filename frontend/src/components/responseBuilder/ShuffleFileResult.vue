@@ -212,11 +212,10 @@ onBeforeUnmount(() => {
 	display: flex;
 	flex-direction: column;
 	gap: 6px;
-	margin-bottom: 12px;
 	padding: 9px 11px;
-	border: 1px solid var(--rb-line);
-	border-radius: 8px;
-	background: var(--rb-sunken);
+	border: 1px solid var(--rb-hair);
+	border-radius: var(--rb-r);
+	background: var(--rb-raise);
 	min-width: 0;
 	color: var(--rb-fg);
 	font-size: 12px;
@@ -311,9 +310,9 @@ onBeforeUnmount(() => {
 .rb-sfr-pre {
 	margin: 0;
 	padding: 8px 10px;
-	border: 1px solid var(--rb-line);
-	border-radius: 6px;
-	background: var(--rb-surface);
+	border: 1px solid var(--rb-hair);
+	border-radius: var(--rb-rs);
+	background: var(--rb-fill);
 	color: var(--rb-fg);
 	font-family: var(--font-family-mono);
 	font-size: 11.5px;
@@ -337,9 +336,9 @@ onBeforeUnmount(() => {
 	display: inline-flex;
 	align-items: center;
 	padding: 0 6px;
-	border: 1px solid var(--rb-line);
-	border-radius: 6px;
-	background: var(--rb-surface);
+	border: 1px solid var(--rb-hair);
+	border-radius: var(--rb-rs);
+	background: var(--rb-fill);
 	color: var(--rb-fg-2);
 	font-size: 11px;
 	font-weight: 600;
@@ -363,9 +362,9 @@ onBeforeUnmount(() => {
 	align-items: center;
 	gap: 4px;
 	padding: 1px 8px;
-	border: 1px solid var(--rb-line);
-	border-radius: 6px;
-	background: var(--rb-surface);
+	border: 1px solid var(--rb-hair);
+	border-radius: var(--rb-rs);
+	background: var(--rb-fill);
 	color: var(--rb-fg);
 	font-size: 11.5px;
 	font-weight: 600;

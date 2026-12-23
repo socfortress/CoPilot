@@ -1,10 +1,11 @@
 /**
  * SB-15D, the review's surfaces: a Shuffle block waiting for a User Input answer (or a read stopped at one) reads the
  * same on the Data pane's header as in its run summary, and the summary receives the block's status and whether Check
- * in Shuffle is offered from the Data pane; the summary's "Go to its recovery card" opens the Build pane's card; the
- * canvas card's chip and button (never "Interrupted — may have run" or "View results", which opens a pane with neither
- * Check in Shuffle nor Skip); the End card and End block of a run that only waits; the banner's icon; and the Skip
- * confirmation that says the Shuffle run can still go on.
+ * in Shuffle is offered from the Data pane; the summary's "Go to its recovery card" opens the block's card in the left
+ * pane (the Run pane, under the block's timeline row); the canvas card's chip and button (never "Interrupted — may have
+ * run" or "View results", which opens a pane with neither Check in Shuffle nor Skip); the run's outcome (RunOutcome)
+ * and the End block of a run that only waits; the banner's icon; and the Skip confirmation that says the Shuffle run
+ * can still go on.
  */
 import type { PlaybookNodeRun, PlaybookNodeType } from "@/types/playbooks.d"
 import { flushPromises, mount } from "@vue/test-utils"
@@ -13,10 +14,10 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
 import { defineComponent, h, ref } from "vue"
 import { BuilderKey } from "@/views/responseBuilder/useBuilder"
 import { cardAction } from "../blockView"
-import BuildPane from "../BuildPane.vue"
 import DataPanel from "../DataPanel.vue"
 import { runOutcomeText } from "../graphView"
 import PlaybookNode from "../PlaybookNode.vue"
+import RunOutcome from "../RunOutcome.vue"
 import { interruptedBanner, settleConfirm } from "../runRecovery"
 import RunRecoveryBanner from "../RunRecoveryBanner.vue"
 import {
@@ -50,11 +51,7 @@ vi.mock("@/components/common/Icon.vue", () => ({
 vi.mock("../DebuggerPanel.vue", () => ({
 	default: defineComponent({ name: "DebuggerPanel", setup: () => () => h("div", { class: "dbg-stub" }) })
 }))
-vi.mock("../AppsBrowser.vue", () => ({ default: defineComponent({ name: "AppsBrowser", setup: () => () => h("div", { class: "apps-stub" }) }) }))
 vi.mock("../BlockConfig.vue", () => ({ default: defineComponent({ name: "BlockConfig", setup: () => () => h("div", { class: "cfg-stub" }) }) }))
-vi.mock("../RunInputsPanel.vue", () => ({
-	default: defineComponent({ name: "RunInputsPanel", setup: () => () => h("div", { class: "ri-stub" }, "run inputs") })
-}))
 vi.mock("file-saver", () => ({ saveAs: vi.fn() }))
 
 class NoResize {
@@ -111,6 +108,10 @@ function dataPanel(result: PlaybookNodeRun, over: Record<string, unknown> = {}) 
 		ws: { toggleMaximize: vi.fn(), canMaximize: ref(true), maximized: ref(false), reveal: vi.fn() },
 		dataTab: ref<"results" | "logs" | "debugger">("results"),
 		dataPinnedId: ref<string | null>(null),
+		// the Data pane shows a block's results in Run
+		mode: ref<"build" | "run">("run"),
+		setMode: vi.fn(),
+		inspectorTab: ref<"block" | "playbook">("block"),
 		selectRecoveryBlock: vi.fn(),
 		...over
 	}
@@ -142,7 +143,7 @@ describe("the Data pane (SB-15D)", () => {
 		no.unmount()
 	})
 
-	it("'Go to its recovery card' selects the block and shows the Build pane (selectRecoveryBlock)", async () => {
+	it("'Go to its recovery card' selects the block and shows its card in the left pane (selectRecoveryBlock)", async () => {
 		const { ctx, w } = dataPanel(waitingRun())
 		await flushPromises()
 		const go = w.get("[data-test=shuffle-go-recovery]")
@@ -152,7 +153,7 @@ describe("the Data pane (SB-15D)", () => {
 		w.unmount()
 	})
 
-	it("an older context without selectRecoveryBlock still shows the Build pane", async () => {
+	it("an older context without selectRecoveryBlock still shows the left pane", async () => {
 		const { ctx, w } = dataPanel(waitingRun(), { selectRecoveryBlock: undefined })
 		await flushPromises()
 		await w.get("[data-test=shuffle-go-recovery]").trigger("click")
@@ -198,7 +199,7 @@ describe("the canvas card (SB-15D)", () => {
 		expect(w.findAll(".icon-stub").some(i => i.attributes("data-icon") === WAITING_INPUT_VIEW.icon)).toBe(true)
 	})
 
-	it("the button is 'Check or skip' and opens the Build pane, never 'View results'", async () => {
+	it("the button is 'Check or skip' and opens the block's card (open-config), never 'View results'", async () => {
 		const w = card(waitingRun())
 		const btn = w.get("[data-test=pb-act-recover]")
 		expect(btn.text()).toBe(WAITING_CARD_ACTION)
@@ -217,7 +218,7 @@ describe("the canvas card (SB-15D)", () => {
 })
 
 describe("cardAction (SB-15D)", () => {
-	it("a waiting block: 'Check or skip', or 'What to do' without the check, both on the Build pane", () => {
+	it("a waiting block: 'Check or skip', or 'What to do' without the check, both on the left pane", () => {
 		expect(cardAction(waitingRun())).toEqual({ kind: "recover", label: WAITING_CARD_ACTION, icon: WAITING_INPUT_VIEW.icon, tone: "warning", pane: "left" })
 		expect(cardAction(waitingRun({ can_check_shuffle: false }))?.label).toBe(WAITING_CARD_ACTION_NO_CHECK)
 	})
@@ -245,14 +246,8 @@ describe("the run's outcome when it only waits (SB-15D)", () => {
 		expect(runOutcomeText("interrupted", true, 1, 2, only).text).toBe("Dry run interrupted")
 	})
 
-	function buildPane(st: Record<string, unknown>) {
+	function outcome(st: Record<string, unknown>) {
 		const c = {
-			leftView: ref("end"),
-			selectedNode: ref(null),
-			selectedId: ref<string | null>("__end__"),
-			cat: {},
-			addAfterLabel: ref(null),
-			addEntry: vi.fn(),
 			running: ref(false),
 			runProgress: ref<{ done: number; total: number } | null>(null),
 			runStatus: ref<Record<string, unknown> | null>(st),
@@ -263,16 +258,15 @@ describe("the run's outcome when it only waits (SB-15D)", () => {
 			summaryPostedHint: ref(""),
 			postingSummary: ref(false),
 			postSummary: vi.fn(),
-			chips: ref<{ key: string; icon: string; text: string }[]>([]),
-			openDebugger: vi.fn()
+			chips: ref<{ key: string; icon: string; text: string }[]>([])
 		}
-		// BuildPane asks for naive-ui's message API: give it its provider
-		const host = defineComponent({ setup: () => () => h(NMessageProvider, null, { default: () => h(BuildPane) }) })
+		// RunOutcome asks for naive-ui's message API: give it its provider
+		const host = defineComponent({ setup: () => () => h(NMessageProvider, null, { default: () => h(RunOutcome) }) })
 		return mount(host, { global: { provide: { [BuilderKey]: c } } })
 	}
 
-	it("the End card reads the waiting word with its icon, never 'Interrupted'", () => {
-		const w = buildPane({ run_id: "r1", status: "interrupted", dry_run: false, ok_count: 1, node_count: 2, nodes: only })
+	it("the run's outcome reads the waiting word with its icon, never 'Interrupted'", () => {
+		const w = outcome({ run_id: "r1", status: "interrupted", dry_run: false, ok_count: 1, node_count: 2, nodes: only })
 		const st = w.get("[data-testid=rb-end-waiting]")
 		expect(st.text()).toBe(`${WAITING_INPUT_VIEW.word} · 1 of 2 succeeded`)
 		expect(st.classes()).toContain("st-interrupted")
@@ -280,8 +274,8 @@ describe("the run's outcome when it only waits (SB-15D)", () => {
 		expect(w.text()).not.toContain("Interrupted ·")
 	})
 
-	it("the End card of a run with another interrupted block still reads 'Interrupted'", () => {
-		const w = buildPane({ run_id: "r1", status: "interrupted", dry_run: false, ok_count: 1, node_count: 3, nodes: mixed })
+	it("the outcome of a run with another interrupted block still reads 'Interrupted'", () => {
+		const w = outcome({ run_id: "r1", status: "interrupted", dry_run: false, ok_count: 1, node_count: 3, nodes: mixed })
 		expect(w.find("[data-testid=rb-end-waiting]").exists()).toBe(false)
 		expect(w.text()).toContain("Interrupted · 1 of 3 succeeded")
 	})

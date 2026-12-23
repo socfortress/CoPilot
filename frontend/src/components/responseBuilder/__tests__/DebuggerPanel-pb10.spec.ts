@@ -109,9 +109,10 @@ describe("the Debugger reads the viewed run's own entities (PB-10)", () => {
 
 	it("download run .json writes the run's entities", async () => {
 		const w = await render(ctx())
-		const button = w.findAll("button").find(b => b.text() === "Download run .json")
-		expect(button).toBeTruthy()
-		await button?.trigger("click")
+		// Download's menu holds the two files: the log as text and the run as JSON
+		const menu = w.findComponent({ name: "Dropdown" })
+		expect((menu.props("options") as { key: string; label: string }[]).find(o => o.key === "json")?.label).toBe("Run as JSON (run .json)")
+		menu.vm.$emit("select", "json")
 		const [body] = vi.mocked(downloadText).mock.calls[0] as [string, ...unknown[]]
 		expect(JSON.parse(body).entities).toEqual({ host: "web-01" })
 	})

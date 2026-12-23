@@ -230,6 +230,21 @@ export function wouldRun(
 }
 
 /**
+ * A run's rows as the page shows them: while the run is open, a block the engine passed over because what it waits for
+ * is still open (`deferredSkipIds`) has not started. The server records it `skipped` until the run gets there, which
+ * would read as decided and count as done. Rows of a run that is over are returned as they are.
+ */
+export function rowsAsShown<T extends PlaybookNodeRun>(
+	rows: readonly T[],
+	graph: PlaybookGraph | null | undefined,
+	opts: { runOpen: boolean; isChange?: (id: string) => boolean }
+): T[] {
+	const deferred = opts.runOpen ? deferredSkipIds(graph, rows, opts) : null
+	if (!deferred?.size) return [...rows]
+	return rows.map(r => (deferred.has(r.node_id) ? { ...r, status: "pending", summary: "", started_at: null, finished_at: null } : r))
+}
+
+/**
  * The `skipped` rows that are only deferred: behind a node still open (pending, running, awaiting a human or
  * interrupted), directly or through other deferred skips (a port of the backend's runs.deferred_skipped_ids). While
  * the run is not over (`runOpen`: running or awaiting approval), also a skip whose upstream has settled since in its

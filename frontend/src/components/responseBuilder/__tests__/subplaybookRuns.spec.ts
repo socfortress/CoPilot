@@ -32,6 +32,7 @@ import {
 	rollupRank,
 	rollupResult,
 	rollupStatus,
+	rowsAsShown,
 	runDependencies,
 	runProgressOf,
 	runRowLabel,
@@ -821,5 +822,32 @@ describe("wouldRun / deferredSkipIds: looped logic and the Join wait (RB-2D)", (
 		expect([...deferredSkipIds(plain, rows, { runOpen: true })].sort()).toEqual(["after", "each", "reader"])
 		const waiting = [nr("c", "ok"), nr("g0", "awaiting_approval", { node_type: "velociraptor_quarantine" }), nr("b", "skipped"), nr("j", "skipped", { node_type: "join" })]
 		expect([...deferredSkipIds(JOIN, waiting, { runOpen: true, isChange: change })].sort()).toEqual(["b", "j"])
+	})
+})
+
+describe("rowsAsShown: a block behind an open one has not started", () => {
+	const graph = {
+		nodes: ["ask", "check", "act", "gate", "off"].map(id => ({ id, type: "x", inputs: {} })),
+		edges: [
+			{ source: "ask", target: "check" },
+			{ source: "check", target: "act" },
+			{ source: "gate", target: "off" }
+		]
+	} as unknown as PlaybookGraph
+	const row = (node_id: string, status: string) => ({ node_id, node_type: "x", status, summary: status === "skipped" ? "Skipped" : "" }) as PlaybookNodeRun
+	const rows = (ask: string) => [row("ask", ask), row("check", "skipped"), row("act", "skipped"), row("gate", "denied"), row("off", "skipped")]
+
+	it("while a prompt waits, what comes after it is pending with nothing said; a skip behind a denied change is final", () => {
+		const shown = rowsAsShown(rows("awaiting_prompt"), graph, { runOpen: true })
+		expect(shown.map(r => r.status)).toEqual(["awaiting_prompt", "pending", "pending", "denied", "skipped"])
+		expect(shown[1].summary).toBe("")
+		expect(shown[4].summary).toBe("Skipped")
+	})
+
+	it("once the run is over every row is the server's, and the rows given are never changed", () => {
+		const given = rows("awaiting_prompt")
+		rowsAsShown(given, graph, { runOpen: true })
+		expect(given[1].status).toBe("skipped")
+		expect(rowsAsShown(rows("expired"), graph, { runOpen: false }).map(r => r.status)).toEqual(["expired", "skipped", "skipped", "denied", "skipped"])
 	})
 })

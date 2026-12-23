@@ -117,7 +117,8 @@ describe("the surfaces (SBD-11)", () => {
 	it("the card's chip reads the word, and the hint sits under it (not in the overview)", () => {
 		const w = card(run(UNCHECKED))
 		expect(w.find(".pb-status").text()).toBe(WORD)
-		expect(w.find(".pb-status").attributes("title")).toBe(DRY_RUN_UNCHECKED_HINT)
+		// the glyph's tooltip: the word, then the hint
+		expect(w.find(".pb-status").attributes("title")).toBe(`${WORD}\n${DRY_RUN_UNCHECKED_HINT}`)
 		expect(w.find("[data-test=pb-status-hint]").text()).toBe(DRY_RUN_UNCHECKED_HINT)
 		expect(card(run(UNCHECKED), 0.3).find("[data-test=pb-status-hint]").exists()).toBe(false)
 	})
@@ -149,7 +150,7 @@ describe("the surfaces (SBD-11)", () => {
 		const c = card(plain)
 		expect(c.find(".pb-status").text()).toBe("Would run")
 		expect(c.find("[data-test=pb-status-hint]").exists()).toBe(false)
-		expect(c.find(".pb-status").attributes("title")).toBeUndefined()
+		expect(c.find(".pb-status").attributes("title")).toBe("Would run")
 		const t = mount(RunTimeline, { props: { nodes: [plain], labels: { s1: "s1" } } })
 		expect(t.find("[data-test=timeline-status-hint]").exists()).toBe(false)
 		const r = mount(ResultViewer, { props: { result: plain, nodeId: "s1", label: "shuffle_1" }, attachTo: document.body })

@@ -11,6 +11,7 @@ import { BuilderKey } from "@/views/responseBuilder/useBuilder"
 import IssuesPanel from "../IssuesPanel.vue"
 import LibraryPanel from "../LibraryPanel.vue"
 import { libraryShuffleView } from "../shuffle"
+import { ENTRY, openEntry, openPreview, PreviewStub } from "./libraryPage"
 
 vi.mock("../clipboard", () => ({ writeClipboard: async () => true }))
 vi.mock("@/components/common/Icon.vue", () => ({
@@ -145,11 +146,16 @@ describe("libraryPanel: an unready row (SB-8D)", () => {
 		const t = summary("template:hive", "Open a TheHive case", { requires_shuffle_apps: ["TheHive 5"], shuffle_missing_apps: [], shuffle_unready_apps: ["TheHive 5"] })
 		const p = summary("7", "Mine", { requires_shuffle_apps: ["TheHive 5"], shuffle_unready_apps: ["TheHive 5"] })
 		const c = libCtx([t], [p])
-		const w = mount(LibraryPanel, { global: { provide: { [BuilderKey]: c } } })
-		const lines = w.findAll("[data-test='lib-shuffle-unready']")
-		expect(lines).toHaveLength(2)
-		expect(lines[0].text()).toBe("This customer's Shuffle has no saved credential for: TheHive 5")
-		expect(w.findAll("[data-test='sh-recheck-button']")).toHaveLength(2)
+		const w = mount(LibraryPanel, { global: { provide: { [BuilderKey]: c }, stubs: { LibraryPreview: PreviewStub } } })
+		// the saved row, then the template's in its scenario (it names none: Other): each says it and offers the re-check
+		for (const entry of [ENTRY.saved, ENTRY.other]) {
+			await openEntry(w, entry)
+			await openPreview(w)
+			const lines = w.findAll("[data-test='lib-shuffle-unready']")
+			expect(lines, entry).toHaveLength(1)
+			expect(lines[0].text()).toBe("This customer's Shuffle has no saved credential for: TheHive 5")
+			expect(w.findAll("[data-test='sh-recheck-button']"), entry).toHaveLength(1)
+		}
 		await w.find("[data-test='sh-recheck-button']").trigger("click")
 		await Promise.resolve()
 		expect(c.cat.recheckCredentials).toHaveBeenCalledTimes(1)
@@ -159,31 +165,44 @@ describe("libraryPanel: an unready row (SB-8D)", () => {
 		expect(c.loadPlaybook).toHaveBeenCalledWith("template:hive")
 	})
 
-	it("the line and the control sit beside the row's Load button, never inside it", () => {
+	it("the line and the control sit in the row's preview, never inside its Load button", async () => {
 		const t = summary("template:hive", "Open a TheHive case", { requires_shuffle_apps: ["TheHive 5"], shuffle_unready_apps: ["TheHive 5"] })
-		const w = mount(LibraryPanel, { global: { provide: { [BuilderKey]: libCtx([t]) } } })
+		const w = mount(LibraryPanel, { global: { provide: { [BuilderKey]: libCtx([t]) }, stubs: { LibraryPreview: PreviewStub } } })
+		await openEntry(w, ENTRY.other)
+		await openPreview(w)
 		const main = w.find(".rb-lib-main[role='button']")
 		expect(main.find("[data-test='lib-shuffle-unready']").exists()).toBe(false)
 		expect(main.find("[data-test='shuffle-credential-recheck']").exists()).toBe(false)
+		// the row says it in a word; the line and the control are in its preview
 		const item = w.find(".rb-lib-item")
-		expect(item.find(".rb-lib-recheck [data-test='lib-shuffle-unready']").exists()).toBe(true)
-		expect(item.find(".rb-lib-recheck [data-test='sh-recheck-button']").exists()).toBe(true)
+		expect(item.find("[data-test='lib-shuffle-setup-tag']").text()).toBe("Shuffle needs setup")
+		expect(item.find(".rb-lib-recheck").exists()).toBe(false)
+		const pane = w.find("[data-test='lib-preview-pane']")
+		expect(pane.find(".rb-lib-recheck [data-test='lib-shuffle-unready']").exists()).toBe(true)
+		expect(pane.find(".rb-lib-recheck [data-test='sh-recheck-button']").exists()).toBe(true)
 	})
 
-	it("offers no re-check when the catalogue lists another customer's Shuffle than the library's (the alert's)", () => {
+	it("offers no re-check when the catalogue lists another customer's Shuffle than the library's (the alert's)", async () => {
 		const t = summary("template:hive", "Open a TheHive case", { requires_shuffle_apps: ["TheHive 5"], shuffle_unready_apps: ["TheHive 5"] })
-		const w = mount(LibraryPanel, { global: { provide: { [BuilderKey]: libCtx([t], [], "globex") } } })
+		const w = mount(LibraryPanel, { global: { provide: { [BuilderKey]: libCtx([t], [], "globex") }, stubs: { LibraryPreview: PreviewStub } } })
+		await openEntry(w, ENTRY.other)
+		await openPreview(w)
 		// the line still says what the server found for the alert's customer
 		expect(w.find("[data-test='lib-shuffle-unready']").exists()).toBe(true)
 		expect(w.find("[data-test='sh-recheck-button']").exists()).toBe(false)
-		const none = mount(LibraryPanel, { global: { provide: { [BuilderKey]: libCtx([t], [], null) } } })
+		const none = mount(LibraryPanel, { global: { provide: { [BuilderKey]: libCtx([t], [], null) }, stubs: { LibraryPreview: PreviewStub } } })
+		await openEntry(none, ENTRY.other)
+		await openPreview(none)
+		expect(none.find("[data-test='lib-shuffle-unready']").exists()).toBe(true)
 		expect(none.find("[data-test='sh-recheck-button']").exists()).toBe(false)
 	})
 
-	it("keeps the control (and its answer) on the row once used, after the reloaded row no longer says unready", async () => {
+	it("keeps the control (and its answer) in the preview once used, after the reloaded row no longer says unready", async () => {
 		const t = summary("template:hive", "Open a TheHive case", { requires_shuffle_apps: ["TheHive 5"], shuffle_unready_apps: ["TheHive 5"] })
 		const c = libCtx([t])
-		const w = mount(LibraryPanel, { global: { provide: { [BuilderKey]: c } } })
+		const w = mount(LibraryPanel, { global: { provide: { [BuilderKey]: c }, stubs: { LibraryPreview: PreviewStub } } })
+		await openEntry(w, ENTRY.other)
+		await openPreview(w)
 		await w.find("[data-test='sh-recheck-button']").trigger("click")
 		await Promise.resolve()
 		c.filteredTemplates.value = [{ ...t, shuffle_unready_apps: [] }]
@@ -192,9 +211,12 @@ describe("libraryPanel: an unready row (SB-8D)", () => {
 		expect(w.find("[data-test='sh-recheck-button']").exists()).toBe(true)
 	})
 
-	it("a ready row shows neither the line nor the control", () => {
+	it("a ready row shows neither the line nor the control", async () => {
 		const t = summary("template:hive", "Open a TheHive case", { requires_shuffle_apps: ["TheHive 5"], shuffle_unready_apps: [] })
-		const w = mount(LibraryPanel, { global: { provide: { [BuilderKey]: libCtx([t]) } } })
+		const w = mount(LibraryPanel, { global: { provide: { [BuilderKey]: libCtx([t]) }, stubs: { LibraryPreview: PreviewStub } } })
+		await openEntry(w, ENTRY.other)
+		await openPreview(w)
+		expect(w.findAll(".rb-lib-item")).toHaveLength(1)
 		expect(w.find("[data-test='lib-shuffle-unready']").exists()).toBe(false)
 		expect(w.find("[data-test='shuffle-credential-recheck']").exists()).toBe(false)
 	})

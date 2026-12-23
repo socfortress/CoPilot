@@ -1,97 +1,115 @@
 <template>
 	<section ref="root" class="rb-queue" aria-labelledby="rb-queue-title">
-		<div class="rb-queue-inner">
-			<header class="rb-queue-head">
-				<h2 id="rb-queue-title" tabindex="-1">Approvals</h2>
-				<p class="rb-queue-lede">
-					Change actions waiting for a decision and prompts waiting for an answer, across runs. Approving or answering continues the
-					run as you; every check of the run page applies.
-				</p>
-				<div class="rb-queue-bar">
-					<div class="rb-queue-tabs" role="tablist" aria-label="Approvals">
-						<button
-							v-for="t in QUEUE_TABS"
-							:id="`rb-queue-tab-${t.scope}`"
-							:key="t.scope"
-							type="button"
-							role="tab"
-							:tabindex="tab === t.scope ? 0 : -1"
-							:aria-selected="tab === t.scope ? 'true' : 'false'"
-							:aria-controls="tab === t.scope ? 'rb-queue-panel' : undefined"
-							:data-test="`queue-tab-${t.scope}`"
-							@click="tab = t.scope"
-							@keydown="onTabKey"
-						>
-							{{ t.label }}
-							<span v-if="t.scope === 'decidable' && badge" class="rb-queue-count" data-test="queue-badge">{{ badge }}</span>
-							<!-- RB-9D: the prompts are counted apart, in words, never added to the approvals' count -->
-							<span
-								v-if="lists[t.scope].promptCount"
-								class="rb-queue-count rb-queue-count--prompt"
-								data-test="queue-prompt-count"
-								:aria-label="promptBadgeLabel(lists[t.scope].promptCount, lists[t.scope].promptsTruncated)"
-							>
-								{{ promptCountText(lists[t.scope].promptCount, lists[t.scope].promptsTruncated) }}
-							</span>
-						</button>
-					</div>
-					<n-button size="small" secondary :loading="shown.loading" data-test="queue-refresh" @click="refresh(tab)">
-						<template #icon><Icon name="carbon:renew" :size="14" /></template>
-						Refresh
-					</n-button>
-					<span v-if="updated" class="rb-queue-updated">Updated {{ updated }}</span>
-				</div>
-			</header>
+		<header class="rbc-hd rb-queue-head">
+			<Icon name="carbon:checkmark-outline" :size="16" class="rb-queue-mark" />
+			<h2 id="rb-queue-title" tabindex="-1" class="rbc-x">Approvals</h2>
+			<!-- reads the shown list again; when it was last read is its tooltip, and the line at the list's end -->
+			<DecisionButton
+				small
+				tone="q"
+				icon="carbon:renew"
+				:loading="shown.loading"
+				:title="updated ? `Updated ${updated}` : undefined"
+				data-test="queue-refresh"
+				@click="refresh(tab)"
+			>
+				Refresh
+			</DecisionButton>
+			<!-- the panel's own close button (the editor passes it) -->
+			<slot name="close" />
+		</header>
 
-			<div id="rb-queue-panel" role="tabpanel" :aria-labelledby="`rb-queue-tab-${tab}`" class="rb-queue-panel">
-				<p v-if="shown.error" class="rb-queue-error" role="alert" data-test="queue-error">
-					<Icon name="carbon:warning-alt" :size="14" />
-					<span>{{ shown.error }}</span>
-					<n-button size="tiny" tertiary @click="refresh(tab)">Retry</n-button>
+		<div class="rbc-tabs rb-queue-tabs" role="tablist" aria-label="Approvals">
+			<button
+				v-for="t in QUEUE_TABS"
+				:id="`rb-queue-tab-${t.scope}`"
+				:key="t.scope"
+				type="button"
+				class="rbc-tab"
+				role="tab"
+				:tabindex="tab === t.scope ? 0 : -1"
+				:aria-selected="tab === t.scope ? 'true' : 'false'"
+				:aria-controls="tab === t.scope ? 'rb-queue-panel' : undefined"
+				:data-test="`queue-tab-${t.scope}`"
+				@click="tab = t.scope"
+				@keydown="onTabKey"
+			>
+				{{ t.label }}
+				<span v-if="t.scope === 'decidable' && badge" class="rbc-cnt" data-test="queue-badge">{{ badge }}</span>
+				<!-- "I requested": how many of the caller's own requests are listed, once that list was read -->
+				<span v-if="t.scope === 'mine' && mineCount" class="rbc-cnt rbc-cnt--n" data-test="queue-mine-count">{{ mineCount }}</span>
+				<!-- RB-9D: the prompts are counted apart, in words, never added to the approvals' count -->
+				<span
+					v-if="lists[t.scope].promptCount"
+					class="rbc-cnt rbc-cnt--n rb-queue-count--prompt"
+					data-test="queue-prompt-count"
+					:aria-label="promptBadgeLabel(lists[t.scope].promptCount, lists[t.scope].promptsTruncated)"
+				>
+					{{ promptCountText(lists[t.scope].promptCount, lists[t.scope].promptsTruncated) }}
+				</span>
+			</button>
+		</div>
+
+		<div id="rb-queue-panel" role="tabpanel" :aria-labelledby="`rb-queue-tab-${tab}`" class="rbc-pb rb-queue-panel">
+			<p v-if="shown.error" class="rbc-al rbc-al--err rb-queue-error" role="alert" data-test="queue-error">
+				<Icon name="carbon:warning-alt" :size="14" class="rbc-al-icon" />
+				<span>{{ shown.error }}</span>
+				<button type="button" class="rbc-btn rbc-btn--ter rbc-btn--s" @click="refresh(tab)">Retry</button>
+			</p>
+			<!-- SBD-10: the server listed only the newest approvals (an empty list says it in its own line, below) -->
+			<p v-if="shown.loaded && shown.truncated && shown.items.length" class="rbc-al rb-queue-more" role="note" data-test="queue-truncated">
+				<Icon name="carbon:information" :size="14" class="rbc-al-icon" />
+				<span>{{ QUEUE_TRUNCATED }}</span>
+			</p>
+			<p v-if="!shown.loaded && shown.loading" class="rb-queue-empty">Reading the approvals queue.</p>
+			<p v-else-if="shown.loaded && !shown.items.length && !shown.error" class="rb-queue-empty" tabindex="-1" data-test="queue-empty">
+				{{ approvalsEmptyText(shown, tab) }}
+			</p>
+			<div v-else class="rb-queue-list">
+				<ApprovalsQueueItem
+					v-for="item in shown.items"
+					:key="`${tab}|${itemKey(item)}`"
+					:item
+					:scope="tab"
+					:received-at="shown.receivedAt"
+				/>
+			</div>
+
+			<!-- RB-9D: the open prompts, as their own cards below the approvals -->
+			<section
+				v-if="shown.prompts.length || shown.promptsTruncated"
+				class="rb-queue-prompts"
+				aria-labelledby="rb-queue-prompts-title"
+				data-test="queue-prompts"
+			>
+				<h3 id="rb-queue-prompts-title" class="rbc-lb">{{ PROMPTS_TITLE }}</h3>
+				<p v-if="shown.promptsTruncated" class="rbc-al rb-queue-more" role="note" data-test="queue-prompts-truncated">
+					<Icon name="carbon:information" :size="14" class="rbc-al-icon" />
+					<span>{{ PROMPTS_TRUNCATED }}</span>
 				</p>
-				<!-- SBD-10: the server listed only the newest approvals (an empty list says it in its own line, below) -->
-				<p v-if="shown.loaded && shown.truncated && shown.items.length" class="rb-queue-more" role="note" data-test="queue-truncated">
-					<Icon name="carbon:information" :size="14" />
-					<span>{{ QUEUE_TRUNCATED }}</span>
-				</p>
-				<p v-if="!shown.loaded && shown.loading" class="rb-queue-empty">Reading the approvals queue.</p>
-				<p v-else-if="shown.loaded && !shown.items.length && !shown.error" class="rb-queue-empty" tabindex="-1" data-test="queue-empty">
-					{{ approvalsEmptyText(shown, tab) }}
-				</p>
-				<div v-else class="rb-queue-list">
-					<ApprovalsQueueItem
-						v-for="item in shown.items"
-						:key="`${tab}|${itemKey(item)}`"
-						:item
+				<div class="rb-queue-list">
+					<PromptQueueItem
+						v-for="p in shown.prompts"
+						:key="`${tab}|p|${itemKey(p)}`"
+						:item="p"
 						:scope="tab"
 						:received-at="shown.receivedAt"
 					/>
 				</div>
+			</section>
 
-				<!-- RB-9D: the open prompts, as their own cards below the approvals -->
-				<section
-					v-if="shown.prompts.length || shown.promptsTruncated"
-					class="rb-queue-prompts"
-					aria-labelledby="rb-queue-prompts-title"
-					data-test="queue-prompts"
-				>
-					<h3 id="rb-queue-prompts-title">{{ PROMPTS_TITLE }}</h3>
-					<p class="rb-queue-lede">{{ PROMPTS_LEDE }}</p>
-					<p v-if="shown.promptsTruncated" class="rb-queue-more" role="note" data-test="queue-prompts-truncated">
-						<Icon name="carbon:information" :size="14" />
-						<span>{{ PROMPTS_TRUNCATED }}</span>
-					</p>
-					<div class="rb-queue-list">
-						<PromptQueueItem
-							v-for="p in shown.prompts"
-							:key="`${tab}|p|${itemKey(p)}`"
-							:item="p"
-							:scope="tab"
-							:received-at="shown.receivedAt"
-						/>
-					</div>
-				</section>
-			</div>
+			<!-- the list is whole and something is on it: nothing else waits -->
+			<p v-if="listEnd" class="rb-queue-end" data-test="queue-end">{{ listEnd }}</p>
+
+			<!-- what the panel is and how a decision here runs; when the shown list was last read -->
+			<footer class="rb-queue-foot">
+				<p class="rb-queue-lede">
+					Change actions waiting for a decision and prompts waiting for an answer, across runs. Approving or answering continues the
+					run as you; every check of the run page applies.
+				</p>
+				<p v-if="shown.prompts.length || shown.promptsTruncated" class="rb-queue-prompts-lede">{{ PROMPTS_LEDE }}</p>
+				<p v-if="updated" class="rb-queue-updated">Updated {{ updated }}</p>
+			</footer>
 		</div>
 	</section>
 </template>
@@ -101,8 +119,10 @@
 // analyst may decide ("Waiting for me"), or that they requested ("I requested"), from R22's
 // `GET /playbooks/approvals`. The list and its poll live in the builder (useApprovalsQueue, shared with the top
 // bar's badge); each item renders the run page's own approval cards and decides through the existing routes.
+// Drawn as the board's panel (A6): a title row with Refresh and the editor's close button (the `close` slot), the two
+// lists as underlined tabs with their counts, then the items as cards; the panel's own words and when the list was
+// last read close the list.
 import type { PlaybookApprovalScope } from "@/types/playbooks.d"
-import { NButton } from "naive-ui"
 import { computed, nextTick, ref, watch } from "vue"
 import Icon from "@/components/common/Icon.vue"
 import { useBuilderContext } from "@/views/responseBuilder/useBuilder"
@@ -119,6 +139,7 @@ import {
 } from "./approvalsQueue"
 import ApprovalsQueueItem from "./ApprovalsQueueItem.vue"
 import { clockText } from "./blockView"
+import DecisionButton from "./DecisionButton.vue"
 import PromptQueueItem from "./PromptQueueItem.vue"
 
 const { approvalsQueue } = useBuilderContext()
@@ -126,6 +147,20 @@ const { lists, tab, badge, refresh, decided } = approvalsQueue
 const root = ref<HTMLElement | null>(null)
 
 const shown = computed(() => lists[tab.value])
+// "I requested": the caller's own requests listed, once that list was read ("N+" when the server listed only the newest)
+const mineCount = computed(() => {
+	const l = lists.mine
+	if (!l.loaded || !l.items.length) return ""
+	return `${l.items.length}${l.truncated ? "+" : ""}`
+})
+// the closing line of a list that is whole (nothing truncated, no error) and has approvals (without any, the empty
+// line already says so)
+const listEnd = computed(() => {
+	const l = shown.value
+	if (!l.loaded || l.error || l.truncated || l.promptsTruncated) return ""
+	if (!l.items.length) return ""
+	return tab.value === "decidable" ? "Nothing else is waiting for you." : "Nothing else you requested is waiting."
+})
 const updated = computed(() => {
 	const l = shown.value
 	if (!l.loaded || l.error) return ""
@@ -174,27 +209,21 @@ watch(decided, d => {
 </script>
 
 <style scoped lang="scss">
+// the panel fills the drawer: its title row and tabs stay, the list scrolls
 .rb-queue {
-	overflow-y: auto;
-	padding: 16px;
-	color: var(--rb-fg);
-	background: var(--rb-canvas);
-}
-.rb-queue-inner {
-	max-width: 920px;
-	margin: 0 auto;
 	display: flex;
 	flex-direction: column;
-	gap: 14px;
+	flex: 1 1 auto;
+	min-height: 0;
+	min-width: 0;
+	color: var(--rb-fg);
+	font-size: 13px;
+	line-height: 1.35;
 }
 .rb-queue-head {
-	display: flex;
-	flex-direction: column;
-	gap: 6px;
 	h2 {
 		margin: 0;
-		font-size: 18px;
-		font-weight: 700;
+		font: inherit;
 		&:focus {
 			outline: none;
 		}
@@ -203,116 +232,38 @@ watch(decided, d => {
 			outline-offset: 2px;
 		}
 	}
-	.rb-queue-lede {
-		margin: 0;
-		font-size: 12.5px;
-		line-height: 1.5;
-		color: var(--rb-fg-2);
+}
+.rb-queue-mark {
+	flex: none;
+	color: var(--rb-ink-primary);
+}
+.rb-queue-panel {
+	flex: 1 1 auto;
+	overflow-y: auto;
+	scrollbar-width: thin;
+	scrollbar-color: var(--rb-line) transparent;
+}
+.rb-queue-error,
+.rb-queue-more {
+	margin: 0;
+	align-items: flex-start;
+	font-size: 12px;
+	overflow-wrap: anywhere;
+	span {
+		flex: 1 1 0;
+		min-width: 0;
 	}
-}
-.rb-queue-bar {
-	display: flex;
-	flex-wrap: wrap;
-	align-items: center;
-	gap: 8px 12px;
-	margin-top: 4px;
-}
-.rb-queue-tabs {
-	display: inline-flex;
-	flex-wrap: wrap;
-	gap: 2px;
-	padding: 2px;
-	border: 1px solid var(--rb-line);
-	border-radius: 7px;
-	background: var(--rb-sunken);
-	button {
-		display: inline-flex;
-		align-items: center;
-		gap: 6px;
-		padding: 3px 10px;
-		border: none;
-		border-radius: 5px;
-		background: transparent;
-		color: var(--rb-fg-2);
-		font-size: 12px;
-		font-weight: 600;
-		cursor: pointer;
-		&[aria-selected="true"] {
-			background: var(--rb-surface);
-			color: var(--rb-fg);
-			box-shadow: var(--rb-card-shadow);
-		}
-		&:hover:not([aria-selected="true"]) {
-			color: var(--rb-fg);
-			background: var(--rb-hover);
-		}
-		&:focus-visible {
-			outline: 2px solid var(--primary-color);
-			outline-offset: 1px;
-		}
-	}
-}
-.rb-queue-count {
-	display: inline-flex;
-	align-items: center;
-	justify-content: center;
-	min-width: 16px;
-	padding: 0 5px;
-	border-radius: 999px;
-	font-size: 11px;
-	font-weight: 700;
-	font-variant-numeric: tabular-nums;
-	color: var(--rb-ink-error);
-	background: color-mix(in srgb, var(--error-color) 16%, transparent);
-}
-.rb-queue-updated {
-	font-size: 11.5px;
-	color: var(--rb-fg-2);
 }
 .rb-queue-error {
-	display: flex;
 	flex-wrap: wrap;
-	align-items: center;
-	gap: 6px;
-	margin: 0 0 10px;
-	padding: 8px 10px;
-	border: 1px solid var(--error-color);
-	border-radius: 8px;
-	background: color-mix(in srgb, var(--error-color) 8%, transparent);
-	font-size: 12px;
-	color: var(--rb-ink-error);
-	overflow-wrap: anywhere;
-	span {
-		min-width: 0;
-		flex: 1 1 200px;
-	}
 }
-.rb-queue-more {
-	display: flex;
-	align-items: flex-start;
-	gap: 6px;
-	margin: 0 0 10px;
-	padding: 8px 10px;
-	border: 1px solid var(--rb-line);
-	border-radius: 8px;
+.rb-queue-empty,
+.rb-queue-end {
+	margin: 0;
 	font-size: 12px;
 	line-height: 1.45;
-	color: var(--rb-fg-2);
-	overflow-wrap: anywhere;
-	span {
-		min-width: 0;
-	}
-}
-.rb-queue-empty {
-	margin: 0;
-	padding: 20px 16px;
-	border: 1px dashed var(--rb-line);
-	border-radius: 10px;
-	background: var(--rb-surface);
-	font-size: 13px;
-	line-height: 1.5;
 	text-align: center;
-	color: var(--rb-fg-2);
+	color: var(--rb-fg-3);
 	overflow-wrap: anywhere;
 	&:focus {
 		outline: none;
@@ -326,30 +277,30 @@ watch(decided, d => {
 	display: flex;
 	flex-direction: column;
 	gap: 12px;
-}
-.rb-queue-count--prompt {
-	color: var(--rb-ink-info);
-	background: color-mix(in srgb, var(--info-color) 16%, transparent);
+	min-width: 0;
 }
 .rb-queue-prompts {
 	display: flex;
 	flex-direction: column;
 	gap: 8px;
-	margin-top: 18px;
+	min-width: 0;
 	h3 {
 		margin: 0;
-		font-size: 14px;
-		font-weight: 700;
-		color: var(--rb-fg);
 	}
-	.rb-queue-lede {
+}
+.rb-queue-foot {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	margin-top: auto;
+	padding-top: 10px;
+	border-top: 1px solid var(--rb-hair);
+	p {
 		margin: 0;
-		font-size: 12.5px;
-		line-height: 1.5;
-		color: var(--rb-fg-2);
-	}
-	.rb-queue-more {
-		margin: 0;
+		font-size: 11px;
+		line-height: 1.45;
+		color: var(--rb-fg-3);
+		overflow-wrap: anywhere;
 	}
 }
 </style>

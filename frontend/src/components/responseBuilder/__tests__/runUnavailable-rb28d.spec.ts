@@ -2,15 +2,16 @@
  * RB-28D: since RB-28 a run can become invisible to the analyst while it is open (their customers or alert tags
  * changed, or they only shared the launcher's name): its read answers 404. Pure: only a 404 is "gone" (a network error
  * or a 5xx is retried), and the notice shows the server's text (message first, then detail) before the fixed sentence.
- * Components: the notice renders its lines as text; the waiting and interrupted banners, the block's decision card,
- * a sub-playbook's inner cards and Cancel run all go while it is set.
+ * Components: the notice renders its lines as text; the waiting and interrupted banners, the block's decision card
+ * (BlockDecisions, under the block's row in the Run pane), a sub-playbook's inner cards and Cancel run all go while it
+ * is set.
  */
 import type { PlaybookNodeRun } from "@/types/playbooks.d"
 import { flushPromises, mount } from "@vue/test-utils"
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
-import { computed, defineComponent, h, reactive, ref } from "vue"
+import { computed, defineComponent, h, reactive, ref, unref } from "vue"
 import { BuilderKey } from "@/views/responseBuilder/useBuilder"
-import BlockConfig from "../BlockConfig.vue"
+import BlockDecisions from "../BlockDecisions.vue"
 import DebuggerPanel from "../DebuggerPanel.vue"
 import RunRecoveryBanner from "../RunRecoveryBanner.vue"
 import { RUN_UNAVAILABLE_TEXT, runUnavailableNotice } from "../runState"
@@ -22,15 +23,6 @@ import { gatherInnerRuns, innerRows, rollupResult } from "../subplaybookRuns"
 vi.mock("@/components/common/Icon.vue", () => ({
 	default: defineComponent({ name: "Icon", props: { name: String, size: Number }, setup: p => () => h("i", { class: "icon-stub", "data-icon": p.name }) })
 }))
-vi.mock("../AppsBrowser.vue", () => ({
-	default: defineComponent({
-		name: "AppsBrowser",
-		props: { catalog: { type: Object, default: null }, density: String, pick: Boolean, scopeAppId: { type: String, default: null } },
-		emits: ["pick", "add"],
-		setup: () => () => h("div", { class: "appsbrowser-stub" })
-	})
-}))
-
 class NoResize {
 	observe() {}
 	unobserve() {}
@@ -151,7 +143,7 @@ describe("the run's banners while it is gone", () => {
 	})
 })
 
-// BlockConfig over the stub the approval spec uses (BlockConfig.approval.spec.ts): a selected change block awaiting approval.
+// BlockDecisions over the stub the approval spec uses (BlockConfig.approval.spec.ts): a change block awaiting approval.
 function changeNode() {
 	return {
 		id: "q1",
@@ -226,13 +218,18 @@ function blockStub(over: Record<string, unknown> = {}) {
 	} as Record<string, unknown>
 }
 
-describe("blockConfig while the run is gone", () => {
+/** The block's decisions in a run (the Run pane mounts them under the block's timeline row): the context's block. */
+function mountDecisions(c: Record<string, unknown>) {
+	return mountWith(BlockDecisions, c, { node: unref(c.selectedNode) })
+}
+
+describe("blockDecisions while the run is gone", () => {
 	it("shows the approval card normally, and the compact notice instead of it once the run is gone", () => {
-		const live = mountWith(BlockConfig, blockStub())
+		const live = mountDecisions(blockStub())
 		expect(live.text()).toContain("Approve & run")
 		expect(live.find("[data-testid=rb-run-unavailable]").exists()).toBe(false)
 
-		const gone = mountWith(BlockConfig, blockStub({ runUnavailableNotice: ref(NOTICE) }))
+		const gone = mountDecisions(blockStub({ runUnavailableNotice: ref(NOTICE) }))
 		expect(gone.text()).not.toContain("Approve & run")
 		expect(gone.findAll("button").some(b => b.text().trim() === "Deny")).toBe(false)
 		const notice = gone.find("[data-testid=rb-run-unavailable]")
@@ -252,11 +249,11 @@ describe("blockConfig while the run is gone", () => {
 			}
 			const prompt = { promptQuestion: () => "Contain the host?", promptOptions: () => ["Contain", "Leave it"], settleBlock: vi.fn() }
 			const labels = (w: ReturnType<typeof mountWith>) => w.findAll("button").map(b => b.text().trim())
-			const live = mountWith(BlockConfig, blockStub({ selectedNode: ref(make()), ...prompt }))
+			const live = mountDecisions(blockStub({ selectedNode: ref(make()), ...prompt }))
 			for (const c of controls) expect(labels(live)).toContain(c)
 			expect(live.find("[data-testid=rb-run-unavailable]").exists()).toBe(false)
 
-			const gone = mountWith(BlockConfig, blockStub({ selectedNode: ref(make()), ...prompt, runUnavailableNotice: ref(NOTICE) }))
+			const gone = mountDecisions(blockStub({ selectedNode: ref(make()), ...prompt, runUnavailableNotice: ref(NOTICE) }))
 			for (const c of controls) expect(labels(gone)).not.toContain(c)
 			expect(labels(gone).some(l => l.startsWith("Re-run"))).toBe(false)
 			expect(gone.find(".rb-prompt").exists()).toBe(false)
@@ -269,7 +266,7 @@ describe("blockConfig while the run is gone", () => {
 		const sub = subCtx({ runUnavailableNotice: ref(NOTICE) })
 		const rolled = sub.nodes.value[0]
 		const block = { ...rolled, data: { ...rolled.data, def: { ...rolled.data.def, description: "", risk: "read", inputs: [] }, bindings: {}, params: {} } }
-		const w = mountWith(BlockConfig, blockStub({ ...sub, selectedNode: ref(block), selectedId: ref("sp"), nodes: computed(() => [block]) }))
+		const w = mountDecisions(blockStub({ ...sub, selectedNode: ref(block), selectedId: ref("sp"), nodes: computed(() => [block]) }))
 		expect(w.find(".rb-inner-row[data-node-id=\"sp/q\"]").exists()).toBe(true)
 		expect(w.text()).not.toContain("Approve & run")
 		expect(w.find("[data-testid=rb-run-unavailable]").text()).toContain(RUN_UNAVAILABLE_TEXT)
@@ -278,8 +275,9 @@ describe("blockConfig while the run is gone", () => {
 	it("a block with no result of this run shows no notice", () => {
 		const node = changeNode()
 		const plain = { ...node, data: { ...node.data, result: null } }
-		const w = mountWith(BlockConfig, blockStub({ selectedNode: ref(plain), runUnavailableNotice: ref(NOTICE) }))
+		const w = mountDecisions(blockStub({ selectedNode: ref(plain), runUnavailableNotice: ref(NOTICE) }))
 		expect(w.find("[data-testid=rb-run-unavailable]").exists()).toBe(false)
+		expect(w.find(".rb-decisions").exists()).toBe(false)
 	})
 })
 
@@ -360,6 +358,17 @@ describe("debuggerPanel while the run is gone", () => {
 		expect(notice.text()).toContain("Run not found")
 		expect(notice.text()).toContain(RUN_UNAVAILABLE_TEXT)
 		expect(w.findAll("button").some(b => b.text().trim() === "Cancel run")).toBe(false)
+		w.unmount()
+	})
+
+	it("the Run pane's half (variant 'run') says it too, above the run's controls, and offers no Cancel run", async () => {
+		const w = mount(DebuggerPanel, { props: { variant: "run" }, global: { provide: { [BuilderKey]: dbgCtx({ runUnavailableNotice: ref(NOTICE) }) } }, attachTo: document.body })
+		await flushPromises()
+		const notice = w.find("[data-test=dbg-run-unavailable]")
+		expect(notice.exists()).toBe(true)
+		expect(notice.text()).toContain("Run not found")
+		expect(notice.text()).toContain(RUN_UNAVAILABLE_TEXT)
+		expect(w.find("[data-test=cancel-run]").exists()).toBe(false)
 		w.unmount()
 	})
 

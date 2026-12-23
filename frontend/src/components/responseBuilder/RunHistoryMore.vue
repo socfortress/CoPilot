@@ -21,14 +21,14 @@
 		<!-- not disabled while it loads (that would drop the focus it holds): the store ignores a second click -->
 		<n-button
 			v-if="view.canLoadOlder"
-			size="small"
-			secondary
+			size="tiny"
+			quaternary
 			class="rb-hist-older"
 			data-test="history-load-older"
 			:loading="view.loadingOlder"
 			@click="older"
 		>
-			<template #icon><Icon name="carbon:chevron-down" :size="14" /></template>
+			<template #icon><Icon name="carbon:chevron-down" :size="13" /></template>
 			{{ HISTORY_LOAD_OLDER }}
 		</n-button>
 		<p v-if="view.end" class="rb-hist-note" tabindex="-1" data-test="history-end">
@@ -91,50 +91,21 @@ watch(
 </script>
 
 <style scoped lang="scss">
-.rb-hist-more {
-	display: flex;
-	flex-direction: column;
-	align-items: flex-start;
-	gap: 8px;
-	margin-top: 8px;
-	min-width: 0;
-}
+.rb-hist-more { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; margin-top: 8px; min-width: 0; }
 .rb-hist-error,
 .rb-hist-note {
-	display: flex;
-	flex-wrap: wrap;
-	align-items: center;
-	gap: 6px;
-	margin: 0;
-	padding: 6px 9px;
-	border-radius: 7px;
-	font-size: 12px;
-	line-height: 1.45;
-	overflow-wrap: anywhere;
-	min-width: 0;
-	align-self: stretch;
-	span {
-		min-width: 0;
-		flex: 1 1 180px;
-	}
+	display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0; padding: 6px 9px; border-radius: var(--rb-rs);
+	font-size: 12px; line-height: 1.4; overflow-wrap: anywhere; min-width: 0; align-self: stretch;
+	span { min-width: 0; flex: 1 1 180px; }
+	&:focus { outline: none; }
+	&:focus-visible { outline: 2px solid var(--primary-color); outline-offset: 2px; }
 }
 .rb-hist-error {
-	border: 1px solid var(--error-color);
-	background: color-mix(in srgb, var(--error-color) 8%, transparent);
+	border: 1px solid color-mix(in srgb, var(--error-color) 32%, transparent);
+	background: color-mix(in srgb, var(--error-color) 9%, transparent);
 	color: var(--rb-ink-error);
 }
-.rb-hist-note {
-	border: 1px solid var(--rb-line);
-	color: var(--rb-fg-2);
-}
-.rb-hist-note,
-.rb-hist-error {
-	&:focus {
-		outline: none;
-	}
-	&:focus-visible {
-		outline: 2px solid var(--primary-color);
-		outline-offset: 2px;
-	}
-}
+.rb-hist-note { border: 1px solid var(--rb-hair); color: var(--rb-fg-2); }
+/* the Console's small button: 22px, the small radius */
+.rb-hist-older { --n-border-radius: var(--rb-rs) !important; --n-font-size: 12px !important; }
 </style>

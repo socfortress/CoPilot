@@ -91,11 +91,10 @@ function pathOf(key: string): string {
 
 <style scoped lang="scss">
 .rb-ssr {
-	margin-bottom: 12px;
 	padding: 9px 11px;
-	border: 1px solid var(--rb-line);
-	border-radius: 8px;
-	background: var(--rb-sunken);
+	border: 1px solid var(--rb-hair);
+	border-radius: var(--rb-r);
+	background: var(--rb-raise);
 	min-width: 0;
 	color: var(--rb-fg);
 	font-size: 12px;
@@ -162,8 +161,8 @@ function pathOf(key: string): string {
 	align-items: center;
 	gap: 3px;
 	padding: 0 7px;
-	border-radius: 999px;
-	background: var(--rb-surface);
+	border-radius: var(--rb-rs);
+	background: var(--rb-fill);
 	font-size: 11px;
 	font-weight: 600;
 	color: var(--rb-fg-2);

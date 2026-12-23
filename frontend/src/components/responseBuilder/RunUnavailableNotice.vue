@@ -29,17 +29,18 @@ const notice = computed(() => ctx.runUnavailableNotice?.value ?? null)
 </script>
 
 <style scoped lang="scss">
+// the run view's copy is a band across the stage; the copies inside panes (compact) are the Console notice
 .rb-unavail {
 	display: flex;
 	align-items: flex-start;
-	gap: 7px;
+	gap: 8px;
 	padding: 7px 14px;
 	font-size: 12px;
-	line-height: 1.45;
-	border-bottom: 1px solid var(--rb-line);
+	line-height: 1.4;
+	border-bottom: 1px solid var(--rb-hair);
 	overflow-wrap: anywhere;
 	color: var(--rb-ink-warning);
-	background: color-mix(in srgb, var(--warning-color) 10%, transparent);
+	background: color-mix(in srgb, var(--warning-color) 9%, transparent);
 	box-shadow: inset 3px 0 0 var(--warning-color);
 	.rb-unavail-icon {
 		flex-shrink: 0;
@@ -60,9 +61,11 @@ const notice = computed(() => ctx.runUnavailableNotice?.value ?? null)
 		}
 	}
 	&.rb-unavail--compact {
-		border: 1px solid var(--rb-line);
-		border-radius: 7px;
 		margin: 6px 0;
+		padding: 9px 10px;
+		border: 1px solid color-mix(in srgb, var(--warning-color) 32%, transparent);
+		border-radius: var(--rb-r);
+		box-shadow: none;
 	}
 }
 </style>

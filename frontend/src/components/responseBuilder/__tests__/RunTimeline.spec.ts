@@ -132,24 +132,30 @@ describe("runTimeline focused inner row (D24 review fixes)", () => {
 	})
 })
 
-describe("runTimeline in-flight label", () => {
-	function started(status: PlaybookNodeRun["status"], data: unknown = null): PlaybookNodeRun {
-		return { node_id: "x", node_type: "format", status, summary: "", data, started_at: "2026-11-23T10:00:01Z", finished_at: null } as PlaybookNodeRun
+describe("runTimeline in-flight rows", () => {
+	function started(status: PlaybookNodeRun["status"], summary = ""): PlaybookNodeRun {
+		return { node_id: "x", node_type: "format", status, summary, data: null, started_at: "2026-11-23T10:00:01Z", finished_at: null } as PlaybookNodeRun
 	}
-	function dur(n: PlaybookNodeRun): string {
-		return mount(RunTimeline, { props: { nodes: [n] } }).find(".rb-tl-dur").text()
+	function row(n: PlaybookNodeRun) {
+		const w = mount(RunTimeline, { props: { nodes: [n] } })
+		return { note: w.find(".rb-tl-note").text(), timed: w.find(".rb-tl-dur").exists() }
 	}
 
-	it("a started, unfinished block reads what its status says it is doing", () => {
-		expect(dur(started("awaiting_prompt"))).toBe("waiting for an answer")
-		expect(dur(started("awaiting_approval"))).toBe("waiting for approval")
-		expect(dur(started("running"))).toBe("running")
-		expect(dur(started("interrupted"))).toBe("interrupted")
+	it("a started, unfinished block reads what it is doing under its name, and shows no duration", () => {
+		expect(row(started("awaiting_prompt"))).toEqual({ note: "Waiting for answer", timed: false })
+		expect(row(started("awaiting_approval"))).toEqual({ note: "Awaiting approval", timed: false })
+		expect(row(started("running"))).toEqual({ note: "Running", timed: false })
+		expect(row(started("interrupted"))).toEqual({ note: "Interrupted", timed: false })
+		expect(row(started("cancelled"))).toEqual({ note: "Cancelled", timed: false })
+		expect(row(started("expired"))).toEqual({ note: "Approval expired", timed: false })
 	})
 
-	it("any other status takes its status view's word", () => {
-		expect(dur(started("cancelled"))).toBe("Cancelled")
-		expect(dur(started("expired"))).toBe("Approval expired")
+	it("a waiting or cancelled block whose own text opens with its state says it once; any other text keeps the state word first", () => {
+		expect(row(started("awaiting_prompt", "Waiting for an answer: Isolate it?")).note).toBe("Waiting for an answer: Isolate it?")
+		expect(row(started("awaiting_approval", "Awaiting approval to run a change action")).note).toBe("Awaiting approval to run a change action")
+		expect(row(started("awaiting_approval", "Isolates host-1")).note).toBe("Awaiting approval · Isolates host-1")
+		expect(row(started("cancelled", "Cancelled with the run")).note).toBe("Cancelled with the run")
+		expect(row(started("running", "Running the hunt")).note).toBe("Running · Running the hunt")
 	})
 })
 
@@ -199,5 +205,27 @@ describe("runTimeline: dry-run rows (DE-3)", () => {
 		const notes = mount(RunTimeline, { props: { nodes } }).findAll(".rb-tl-note").map(n => n.text())
 		expect(notes).toContain("Skipped · Dry run — would run only if an upstream block fails")
 		expect(notes).toContain("OK · formatted")
+	})
+})
+
+describe("runTimeline decision cards (board A5)", () => {
+	const mountWithCard = () =>
+		mount(RunTimeline, {
+			props: { nodes: [{ node_id: "q", node_type: "velociraptor_quarantine", status: "awaiting_approval" } as PlaybookNodeRun] },
+			slots: { after: () => h("div", { class: "card" }, [h("p", "Waiting for an approver"), h("button", "Deny")]) }
+		})
+
+	it("a click on a card's text selects its block, one on its buttons doesn't", async () => {
+		const w = mountWithCard()
+		await w.find(".card button").trigger("click")
+		expect(w.emitted("select")).toBeUndefined()
+		await w.find(".card p").trigger("click")
+		expect(w.emitted("select")).toEqual([["q"]])
+	})
+
+	it("the row stays in the page for the keyboard, whatever the card shows in its place", async () => {
+		const row = mountWithCard().find(".rb-tl-row")
+		expect(row.attributes("tabindex")).toBe("0")
+		expect(row.text()).toContain("velociraptor_quarantine")
 	})
 })

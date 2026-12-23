@@ -39,7 +39,7 @@ async function render(result: Record<string, unknown>) {
 	return w
 }
 type W = Awaited<ReturnType<typeof render>>
-const tableTab = (w: W) => w.findAll(".n-tabs-tab").find(t => t.text().trim().startsWith("Table"))
+const tableTab = (w: W) => w.findAll("[role=tab]").find(t => t.text().trim().startsWith("Table"))
 const row = (parts: string[]) => document.body.querySelector(`.jt-summary [data-path='${JSON.stringify(parts)}']`)
 
 /** A single result whose `events` list the backend cut for size (its `truncated` restamped, as bound_data does). */

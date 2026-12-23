@@ -1,130 +1,193 @@
 <template>
-	<div v-if="view.mode === 'awaiting'" class="rb-approval">
-		<div class="rb-approval-head">
-			<Icon name="carbon:warning-alt" :size="14" />
-			<!-- RB-5: a run that ended with this row still open: nothing will decide it, so it never reads "Awaiting" -->
-			<span>{{ view.ended ? ENDED_APPROVAL_TITLE : "Awaiting approval" }}</span>
-			<span v-if="view.expiry" class="rb-approval-expiry" :class="{ expired: view.expiry.expired }" :title="view.expiry.at ?? undefined">
-				<Icon name="carbon:time" :size="12" />
-				{{ view.expiry.text }}
-			</span>
-		</div>
-		<p v-if="!view.ended" class="rb-approval-hint">{{ hint }}</p>
-		<p v-if="requeued" class="rb-approval-requeued">{{ requeued }}</p>
-		<div v-if="untrusted.length" class="rb-approval-taint">
-			<Icon name="carbon:warning-alt-filled" :size="14" />
-			<div>
-				<strong>{{ shuffle ? "Includes data fetched from external sources or Shuffle." : "Includes data fetched from external / endpoint sources." }}</strong>
-				{{ view.ended ? "These inputs are not analyst-typed:" : "Verify it before approving — these inputs are not analyst-typed:" }}
-				<ul>
-					<li v-for="u in untrusted" :key="u.input">
-						<code>{{ visibleText(u.input) }}</code> ← from block <code>{{ visibleText(u.source) }}</code>
-						<span v-if="u.blockType" class="rb-approval-type">({{ visibleText(u.blockType) }})</span>
-					</li>
-				</ul>
+	<div v-if="view.mode === 'awaiting'" class="rb-approval" :class="{ 'rb-approval--flat': flat }">
+		<!-- the approvals queue's item draws its own header and record in the head's place (it gets the countdown) -->
+		<slot v-if="flat" name="head" :expiry="view.expiry" :ended="view.ended" />
+		<!-- in the queue, what Approve runs stays in view, above the buttons that act on it -->
+		<div v-if="flat && $slots.details" class="rb-approval-record"><slot name="details" /></div>
+		<div class="rb-approval-main">
+			<div class="rb-approval-text">
+				<div v-if="!flat || view.ended" class="rb-approval-head" :class="{ 'is-ended': view.ended }">
+					<!-- RB-5: a run that ended with this row still open: nothing will decide it, so it never reads "Awaiting" -->
+					<span class="rb-approval-glyph" role="img" :aria-label="stateWord" :title="stateWord">
+						<Icon :name="view.ended ? 'carbon:warning-alt' : 'carbon:locked'" :size="15" />
+					</span>
+					<span class="rb-approval-title">
+						<Breakable v-if="label" :text="label" />
+						<template v-else>{{ stateWord }}</template>
+					</span>
+					<span v-if="label && view.ended" class="rb-approval-state">{{ stateWord }}</span>
+					<span
+						v-if="view.expiry && !flat"
+						class="rb-approval-expiry"
+						:class="{ expired: view.expiry.expired }"
+						:title="view.expiry.at ?? undefined"
+					>
+						{{ view.expiry.text }}
+					</span>
+				</div>
+				<!-- the host it acts on, as the run recorded it (the queue's item shows its own target field) -->
+				<p v-if="!view.ended" class="rb-approval-hint">
+					<template v-if="host">On <bdi class="rb-approval-host" data-test="approval-host"><Breakable :text="host" mono /></bdi>. </template>{{ hint }}
+				</p>
+				<p v-if="requeued" class="rb-approval-requeued">{{ requeued }}</p>
+			</div>
+
+			<div v-if="untrusted.length || modeChangedShown || notice" class="rb-approval-warn">
+				<div v-if="untrusted.length" class="rb-approval-taint">
+					<Icon name="carbon:warning-alt-filled" :size="14" />
+					<div>
+						<strong>{{ shuffle ? "Includes data fetched from external sources or Shuffle." : "Includes data fetched from external / endpoint sources." }}</strong>
+						{{ view.ended ? "These inputs are not analyst-typed:" : "Verify it before approving — these inputs are not analyst-typed:" }}
+						<ul>
+							<li v-for="u in untrusted" :key="u.input">
+								<code>{{ visibleText(u.input) }}</code> ← from block <code>{{ visibleText(u.source) }}</code>
+								<span v-if="u.blockType" class="rb-approval-type">({{ visibleText(u.blockType) }})</span>
+							</li>
+						</ul>
+					</div>
+				</div>
+
+				<!-- R47: the run was launched under another endpoint mode than the backend's now: Approve is refused, so it is
+				     never offered; Deny and Withdraw still close the action. The server's fixed text, as text. -->
+				<div v-if="modeChangedShown" class="rb-approval-notice k-closed rb-approval-mode" role="status">
+					<p class="rb-approval-notice-title">
+						<Icon name="carbon:warning-alt-filled" :size="12" />
+						{{ MODE_CHANGED_TITLE }}
+					</p>
+					<p class="rb-approval-notice-msg">{{ visibleText(modeChanged) }}</p>
+				</div>
+
+				<div v-if="notice" ref="noticeEl" class="rb-approval-notice" :class="`k-${notice.kind}`" role="alert" tabindex="-1">
+					<p v-if="noticeTitle" class="rb-approval-notice-title">
+						<Icon name="carbon:warning-alt-filled" :size="12" />
+						{{ noticeTitle }}
+					</p>
+					<p class="rb-approval-notice-msg">{{ visibleText(notice.message) }}</p>
+					<!-- SBD-1: a Shuffle refusal (SH3, SB-1, SB-4) keeps the block waiting: nothing ran, Deny / Withdraw stay -->
+					<p v-if="shuffleKept" class="rb-approval-notice-wait">{{ shuffleKept }}</p>
+					<p v-if="notice.kind === 'wait' && waitShowsTime(notice.code)" class="rb-approval-notice-wait">{{ waitText(notice) }}</p>
+					<!-- RB-14: a host lock names the run holding it; offered only once the server says this caller may view it -->
+					<DecisionButton
+						v-if="viewableHolder"
+						small
+						tone="ter"
+						icon="carbon:launch"
+						class="rb-approval-holder"
+						data-test="open-holder-run"
+						@click="openHolder"
+					>
+						Open that run
+					</DecisionButton>
+					<table v-if="noticeRows.length" class="rb-approval-diff">
+						<caption class="rb-diff-cap">{{ diffCaption(target) }}</caption>
+						<thead>
+							<tr>
+								<th scope="col" class="rb-diff-h">Field</th>
+								<th scope="col" class="rb-diff-h">When queued</th>
+								<th scope="col" class="rb-diff-h">Now</th>
+							</tr>
+						</thead>
+						<tbody>
+							<tr v-for="row in noticeRows" :key="row.field">
+								<th scope="row" class="rb-diff-k">{{ visibleText(row.label) }}</th>
+								<td class="rb-diff-v">
+									<!-- SBD-2: a list value (a workflow's routes) one item per line, each Shuffle's text in a <bdi> -->
+									<ul v-if="row.queuedList" class="rb-diff-list">
+										<li v-for="(item, i) in row.queuedList" :key="i"><bdi>{{ visibleText(item) }}</bdi></li>
+									</ul>
+									<template v-else>{{ visibleText(row.queued) }}</template>
+									<p v-if="row.queuedMore" class="rb-diff-more" data-test="diff-routes-more">{{ MORE_ROUTES_TEXT }}</p>
+								</td>
+								<td class="rb-diff-v rb-diff-now">
+									<ul v-if="row.nowList" class="rb-diff-list">
+										<li v-for="(item, i) in row.nowList" :key="i"><bdi>{{ visibleText(item) }}</bdi></li>
+									</ul>
+									<template v-else>{{ visibleText(row.now) }}</template>
+									<p v-if="row.nowMore" class="rb-diff-more" data-test="diff-routes-more">{{ MORE_ROUTES_TEXT }}</p>
+								</td>
+							</tr>
+						</tbody>
+					</table>
+					<DecisionButton
+						v-if="view.acknowledge"
+						tone="errf"
+						:small="!flat"
+						icon="carbon:checkmark"
+						class="rb-approval-ack"
+						:loading="isDeciding('approve')"
+						:disabled="!!deciding"
+						@click="acknowledgeDrift(nodeId)"
+					>
+						Acknowledge and approve
+					</DecisionButton>
+				</div>
+			</div>
+
+			<div v-if="view.approve || view.deny || view.withdraw || $slots['actions-end']" class="rb-approval-actions">
+				<DecisionButton
+					v-if="view.approve"
+					tone="errf"
+					:small="!flat"
+					icon="carbon:checkmark"
+					:loading="isDeciding('approve')"
+					:disabled="!!deciding"
+					@click="decide('approve')"
+				>
+					Approve &amp; run
+				</DecisionButton>
+				<DecisionButton v-if="view.deny" tone="ter" :small="!flat" :loading="isDeciding('deny')" :disabled="!!deciding" @click="decide('deny')">
+					Deny
+				</DecisionButton>
+				<DecisionButton
+					v-if="view.withdraw"
+					tone="ter"
+					:small="!flat"
+					:loading="isDeciding('withdraw')"
+					:disabled="!!deciding"
+					@click="decide('withdraw')"
+				>
+					Withdraw
+				</DecisionButton>
+				<slot name="actions-end" />
+			</div>
+
+			<div v-if="view.lockText || (!flat && $slots.details)" class="rb-approval-after">
+				<p v-if="view.lockText" class="rb-approval-hint rb-approval-locked">{{ view.lockText }}</p>
+				<!-- under a block's row, what Approve runs sits behind Details (closed in a pane, open in a wide step) -->
+				<div v-if="!flat && $slots.details" class="rb-approval-details" :class="{ 'is-open': detailsOpen }">
+					<button
+						type="button"
+						class="rbc-link rb-approval-details-toggle"
+						:aria-expanded="detailsOpen ? 'true' : 'false'"
+						:aria-controls="detailsId"
+						data-test="approval-details-toggle"
+						@click="detailsOpen = !detailsOpen"
+					>
+						<Icon :name="detailsOpen ? 'carbon:chevron-down' : 'carbon:chevron-right'" :size="12" />
+						Details
+					</button>
+					<div :id="detailsId" class="rb-approval-details-body"><slot name="details" /></div>
+				</div>
 			</div>
 		</div>
-
-		<!-- R47: the run was launched under another endpoint mode than the backend's now: Approve is refused, so it is
-		     never offered; Deny and Withdraw still close the action. The server's fixed text, as text. -->
-		<div v-if="modeChangedShown" class="rb-approval-notice k-closed rb-approval-mode" role="status">
-			<p class="rb-approval-notice-title">
-				<Icon name="carbon:warning-alt-filled" :size="12" />
-				{{ MODE_CHANGED_TITLE }}
-			</p>
-			<p class="rb-approval-notice-msg">{{ visibleText(modeChanged) }}</p>
-		</div>
-
-		<div v-if="notice" ref="noticeEl" class="rb-approval-notice" :class="`k-${notice.kind}`" role="alert" tabindex="-1">
-			<p v-if="noticeTitle" class="rb-approval-notice-title">
-				<Icon name="carbon:warning-alt-filled" :size="12" />
-				{{ noticeTitle }}
-			</p>
-			<p class="rb-approval-notice-msg">{{ visibleText(notice.message) }}</p>
-			<!-- SBD-1: a Shuffle refusal (SH3, SB-1, SB-4) keeps the block waiting: nothing ran, Deny / Withdraw stay -->
-			<p v-if="shuffleKept" class="rb-approval-notice-wait">{{ shuffleKept }}</p>
-			<p v-if="notice.kind === 'wait' && waitShowsTime(notice.code)" class="rb-approval-notice-wait">{{ waitText(notice) }}</p>
-			<!-- RB-14: a host lock names the run holding it; offered only once the server says this caller may view it -->
-			<n-button
-				v-if="viewableHolder"
-				size="tiny"
-				secondary
-				class="rb-approval-holder"
-				data-test="open-holder-run"
-				@click="openHolder"
-			>
-				<template #icon><Icon name="carbon:launch" :size="12" /></template>
-				Open that run
-			</n-button>
-			<table v-if="noticeRows.length" class="rb-approval-diff">
-				<caption class="rb-diff-cap">{{ diffCaption(target) }}</caption>
-				<thead>
-					<tr>
-						<th scope="col" class="rb-diff-h">Field</th>
-						<th scope="col" class="rb-diff-h">When queued</th>
-						<th scope="col" class="rb-diff-h">Now</th>
-					</tr>
-				</thead>
-				<tbody>
-					<tr v-for="row in noticeRows" :key="row.field">
-						<th scope="row" class="rb-diff-k">{{ visibleText(row.label) }}</th>
-						<td class="rb-diff-v">
-							<!-- SBD-2: a list value (a workflow's routes) one item per line, each Shuffle's text in a <bdi> -->
-							<ul v-if="row.queuedList" class="rb-diff-list">
-								<li v-for="(item, i) in row.queuedList" :key="i"><bdi>{{ visibleText(item) }}</bdi></li>
-							</ul>
-							<template v-else>{{ visibleText(row.queued) }}</template>
-							<p v-if="row.queuedMore" class="rb-diff-more" data-test="diff-routes-more">{{ MORE_ROUTES_TEXT }}</p>
-						</td>
-						<td class="rb-diff-v rb-diff-now">
-							<ul v-if="row.nowList" class="rb-diff-list">
-								<li v-for="(item, i) in row.nowList" :key="i"><bdi>{{ visibleText(item) }}</bdi></li>
-							</ul>
-							<template v-else>{{ visibleText(row.now) }}</template>
-							<p v-if="row.nowMore" class="rb-diff-more" data-test="diff-routes-more">{{ MORE_ROUTES_TEXT }}</p>
-						</td>
-					</tr>
-				</tbody>
-			</table>
-			<n-button
-				v-if="view.acknowledge"
-				size="small"
-				type="error"
-				class="rb-approval-ack"
-				:loading="isDeciding('approve')"
-				:disabled="!!deciding"
-				@click="acknowledgeDrift(nodeId)"
-			>
-				<template #icon><Icon name="carbon:checkmark" :size="14" /></template>
-				Acknowledge and approve
-			</n-button>
-		</div>
-
-		<div v-if="view.approve || view.deny || view.withdraw" class="rb-approval-actions">
-			<n-button v-if="view.approve" size="small" type="error" :loading="isDeciding('approve')" :disabled="!!deciding" @click="decide('approve')">
-				<template #icon><Icon name="carbon:checkmark" :size="14" /></template>
-				Approve &amp; run
-			</n-button>
-			<n-button v-if="view.deny" size="small" tertiary :loading="isDeciding('deny')" :disabled="!!deciding" @click="decide('deny')">Deny</n-button>
-			<n-button v-if="view.withdraw" size="small" tertiary :loading="isDeciding('withdraw')" :disabled="!!deciding" @click="decide('withdraw')">
-				<template #icon><Icon name="carbon:close-outline" :size="14" /></template>
-				Withdraw
-			</n-button>
-		</div>
-		<p v-if="view.lockText" class="rb-approval-hint rb-approval-locked">{{ view.lockText }}</p>
 	</div>
 
-	<div v-else-if="view.mode === 'running-approved'" class="rb-approval-running" :class="{ lost }" role="status">
-		<span class="rb-approval-dot" aria-hidden="true" />
-		<div>
-			<p class="rb-approval-running-t">{{ lost ? LOST_CONTACT_TEXT : RUNNING_APPROVED_TEXT }}</p>
-			<p class="rb-approval-running-by">Approved by {{ visibleText(view.decidedBy) }}</p>
-			<n-button v-if="lost" size="tiny" secondary class="rb-approval-refresh" @click="refresh">
-				<template #icon><Icon name="carbon:renew" :size="12" /></template>
-				Refresh
-			</n-button>
+	<template v-else-if="view.mode === 'running-approved'">
+		<div class="rb-approval-running" :class="{ lost }" role="status">
+			<div class="rb-approval-running-in">
+				<span class="rb-approval-dot" aria-hidden="true" />
+				<div class="rb-approval-running-text">
+					<p class="rb-approval-running-t">{{ lost ? LOST_CONTACT_TEXT : RUNNING_APPROVED_TEXT }}</p>
+					<p class="rb-approval-running-by">Approved by {{ visibleText(view.decidedBy) }}</p>
+				</div>
+				<DecisionButton v-if="lost" small tone="ter" icon="carbon:renew" class="rb-approval-refresh" @click="refresh">Refresh</DecisionButton>
+			</div>
 		</div>
-	</div>
+		<div v-if="$slots.details" class="rb-approval-record"><slot name="details" /></div>
+	</template>
+
+	<!-- no gate to show (a block running that needed no approval): what its record carries still shows -->
+	<div v-else-if="$slots.details" class="rb-approval-record"><slot name="details" /></div>
 </template>
 
 <script setup lang="ts">
@@ -134,10 +197,13 @@ import type { ApprovalTarget } from "./approvalCard"
 // expiry counted down each minute, and a refusal's notice (the drift diff and its acknowledgement, a target
 // that changed, a lock, the approver cap or a Shuffle refusal that keeps it waiting). Every value the server sent is
 // text through visibleText.
+// Drawn as the run's decision card (decisionCard.scss): the block's name and the countdown, one line of what approving
+// does, the small actions; what Approve runs (the `details` slot: NodeCards' recorded inputs and Shuffle target) sits
+// behind Details under them. `flat` is the approvals queue's item: no card of its own (the item is the card), its
+// header through the `head` slot, the record in view above full-size actions, and `actions-end` beside them.
 import type { UntrustedSourceRow } from "./blockNames"
 import type { PlaybookNodeRun } from "@/types/playbooks.d"
-import { NButton } from "naive-ui"
-import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue"
+import { computed, nextTick, onBeforeUnmount, ref, useId, watch } from "vue"
 import Icon from "@/components/common/Icon.vue"
 import {
 	activeNotice,
@@ -162,6 +228,9 @@ import {
 	waitText
 } from "./approvalCard"
 import { useApprovalDecider } from "./approvalDecider"
+import { launchedInputs } from "./blockView"
+import Breakable from "./Breakable.vue"
+import DecisionButton from "./DecisionButton.vue"
 import { isSimulatedRun } from "./runState"
 import { MORE_ROUTES_TEXT } from "./shuffle"
 import { visibleText } from "./untrustedText"
@@ -171,6 +240,16 @@ const props = defineProps<{
 	result: PlaybookNodeRun
 	risk?: string | null
 	untrusted: UntrustedSourceRow[]
+	/** The block's name, in the card's first line; without one the line reads the state ("Awaiting approval"). */
+	label?: string | null
+	/** The approvals queue's item: see above. */
+	flat?: boolean
+}>()
+
+defineSlots<{
+	head?: (props: { expiry: { expired: boolean; text: string; at: string | null } | null; ended: boolean }) => unknown
+	details?: () => unknown
+	"actions-end"?: () => unknown
 }>()
 
 // D38: the builder (the open run), or the approvals queue item this card sits in (its own run)
@@ -190,6 +269,10 @@ function decide(kind: "approve" | "deny" | "withdraw") {
 	else if (kind === "deny") denyNode(props.nodeId)
 	else withdrawNode(props.nodeId)
 }
+
+// what Approve runs, behind Details: closed until opened (a wide card shows it anyway, by its own width)
+const detailsOpen = ref(false)
+const detailsId = `rb-approval-details-${useId()}`
 
 const now = ref(Date.now())
 let tickTimer: ReturnType<typeof setTimeout> | null = null
@@ -235,7 +318,11 @@ const view = computed(() =>
 		target: target.value
 	})
 )
+// the state in words: the first line reads it when the card has no block name, else the lock glyph carries it
+const stateWord = computed(() => (view.value.ended ? ENDED_APPROVAL_TITLE : "Awaiting approval"))
 const hint = computed(() => approvalHint(view.value, isSimulatedRun(runStatus.value), target.value))
+// the host an endpoint change acts on, from the recorded inputs Approve runs (never the canvas binding); a Shuffle change has none
+const host = computed(() => (props.flat || shuffle.value ? "" : (launchedInputs(props.result)?.hostname ?? "").trim()))
 // D34: a change put back for a fresh approval after an interrupted attempt that may have run (R18 `data.requeued`).
 const requeued = computed(() => requeuedNote(props.result, target.value))
 // The poller gave up on the run while this approved action ran: say so, and offer a read of the run again.
@@ -309,74 +396,73 @@ watch(
 </script>
 
 <style scoped lang="scss">
+@use "./decisionCard" as dc;
+
 .rb-approval {
-	margin: 10px 0;
-	padding: 10px 11px;
-	border: 1px solid var(--error-color);
-	border-radius: 8px;
-	background: color-mix(in srgb, var(--error-color) 7%, transparent);
-	overflow-wrap: anywhere;
+	@include dc.card;
+	.rb-approval-main {
+		@include dc.main;
+	}
+	.rb-approval-text {
+		@include dc.text;
+	}
+	.rb-approval-warn {
+		@include dc.warn;
+	}
+	.rb-approval-actions {
+		@include dc.actions;
+	}
+	.rb-approval-after {
+		@include dc.after;
+	}
 	.rb-approval-head {
-		display: flex;
-		align-items: center;
-		flex-wrap: wrap;
-		gap: 6px;
+		@include dc.head;
+	}
+	.rb-approval-glyph {
+		@include dc.glyph;
+	}
+	.rb-approval-title {
+		@include dc.title;
+	}
+	.rb-approval-state {
+		flex: 1 1 100%;
 		font-size: 12px;
-		font-weight: 700;
-		color: var(--rb-ink-error);
-		margin-bottom: 4px;
+		color: var(--rb-ink-warning);
 	}
 	.rb-approval-expiry {
-		display: inline-flex;
-		align-items: center;
-		gap: 4px;
-		margin-left: auto;
-		padding: 1px 7px;
-		border-radius: 999px;
-		font-size: 11px;
-		font-weight: 600;
-		color: var(--rb-ink-warning);
-		background: color-mix(in srgb, var(--warning-color) 14%, transparent);
-		font-variant-numeric: tabular-nums;
+		@include dc.meta;
+		white-space: nowrap; /* rb-nowrap: a short countdown ("expires in 54 min") */
 		&.expired {
 			color: var(--rb-fg-2);
-			background: var(--rb-sunken);
 		}
 	}
-	.rb-approval-holder {
-		margin-top: 6px;
-	}
 	.rb-approval-hint {
-		font-size: 11px;
-		color: var(--rb-fg-2);
-		margin: 0 0 8px;
-		line-height: 1.45;
+		@include dc.line;
+	}
+	.rb-approval-host {
+		font-size: 12px;
+		font-weight: 600;
 	}
 	.rb-approval-requeued {
-		margin: 0 0 8px;
-		font-size: 11.5px;
+		@include dc.line;
 		font-weight: 600;
-		line-height: 1.45;
 		color: var(--rb-ink-warning);
-		overflow-wrap: anywhere;
+	}
+	.rb-approval-locked {
+		@include dc.note;
 	}
 	.rb-approval-taint {
-		display: flex;
+		@include dc.notice;
+		flex-direction: row;
 		gap: 7px;
-		margin: 0 0 9px;
-		padding: 8px 9px;
-		border-radius: 7px;
-		border: 1px solid var(--warning-color);
-		background: color-mix(in srgb, var(--warning-color) 10%, transparent);
-		font-size: 11px;
-		line-height: 1.45;
 		color: var(--rb-fg-2);
-		min-width: 0;
-		overflow-wrap: anywhere;
 		> :first-child {
 			color: var(--rb-ink-warning);
 			flex-shrink: 0;
 			margin-top: 1px;
+		}
+		> div {
+			min-width: 0;
 		}
 		strong {
 			color: var(--rb-fg);
@@ -397,55 +483,42 @@ watch(
 		color: var(--rb-fg-2);
 	}
 	.rb-approval-notice {
-		margin: 0 0 9px;
-		padding: 8px 9px;
-		border-radius: 7px;
-		border: 1px solid var(--warning-color);
-		background: color-mix(in srgb, var(--warning-color) 10%, transparent);
-		font-size: 11px;
-		line-height: 1.45;
-		color: var(--rb-fg);
-		min-width: 0;
+		@include dc.notice;
+		&:focus-visible {
+			outline: 2px solid var(--primary-color);
+			outline-offset: 2px;
+		}
 		&.k-closed {
-			border-color: var(--error-color);
-			background: color-mix(in srgb, var(--error-color) 8%, transparent);
-			.rb-approval-notice-title {
-				color: var(--rb-ink-error);
-			}
+			--rb-dc-nk: var(--error-color);
+			--rb-dc-nki: var(--rb-ink-error);
 		}
 	}
 	.rb-approval-notice-title {
-		display: flex;
-		align-items: flex-start;
-		gap: 5px;
-		margin: 0 0 4px;
-		font-weight: 700;
-		color: var(--rb-ink-warning);
-		overflow-wrap: anywhere;
-		> :first-child {
-			flex-shrink: 0;
-			margin-top: 2px;
-		}
+		@include dc.notice-title;
 	}
 	.rb-approval-notice-msg {
-		margin: 0 0 6px;
+		margin: 0;
 		white-space: pre-wrap;
 		overflow-wrap: anywhere;
 	}
 	.rb-approval-notice-wait {
-		margin: 0 0 6px;
+		margin: 0;
 		font-weight: 600;
 		color: var(--rb-ink-warning);
+	}
+	.rb-approval-holder,
+	.rb-approval-ack {
+		align-self: flex-start;
 	}
 	.rb-approval-diff {
 		width: 100%;
 		table-layout: fixed;
 		border-collapse: separate;
 		border-spacing: 10px 3px;
-		margin: 0 0 8px;
+		margin: 0;
 		padding: 3px 0;
-		border-radius: 6px;
-		background: var(--rb-sunken);
+		border-radius: var(--rb-rs);
+		background: var(--rb-fill);
 		font-size: 11px;
 		th,
 		td {
@@ -462,7 +535,7 @@ watch(
 		padding: 0 0 4px;
 	}
 	.rb-diff-h {
-		font-weight: 700;
+		font-weight: 600;
 		color: var(--rb-fg-2);
 	}
 	.rb-diff-k {
@@ -495,48 +568,66 @@ watch(
 			white-space: pre-wrap;
 		}
 	}
-	.rb-approval-locked {
-		margin: 8px 0 0;
-		font-style: italic;
+	.rb-approval-details {
+		@include dc.details(".rb-approval-details-toggle", ".rb-approval-details-body");
 	}
-	.rb-approval-actions {
-		display: flex;
-		flex-wrap: wrap;
-		gap: 8px;
+}
+// what Approve runs, wherever it is shown: one column of recorded values
+.rb-approval-record {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	min-width: 0;
+}
+// the approvals queue's item is the card: no second frame, its parts at the item's own rhythm
+.rb-approval--flat {
+	padding: 0;
+	border: 0;
+	border-radius: 0;
+	background: none;
+	gap: 10px;
+	.rb-approval-main {
+		gap: 10px;
+	}
+	.rb-approval-hint {
+		color: var(--rb-fg-2);
+		line-height: 1.45;
 	}
 }
 .rb-approval-running {
-	display: flex;
-	align-items: flex-start;
-	gap: 8px;
-	margin: 10px 0;
-	padding: 9px 11px;
-	border: 1px solid var(--info-color);
-	border-radius: 8px;
-	background: color-mix(in srgb, var(--info-color) 8%, transparent);
-	font-size: 12px;
-	line-height: 1.45;
-	overflow-wrap: anywhere;
+	@include dc.card;
+	--rb-dc-k: var(--info-color);
+	--rb-dc-ki: var(--rb-ink-info);
 	p {
 		margin: 0;
 	}
+	.rb-approval-running-in {
+		display: flex;
+		align-items: flex-start;
+		flex-wrap: wrap;
+		gap: 8px;
+		min-width: 0;
+	}
+	.rb-approval-running-text {
+		display: flex;
+		flex-direction: column;
+		gap: 2px;
+		flex: 1 1 160px;
+		min-width: 0;
+	}
 	.rb-approval-running-t {
+		font-size: 12px;
 		font-weight: 600;
-		color: var(--rb-ink-info);
+		line-height: 1.4;
+		color: var(--rb-dc-ki);
 	}
 	.rb-approval-running-by {
 		font-size: 11px;
 		color: var(--rb-fg-2);
 	}
-	.rb-approval-refresh {
-		margin-top: 6px;
-	}
 	&.lost {
-		border-color: var(--warning-color);
-		background: color-mix(in srgb, var(--warning-color) 9%, transparent);
-		.rb-approval-running-t {
-			color: var(--rb-ink-warning);
-		}
+		--rb-dc-k: var(--warning-color);
+		--rb-dc-ki: var(--rb-ink-warning);
 		.rb-approval-dot {
 			background: var(--warning-color);
 			animation: none;
@@ -548,7 +639,7 @@ watch(
 	width: 8px;
 	height: 8px;
 	margin-top: 5px;
-	border-radius: 999px;
+	border-radius: 50%;
 	background: var(--info-color);
 	animation: rb-approval-pulse 1s ease-in-out infinite;
 }

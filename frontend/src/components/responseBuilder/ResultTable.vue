@@ -1,62 +1,72 @@
 <template>
-	<div ref="box" class="rb-rt" :class="{ 'rt-nowrap': !wrap }">
-		<div class="rt-fields" role="group" aria-label="Lists in this result">
-			<button
-				v-for="f in fields"
-				:key="f.key"
-				type="button"
-				class="rt-field"
-				:class="{ active: f.key === active?.key }"
-				:aria-pressed="f.key === active?.key ? 'true' : 'false'"
-				@click="emit('update:field', f.key)"
-			>
-				<span class="rt-field-name">{{ visibleText(f.label) }}</span>
-				<span class="rt-field-count">({{ formatCount(f.count) }})</span>
-			</button>
-		</div>
+	<div ref="box" class="rb-rt" :class="{ 'rt-nowrap': !wrap, 'rt-compact': compact }">
+		<div v-if="hasBar" class="rt-bar">
+			<!-- which list of the result is shown, by its key and its count (one list: its name, still said; in the right
+			     pane, with its tools). Always there when there is a choice of lists -->
+			<div v-if="tools || fields.length > 1" class="rt-fields" role="group" aria-label="Lists in this result">
+				<button
+					v-for="f in fields"
+					:key="f.key"
+					type="button"
+					class="rbc-btn rbc-btn--s rt-field"
+					:class="{ active: f.key === active?.key, 'rbc-btn--on': f.key === active?.key }"
+					:aria-pressed="f.key === active?.key ? 'true' : 'false'"
+					@click="emit('update:field', f.key)"
+				>
+					<span class="rt-field-name">{{ visibleText(f.label) }}</span>
+					<span class="rt-field-count">({{ formatCount(f.count) }})</span>
+				</button>
+			</div>
 
-		<div class="rt-toolbar">
-			<n-popover trigger="click" placement="bottom-start" class="rb-scope rt-cols-pop">
-				<template #trigger>
-					<n-button size="small" secondary>{{ columnsButtonLabel(visibleCols.length, model.columns.length) }}</n-button>
-				</template>
-				<div class="rt-cols">
-					<div class="rt-cols-actions">
-						<n-button size="tiny" secondary @click="hidden = new Set()">All</n-button>
-						<n-button size="tiny" secondary @click="hidden = new Set(model.columns)">None</n-button>
+			<div v-if="tools" class="rt-toolbar">
+				<n-popover trigger="click" placement="bottom-start" class="rb-scope rt-cols-pop">
+					<template #trigger>
+						<button type="button" class="rbc-btn rbc-btn--ter rbc-btn--s">{{ columnsButtonLabel(visibleCols.length, model.columns.length) }}</button>
+					</template>
+					<div class="rt-cols">
+						<div class="rt-cols-actions">
+							<button type="button" class="rbc-btn rbc-btn--ter rbc-btn--s" @click="hidden = new Set()">All</button>
+							<button type="button" class="rbc-btn rbc-btn--ter rbc-btn--s" @click="hidden = new Set(model.columns)">None</button>
+						</div>
+						<n-input v-model:value="colFilter" size="small" clearable placeholder="Filter columns" />
+						<div class="rt-cols-list" :style="COL_LIST_STYLE">
+							<n-checkbox
+								v-for="c in filteredCols"
+								:key="c"
+								:checked="!hidden.has(c)"
+								@update:checked="(v: boolean) => toggleColumn(c, v)"
+							>
+								<span class="rt-col-name">{{ visibleText(c) }}</span>
+							</n-checkbox>
+							<span v-if="!filteredCols.length" class="rt-muted">No column matches</span>
+						</div>
 					</div>
-					<n-input v-model:value="colFilter" size="small" clearable placeholder="Filter columns" />
-					<div class="rt-cols-list" :style="COL_LIST_STYLE">
-						<n-checkbox
-							v-for="c in filteredCols"
-							:key="c"
-							:checked="!hidden.has(c)"
-							@update:checked="(v: boolean) => toggleColumn(c, v)"
-						>
-							<span class="rt-col-name">{{ visibleText(c) }}</span>
-						</n-checkbox>
-						<span v-if="!filteredCols.length" class="rt-muted">No column matches</span>
-					</div>
-				</div>
-			</n-popover>
-			<n-input v-model:value="search" size="small" clearable placeholder="Search rows" class="rt-search" />
-			<label class="rt-switch">
-				<n-switch v-model:value="wrap" size="small" />
-				<span>Wrap</span>
-			</label>
-			<label class="rt-switch">
-				<n-switch v-model:value="compact" size="small" />
-				<span>Compact rows</span>
-			</label>
-		</div>
+				</n-popover>
+				<n-input v-model:value="search" size="small" clearable placeholder="Search rows" class="rt-search">
+					<template #prefix><Icon name="carbon:search" :size="14" /></template>
+				</n-input>
+				<button type="button" class="rbc-btn rbc-btn--ter rbc-btn--s" :class="{ 'rbc-btn--on': wrap }" :aria-pressed="wrap ? 'true' : 'false'" @click="wrap = !wrap">
+					Wrap
+				</button>
+				<button
+					type="button"
+					class="rbc-btn rbc-btn--ter rbc-btn--s"
+					:class="{ 'rbc-btn--on': compact }"
+					:aria-pressed="compact ? 'true' : 'false'"
+					@click="compact = !compact"
+				>
+					Compact rows
+				</button>
+			</div>
 
-		<p v-if="cutText" class="rt-cut" role="note">{{ cutText }}</p>
-		<p v-if="sizeCutText" class="rt-cut" role="note" data-test="rt-size-cut">{{ sizeCutText }}</p>
-		<!-- SB-10: the server's reason, said once for every hidden value of this list (each cell shows its tag and size) -->
-		<p v-if="hiddenNote" class="rt-hidden-note" role="note" data-test="rt-hidden-note">
-			<Icon name="carbon:view-off" :size="12" />
-			<span>{{ hiddenNote }}</span>
-		</p>
+			<p v-if="cutText" class="rt-cut" role="note">{{ cutText }}</p>
+			<p v-if="sizeCutText" class="rt-cut" role="note" data-test="rt-size-cut">{{ sizeCutText }}</p>
+			<!-- SB-10: the server's reason, said once for every hidden value of this list (each cell shows its tag and size) -->
+			<p v-if="hiddenNote" class="rt-hidden-note" role="note" data-test="rt-hidden-note">
+				<Icon name="carbon:view-off" :size="12" />
+				<span>{{ hiddenNote }}</span>
+			</p>
+		</div>
 
 		<n-data-table
 			v-bind="frameProps"
@@ -64,10 +74,11 @@
 			:columns
 			:data="viewRows"
 			:row-key
+			:bordered="false"
 			:single-line="false"
 			:scroll-x
 			:size="compact ? 'small' : 'medium'"
-			:min-row-height="compact ? 28 : 36"
+			:min-row-height="compact ? 28 : 34"
 			@update:sorter="onSorter"
 			@unstable-column-resize="onResize"
 			@scroll="closePop()"
@@ -84,11 +95,13 @@
 				The row with index {{ capNote.index }} is the run's per-run limit, not an item: {{ visibleText(capNote.text) }}. It is
 				not counted as a failed item.<template v-if="!capShown"> The search hides that row.</template>
 			</span>
-			<span class="rt-foot-actions">
-				<n-button size="tiny" secondary @click="copyAs('csv')">Copy CSV</n-button>
-				<n-button size="tiny" secondary @click="downloadAs('csv')">Download CSV</n-button>
-				<n-button size="tiny" secondary @click="copyAs('json')">Copy JSON</n-button>
-				<n-button size="tiny" secondary @click="downloadAs('json')">Download JSON</n-button>
+			<!-- a search or hidden columns go on applying with the tools closed: the way back is said beside the counts -->
+			<button v-if="!tools && narrowed" type="button" class="rbc-btn rbc-btn--ter rbc-btn--s" data-test="rt-show-all" @click="showAll">Show all</button>
+			<!-- "Download CSV" is the result's tab row command (ResultViewer calls downloadAs through the exposed handle) -->
+			<span v-if="tools" class="rt-foot-actions">
+				<button type="button" class="rbc-btn rbc-btn--q rbc-btn--s" @click="copyAs('csv')">Copy CSV</button>
+				<button type="button" class="rbc-btn rbc-btn--q rbc-btn--s" @click="copyAs('json')">Copy JSON</button>
+				<button type="button" class="rbc-btn rbc-btn--q rbc-btn--s" @click="downloadAs('json')">Download JSON</button>
 			</span>
 			<span class="rt-status" role="status" aria-live="polite">{{ status }}</span>
 		</div>
@@ -122,7 +135,7 @@ import type { DataTableColumns, DataTableSortState } from "naive-ui"
 import type { VNodeChild } from "vue"
 import type { ListField, PathPart, SortOrder, TableRow } from "./resultShape"
 import { refDebounced, useClipboard, useEventListener } from "@vueuse/core"
-import { NButton, NCheckbox, NDataTable, NInput, NPopover, NSwitch } from "naive-ui"
+import { NCheckbox, NDataTable, NInput, NPopover } from "naive-ui"
 import { computed, h, nextTick, reactive, ref, toRaw, useTemplateRef, watch } from "vue"
 import Icon from "@/components/common/Icon.vue"
 import { usePinnedColumn } from "@/components/socManagement/composables/usePinnedColumn"
@@ -156,7 +169,8 @@ import {
 import { DATASTORE_VALUE_HIDDEN, hiddenDatastoreValue, hiddenReasonText, isDatastoreEntryPath } from "./shuffleDatastore"
 import { visibleText } from "./untrustedText"
 
-const props = defineProps<{
+const props = withDefaults(
+	defineProps<{
 	data: unknown
 	fields: ListField[]
 	/** The block's name: datapaths and file names start with it. */
@@ -168,10 +182,19 @@ const props = defineProps<{
 	field?: string | null
 	/** SB-10: `data` is a Shuffle datastore block's output: an item the server hid shows its tag (isDatastoreEntryPath). */
 	datastoreEntries?: boolean
-}>()
+	/**
+	 * The table's tools: the list's name, Columns, Search, Wrap, Compact rows, and the copies under it. The right pane
+	 * keeps them closed until asked (ResultViewer's "Table tools"), so the rows start under the views, as on the board.
+	 */
+	tools?: boolean
+}>(),
+	{ tools: true }
+)
 const emit = defineEmits<{ (e: "update:field", key: string): void }>()
 
 const INDEX_KEY = "__index"
+/** The Index column: wide enough for its header beside the sort glyph, on one line. */
+const INDEX_WIDTH = 78
 const ITEM_KEY = "__item"
 const VIRTUAL_ROWS = 200
 const VIRTUAL_CELLS = 6000
@@ -248,18 +271,27 @@ const filteredCols = computed(() => {
 	const m = queryMatcher(colFilter.value)
 	return m ? model.value.columns.filter(c => m.test(visibleText(c))) : model.value.columns
 })
+/** Whether anything sits above the table: its tools, a choice of lists, or a note about the list on screen. */
+const hasBar = computed(() => props.tools || props.fields.length > 1 || !!cutText.value || !!sizeCutText.value || !!hiddenNote.value)
+/** A search or a hidden column narrows the table. */
+const narrowed = computed(() => !!search.value || hidden.value.size > 0)
+function showAll() {
+	search.value = ""
+	hidden.value = new Set()
+}
 /** Each column's key by its place in the union of keys, so no key name can collide with ours. */
 const colKeys = computed(() => new Map(model.value.columns.map((c, i) => [c, `c${i}`])))
 const colByKey = computed(() => new Map(model.value.columns.map((c, i) => [`c${i}`, c])))
 
-/** A width that fits the header and the first 50 cells, between 120 and 360 pixels. */
+/** A width that fits the header (its sort glyph too) and the first 50 cells, between 72 and 360 pixels. */
 const initialWidths = computed(() => {
 	const out = new Map<string, number>()
 	const sample = model.value.rows.slice(0, 50) // rb-allow-slice: a width sample, every row is still shown
 	const fit = (name: string, col: string | null) => {
-		let longest = visibleText(name).length
+		const head = visibleText(name).length * 7 + 56
+		let longest = 0
 		for (const r of sample) longest = Math.max(longest, Math.min(400, visibleText(cellText(cellValue(r, col))).length))
-		return Math.min(360, Math.max(120, Math.round(longest * 7.5 + 24)))
+		return Math.min(360, Math.max(72, Math.round(head), Math.round(longest * 7.5 + 24)))
 	}
 	model.value.columns.forEach((c, i) => out.set(`c${i}`, fit(c, c)))
 	if (model.value.itemColumn) out.set(ITEM_KEY, fit(ITEM_COLUMN, null))
@@ -297,7 +329,7 @@ const frameProps = computed(() => ({
 	virtualScroll: viewRows.value.length > VIRTUAL_ROWS || viewRows.value.length * visibleCols.value.length > VIRTUAL_CELLS
 }))
 const scrollX = computed(() => {
-	let sum = 64
+	let sum = INDEX_WIDTH
 	for (const c of visibleCols.value) sum += widthOf(colKeys.value.get(c) ?? "")
 	if (model.value.itemColumn) sum += widthOf(ITEM_KEY)
 	return sum + 64
@@ -433,7 +465,7 @@ const columns = computed<DataTableColumns<TableRow>>(() => {
 		{
 			key: INDEX_KEY,
 			title: "Index",
-			width: 64,
+			width: INDEX_WIDTH,
 			fixed: "left",
 			sorter: true,
 			sortOrder: sortOrderOf(INDEX_KEY),
@@ -446,7 +478,7 @@ const columns = computed<DataTableColumns<TableRow>>(() => {
 			key,
 			title: () => h(Breakable, { text: name, mono: true }),
 			width: widthOf(key),
-			minWidth: 80,
+			minWidth: 72,
 			resizable: true,
 			sorter: true,
 			sortOrder: sortOrderOf(key),
@@ -459,7 +491,7 @@ const columns = computed<DataTableColumns<TableRow>>(() => {
 			key: ITEM_KEY,
 			title: () => h("span", { class: "rt-item-head", title: "This item is not an object" }, ITEM_COLUMN),
 			width: widthOf(ITEM_KEY),
-			minWidth: 80,
+			minWidth: 72,
 			resizable: true,
 			sorter: true,
 			sortOrder: sortOrderOf(ITEM_KEY),
@@ -491,16 +523,26 @@ function downloadAs(kind: "csv" | "json") {
 	downloadText(exportText(kind), name, kind === "csv" ? "text/csv;charset=utf-8" : "application/json")
 	say(`Downloaded ${rowsWord(viewRows.value.length)} as ${kind.toUpperCase()}`)
 }
+
+// The result's tab row holds "CSV" (ResultViewer): it downloads the rows on screen through this handle.
+defineExpose({ downloadAs })
 </script>
 
 <style scoped lang="scss">
+/* The board's table: a flush list under its tools. The tools and the foot keep the pane's 12px gutter; the rows run
+   edge to edge (a 30px head in the header tint, 34px rows on hairlines, mono 12px cells). */
 .rb-rt {
 	display: flex;
 	flex-direction: column;
-	gap: 8px;
 	min-width: 0;
 	font-size: 12px;
 	color: var(--rb-fg);
+}
+.rt-bar {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	padding: 10px 12px;
 }
 .rt-fields {
 	display: flex;
@@ -508,27 +550,10 @@ function downloadAs(kind: "csv" | "json") {
 	gap: 4px;
 }
 .rt-field {
-	display: inline-flex;
 	flex-wrap: wrap;
-	gap: 4px;
-	padding: 3px 10px;
-	border: 1px solid var(--rb-line);
-	border-radius: 999px;
-	background: var(--rb-surface);
-	color: var(--rb-fg);
+	max-width: 100%;
 	font-family: var(--rb-mono);
-	font-size: 12px;
 	overflow-wrap: anywhere;
-	cursor: pointer;
-	&.active {
-		border-color: var(--primary-color);
-		background: color-mix(in srgb, var(--primary-color) var(--rb-tint), var(--rb-surface));
-		color: var(--rb-ink-primary);
-	}
-	&:focus-visible {
-		outline: 2px solid var(--primary-color);
-		outline-offset: 2px;
-	}
 }
 .rt-field-count {
 	font-variant-numeric: tabular-nums;
@@ -538,18 +563,20 @@ function downloadAs(kind: "csv" | "json") {
 	display: flex;
 	flex-wrap: wrap;
 	align-items: center;
-	gap: 8px;
+	gap: 6px;
 }
 .rt-search {
-	flex: 1 1 200px;
-	min-width: 160px;
-}
-.rt-switch {
-	display: inline-flex;
-	align-items: center;
-	gap: 6px;
-	font-size: 12px;
-	color: var(--rb-fg-2);
+	flex: 1 1 140px;
+	min-width: 120px;
+	--n-height: 28px !important;
+	--n-border-radius: var(--rb-r) !important;
+	--n-color: var(--rb-fill) !important;
+	--n-color-focus: var(--rb-fill) !important;
+	--n-border: 1px solid transparent !important;
+	--n-border-hover: 1px solid transparent !important;
+	--n-border-focus: 1px solid var(--primary-color) !important;
+	--n-box-shadow-focus: none !important;
+	--n-font-size: 13px !important;
 }
 .rt-cols {
 	display: flex;
@@ -574,8 +601,8 @@ function downloadAs(kind: "csv" | "json") {
 	margin: 0;
 	padding: 4px 8px;
 	border-left: 3px solid var(--warning-color);
-	border-radius: 4px;
-	background: color-mix(in srgb, var(--warning-color) var(--rb-tint), var(--rb-surface));
+	border-radius: var(--rb-rs);
+	background: color-mix(in srgb, var(--warning-color) 9%, transparent);
 	color: var(--rb-ink-warning);
 	font-size: 12px;
 	font-weight: 600;
@@ -589,8 +616,8 @@ function downloadAs(kind: "csv" | "json") {
 	margin: 0;
 	padding: 4px 8px;
 	border-left: 3px solid var(--rb-line);
-	border-radius: 4px;
-	background: var(--rb-sunken);
+	border-radius: var(--rb-rs);
+	background: var(--rb-fill);
 	color: var(--rb-fg-2);
 	font-size: 12px;
 	overflow-wrap: anywhere;
@@ -599,15 +626,46 @@ function downloadAs(kind: "csv" | "json") {
 		margin-top: 2px;
 	}
 }
+.rt-bar + .rt-table {
+	border-top: 1px solid var(--rb-hair);
+}
 .rt-table {
 	min-width: 0;
 	font-size: 12px;
+	--n-font-size: 12px !important;
+	--n-line-height: 1.45 !important;
+	--n-border-color: var(--rb-hair) !important;
+	--n-border-radius: 0 !important;
+	--n-th-color: color-mix(in srgb, var(--rb-fg) 2.5%, var(--rb-pane)) !important;
+	--n-th-color-hover: color-mix(in srgb, var(--rb-fg) 6%, var(--rb-pane)) !important;
+	--n-th-color-sorting: color-mix(in srgb, var(--rb-fg) 6%, var(--rb-pane)) !important;
+	--n-th-text-color: var(--rb-fg-2) !important;
+	--n-th-font-weight: 600 !important;
+	--n-th-padding: 6px 12px !important;
+	--n-td-color: var(--rb-pane) !important;
+	--n-td-color-hover: color-mix(in srgb, var(--rb-fg) 4%, var(--rb-pane)) !important;
+	--n-td-color-sorting: var(--rb-pane) !important;
+	--n-td-text-color: var(--rb-fg) !important;
+	--n-td-padding: 8px 12px !important;
+	--n-merged-th-color: var(--n-th-color) !important;
+	--n-merged-td-color: var(--n-td-color) !important;
+	:deep(.n-data-table-th) {
+		font-size: 11px;
+	}
+	/* rows are separated by hairlines only (the board's list); a column's edge shows in the head, where it is resized */
+	:deep(.n-data-table-td) {
+		border-right-color: transparent;
+	}
+}
+.rt-compact .rt-table {
+	--n-td-padding: 4px 12px !important;
 }
 .rt-foot {
 	display: flex;
 	flex-wrap: wrap;
 	align-items: center;
-	gap: 8px;
+	gap: 6px 8px;
+	padding: 8px 12px;
 	font-size: 12px;
 }
 .rt-caption {
@@ -622,7 +680,7 @@ function downloadAs(kind: "csv" | "json") {
 .rt-foot-actions {
 	display: inline-flex;
 	flex-wrap: wrap;
-	gap: 6px;
+	gap: 2px;
 }
 .rt-pop-body {
 	min-width: 280px;
@@ -656,10 +714,10 @@ function downloadAs(kind: "csv" | "json") {
 	font-style: italic;
 }
 .rb-rt :deep(.rt-chip) {
-	padding: 0 8px;
-	border: 1px solid var(--rb-line);
-	border-radius: 999px;
-	background: var(--rb-sunken);
+	padding: 1px 7px;
+	border: 1px solid transparent;
+	border-radius: var(--rb-rs);
+	background: var(--rb-fill);
 	color: var(--rb-fg-2);
 	font-family: var(--rb-mono);
 	font-size: 11px;

@@ -466,6 +466,10 @@ function readPrompt(raw: unknown): PlaybookPromptItem | null {
 		self_requested: raw.self_requested === true,
 		simulated: raw.simulated === true,
 		awaiting_since: str(raw.awaiting_since) ?? "",
+		// PB-5: when it expires, and an interrupted run's prompt already past that time
+		expires_at: str(raw.expires_at),
+		expires_in_seconds: num(raw.expires_in_seconds),
+		past_window: raw.past_window === true,
 		question: typeof raw.question === "string" ? raw.question : "",
 		options,
 		untrusted_inputs: obj(raw.untrusted_inputs),

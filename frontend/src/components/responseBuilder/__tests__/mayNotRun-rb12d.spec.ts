@@ -14,6 +14,7 @@ import BlockConfig from "../BlockConfig.vue"
 import LibraryPanel from "../LibraryPanel.vue"
 import { blockMayNotRun, libraryMayNotRun, MAY_NOT_RUN_WORD, UNAVAILABLE_FALLBACK } from "../mayNotRun"
 import PlaybookNode from "../PlaybookNode.vue"
+import { ENTRY, openEntry, openPreview, PreviewStub } from "./libraryPage"
 
 vi.mock("@vue-flow/core", () => ({
 	Handle: defineComponent({ name: "Handle", props: { type: String, position: String, id: String }, setup: () => () => h("span") }),
@@ -286,18 +287,24 @@ describe("library rows (RB-12D)", () => {
 			runAge: () => "",
 			cat: { nodeTypes: ref([def({ available: false, unavailable_reason: REASON })]) }
 		}
-		return mount(LibraryPanel, { global: { provide: { [BuilderKey]: ctx } }, attachTo: document.body })
+		return mount(LibraryPanel, { global: { provide: { [BuilderKey]: ctx }, stubs: { LibraryPreview: PreviewStub } }, attachTo: document.body })
 	}
 
 	it("says which block types may not run on a template and a saved row, outside the load control", async () => {
 		const w = render([row("template:a", true, ["velociraptor_command"])], [row("p1", false, ["velociraptor_command"])])
 		await flushPromises()
-		const lines = w.findAll('[data-test="lib-may-not-run"]')
-		expect(lines).toHaveLength(2)
-		for (const l of lines) {
-			expect(l.text()).toBe(`${MAY_NOT_RUN_WORD} · Run a command: ${REASON}`)
-			expect(l.element.closest("[role=button]")).toBeNull()
-			expect(l.find("b").exists()).toBe(false)
+		// the saved row, then the template's in its scenario (it names none: Other)
+		for (const entry of [ENTRY.saved, ENTRY.other]) {
+			await openEntry(w, entry)
+			// the row says it in a word, its preview why
+			expect(w.findAll('.rb-lib-item [data-test="lib-may-not-run-tag"]').map(t => t.text()), entry).toEqual([MAY_NOT_RUN_WORD])
+			await openPreview(w)
+			const lines = w.findAll('[data-test="lib-may-not-run"]')
+			expect(lines, entry).toHaveLength(1)
+			expect(lines[0].text()).toBe(`${MAY_NOT_RUN_WORD} · Run a command: ${REASON}`)
+			expect(lines[0].element.closest("[role=button]")).toBeNull()
+			expect(lines[0].find("b").exists()).toBe(false)
+			expect(w.find('[data-test="lib-preview-may-not-run"]').text()).toBe(MAY_NOT_RUN_WORD)
 		}
 		w.unmount()
 	})
@@ -305,7 +312,15 @@ describe("library rows (RB-12D)", () => {
 	it("says nothing for an unknown (null or absent) or an empty list", async () => {
 		const w = render([row("template:a", true, null), row("template:b", true, undefined)], [row("p1", false, [])])
 		await flushPromises()
-		expect(w.find('[data-test="lib-may-not-run"]').exists()).toBe(false)
+		for (const entry of [ENTRY.saved, ENTRY.other]) {
+			await openEntry(w, entry)
+			expect(w.findAll(".rb-lib-item").length, entry).toBeGreaterThan(0)
+			for (const b of w.findAll('[data-test="lib-preview"]')) {
+				await openPreview(w, b.attributes("data-row"))
+				expect(w.find('[data-test="lib-may-not-run"]').exists()).toBe(false)
+			}
+			expect(w.find('[data-test="lib-may-not-run-tag"]').exists()).toBe(false)
+		}
 		w.unmount()
 	})
 })

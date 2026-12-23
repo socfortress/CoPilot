@@ -30,9 +30,9 @@ defineProps<{ rows: UntrustedSourceRow[]; title: string; lead: string }>()
 	gap: 7px;
 	margin: 0 0 9px;
 	padding: 8px 9px;
-	border-radius: 7px;
-	border: 1px solid var(--warning-color);
-	background: color-mix(in srgb, var(--warning-color) 10%, transparent);
+	border-radius: var(--rb-r);
+	border: 1px solid color-mix(in srgb, var(--warning-color) 32%, transparent);
+	background: color-mix(in srgb, var(--warning-color) 9%, transparent);
 	font-size: 11px;
 	line-height: 1.45;
 	color: var(--rb-fg-2);

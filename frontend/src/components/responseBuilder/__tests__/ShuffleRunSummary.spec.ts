@@ -19,7 +19,12 @@ vi.mock("@/components/common/Icon.vue", () => ({
 	})
 }))
 vi.mock("../ResultViewer.vue", () => ({
-	default: defineComponent({ name: "ResultViewer", props: { result: Object, nodeId: String, label: String }, setup: () => () => h("div", { class: "rv-stub" }, "result") })
+	// the viewer's stand-in draws what the pane puts above the result's Summary (its `summary-top` slot), then the result
+	default: defineComponent({
+		name: "ResultViewer",
+		props: { result: Object, nodeId: String, label: String },
+		setup: (_, { slots }) => () => h("div", { class: "rv-stub" }, [slots["summary-top"]?.(), "result"])
+	})
 }))
 vi.mock("../DebuggerPanel.vue", () => ({
 	default: defineComponent({ name: "DebuggerPanel", props: { variant: String }, setup: () => () => h("div", { class: "dbg-stub" }) })

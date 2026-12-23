@@ -76,10 +76,10 @@ describe("check in Shuffle button", () => {
 	it("spins for its own check and is disabled while any decision is being sent", () => {
 		const own = render(shuffleRow(), { deciding: ref({ nodeId: "sp/x", kind: "shuffle_check" }) })
 		expect(checkButton(own)?.attributes("disabled")).toBeDefined()
-		expect(checkButton(own)?.classes().join(" ")).toContain("loading")
+		expect(checkButton(own)?.attributes("aria-busy")).toBe("true")
 		const other = render(shuffleRow(), { deciding: ref({ nodeId: "", kind: "cancel" }) })
 		expect(checkButton(other)?.attributes("disabled")).toBeDefined()
-		expect(checkButton(other)?.classes().join(" ")).not.toContain("loading")
+		expect(checkButton(other)?.attributes("aria-busy")).toBeUndefined()
 		const free = render(shuffleRow(), { deciding: ref(null) })
 		expect(checkButton(free)?.attributes("disabled")).toBeUndefined()
 	})

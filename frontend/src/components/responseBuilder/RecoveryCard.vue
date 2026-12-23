@@ -1,55 +1,63 @@
 <template>
 	<div v-if="view.show" class="rb-recovery" role="group" :data-waiting="view.waiting ? 'true' : undefined" :aria-label="view.headline">
-		<div class="rb-recovery-head">
-			<!-- SB-15: a block waiting for a User Input answer in Shuffle reads as waiting (icon plus word), never as a failure -->
-			<Icon :name="view.waiting ? 'carbon:help-filled' : 'carbon:warning-alt'" :size="14" />
-			<span>{{ view.headline }}</span>
-			<span v-if="view.attempt" class="rb-recovery-attempt">
-				<Icon name="carbon:repeat" :size="12" />
-				{{ view.attempt }}
-			</span>
+		<div class="rb-recovery-main">
+			<div class="rb-recovery-body">
+				<div class="rb-recovery-head">
+					<!-- SB-15: a block waiting for a User Input answer in Shuffle reads as waiting (icon plus word), never as a failure -->
+					<span class="rb-recovery-glyph"><Icon :name="view.waiting ? 'carbon:help-filled' : 'carbon:warning-alt'" :size="15" /></span>
+					<span class="rb-recovery-title">
+						<span v-if="label" class="rb-recovery-name"><Breakable :text="label" /> · </span>{{ view.headline }}
+					</span>
+					<span v-if="view.attempt" class="rb-recovery-attempt">
+						<Icon name="carbon:repeat" :size="12" />
+						{{ view.attempt }}
+					</span>
+				</div>
+				<p v-if="view.cause" class="rb-recovery-text">{{ view.cause }}</p>
+			</div>
+			<div v-if="view.rerun || view.skip || view.checkShuffle" class="rb-recovery-actions">
+				<DecisionButton v-if="view.rerun" small icon="carbon:renew" :loading="isSettling('rerun')" :disabled="!!deciding" @click="settle('rerun')">
+					{{ view.rerunLabel }}
+				</DecisionButton>
+				<DecisionButton
+					v-if="view.skip"
+					small
+					tone="ter"
+					icon="carbon:skip-forward"
+					:loading="isSettling('skip')"
+					:disabled="!!deciding"
+					@click="settle('skip')"
+				>
+					Skip
+				</DecisionButton>
+				<!-- SB-3: one read of Shuffle's own record of the run; nothing runs again -->
+				<DecisionButton
+					v-if="view.checkShuffle"
+					small
+					tone="ter"
+					icon="carbon:flow-connection"
+					:loading="isChecking"
+					:disabled="!!deciding"
+					@click="checkShuffle"
+				>
+					{{ SHUFFLE_CHECK_LABEL }}
+				</DecisionButton>
+			</div>
+			<!-- what the choices do, and why one is missing: under the actions -->
+			<div class="rb-recovery-after">
+				<p class="rb-recovery-text">{{ view.detail }}</p>
+				<p v-if="view.note" class="rb-recovery-note">{{ view.note }}</p>
+				<!-- SB-7: a for-each Shuffle block is never checked in Shuffle (a read has nothing to settle): the server's reason -->
+				<p v-if="view.notCheckable" class="rb-recovery-note">{{ view.notCheckable }}</p>
+				<p v-if="view.rerunBudget" class="rb-recovery-note" data-test="rerun-budget">{{ view.rerunBudget }}</p>
+				<!-- the live region is always there, so a screen reader announces the answer when it appears inside it -->
+				<div class="rb-recovery-live" role="status" aria-live="polite">
+					<p v-if="checkNote" class="rb-recovery-check" :class="`tone-${checkNote.tone}`">{{ visibleText(checkNote.text) }}</p>
+				</div>
+				<!-- SB-28D: what Shuffle recorded about this block's run (read only, asked only once opened) -->
+				<ShuffleNotifications v-if="notif" mode="run" :customer="notif.customer" :match="notif.match" />
+			</div>
 		</div>
-		<p v-if="view.cause" class="rb-recovery-text">{{ view.cause }}</p>
-		<p class="rb-recovery-text">{{ view.detail }}</p>
-		<p v-if="view.note" class="rb-recovery-note">{{ view.note }}</p>
-		<!-- SB-7: a for-each Shuffle block is never checked in Shuffle (a read has nothing to settle): the server's reason -->
-		<p v-if="view.notCheckable" class="rb-recovery-note">{{ view.notCheckable }}</p>
-		<p v-if="view.rerunBudget" class="rb-recovery-note" data-test="rerun-budget">{{ view.rerunBudget }}</p>
-		<div v-if="view.rerun || view.skip || view.checkShuffle" class="rb-recovery-actions">
-			<n-button
-				v-if="view.rerun"
-				size="small"
-				type="warning"
-				:loading="isSettling('rerun')"
-				:disabled="!!deciding"
-				@click="settle('rerun')"
-			>
-				<template #icon><Icon name="carbon:renew" :size="14" /></template>
-				{{ view.rerunLabel }}
-			</n-button>
-			<n-button v-if="view.skip" size="small" tertiary :loading="isSettling('skip')" :disabled="!!deciding" @click="settle('skip')">
-				<template #icon><Icon name="carbon:skip-forward" :size="14" /></template>
-				Skip
-			</n-button>
-			<!-- SB-3: one read of Shuffle's own record of the run; nothing runs again -->
-			<n-button
-				v-if="view.checkShuffle"
-				size="small"
-				secondary
-				:loading="isChecking"
-				:disabled="!!deciding"
-				@click="checkShuffle"
-			>
-				<template #icon><Icon name="carbon:flow-connection" :size="14" /></template>
-				{{ SHUFFLE_CHECK_LABEL }}
-			</n-button>
-		</div>
-		<!-- the live region is always there, so a screen reader announces the answer when it appears inside it -->
-		<div class="rb-recovery-live" role="status" aria-live="polite">
-			<p v-if="checkNote" class="rb-recovery-check" :class="`tone-${checkNote.tone}`">{{ visibleText(checkNote.text) }}</p>
-		</div>
-		<!-- SB-28D: what Shuffle recorded about this block's run (read only, asked only once opened) -->
-		<ShuffleNotifications v-if="notif" mode="run" :customer="notif.customer" :match="notif.match" />
 	</div>
 	<!-- SB-28D: a failed Shuffle block without the card (nothing to settle or check) still gets its notifications -->
 	<div v-else-if="notif" class="rb-recovery-notif" data-test="recovery-notifications">
@@ -70,11 +78,14 @@
 // run's customer's Shuffle notifications, read only on request and filtered here to this block's run (its execution
 // ids, else its workflow). Shown inside the card when it shows, else on its own; never on a dry run or without the
 // run's customer (the editor's customer is never used here).
+// Drawn as the run's decision card (decisionCard.scss): what happened and why, the small actions, and under them
+// what each choice does and why one is missing.
 import type { PlaybookNodeRun, PlaybookSettleOutcome } from "@/types/playbooks.d"
-import { NButton } from "naive-ui"
 import { computed } from "vue"
 import Icon from "@/components/common/Icon.vue"
 import { useBuilderContext } from "@/views/responseBuilder/useBuilder"
+import Breakable from "./Breakable.vue"
+import DecisionButton from "./DecisionButton.vue"
 import { recoveryCardView } from "./runRecovery"
 import { SHUFFLE_CHECK_LABEL } from "./shuffle"
 import { runNotificationMatch } from "./shuffleNotifications"
@@ -85,6 +96,8 @@ const props = defineProps<{
 	nodeId: string
 	result: PlaybookNodeRun
 	risk?: string | null
+	/** The block's name, before the headline in the card's first line. */
+	label?: string | null
 }>()
 
 // Read defensively: a partial context (a spec's stub) renders the card without its buttons' state.
@@ -125,65 +138,63 @@ function checkShuffle() {
 </script>
 
 <style scoped lang="scss">
+@use "./decisionCard" as dc;
+
 .rb-recovery {
-	margin: 10px 0;
-	padding: 10px 11px;
-	border: 1px dashed var(--warning-color);
-	border-radius: 8px;
-	background: color-mix(in srgb, var(--warning-color) 7%, transparent);
-	overflow-wrap: anywhere;
-	.rb-recovery-head {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: flex-start;
+	@include dc.card;
+	.rb-recovery-main {
+		@include dc.main;
+	}
+	.rb-recovery-body {
+		@include dc.text;
+	}
+	.rb-recovery-actions {
+		@include dc.actions;
+	}
+	.rb-recovery-after {
+		@include dc.after;
 		gap: 6px;
-		min-width: 0;
-		font-size: 12px;
-		font-weight: 700;
-		line-height: 1.45;
-		color: var(--rb-ink-warning);
-		margin-bottom: 6px;
+	}
+	.rb-recovery-head {
+		@include dc.head;
+	}
+	.rb-recovery-glyph {
+		@include dc.glyph;
+	}
+	.rb-recovery-title {
+		@include dc.title;
 	}
 	.rb-recovery-attempt {
 		display: inline-flex;
 		align-items: center;
 		gap: 3px;
-		padding: 0 7px;
-		border-radius: 999px;
+		flex: none;
+		min-height: 20px;
+		padding: 1px 7px;
+		border-radius: var(--rb-rs);
 		background: color-mix(in srgb, var(--warning-color) 14%, transparent);
+		color: var(--rb-ink-warning);
 		font-size: 11px;
-		font-weight: 600;
+		font-weight: 500;
 	}
 	.rb-recovery-text {
-		margin: 0 0 6px;
-		font-size: 11.5px;
-		line-height: 1.45;
-		color: var(--rb-fg-2);
+		@include dc.line;
+	}
+	.rb-recovery-after .rb-recovery-text {
+		@include dc.note;
 	}
 	.rb-recovery-note {
-		margin: 0 0 6px;
-		font-size: 11.5px;
-		line-height: 1.45;
+		@include dc.note;
 		font-weight: 600;
 		color: var(--rb-fg);
 	}
-	.rb-recovery-actions {
-		display: flex;
-		flex-wrap: wrap;
-		gap: 8px;
-		margin-top: 4px;
-	}
 	.rb-recovery-check {
-		margin: 8px 0 0;
-		font-size: 11.5px;
-		line-height: 1.45;
-		color: var(--rb-fg);
-		overflow-wrap: anywhere;
+		@include dc.line;
 		&.tone-warning { color: var(--rb-ink-warning); }
 		&.tone-error { color: var(--rb-ink-error); }
 	}
 }
 .rb-recovery-notif {
-	margin: 10px 0;
+	margin: 0;
 }
 </style>

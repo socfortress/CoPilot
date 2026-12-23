@@ -1,6 +1,6 @@
 /**
- * RB-3 in the Run inputs: the alert banner offers "Clear alert", which calls the builder's clearAlert; with no alert
- * there is no banner and no button.
+ * RB-3 in the Run inputs: "Clear alert" is offered once, beside the alert number and Load (DebuggerPanel's `run` half,
+ * DebuggerPanel-run-variant.spec.ts), above this editor; the editor itself holds no alert banner and no second Clear.
  */
 import { flushPromises, mount } from "@vue/test-utils"
 import { describe, expect, it, vi } from "vitest"
@@ -26,22 +26,18 @@ async function render(c: ReturnType<typeof ctx>) {
 	return w
 }
 
-describe("runInputsPanel Clear alert (RB-3)", () => {
-	it("the banner's Clear alert calls clearAlert", async () => {
-		const c = ctx(true)
-		const w = await render(c)
-		const b = w.find('[data-test="ri-clear-alert"]')
-		expect(b.exists()).toBe(true)
-		expect(b.text()).toBe("Clear alert")
-		expect(w.find(".rb-alert-id").text()).toBe("#12")
-		await b.trigger("click")
-		expect(c.clearAlert).toHaveBeenCalledTimes(1)
-		w.unmount()
-	})
-
-	it("no alert, no button", async () => {
-		const w = await render(ctx(false))
-		expect(w.find('[data-test="ri-clear-alert"]').exists()).toBe(false)
-		w.unmount()
+describe("runInputsPanel: Clear alert moved beside the alert number (RB-3)", () => {
+	it("the editor holds no alert banner and no Clear alert of its own, with or without an alert", async () => {
+		for (const withAlert of [true, false]) {
+			const c = ctx(withAlert)
+			const w = await render(c)
+			expect(w.find('[data-test="ri-clear-alert"]').exists()).toBe(false)
+			expect(w.find(".rb-alert-id").exists()).toBe(false)
+			expect(w.findAll("button").some(b => b.text() === "Clear alert")).toBe(false)
+			// the customer and the entities are still here
+			expect(w.find('[data-run-input="customer"]').exists()).toBe(true)
+			expect(w.findAll(".rb-field").length).toBe(ENTITY_TYPES.length + 1)
+			w.unmount()
+		}
 	})
 })

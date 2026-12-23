@@ -30,7 +30,12 @@ vi.mock("@/components/common/Icon.vue", () => ({
 	})
 }))
 vi.mock("../ResultViewer.vue", () => ({
-	default: defineComponent({ name: "ResultViewer", props: { result: Object, nodeId: String, label: String }, setup: () => () => h("div", { class: "rv-stub" }, "result") })
+	// the viewer's stand-in draws what the pane puts above the result's Summary (its `summary-top` slot), then the result
+	default: defineComponent({
+		name: "ResultViewer",
+		props: { result: Object, nodeId: String, label: String },
+		setup: (_, { slots }) => () => h("div", { class: "rv-stub" }, [slots["summary-top"]?.(), "result"])
+	})
 }))
 vi.mock("../DebuggerPanel.vue", () => ({
 	default: defineComponent({ name: "DebuggerPanel", props: { variant: String }, setup: () => () => h("div", { class: "dbg-stub" }) })
@@ -148,7 +153,11 @@ describe("dataPanel mounts the per-item panel for a Shuffle block only (SB-7D re
 			nodeLabels: ref({}),
 			ws: { toggleMaximize: vi.fn(), canMaximize: ref(true), maximized: ref(false) },
 			dataTab: ref<"results" | "logs" | "debugger">("results"),
-			dataPinnedId: ref<string | null>(null)
+			dataPinnedId: ref<string | null>(null),
+			// the Data pane shows a block's results in Run
+			mode: ref<"build" | "run">("run"),
+			setMode: vi.fn(),
+			inspectorTab: ref<"block" | "playbook">("block")
 		}
 	}
 

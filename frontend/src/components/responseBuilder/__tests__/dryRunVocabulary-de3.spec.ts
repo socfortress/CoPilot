@@ -310,15 +310,15 @@ describe("the dry-run sentences: inks and nothing cut (DE-3)", () => {
 		return src.slice(at)
 	}
 
-	it("the End card's outcome and the End pane's dry statuses use the info and warning inks, and wrap", () => {
+	it("the End card's outcome and the run outcome's dry statuses use the info and warning inks, and wrap", () => {
 		const tn = block(read("TerminalNode.vue"), ".tn-outcome")
 		expect(tn).toContain("&.tone-info { color: var(--rb-ink-info); }")
 		expect(tn).toContain("&.tone-warning { color: var(--rb-ink-warning); }")
 		expect(tn).toContain("overflow-wrap: anywhere")
-		const bp = block(read("BuildPane.vue"), ".rb-end-status")
-		expect(bp).toContain("&.st-dry { color: var(--rb-ink-info);")
-		expect(bp).toContain("&.st-dry-refused { color: var(--rb-ink-warning);")
-		for (const css of [tn, bp]) {
+		const ro = block(read("RunOutcome.vue"), ".rb-end-status")
+		expect(ro).toContain("&.st-dry { color: var(--rb-ink-info);")
+		expect(ro).toContain("&.st-dry-refused { color: var(--rb-ink-warning);")
+		for (const css of [tn, ro]) {
 			expect(css).not.toMatch(/text-overflow|line-clamp|white-space:\s*nowrap/)
 		}
 	})
