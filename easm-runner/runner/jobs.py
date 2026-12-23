@@ -87,6 +87,11 @@ def iso(value: datetime | None) -> str | None:
     return value.isoformat(timespec="seconds").replace("+00:00", "Z") if value else None
 
 
+def stamp() -> str:
+    """The time now, as results write it."""
+    return iso(_now())
+
+
 @dataclass
 class Job:
     id: str
@@ -305,7 +310,7 @@ class JobManager:
         return sum(1 for job in self.jobs.values() if job.status is JobStatus.RUNNING)
 
     def get(self, job_id: str) -> Job:
-        job = self.jobs.get(job_id) if JOB_ID.match(job_id) else None
+        job = self.jobs.get(job_id) if JOB_ID.fullmatch(job_id) else None
         if job is None:
             raise RunnerError(404, "not_found")
         return job
@@ -461,7 +466,7 @@ class JobManager:
             "status": status.value,
             "runner_version": __version__,
             "started_at": iso(job.started_at),
-            "finished_at": iso(_now()),
+            "finished_at": stamp(),
             "records": job.records,
             "warnings": [{"code": key, "count": count} for key, count in sorted(job.warnings.items())],
             "error": {"code": code, "message": MESSAGES[code]} if code else None,

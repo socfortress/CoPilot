@@ -3,6 +3,13 @@ import { RouteRole } from "@/types/auth"
 
 export const assessmentsRoutes: RouteRecordRaw[] = [
 	{
+		// External attack surface (#1468): every customer's addresses and names on the internet.
+		path: "/attack-surface",
+		name: "AttackSurface",
+		component: () => import("@/views/AttackSurface.vue"),
+		meta: { title: "Attack Surface", auth: true, roles: RouteRole.All }
+	},
+	{
 		path: "/cloud-security-assessment",
 		name: "CloudSecurityAssessment",
 		component: () => import("@/views/CloudSecurityAssessment.vue"),

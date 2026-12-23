@@ -202,6 +202,11 @@ def chunks(addresses: Iterable[Address], size: int = CHUNK_SIZE) -> Iterator[lis
         yield chunk
 
 
+def ranges(chunk: Iterable[Address]) -> list[str]:
+    """The fewest ranges that hold exactly these addresses."""
+    return [str(network) for network in ipaddress.collapse_addresses(ipaddress.ip_network(address) for address in chunk)]
+
+
 def local_source(address: Address) -> str | None:
     """The local address the kernel would send from to reach `address`. No packet is sent:
     connecting a UDP socket only picks the route."""

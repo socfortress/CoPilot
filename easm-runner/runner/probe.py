@@ -2,9 +2,11 @@
 
 Most web services answer only when asked by name (SNI and the Host header), so web and
 TLS detail comes from names. httpx resolves each name itself and may connect only to the
-job's vetted addresses (``-allow``): a name that now resolves elsewhere is reported
-``not_allowed``, never probed. It follows no redirect. tlsx connects to the vetted
-addresses with each name as SNI, grouped so each name is tried only on its own addresses.
+job's vetted addresses (``-allow``), whatever the name resolves to by then. S3, a CDN or a
+load balancer can answer with other addresses at every lookup, so a name that leads httpx
+to none it may connect to is asked again at its first vetted address, still by name. httpx
+follows no redirect. tlsx connects to the vetted addresses with each name as SNI, grouped
+so each name is tried only on its own addresses.
 
 Records: one ``web`` per name and HTTP port asked for (``no_answer`` when httpx reported
 nothing for it), and one ``tls`` per name, address and TLS port tlsx reported.
@@ -12,7 +14,9 @@ nothing for it), and one ``tls`` per name, address and TLS port tlsx reported.
 
 from __future__ import annotations
 
+import json
 from collections import defaultdict
+from collections.abc import Iterable
 
 from runner.jobs import JobContext
 from runner.jobs import JobFailure
@@ -25,6 +29,9 @@ from runner.pd_output import web_record
 from runner.profiles import process_rate
 
 MAX_HTTP_RATE = 50
+
+#: A name and an HTTP port to ask it on.
+Ask = tuple[str, int]
 
 
 def _ignore(_line: str) -> None:
@@ -39,9 +46,20 @@ class ProbeJob:
         self.counts = {"web": 0, "web_ok": 0, "tls": 0, "tls_ok": 0}
 
     async def http(self) -> None:
-        settings = self.ctx.settings
         self.ctx.set_progress(step="http")
-        names_file = self.ctx.write_lines("names", sorted({target.name for target in self.request.targets}))
+        vetted: dict[str, str] = {}
+        for target in self.request.targets:
+            vetted.setdefault(target.name, target.addresses[0])
+        elsewhere = await self.ask(sorted(vetted), {(name, port) for name in vetted for port in self.request.http_ports})
+        if elsewhere:
+            # httpx's own form of curl's --resolve: the request still names the site, and nothing is looked up.
+            pinned = [json.dumps({"target": name, "ip": vetted[name]}) for name in sorted({name for name, _ in elsewhere})]
+            await self.ask(pinned, elsewhere, last=True)
+
+    async def ask(self, lines: list[str], wanted: set[Ask], *, last: bool = False) -> set[Ask]:
+        """Have httpx ask, and write what it says of the names and ports wanted. Returns those left to ask again."""
+        settings = self.ctx.settings
+        names_file = self.ctx.write_lines("names", lines)
         allowed = sorted({value for target in self.request.targets for value in target.addresses})
         allow_file = self.ctx.write_lines("allow", allowed)
         output = self.ctx.path(OUT_DIR, "httpx", ".jsonl")
@@ -51,7 +69,7 @@ class ProbeJob:
             "-l",
             str(names_file),
             "-p",
-            ",".join(str(port) for port in self.request.http_ports),
+            ",".join(str(port) for port in sorted({port for _, port in wanted})),
             "-j",
             "-silent",
             "-nc",
@@ -89,28 +107,30 @@ class ProbeJob:
         exit_code = await self.ctx.run(argv, feed=_ignore, stdout_path=output)
         if exit_code != 0:
             raise JobFailure("tool_failed")
-        self.write_web(httpx_records(output))
+        left = self.write_web(httpx_records(output), wanted, last=last)
         output.unlink(missing_ok=True)
+        # Each look is a unit: a job stopped during the second keeps the first one's records.
         self.ctx.unit_done()
+        return left
 
-    def write_web(self, records) -> None:
-        """One record per name and asked-for port. An answer is written as it comes; a failure
+    def write_web(self, records: Iterable[dict], wanted: set[Ask], *, last: bool = False) -> set[Ask]:
+        """One record per name and port wanted. An answer is written as it comes; a failure
         waits, since httpx can report a port's plain-HTTP fallback under another port; a failure
-        before any connection (no address, an address outside the vetted ones) is the name's."""
-        wanted_names = {target.name for target in self.request.targets}
-        ports = self.request.http_ports
-        answered: set[tuple[str, int]] = set()
-        failures: dict[tuple[str, int], dict] = {}
+        before any connection (no address, an address outside the vetted ones) is the name's.
+        Those aren't written but returned, to be asked again, unless this is the last look."""
+        names = {name for name, _ in wanted}
+        answered: set[Ask] = set()
+        failures: dict[Ask, dict] = {}
         name_status: dict[str, str] = {}
         for record in records:
             name = record["name"]
-            if name not in wanted_names:
+            if name not in names:
                 continue
             if record["status"] in NAME_STATUSES:
                 name_status.setdefault(name, record["status"])
                 continue
             key = (name, record["port"])
-            if record["port"] not in ports or key in answered:
+            if key not in wanted or key in answered:
                 continue
             if record["status"] == "ok":
                 answered.add(key)
@@ -118,11 +138,14 @@ class ProbeJob:
                 self._write_web(record)
             else:
                 failures.setdefault(key, record)
-        for name in sorted(wanted_names):
-            for port in ports:
-                if (name, port) in answered:
-                    continue
-                self._write_web(failures.get((name, port)) or web_record(name, port, name_status.get(name, "no_answer")))
+        left: set[Ask] = set()
+        for name, port in sorted(wanted - answered):
+            failure = failures.get((name, port))
+            if failure is None and name in name_status and not last:
+                left.add((name, port))
+            else:
+                self._write_web(failure or web_record(name, port, name_status.get(name, "no_answer")))
+        return left
 
     def _write_web(self, record: dict) -> None:
         self.ctx.write(record)
@@ -177,6 +200,7 @@ class ProbeJob:
     async def run(self) -> None:
         self.ctx.details.update(
             {
+                "source": {"declared": list(self.ctx.settings.public_addresses)},
                 "user_agent": self.ctx.settings.user_agent,
                 "tools": {tool: self.ctx.toolchain.tool_versions.get(tool) for tool in ("httpx", "tlsx")},
                 "counts": self.counts,

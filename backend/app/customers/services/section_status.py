@@ -14,6 +14,7 @@ from sqlalchemy import func
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import select
 
+from app.attack_surface.models.attack_surface import AttackSurfaceSettings
 from app.cloud_assessment.models.cloud_assessment import CloudAssessmentAccount
 from app.customer_portal.services.languages import languages_of
 from app.customer_portal.services.talon_chat import chat_switched_on
@@ -47,6 +48,9 @@ CUSTOMER_NOT_FOUND = "Customer not found"
 # The per-customer switches whose row holds an ``enabled`` column; no row reads as off.
 SWITCHES = {
     "ai_triggers": AIAnalystTriggerEnabled,
+    # Whether the customer's external attack surface is scanned (#1468); whether the deployment scans at all
+    # is the Attack Surface page's.
+    "attack_surface": AttackSurfaceSettings,
     "portal_sla": CustomerPortalSlaSettings,
     "portal_activity": CustomerPortalActivitySettings,
     "portal_exposure": CustomerPortalExposureSettings,

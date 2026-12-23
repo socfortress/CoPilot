@@ -1,0 +1,481 @@
+"""External attack surface scans and inventory: queries, request bodies and responses (#1468).
+
+Names, products, page titles, certificates and script output are what the scanned hosts sent: text to
+show, never markup or a link. Times are UTC.
+"""
+
+from datetime import datetime
+from typing import Annotated
+from typing import Any
+from typing import Dict
+from typing import List
+from typing import Literal
+from typing import Optional
+
+from pydantic import BaseModel
+from pydantic import BeforeValidator
+from pydantic import ConfigDict
+from pydantic import Field
+from pydantic import StrictInt
+from pydantic import field_validator
+
+from app.agents.asset_context.schema.asset_context import CriticalityBody
+from app.agents.asset_context.utils.criticality import requested_levels
+from app.agents.asset_context.utils.text import one_line
+from app.attack_surface.schema.attack_surface import TEXT_MAX
+from app.attack_surface.schema.attack_surface import Answer
+from app.attack_surface.schema.attack_surface import Block
+from app.attack_surface.schema.attack_surface import Body
+from app.time_utils import as_utc
+
+NO_REASON = "say why this isn't looked at any more"
+
+MAX_PAGE = 200
+#: The longest search, and the most of anything one filter names.
+SEARCH_MAX = 200
+MAX_NAMED = 100
+
+AssetKind = Literal["ip", "dns_domain"]
+AssetScope = Literal["in_scope", "candidate", "dismissed"]
+TriageStatus = Literal["untriaged", "investigating", "expected", "accepted_risk", "not_ours"]
+Severity = Literal["critical", "high", "medium", "low", "informational"]
+Port = Annotated[int, Field(ge=0, le=65535)]
+EventKind = Literal[
+    "asset_found",
+    "asset_gone",
+    "service_found",
+    "service_changed",
+    "service_gone",
+    "scope_changed",
+    "triage_changed",
+    "criticality_changed",
+    "finding_opened",
+    "finding_resolved",
+]
+
+#: A stored time is naive UTC, and a response says so.
+Moment = Annotated[datetime, BeforeValidator(as_utc)]
+
+
+class Row(BaseModel):
+    """Read off a stored row. It never refuses one."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+# --- queries ----------------------------------------------------------------------------------------
+
+
+class Query(Body):
+    """What every list takes. A parameter it doesn't know is refused, not ignored."""
+
+    #: Customers to look at. None named is every one the caller may see.
+    customer_codes: List[str] = Field(default_factory=list, max_length=1000)
+    limit: int = Field(50, ge=1, le=MAX_PAGE)
+
+
+class Search(Query):
+    offset: int = Field(0, ge=0)
+    q: Optional[str] = Field(None, max_length=SEARCH_MAX)
+
+    @field_validator("q")
+    @classmethod
+    def _trimmed(cls, value: Optional[str]) -> Optional[str]:
+        return (value or "").strip() or None
+
+
+class AssetQuery(Search):
+    kind: Optional[AssetKind] = None
+    scope: List[AssetScope] = ["in_scope"]
+    #: Assets that are gone, instead of those that are there.
+    gone: bool = False
+    #: A level, or ``not_set``.
+    criticality: List[str] = Field(default_factory=list, max_length=MAX_NAMED)
+    triage: List[TriageStatus] = []
+    assignee: Optional[str] = Field(None, max_length=256)
+    #: ``exposure`` is the worst open finding first, then the most critical asset.
+    sort: Literal["exposure", "criticality", "newest", "value"] = "exposure"
+
+    @field_validator("criticality")
+    @classmethod
+    def _levels(cls, value: List[str]) -> List[str]:
+        return requested_levels(value)
+
+
+class ServiceQuery(Search):
+    """Ports of assets in scope."""
+
+    asset_id: Optional[int] = None
+    state: Literal["open", "gone"] = "open"
+    transport: Optional[Literal["tcp", "udp"]] = None
+    port: List[Port] = Field(default_factory=list, max_length=MAX_NAMED)
+    #: A certificate's SHA-256: every port that shows it.
+    certificate: Optional[str] = Field(None, pattern=r"^[0-9a-f]{64}$")
+    sort: Literal["port", "newest", "certificate"] = "port"
+
+
+class FindingQuery(Search):
+    asset_id: Optional[int] = None
+    status: Literal["open", "resolved"] = "open"
+    severity: List[Severity] = []
+    rule: List[str] = Field(default_factory=list, max_length=MAX_NAMED)
+
+
+class EventQuery(Query):
+    """The change journal, newest first."""
+
+    #: The last event of the page before.
+    before: Optional[int] = None
+    asset_id: Optional[int] = None
+    kind: List[EventKind] = []
+    #: What the first scan that looked somewhere found, too.
+    baseline: bool = False
+
+
+class RunQuery(Query):
+    """Runs of scans, newest first."""
+
+    #: The last run of the page before: its first job.
+    before: Optional[int] = None
+
+
+# --- the runner and its scans -----------------------------------------------------------------------
+
+
+class Notice(BaseModel):
+    code: str
+    #: Null for a code this CoPilot doesn't know.
+    text: Optional[str]
+    count: int = 1
+
+
+class RunnerOut(BaseModel):
+    runner_version: Optional[str]
+    nmap_version: Optional[str]
+    running: int
+    max_concurrent: Optional[int]
+    #: Packets a second, all jobs together, and what one job gets of them.
+    packet_budget: Optional[int]
+    process_rate: Optional[int]
+    #: Where its probes come from.
+    public_addresses: List[str]
+    warnings: List[Notice]
+
+
+class RunnerResponse(Answer):
+    #: Why no scan can start now.
+    problem: Optional[str]
+    runner: Optional[RunnerOut]
+
+
+class ScanOut(BaseModel):
+    """One job given to the runner."""
+
+    id: int
+    customer_code: str
+    run_id: str
+    kind: str
+    #: What it is for in its run: ``discover``, ``scan``, ``names`` or ``probe``.
+    stage: str
+    profile: str
+    trigger_type: str
+    requested_by_username: Optional[str]
+    recheck_asset_id: Optional[int]
+    status: str
+    #: Someone, or CoPilot itself, is stopping it.
+    stopping: bool
+    error_code: Optional[str]
+    error: Optional[str]
+    progress: Optional[Dict[str, Any]]
+    queued_at: Moment
+    #: The runner's times. ``finished_at`` is null for a job it didn't finish: one that was cancelled, say.
+    started_at: Optional[Moment]
+    finished_at: Optional[Moment]
+    #: When it ended, however it did. Null until then.
+    ended_at: Optional[Moment]
+    warnings: List[Notice]
+    #: How much of each kind of change it brought: ``{"news": {...}, "baseline": {...}}``.
+    changes: Dict[str, Dict[str, int]]
+
+
+class ScanDetail(ScanOut):
+    runner_version: Optional[str]
+    nmap_version: Optional[str]
+    #: What the runner was sent. Of a long list, how many it held.
+    request: Dict[str, Any]
+    summary: Dict[str, Any]
+
+
+class RunOut(BaseModel):
+    """The jobs of one night, or of one re-check."""
+
+    #: Its first job.
+    id: int
+    run_id: str
+    customer_code: str
+    profile: str
+    trigger_type: str
+    requested_by_username: Optional[str]
+    recheck_asset_id: Optional[int]
+    queued_at: Moment
+    ended_at: Optional[Moment]
+    outcome: Literal["active", "done", "failed", "cancelled", "void"]
+    jobs: List[ScanOut]
+
+
+class RunListResponse(Answer):
+    runs: List[RunOut]
+    more: bool
+
+
+class ScanResponse(Answer):
+    scan: ScanDetail
+
+
+class ScanStart(Body):
+    profile: Literal["daily", "weekly", "udp"]
+
+
+# --- the customers ----------------------------------------------------------------------------------
+
+
+class CustomerOverview(BaseModel):
+    customer_code: str
+    customer_name: Optional[str]
+    #: Someone has saved its scan settings.
+    set_up: bool
+    #: Why it isn't scanned now. Empty when it is.
+    blocked_by: List[Block]
+    #: A scan is waiting or under way.
+    scanning: bool
+    #: Its last port scan that ended, re-checks aside.
+    last_scan: Optional[ScanOut]
+    #: When its next window opens.
+    next_window_at: Optional[Moment]
+    #: The time zone its windows are set in. Null while nobody has saved its settings.
+    timezone: Optional[str]
+    #: Assets in scope that are there, their open ports and their open findings.
+    addresses: int
+    names: int
+    open_ports: int
+    open_findings: Dict[str, int]
+    #: What scans came across that no seed covers.
+    candidates: int
+    #: What scans found, lost or saw change lately.
+    changes: int
+
+
+class OverviewResponse(Answer):
+    customers: List[CustomerOverview]
+    #: How far back ``changes`` goes.
+    changes_days: int
+
+
+# --- the inventory ----------------------------------------------------------------------------------
+
+
+class AssetRef(Row):
+    id: int
+    kind: str
+    value: str
+    scope: str
+    criticality: Optional[str]
+
+
+class AssetOut(Row):
+    """An address or a name."""
+
+    id: int
+    customer_code: str
+    kind: str
+    value: str
+    scope: str
+    scope_reason: str
+    confidence: int
+    #: Nothing is sent to it: it is excluded, or every name that leads to it is excluded or dismissed.
+    excluded: bool = False
+    edge: Optional[str]
+    edge_provider: Optional[str]
+    criticality: Optional[str]
+    triage_status: str
+    triage_assignee: Optional[str]
+    version: int
+    first_seen_at: Moment
+    last_seen_at: Moment
+    last_checked_at: Optional[Moment]
+    last_check_result: Optional[str]
+    gone_at: Optional[Moment]
+    open_ports: int = 0
+    open_findings: Dict[str, int] = {}
+
+
+class ServiceOut(Row):
+    """A port of an asset, and what answers on it."""
+
+    id: int
+    customer_code: str
+    asset: AssetRef
+    transport: str
+    port: int
+    state: str
+    name: Optional[str]
+    product: Optional[str]
+    version: Optional[str]
+    extra_info: Optional[str]
+    os_type: Optional[str]
+    device_type: Optional[str]
+    host_name: Optional[str]
+    tunnel: Optional[str]
+    #: ``probed``, or ``table`` for a guess from the port's number.
+    method: Optional[str]
+    conf: Optional[int]
+    cpes: Optional[List[str]]
+    identified_at: Optional[Moment]
+    tls_cert_sha256: Optional[str]
+    tls_not_after: Optional[Moment]
+    tls: Optional[Dict[str, Any]]
+    http: Optional[Dict[str, Any]]
+    ssh_hostkeys: Optional[List[Dict[str, Any]]]
+    first_seen_at: Moment
+    last_seen_at: Moment
+    gone_at: Optional[Moment]
+
+
+class FindingOut(Row):
+    id: int
+    customer_code: str
+    asset: AssetRef
+    service_id: Optional[int]
+    transport: Optional[str]
+    port: Optional[int]
+    rule: str
+    title: str
+    remediation: str
+    severity: str
+    status: str
+    evidence: Optional[Dict[str, Any]]
+    first_seen_at: Moment
+    opened_at: Moment
+    last_seen_at: Moment
+    resolved_at: Optional[Moment]
+
+
+class AssetDetail(AssetOut):
+    #: ``{"seed": {"kind", "value"}, "steps": [{"step", "clue", ...}]}``: how it was found.
+    discovery: Dict[str, Any]
+    network: Optional[Dict[str, Any]]
+    port_states: Optional[Dict[str, Any]]
+    all_ports_checked_at: Optional[Moment]
+    dismissed_reason: Optional[str]
+    dismissed_by_username: Optional[str]
+    dismissed_at: Optional[Moment]
+    criticality_by_username: Optional[str]
+    criticality_at: Optional[Moment]
+    triage_note: Optional[str]
+    triage_by_username: Optional[str]
+    triage_at: Optional[Moment]
+    services: List[ServiceOut] = []
+    findings: List[FindingOut] = []
+    #: An address's names, or a name's addresses.
+    related: List[AssetRef] = []
+    #: The last job of its last re-check.
+    last_recheck: Optional[ScanOut] = None
+
+
+class ServiceDetail(ServiceOut):
+    #: Every script that ran, with its outcome and what it said.
+    scripts: Optional[List[Dict[str, Any]]]
+
+
+class EventOut(Row):
+    id: int
+    customer_code: str
+    asset: AssetRef
+    service_id: Optional[int]
+    #: The port of the service it is about, read when listed: a change or an exposure names none of its own.
+    transport: Optional[str]
+    port: Optional[int]
+    scan_id: Optional[int]
+    kind: str
+    baseline: bool
+    detail: Optional[Dict[str, Any]]
+    #: Of the finding it is about.
+    title: Optional[str]
+    actor_username: Optional[str]
+    observed_at: Moment
+    recorded_at: Moment
+
+
+class AssetListResponse(Answer):
+    assets: List[AssetOut]
+    total: int
+
+
+class AssetResponse(Answer):
+    asset: AssetDetail
+
+
+class ServiceListResponse(Answer):
+    services: List[ServiceOut]
+    total: int
+
+
+class ServiceResponse(Answer):
+    service: ServiceDetail
+
+
+class RuleCount(BaseModel):
+    rule: str
+    title: str
+    count: int
+
+
+class FindingListResponse(Answer):
+    findings: List[FindingOut]
+    total: int
+    #: What there is to filter by, whichever severity and rule are picked.
+    severities: Dict[str, int]
+    rules: List[RuleCount]
+
+
+class EventListResponse(Answer):
+    events: List[EventOut]
+    more: bool
+
+
+# --- what people decide about an asset --------------------------------------------------------------
+
+
+class Decision(Body):
+    #: The asset's version the caller read.
+    expected_version: StrictInt = Field(ge=1)
+
+
+class TriageUpdate(Decision):
+    """All of an asset's triage. A field left out is refused, never reset."""
+
+    status: TriageStatus
+    #: A username. Null is nobody.
+    assignee: Optional[str] = Field(max_length=256)
+    note: Optional[str]
+
+    @field_validator("note")
+    @classmethod
+    def _one_line(cls, value: Optional[str]) -> Optional[str]:
+        return one_line(value, TEXT_MAX)
+
+
+class CriticalityUpdate(Decision, CriticalityBody):
+    pass
+
+
+class Dismissal(Decision):
+    reason: str
+
+    @field_validator("reason")
+    @classmethod
+    def _said(cls, value: str) -> str:
+        reason = one_line(value, TEXT_MAX)
+        if reason is None:
+            raise ValueError(NO_REASON)
+        return reason

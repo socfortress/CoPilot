@@ -19,10 +19,11 @@ from runner import __version__
 # A shorter token is treated as no token: the runner then refuses every request.
 MIN_TOKEN_LENGTH = 32
 
-# Where the runner looks for Nmap (installed by the MSSP's image layer: from source in
-# /usr/local/bin, or Debian's package in /usr/bin), and the PATH every tool starts with.
+# Where the runner looks for Nmap (the image's own, built from source, in /usr/local/bin;
+# Debian's package, in /usr/bin, for the Dockerfile's debian target), and the PATH every
+# tool starts with.
 TOOL_PATH = "/usr/local/bin:/usr/bin:/bin"
-# The copy of Nmap that carries the raw-socket file capability (README, "The Nmap layer").
+# The copy of Nmap that carries the raw-socket file capability (README, "Nmap").
 NMAP_RAW = "/usr/local/libexec/copilot-easm/nmap-raw"
 TOOLS_DIR = Path("/opt/copilot-easm/tools")
 TOOLS_MANIFEST = Path("/opt/copilot-easm/tools.json")

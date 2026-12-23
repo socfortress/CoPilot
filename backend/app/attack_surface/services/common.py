@@ -1,0 +1,98 @@
+"""What the attack surface services share (#1468): whose setup it is, who may change it, how a row is
+locked, how a change is audited and what time it is."""
+
+from datetime import datetime
+from typing import Any
+from typing import Dict
+from typing import Optional
+
+from fastapi import Depends
+from fastapi import HTTPException
+from fastapi import Request
+from sqlalchemy import select
+from sqlalchemy.exc import DBAPIError
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.audit.models.audit import AuditAction
+from app.audit.services.audit import _client_ip
+from app.auth.models.users import RoleEnum
+from app.auth.models.users import User
+from app.auth.utils import AuthHandler
+from app.db.db_session import get_db
+from app.db.lock_wait import is_lock_conflict
+from app.db.universal_models import Customers
+from app.time_utils import now_utc
+
+ADMIN_ONLY = "Only an admin may change external scanning"
+#: Who the audit log names for what CoPilot does by itself.
+SYSTEM = "system"
+
+
+def naive_now() -> datetime:
+    """The time as the columns hold it: naive UTC, in the whole seconds MySQL keeps."""
+    return now_utc().replace(tzinfo=None, microsecond=0)
+
+
+async def require_admin(current_user: User = Depends(AuthHandler().get_current_user)) -> None:
+    """By the user's role in the database: a token issued before a demotion still carries ``admin``."""
+    if current_user.role_id != RoleEnum.admin:
+        raise HTTPException(status_code=403, detail=ADMIN_ONLY)
+
+
+async def stored_customer_code(customer_code: str, session: AsyncSession = Depends(get_db)) -> str:
+    """The path's customer as stored, or a 404: MySQL compares codes without regard to case."""
+    query = select(Customers.customer_code).where(Customers.customer_code == customer_code)
+    found = (await session.execute(query)).scalars().first()
+    if found is None:
+        raise HTTPException(status_code=404, detail="Customer not found")
+    return found
+
+
+async def lock_one(session: AsyncSession, model: Any, *where: Any) -> Optional[Any]:
+    """The row as it is now, locked until the transaction ends, or None. It is looked up without a lock
+    first: on MySQL, locking a row that doesn't exist takes the gap it would go in, and two first saves
+    would deadlock on their inserts."""
+    row_id = (await session.execute(select(model.id).where(*where))).scalar_one_or_none()
+    if row_id is None:
+        return None
+    return (await session.execute(select(model).where(model.id == row_id).with_for_update())).scalar_one_or_none()
+
+
+async def flush_or_conflict(session: AsyncSession, conflict: str) -> None:
+    """Write what is pending. When another request wrote the same meanwhile, or is deleting the customer,
+    it is a 409 with this text."""
+    try:
+        await session.flush()
+    except DBAPIError as e:
+        await session.rollback()
+        if isinstance(e, IntegrityError) or is_lock_conflict(e):
+            raise HTTPException(status_code=409, detail=conflict) from None
+        raise
+
+
+def audit_event(
+    action: AuditAction,
+    user: Optional[User],
+    request: Optional[Request],
+    customer_code: Optional[str],
+    entity_type: str,
+    entity_id: Any,
+    old: Optional[Dict[str, Any]] = None,
+    new: Optional[Dict[str, Any]] = None,
+    details: Optional[str] = None,
+) -> Dict[str, Any]:
+    """A row for ``add_audit_events``, which writes it in the change's own transaction. Without a ``user``,
+    CoPilot did it by itself."""
+    return {
+        "action": action,
+        "actor_user_id": user.id if user else None,
+        "actor_username": user.username if user else SYSTEM,
+        "customer_code": customer_code,
+        "entity_type": entity_type,
+        "entity_id": entity_id,
+        "old_value": old,
+        "new_value": new,
+        "source_ip": _client_ip(request),
+        "details": details,
+    }

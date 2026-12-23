@@ -24,7 +24,7 @@ MESSAGES = {
     "too_many_jobs": "The runner is holding too many finished jobs. Delete some, then try again.",
     "not_found": "No such job.",
     "not_ready": "The job has no result yet.",
-    "no_raw_socket": "Nmap could not open a raw socket for its SYN scan. Check the image layer's capability and the container's NET_RAW.",
+    "no_raw_socket": "Nmap could not open a raw socket for its SYN or UDP scan. Check the container's NET_RAW and no-new-privileges (the README's Nmap section).",
     "nmap_failed": "Nmap stopped with an error.",
     "tool_failed": "A discovery or probe tool stopped with an error.",
     "output_invalid": "A tool's output could not be read.",

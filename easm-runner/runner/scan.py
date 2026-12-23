@@ -21,6 +21,7 @@ from dataclasses import field
 from runner import addresses
 from runner.jobs import JobContext
 from runner.jobs import JobFailure
+from runner.jobs import stamp
 from runner.layout import OUT_DIR
 from runner.models import ScanRequest
 from runner.nmap_xml import HostResult
@@ -452,9 +453,7 @@ class ScanJob:
     async def run(self) -> None:
         plan = self.ctx.plan
         profile = self.request.profile
-        chunk_list = [
-            (family, [str(address) for address in chunk]) for family in (4, 6) for chunk in addresses.chunks(plan.addresses(family))
-        ]
+        chunk_list = [(family, chunk) for family in (4, 6) for chunk in addresses.chunks(plan.addresses(family))]
         sources = {}
         for family in (4, 6):
             first = next(plan.addresses(family), None)
@@ -468,10 +467,16 @@ class ScanJob:
                 "rate": self.rate,
                 "user_agent": self.user_agent,
                 "chunks": {"total": len(chunk_list), "done": 0},
+                # When each chunk was probed. The one under way when a job stops was probed too, so it
+                # is listed, without a finish.
+                "groups": [],
             },
         )
         self._update_details()
-        for index, (family, chunk) in enumerate(chunk_list):
+        for index, (family, addressed) in enumerate(chunk_list):
+            group = {"family": family, "targets": addresses.ranges(addressed), "started_at": stamp(), "finished_at": None}
+            self.ctx.details["groups"].append(group)
+            chunk = [str(address) for address in addressed]
             step = {"chunk": index + 1, "chunks": len(chunk_list), "family": family}
             seen = {address: HostSeen(address=address, family=family) for address in chunk}
             for pass_name in PROFILE_PASSES[profile]:
@@ -481,6 +486,7 @@ class ScanJob:
             for host in seen.values():
                 self._count(host)
                 self.ctx.write(host.record())
+            group["finished_at"] = stamp()
             self.ctx.details["chunks"]["done"] = index + 1
             self._update_details()
             self.ctx.unit_done()
@@ -493,7 +499,7 @@ class ScanJob:
 
     def _update_details(self) -> None:
         if self.versions:
-            # The version each output file reported, should the layer have changed under a running job.
+            # The version each output file reported, should Nmap have been replaced under a running job.
             self.ctx.details["nmap"]["versions_seen"] = sorted(self.versions)
         self.ctx.details["passes"] = [summary.public() for summary in self.passes.values()]
         self.ctx.details["counts"] = dict(self.counts)

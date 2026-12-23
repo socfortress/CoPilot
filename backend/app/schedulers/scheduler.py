@@ -22,6 +22,7 @@ from app.schedulers.services.invoke_alert_asset_matching import (
     invoke_alert_asset_matching,
 )
 from app.schedulers.services.invoke_alert_creation import invoke_alert_creation_collect
+from app.schedulers.services.invoke_attack_surface import invoke_attack_surface
 from app.schedulers.services.invoke_carbonblack import (
     invoke_carbonblack_integration_collect,
 )
@@ -318,6 +319,15 @@ async def initialize_job_metadata():
                 "description": "Runs cloud security assessments (Prowler): scheduled scans, starting and following scans, storing their results, retention.",
             },
             {
+                "job_id": "invoke_attack_surface",
+                # Every minute (#1468): stops the external scans that may not go on, follows the running
+                # ones, stores their results, and starts the runs that are due in their customers' windows.
+                # Nothing to do costs a few small queries; each step is a guarded UPDATE, so replicas are safe.
+                "time_interval": 1,
+                "function": invoke_attack_surface,
+                "description": "Runs external attack surface scans: starts them in each customer's window, follows and stops them, stores what they found, retention.",
+            },
+            {
                 "job_id": "invoke_correlation_engine",
                 # Hourly (#1316): correlates each customer's last 7 days of CoPilot Searches alerts and hunts
                 # around the incidents worth it, at most 25 new hunts per customer a run; a hunt whose searches
@@ -600,6 +610,7 @@ def get_function_by_name(function_name: str):
         "invoke_talon_job_card_reads": invoke_talon_job_card_reads,
         "invoke_talon_file_collections": invoke_talon_file_collections,
         "invoke_cloud_assessment": invoke_cloud_assessment,
+        "invoke_attack_surface": invoke_attack_surface,
         "invoke_correlation_engine": invoke_correlation_engine,
         "refresh_wazuh_rules_cache": refresh_wazuh_rules_cache,
         "reenable_expired_wazuh_rules": reenable_expired_wazuh_rules,

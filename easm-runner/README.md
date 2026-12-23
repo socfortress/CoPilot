@@ -15,17 +15,18 @@ schedules, the inventory and its change rules, tenancy. The runner only runs job
 hands back one neutral JSON record per host, name or service. It keeps nothing beyond
 a job's result, until the backend fetches and deletes it.
 
-**Nmap is not in this image.** The MSSP adds it in an image layer of their own
-([The Nmap layer](#the-nmap-layer)), and the runner refuses to start without it.
+The image carries Nmap 7.993, built from nmap.org's source ([Nmap](#nmap)), and the
+runner refuses to start without it.
 
 ## Nmap
 
-CoPilot doesn't distribute Nmap, in this image or anywhere else. The published image
-is checked twice for any of Nmap's programs or data files (`build/check_no_nmap.py`):
-by the Dockerfile's last step, and by CI from outside the finished image, before it is
-pushed. The MSSP installs Nmap themselves, on their scan host, from nmap.org's source
-or their distribution's package, under Nmap's own licence
-([Nmap Public Source License](https://nmap.org/npsl/)).
+[Nmap](https://nmap.org) is built from nmap.org's source in the Dockerfile's
+`nmap-build` stage: the source's SHA-256 is pinned (`NMAP_SHA256`), and the build
+checks that the program reports its version (`NMAP_VERSION`). Nmap is under the
+[Nmap Public Source License](https://nmap.org/npsl/). The image's
+`/usr/local/share/doc/nmap/` holds its licence (`LICENSE`), the libraries it bundles
+and their licences (`3rd-party-licenses.txt`, `licenses/`), the source it was built
+from (`nmap-7.993.tar.bz2`) and how it was built (`BUILD.txt`).
 
 Wherever CoPilot shows what Nmap found, it says so: "Port scanning by the Nmap Security
 Scanner, https://nmap.org".
@@ -33,24 +34,11 @@ Scanner, https://nmap.org".
 The runner never reads Nmap's data files: the must-not-miss ports and the script
 allowlist are CoPilot's own (`runner/profiles.py`).
 
-### The Nmap layer
-
-`nmap-layer.Dockerfile` is the layer, as an example the MSSP builds on their own host.
-From this directory:
-
-```bash
-# Nmap 7.993 from nmap.org's source, its SHA-256 checked (recommended)
-docker build -f nmap-layer.Dockerfile -t copilot-easm-nmap:7.993 .
-
-# Debian 13's Nmap package (7.95), the fallback
-docker build -f nmap-layer.Dockerfile --target debian -t copilot-easm-nmap:7.95 .
-```
-
-Either way the image gets two copies of Nmap:
+### Two copies of Nmap
 
 | Path | For | Privilege |
 | - | - | - |
-| `/usr/local/bin/nmap` (source) or `/usr/bin/nmap` (Debian) | Version detection and the scripts, as an unprivileged connect scan (`--unprivileged -sT`) | None |
+| `/usr/local/bin/nmap` | Version detection and the scripts, as an unprivileged connect scan (`--unprivileged -sT`) | None |
 | `/usr/local/libexec/copilot-easm/nmap-raw` | The SYN and UDP scans | The `cap_net_raw+eip` file capability; mode 0750, root and the `easm` group only |
 
 The container needs `NET_RAW` and nothing else: `cap_drop: [ALL]` and
@@ -73,9 +61,22 @@ works round a bug of Nmap 7.991 to 7.993, which in a privileged scan binds every
 version-detection connection to the raw scan's source port, so a service that needs a
 second probe goes unnamed ([nmap#3603](https://github.com/nmap/nmap/issues/3603)). Script
 failures are read with each version's own texts (`KNOWN_FAILURES` in
-`runner/scripts.py`): on 7.992 and 7.993, `rdp-enum-encryption` stops with a Lua error
-that Nmap has fixed but not yet released, and reads as `failed` (`nmap_bug`), never as
-"nothing found".
+`runner/scripts.py`). On 7.992 and 7.993, `rdp-enum-encryption` and `rdp-ntlm-info` stop
+at the server's first answer, a bug that Nmap has fixed but not yet released
+([nmap#3592](https://github.com/nmap/nmap/issues/3592)). The first ends with a Lua error,
+the second without a word, and both read as `failed` (`nmap_bug`), never as "nothing
+found". Debian's 7.95 (below) is older than the bug.
+
+### Debian's Nmap instead
+
+The Dockerfile's `debian` target builds the same runner with Debian 13's Nmap package
+(7.95, in `/usr/bin`) in place of the one built from source, with the same `nmap-raw`
+copy of it. The package's licence is in `/usr/share/doc/nmap/copyright`.
+
+```bash
+# From the repository's root
+docker build --target debian -t copilot-easm:debian easm-runner
+```
 
 ### no-new-privileges
 
@@ -127,8 +128,8 @@ port 25 over IPv4 by default, so SMTP isn't seen over IPv4 from there unless AWS
 the limit for the account. List the scan host's public addresses in
 `EASM_PUBLIC_ADDRESSES`: every scan's summary carries them.
 
-`docker-compose.yml` has the service, commented out, for labs: it builds the layer,
-keeps only `NET_RAW`, and gives the runner a dual-stack network of its own as its
+`docker-compose.yml` has the service, commented out, for labs: it runs the published
+image, keeps only `NET_RAW`, and gives the runner a dual-stack network of its own as its
 default route (`gw_priority`, Docker Engine 28 and Compose 2.33 or later), so scans
 leave over IPv4 and IPv6 while `copilot-backend` reaches the runner on the stack's
 network. Docker picks a unique local IPv6 prefix for it and masquerades it, so the
@@ -213,10 +214,12 @@ the CDN, cloud or WAF in front of each address.
 ```
 
 Most web services answer only when asked by name, so web and TLS detail comes from
-names. The probes connect only to the addresses the backend vetted: httpx resolves each
-name itself but may connect only to those (`-allow`), so a name that now resolves
-elsewhere is reported `not_allowed` and never probed. httpx follows no redirect. tlsx
-connects to the vetted addresses with each name as SNI.
+names. The probes connect only to the addresses the backend vetted, whatever a name
+resolves to by then: httpx resolves each name itself but may connect only to those
+(`-allow`). S3, a CDN or a load balancer can answer with other addresses at every lookup,
+so a name that leads httpx to none it may connect to is asked a second time at the first
+of its `addresses`, still by name. httpx follows no redirect. tlsx connects to the vetted
+addresses with each name as SNI.
 
 ## The result
 
@@ -228,14 +231,16 @@ The summary: `schema` (`copilot-easm.result.v1`), `type: "summary"`, `job_id`, `
 
 - a scan: `nmap` (version, raw-socket mode), `source` (the scan's local source address
   per family, and `declared`: `EASM_PUBLIC_ADDRESSES`), `targets`, `rate`,
-  `user_agent`, `chunks`, `passes` (each Nmap pass's arguments, ports, processes, hosts,
+  `user_agent`, `chunks`, `groups` (each chunk's `family`, its `targets` as ranges, and
+  when it was `started_at` and `finished_at`; a job stopped during a chunk lists it
+  without a finish), `passes` (each Nmap pass's arguments, ports, processes, hosts,
   timeouts, unroutable hosts, send errors, time) and `counts`;
 - a discovery: `sources`, the tools' versions and `counts`;
-- a probe: `user_agent`, the tools' versions and `counts`.
+- a probe: `source` (`declared`), `user_agent`, the tools' versions and `counts`.
 
 A `partial` job stopped early (its time limit, or a later step failing) after some of
 it finished: the result holds exactly the finished units (a scan's chunks; a probe's
-HTTP step and each TLS group), and the summary says why it stopped.
+first HTTP look, its second and each TLS group), and the summary says why it stopped.
 
 | Record | Fields |
 | - | - |
@@ -270,7 +275,7 @@ listed. Everything a scanned host or a tool sent is cleaned and bounded.
 | `EASM_JOB_TTL_SECONDS` | 86400 | A finished job's result is deleted after this, if the backend hasn't already |
 | `EASM_MAX_JOBS` | 200 | Jobs held at once, finished ones included |
 | `EASM_HTTP_USER_AGENT` | `CoPilot-EASM/<version> (authorised external attack surface scan)` | The user agent of httpx and Nmap's HTTP scripts: name the MSSP and its opt-out page. Printable ASCII, no quotes or backslashes |
-| `EASM_PUBLIC_ADDRESSES` | none | The scan host's published addresses, comma-separated, recorded in every scan's summary |
+| `EASM_PUBLIC_ADDRESSES` | none | The scan host's published addresses, comma-separated, recorded in every scan's and probe's summary |
 | `EASM_RESOLVERS` | the host's | DNS resolvers for dnsx and httpx, comma-separated addresses |
 | `EASM_WORK_DIR` | `/work` | Where jobs keep their files |
 | `HTTP(S)_PROXY`, `NO_PROXY` | none | Passed on to subfinder only: a scan or probe through a proxy would come from the proxy's address |
@@ -311,6 +316,23 @@ The parsers are tested on recorded output (`tests/fixtures/`): Nmap 7.993 and 7.
 and debug lines, failed scripts included, and each tool's JSON lines, all rewritten to
 documentation addresses and example names.
 
+The image itself is checked by starting it, as CI does before every push: with only
+`NET_RAW`, `GET /v1/health` must report Nmap 7.993, `raw_mode: "capability"` and no
+warnings, and `nmap-raw` must find the runner's own port open in a SYN scan of the
+container's loopback address.
+
+```bash
+# From the repository's root
+docker build -t copilot-easm:test easm-runner
+token=$(openssl rand -hex 32)
+docker run -d --name easm-test --cap-drop ALL --cap-add NET_RAW \
+    -e EASM_RUNNER_TOKEN="$token" -p 127.0.0.1:18080:8080 copilot-easm:test
+# Once it has started, in a few seconds
+curl -s -H "Authorization: Bearer $token" http://127.0.0.1:18080/v1/health
+docker exec easm-test /usr/local/libexec/copilot-easm/nmap-raw --privileged -n -Pn -sS -p 8080 127.0.0.1
+docker rm -f easm-test
+```
+
 ## Upgrading
 
 ### Upgrading a tool
@@ -329,14 +351,18 @@ Change `PYTHON_IMAGE` in the `Dockerfile`, tag and digest
 
 ### Upgrading Nmap
 
-The MSSP changes `NMAP_VERSION` and `NMAP_SHA256` in their copy of
-`nmap-layer.Dockerfile`, from `https://nmap.org/dist/sigs/nmap-<version>.tar.bz2.digest.txt`.
-In this repository, a new Nmap version means recording its XML and debug output for the
-fixtures and checking `KNOWN_FAILURES` in `runner/scripts.py` against its script
-failures.
+Change `NMAP_VERSION` and `NMAP_SHA256` in the `Dockerfile`, from
+`https://nmap.org/dist/sigs/nmap-<version>.tar.bz2.digest.txt`. Test the new version
+first: record its XML and debug output for the fixtures, check `KNOWN_FAILURES` in
+`runner/scripts.py` against its script failures (a script that says nothing where the
+version before had an answer is one too), and add it to `TESTED_NMAP_VERSIONS` in
+`runner/toolchain.py` (`tests/test_build.py` fails while the Dockerfile builds a version
+that isn't there).
 
 ## Licences
 
-The runner is part of CoPilot (AGPL-3.0). ProjectDiscovery's tools are MIT-licensed;
-their licence files are in the image beside each tool. Nmap is not in the image: the
-MSSP installs it under its own licence.
+The runner is part of CoPilot (AGPL-3.0). Nmap is under the Nmap Public Source License:
+its licence, the licences of the libraries it bundles and the source the image's Nmap
+was built from are in `/usr/local/share/doc/nmap/`. ProjectDiscovery's tools are
+MIT-licensed; their licence files are in the image beside each tool. Debian's packages
+carry theirs in `/usr/share/doc/<package>/copyright`.

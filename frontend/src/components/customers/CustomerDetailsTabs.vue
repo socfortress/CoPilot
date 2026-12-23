@@ -169,6 +169,13 @@
 					>
 						<CloudAccountsSection :customer-code="customer.customer_code" @changed="refresh()" />
 					</section>
+					<section
+						v-if="wasOpened('Attack Surface')"
+						v-show="current === 'Attack Surface'"
+						v-bind="pane('Attack Surface')"
+					>
+						<AttackSurfaceSection :customer-code="customer.customer_code" @changed="refresh()" />
+					</section>
 
 					<section v-if="wasOpened('AI Triggers')" v-show="current === 'AI Triggers'" v-bind="pane('AI Triggers')">
 						<CustomerAITriggers :customer-code="customer.customer_code" />
@@ -351,6 +358,10 @@ const CustomerPortalIocEnrichment = defineAsyncComponent(
 const CustomerWaf = defineAsyncComponent(() => import("@/components/customerWaf/CustomerWaf.vue"))
 const CloudAccountsSection = defineAsyncComponent(
 	() => import("@/components/cloudAssessment/setup/CloudAccountsSection.vue")
+)
+// What of the customer the internet can reach, scanned with Nmap (#1468): seeds, exclusions, windows.
+const AttackSurfaceSection = defineAsyncComponent(
+	() => import("@/components/attackSurface/setup/AttackSurfaceSection.vue")
 )
 const CustomerSecurity = defineAsyncComponent(() => import("./security/CustomerSecurity.vue"))
 // What SOC analysts record about the customer, read by talon-analyst as context (D98).

@@ -68,6 +68,8 @@ Talon (talon-analyst) is installed separately, with images of its own: see [Inst
 | `api.msrc.microsoft.com` | **Exposure → Patch Tuesday**: Microsoft's monthly security updates | On demand. Without it, Patch Tuesday has no data |
 | `www.cisa.gov` | Patch Tuesday: CISA's Known Exploited Vulnerabilities catalog | On demand. Without it, no CVE is flagged as known exploited |
 | `www.virustotal.com` | VirusTotal lookups (Threat Intel, IoCs on alerts), File Analysis (a hash lookup per file; the file itself only with `ENRICHMENT_SUBMIT_FILES=true`), the Customer Portal's IoC enrichment | Once the VirusTotal connector has an API key |
+| `rdap.arin.net`, and the registry it points to: `rdap.db.ripe.net`, `rdap.apnic.net`, `rdap.lacnic.net`, `rdap.afrinic.net` or `rdap.registro.br` | Attack surface scanning: who an address range declared for a customer is registered to | When an admin adds the range, or checks it again. `ATTACK_SURFACE_LOOKUPS_ENABLED=false` turns it off |
+| `login.microsoftonline.com` | Attack surface scanning: which Microsoft Entra tenant a domain declared for a customer belongs to | When an admin adds the domain, or checks it again. The same setting turns it off |
 
 ### GitHub
 
@@ -131,7 +133,7 @@ Only for customers that have the integration.
 |---|---|---|
 | CrowdStrike | `ghcr.io/socfortress/crowdstrike-connector` | `*.crowdstrike.com`: the API base URL you set (for example `api.crowdstrike.com`) and the event stream it hands out |
 | Microsoft Defender for Endpoint | `docker.elastic.co/beats/filebeat` | `login.microsoftonline.com`, `api.securitycenter.windows.com` |
-| Huntress, Cato, Duo, Carbon Black, Darktrace, SAP | `ghcr.io/socfortress/copilot-*-module` | `api.huntress.io`, `api.catonetworks.com`, your Duo API host (`api-….duosecurity.com`), or the Carbon Black, Darktrace or SAP Customer Data Cloud URL you set |
+| Huntress, Cato, Duo, Carbon Black, Darktrace, SAP, Acronis | `ghcr.io/socfortress/copilot-*-module` | `api.huntress.io`, `api.catonetworks.com`, your Duo API host (`api-….duosecurity.com`), or the Carbon Black, Darktrace, SAP Customer Data Cloud or Acronis URL you set |
 | Bitdefender | `ghcr.io/socfortress/bitdefender-connector` | Nothing outbound: GravityZone pushes events to it (see [Inbound](#inbound)) |
 
 **Collected by your own stack, not CoPilot:** the Wazuh manager reads Office 365 and AWS logs, and network connectors send syslog to Graylog. Allow that traffic on those hosts.
@@ -142,6 +144,7 @@ Only for customers that have the integration.
 |---|---|
 | `copilot-prowler` | The clouds you scan (see [Cloud security assessment](/power-features/cloud-security-assessment)): AWS (`*.amazonaws.com`), Azure (`login.microsoftonline.com`, `management.azure.com`, `graph.microsoft.com`), Google Cloud (`*.googleapis.com`), Microsoft 365 (`login.microsoftonline.com`, `graph.microsoft.com`, and the Exchange Online and Teams hosts in Microsoft's [Office 365 URLs and IP address ranges](https://learn.microsoft.com/microsoft-365/enterprise/urls-and-ip-address-ranges)) |
 | `copilot-nuclei-module` | The targets you scan (see [Web vulnerability assessment](/power-features/web-vulnerability-assessment)); `api.github.com` and `codeload.github.com` for Nuclei's templates, downloaded at the first scan; `api.pdtm.sh` for Nuclei's update check |
+| `copilot-easm`, on a scan host of its own | The addresses and websites it scans for your customers, on any port, straight and never through a proxy (see [External attack surface scanning](/power-features/attack-surface)); your DNS resolvers; and the public sources it searches for names: `crt.sh` (also its database, on port 5432), `scanmalware.com` and `index.commoncrawl.org` |
 | `inspector-runner`, and the inspectors it starts | Nothing: File Analysis inspects files with no network |
 
 ### In the browser
@@ -173,7 +176,7 @@ Everything that needs only your own stack works offline: alerts and cases, the c
 - CoPilot Searches, the Catalog's Coverage Gaps, the case template and SCA policy libraries, and Atomic Red Team.
 - SSO with Microsoft, Google or Cloudflare Access. Local accounts keep working.
 - The analyst console's icons, unless the browsers can reach `api.iconify.design`.
-- Cloud security assessment, the cloud integrations, and web vulnerability scans of Internet targets.
+- Cloud security assessment, the cloud integrations, web vulnerability scans of Internet targets, and attack surface scanning.
 
 Turn off the background calls that would only fail, in `.env`:
 

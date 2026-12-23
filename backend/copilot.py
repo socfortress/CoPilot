@@ -65,6 +65,7 @@ from app.routers import agents
 from app.routers import ai_analyst
 from app.routers import alert_creation_settings
 from app.routers import announcements
+from app.routers import attack_surface
 from app.routers import audit
 from app.routers import auth
 from app.routers import aws
@@ -366,6 +367,7 @@ api_router.include_router(playbooks.router)
 api_router.include_router(customer_waf.router)
 api_router.include_router(customer_knowledge.router)
 api_router.include_router(cloud_assessment.router)
+api_router.include_router(attack_surface.router)
 api_router.include_router(soc_management.router)
 
 # Include the APIRouter in the FastAPI app

@@ -11,11 +11,13 @@ const configurationAssessmentItem: MenuMixedOption = {
 }
 
 // Weaknesses to fix before they are exploited: endpoint vulnerabilities and
-// configuration, plus the cloud, web and GitHub posture assessments (#1152).
+// configuration, what each customer exposes to the internet (#1468), plus the cloud,
+// web and GitHub posture assessments (#1152).
 export const exposureItem: MenuMixedOption = parentMenuItem("Exposure", "Exposure", ExposureIcon, [
 	routerLinkItem("Vulnerabilities", "VulnerabilityOverview"),
 	routerLinkItem("Patch Tuesday", "PatchTuesday"),
 	configurationAssessmentItem,
+	routerLinkItem("Attack Surface", "AttackSurface"),
 	routerLinkItem("Cloud Security Assessment", "CloudSecurityAssessment"),
 	routerLinkItem("Web Vulnerability Assessment", "WebVulnerabilityAssessment"),
 	routerLinkItem("GitHub Audit", "GitHubAudit")

@@ -1,11 +1,11 @@
 """What the runner runs, found once at startup: Nmap and ProjectDiscovery's tools.
 
-Nmap is never in this image (route C). The MSSP adds it in an image layer of their own
-(README, "The Nmap layer"): a plain ``nmap`` for version detection and scripts, and a
-copy at NMAP_RAW carrying the ``cap_net_raw+eip`` file capability for the SYN and UDP
-scans. The runner refuses to start without Nmap, or without a way to open raw sockets,
-rather than fail every scan later. Running the container as root with only ``NET_RAW``
-also works (for Docker hosts that set ``no-new-privileges``): Nmap then needs no copy.
+The image carries two copies of Nmap (README, "Nmap"): a plain ``nmap`` for version
+detection and scripts, and a copy at NMAP_RAW carrying the ``cap_net_raw+eip`` file
+capability for the SYN and UDP scans. The runner refuses to start without Nmap, or
+without a way to open raw sockets, rather than fail every scan later. Running the
+container as root with only ``NET_RAW`` also works (for Docker hosts that set
+``no-new-privileges``): Nmap then needs no copy.
 """
 
 from __future__ import annotations
@@ -109,6 +109,13 @@ def has_net_raw(value: int | None) -> bool:
     return value is not None and bool(value >> CAP_NET_RAW & 1)
 
 
+def carries_net_raw(path: str, read_xattr: Callable[[str], bytes | None] = read_capability_xattr) -> bool:
+    """Whether a program carries ``cap_net_raw+eip``: in its permitted set, and effective.
+    The image's build checks nmap-raw with this too (Dockerfile)."""
+    caps = file_capabilities(read_xattr(path))
+    return caps is not None and has_net_raw(caps.permitted) and caps.effective
+
+
 def raw_socket_command(
     nmap_cmd: tuple[str, ...],
     raw_cmd: tuple[str, ...],
@@ -124,10 +131,14 @@ def raw_socket_command(
             return "root", nmap_cmd
         raise ToolchainError("The runner runs as root without NET_RAW: give the container cap_add: [NET_RAW].")
     if not executable(raw_cmd[0]):
-        raise ToolchainError(f"{raw_cmd[0]} is missing or not executable: build the Nmap layer (README, 'The Nmap layer').")
-    caps = file_capabilities(read_xattr(raw_cmd[0]))
-    if caps is None or not has_net_raw(caps.permitted) or not caps.effective:
-        raise ToolchainError(f"{raw_cmd[0]} lacks the cap_net_raw+eip file capability (README, 'The Nmap layer').")
+        raise ToolchainError(
+            f"{raw_cmd[0]} is missing or not executable: run the image as built, as its easm user (README, 'Nmap').",
+        )
+    if not carries_net_raw(raw_cmd[0], read_xattr):
+        raise ToolchainError(
+            f"{raw_cmd[0]} lacks the cap_net_raw+eip file capability, which this image gives it: "
+            "it was lost on the way here (README, 'Nmap').",
+        )
     if not has_net_raw(capability_set(status_text, "CapBnd")):
         raise ToolchainError("The container has no NET_RAW: give it cap_add: [NET_RAW].")
     if no_new_privileges(status_text):
@@ -213,12 +224,13 @@ async def detect(settings: Settings) -> Toolchain:
         found = shutil.which("nmap", path=settings.tool_path)
         if not found:
             raise ToolchainError(
-                "Nmap is not installed. This image never includes it: add it in an image layer of your own " "(README, 'The Nmap layer').",
+                "Nmap is not installed: this image was built without it. Use the published image, "
+                "or build the Dockerfile's default target (README, 'Nmap').",
             )
         nmap_cmd = (found,)
     version = await read_nmap_version(nmap_cmd, tool_env(settings, str(settings.work_dir)))
     if version is None:
-        raise ToolchainError("Nmap did not report its version: check the Nmap layer.")
+        raise ToolchainError("Nmap did not report its version: the image's Nmap doesn't run (README, 'Nmap').")
     try:
         status_text = Path("/proc/self/status").read_text(encoding="utf-8")
     except OSError:

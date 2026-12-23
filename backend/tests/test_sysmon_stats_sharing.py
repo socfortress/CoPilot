@@ -313,7 +313,8 @@ def test_a_refused_customer_deletion_withdraws_nothing(monkeypatch):
 
     async def scenario():
         await world.setup({"contoso": "Contoso Ltd", "northwind": "Northwind"})
-        tables = [SQLModel.metadata.tables[n] for n in ("role", "user", "user_customer_access", "customersmeta", "agent_datastore")]
+        names = ("role", "user", "user_customer_access", "customersmeta", "agent_datastore", "attack_surface_settings")
+        tables = [SQLModel.metadata.tables[n] for n in names]
         async with world.db.engine.begin() as conn:
             await conn.run_sync(lambda c: SQLModel.metadata.create_all(c, tables=tables))
         async with world.db.session() as s:

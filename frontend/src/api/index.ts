@@ -5,6 +5,7 @@ import alerts from "./endpoints/alerts"
 import announcements from "./endpoints/announcements"
 import artifacts from "./endpoints/artifacts"
 import askSocfortress from "./endpoints/ask-socfortress"
+import attackSurface from "./endpoints/attack-surface"
 import audit from "./endpoints/audit"
 import auth from "./endpoints/auth"
 import cloudAssessment from "./endpoints/cloud-assessment"
@@ -111,6 +112,7 @@ export default {
 	detectionCatalog,
 	fileAnalysis,
 	cloudAssessment,
+	attackSurface,
 	webVulnerabilityAssessment,
 	incidentManagement,
 	incidentReports,

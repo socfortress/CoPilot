@@ -21,3 +21,10 @@ def to_naive_utc(moment: Optional[datetime]) -> Optional[datetime]:
     if moment is None or moment.tzinfo is None:
         return moment
     return moment.astimezone(timezone.utc).replace(tzinfo=None)
+
+
+def as_utc(moment: Optional[datetime]) -> Optional[datetime]:
+    """A stored (naive UTC) or aware moment as a timezone-aware UTC one, for responses."""
+    if moment is None:
+        return None
+    return moment.replace(tzinfo=timezone.utc) if moment.tzinfo is None else moment.astimezone(timezone.utc)
