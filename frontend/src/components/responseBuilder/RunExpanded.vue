@@ -194,6 +194,7 @@ import type { FlowNode } from "@/views/responseBuilder/useBuilder"
 import { useEventListener } from "@vueuse/core"
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from "vue"
 import Icon from "@/components/common/Icon.vue"
+import { statusLabel } from "@/components/incidentManagement/common/status"
 import { SUMMARY_FINAL_STATUSES } from "@/views/responseBuilder/summaryPost"
 import { useBuilderContext } from "@/views/responseBuilder/useBuilder"
 import AlertLink from "./AlertLink.vue"
@@ -323,8 +324,8 @@ const onAlert = computed(() => (alertSummary.value && alertSummary.value.alert_i
 const onAlertName = computed(() => onAlert.value?.alert_name ?? "")
 const onAlertMeta = computed(() => {
 	const a = onAlert.value
-	// the alert's source and its status in plain words ("PENDING_CUSTOMER" reads "pending customer")
-	return a ? [a.source, a.status?.toLowerCase().replace(/_/g, " ")].filter(Boolean).map(v => visibleText(v)).join(" · ") : ""
+	// the alert's source and its status, as the Run pane and every alert list word it
+	return a ? [a.source, a.status ? statusLabel(a.status) : ""].filter(Boolean).map(v => visibleText(v)).join(" · ") : ""
 })
 // the run's own entity values (its status's), never Run inputs edited since; the builder's before a run
 const facts = computed(() => {

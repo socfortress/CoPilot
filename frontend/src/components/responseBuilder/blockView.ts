@@ -739,6 +739,14 @@ export function runHasProblem(nodes: readonly RunRowLike[] | null | undefined): 
 }
 
 /**
+ * Whether the only blocks waiting for a person are prompts: the server calls such a run `awaiting_approval` too, but
+ * there is nothing to approve, only a question to answer.
+ */
+export function onlyWaitsForAnswer(nodes: readonly RunRowLike[] | null | undefined): boolean {
+	return !!nodes?.some(n => n.status === "awaiting_prompt") && !nodes.some(n => n.status === "awaiting_approval")
+}
+
+/**
  * DE-9: a run's status view (a copy, so a caller never mutates the shared one). A finished dry run reads "Dry run
  * finished" in the info tone (it ran nothing); a live run waiting only for User Input answers in Shuffle reads as
  * waiting; a run awaiting nothing but answers to prompts reads "Waiting for answer"; a live run that completed with a
@@ -755,11 +763,7 @@ export function runStatusView(
 	const dry = o.dryRun === true
 	if (dry && status === "completed") return { word: "Dry run finished", icon: DRY_RUN_OK_VIEW.icon, tone: "info" }
 	if (!dry && status === "interrupted" && onlyWaitsForShuffleInput(o.nodes)) return { ...WAITING_INPUT_VIEW }
-	if (status === "awaiting_approval" && o.nodes?.length) {
-		const prompts = o.nodes.some(n => n.status === "awaiting_prompt")
-		const approvals = o.nodes.some(n => n.status === "awaiting_approval")
-		if (prompts && !approvals) return { ...RUN_STATUS_VIEW.awaiting_prompt }
-	}
+	if (status === "awaiting_approval" && onlyWaitsForAnswer(o.nodes)) return { ...RUN_STATUS_VIEW.awaiting_prompt }
 	const known = own(RUN_STATUS_VIEW as Record<string, StatusView>, status)
 	if (!known) return { word: plainStatusWord(status), icon: "carbon:circle-dash", tone: "muted" }
 	// RB-6: a live run whose waiting blocks a resume skipped for a changed endpoint mode stopped; it didn't finish its work

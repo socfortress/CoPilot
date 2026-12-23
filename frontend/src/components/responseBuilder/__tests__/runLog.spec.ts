@@ -1,4 +1,4 @@
-import type { RunSnapshot } from "../runLog"
+import type { LogEntry, RunSnapshot } from "../runLog"
 /**
  * runLog (D17): the pure run-log derivation. diffRun(prev, next) is a function of two run snapshots →
  * ordered entries; prev === null reconstructs the whole log, an incremental prev emits only the delta,
@@ -118,6 +118,22 @@ describe("diffRun — full text is never cut", () => {
 })
 
 describe("diffRun — approvals and prompts", () => {
+	it("a run held only by a prompt ends its log waiting for an answer, one held by an approval too for the approval", () => {
+		const prompt = node({ node_id: "p", node_type: "prompt", status: "awaiting_prompt", summary: "", finished_at: null })
+		const approval = node({ node_id: "c", node_type: "copilot_action", status: "awaiting_approval", summary: "", finished_at: null })
+		const opts = { pollTime: POLL }
+		const held = (nodes: PlaybookNodeRun[]) => snap({ status: "awaiting_approval", completed_at: null, nodes })
+		const last = (entries: LogEntry[]) => entries[entries.length - 1]?.text
+		expect(last(diffRun(null, held([prompt]), opts))).toMatch(/^WAITING FOR ANSWER · /)
+		expect(last(diffRun(null, held([prompt, approval]), opts))).toMatch(/^WAITING FOR APPROVAL · /)
+
+		// the approval decided while the prompt still waits: the server's status is the same, what it waits for isn't
+		const both = held([prompt, approval])
+		const answerOnly = held([prompt, node({ ...approval, status: "ok", summary: "ran", decided_by: "alice", finished_at: "2026-11-17T10:00:09" })])
+		expect(last(diffRun(both, answerOnly, opts))).toMatch(/^WAITING FOR ANSWER · /)
+		expect(diffRun(answerOnly, answerOnly, opts)).toEqual([])
+	})
+
 	it("an awaiting_approval node names the approver roles and the untrusted inputs, then decided_by", () => {
 		const awaiting = node({
 			node_id: "c",

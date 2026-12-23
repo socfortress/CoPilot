@@ -6,7 +6,7 @@
 // scans this file). Pure: imports only the engine-port and the shared formatters, never Vue or the DOM.
 import type { PlaybookBinding, PlaybookNodeRun } from "@/types/playbooks.d"
 import { untrustedSourceRows } from "./blockNames"
-import { clockText, dryRunExtras, dryRunHasRefusals, dryRunTally, durationText, isDryRunOk, isoMs, nodeDurationPrecision, statusView } from "./blockView"
+import { clockText, dryRunExtras, dryRunHasRefusals, dryRunTally, durationText, isDryRunOk, isoMs, nodeDurationPrecision, onlyWaitsForAnswer, statusView } from "./blockView"
 import { decisionReasonOf, REASON_LABEL } from "./decisionReason"
 import { inputRowsOf, resolvedInputsOf } from "./nodeIo"
 import { asText, scalarStr } from "./resolvePath"
@@ -227,6 +227,11 @@ const FINAL_WORD: Record<string, string> = {
 	interrupted: "INTERRUPTED"
 }
 
+/** The run waits for a person, and only for answers to prompts (never an approval beside them). */
+function waitsForAnswer(run: RunSnapshot): boolean {
+	return run.status === "awaiting_approval" && onlyWaitsForAnswer(run.nodes)
+}
+
 function runStartedText(next: RunSnapshot): string {
 	const count = next.node_count || next.nodes.length
 	return `${next.dry_run ? "Dry run" : "Run"} ${next.run_id} started · ${count} ${count === 1 ? "block" : "blocks"}`
@@ -235,7 +240,7 @@ function runStartedText(next: RunSnapshot): string {
 function finalEntry(next: RunSnapshot): LogEntry {
 	// SB-15: an interrupted run whose interrupted blocks all wait for a User Input answer in Shuffle says so
 	const waiting = next.status === "interrupted" && !next.dry_run && onlyWaitsForShuffleInput(next.nodes)
-	const word = waiting ? WAITING_FINAL_WORD : (FINAL_WORD[next.status] ?? next.status.toUpperCase())
+	const word = waiting ? WAITING_FINAL_WORD : waitsForAnswer(next) ? "WAITING FOR ANSWER" : (FINAL_WORD[next.status] ?? next.status.toUpperCase())
 	const ts = Number.isFinite(isoMs(next.completed_at)) ? isoMs(next.completed_at) : next.pollTime
 	if (next.dry_run && next.status === "completed") {
 		// DE-3: a finished dry run executed nothing: never "SUCCESS", never the green level (warn when it found a refusal)
@@ -263,8 +268,8 @@ export interface DiffOpts {
 
 /**
  * The log entries `next` has that `prev` did not: run_started when prev is null, each block's new event keys
- * in run-timeline order, and a final SUCCESS/FAILED/WAITING FOR APPROVAL/CANCELLED/INTERRUPTED line on each
- * transition into such a status. prev === null reconstructs the whole log from one snapshot; an identical prev emits [].
+ * in run-timeline order, and a final SUCCESS/FAILED/WAITING FOR APPROVAL/WAITING FOR ANSWER/CANCELLED/INTERRUPTED
+ * line on each transition into such a status, or from waiting for an approval to waiting only for an answer (or back). prev === null reconstructs the whole log from one snapshot; an identical prev emits [].
  */
 export function diffRun(prev: RunSnapshot | null, next: RunSnapshot, opts: DiffOpts): LogEntry[] {
 	const entries: LogEntry[] = []
@@ -285,7 +290,8 @@ export function diffRun(prev: RunSnapshot | null, next: RunSnapshot, opts: DiffO
 	}
 	// A final line on every move into a status that ends the run (or holds it on a person), including from one such
 	// status to another: a run waiting for approval that is then cancelled, an interrupted run resumed to completion.
-	if (FINAL_STATUS.has(next.status) && (prev === null || prev.status !== next.status)) entries.push(finalEntry(next))
+	// The server has one status for both waits, so a run that went from one to the other between two polls says so too.
+	if (FINAL_STATUS.has(next.status) && (prev === null || prev.status !== next.status || waitsForAnswer(prev) !== waitsForAnswer(next))) entries.push(finalEntry(next))
 	return entries
 }
 

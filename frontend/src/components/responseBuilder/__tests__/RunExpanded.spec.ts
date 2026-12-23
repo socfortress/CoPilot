@@ -257,7 +257,7 @@ describe("runExpanded: the run's column", () => {
 		const on = w.find('[data-test="runx-on"]')
 		expect(on.text()).toContain("Alert #5")
 		expect(on.text()).toContain("Suspicious PowerShell")
-		expect(on.text()).toContain("wazuh · pending customer")
+		expect(on.text()).toContain("wazuh · Waiting on customer")
 		const facts = w.findAll(".rb-runx-fact").map(f => `${f.find("dt").text()} ${f.find("dd").text()}`)
 		expect(facts).toContain("Host WIN-ACME-01")
 		expect(facts).toContain("Customer acme")
