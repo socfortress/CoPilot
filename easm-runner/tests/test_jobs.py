@@ -222,24 +222,35 @@ def probe_job(targets, http_ports):
 
 
 def test_web_records_are_one_per_name_and_asked_for_port():
-    job, written = probe_job(
-        [{"name": "www.example.com", "addresses": ["192.0.2.10"]}, {"name": "moved.example.com", "addresses": ["192.0.2.20"]}],
-        [80, 443],
-    )
+    job, written = probe_job([{"name": "www.example.com", "addresses": ["192.0.2.10"]}], [80, 443])
+    www, moved = "www.example.com", "moved.example.com"
     httpx = [
         # 443's plain-HTTP fallback, reported as port 80, before port 80's own answer.
-        {**web_record("www.example.com", 80, "timeout")},
-        {**web_record("www.example.com", 80, "ok"), "status_code": 200},
-        {**web_record("www.example.com", 8443, "ok")},
-        {**web_record("moved.example.com", 80, "not_allowed")},
+        {**web_record(www, 80, "timeout")},
+        {**web_record(www, 80, "ok"), "status_code": 200},
+        {**web_record(www, 8443, "ok")},
+        {**web_record(moved, 80, "not_allowed")},
         {**web_record("other.example.com", 443, "ok")},
     ]
-    job.write_web(httpx)
-    statuses = [(record["name"], record["port"], record["status"]) for record in written]
-    assert statuses == [
-        ("www.example.com", 80, "ok"),
-        ("moved.example.com", 80, "not_allowed"),
-        ("moved.example.com", 443, "not_allowed"),
-        ("www.example.com", 443, "no_answer"),
-    ]
-    assert job.counts == {"web": 4, "web_ok": 1, "tls": 0, "tls_ok": 0}
+    every = {(name, port) for name in (www, moved) for port in (80, 443)}
+
+    def said():
+        return [(record["name"], record["port"], record["status"]) for record in written]
+
+    # A name that led nowhere httpx may connect to is left to be asked again, on every port.
+    assert job.write_web(httpx, every) == {(moved, 80), (moved, 443)}
+    assert said() == [(www, 80, "ok"), (www, 443, "no_answer")]
+    assert job.counts == {"web": 2, "web_ok": 1, "tls": 0, "tls_ok": 0}
+
+    # The last look says what it says.
+    written.clear()
+    assert job.write_web(httpx, every, last=True) == set()
+    assert said() == [(www, 80, "ok"), (moved, 80, "not_allowed"), (moved, 443, "not_allowed"), (www, 443, "no_answer")]
+
+
+def test_a_name_that_led_elsewhere_on_one_port_only_is_asked_again_on_that_port():
+    job, written = probe_job([{"name": "files.example.com", "addresses": ["192.0.2.10"]}], [80, 443])
+    files = "files.example.com"
+    httpx = [{**web_record(files, 443, "ok")}, {**web_record(files, 80, "not_allowed")}]
+    assert job.write_web(httpx, {(files, 80), (files, 443)}) == {(files, 80)}
+    assert [(record["port"], record["status"]) for record in written] == [(443, "ok")]

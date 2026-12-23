@@ -42,7 +42,7 @@ from app.attack_surface.utils.jobs import OPT_IN_SOURCES
 from app.attack_surface.utils.jobs import PROFILES
 
 TOKEN = "e" * 40
-VERSION = "0.2.0"
+VERSION = "0.2.1"
 NMAP = "7.993"
 USER_AGENT = f"CoPilot-EASM/{VERSION} (authorised external attack surface scan)"
 #: The address the runner is told it is known by on the internet.
@@ -211,7 +211,8 @@ class Net:
         #: address -> ``{"cdn": "cloudflare"}``, or ``waf`` or ``cloud``.
         self.edges: Dict[str, Dict[str, str]] = {}
         self.hosts: Dict[str, Host] = {}
-        #: (name, port) -> what httpx gets, or its ``status`` when that isn't an answer.
+        #: (name, port) -> what httpx gets at the ``address`` the name leads it to, or its ``status`` when that
+        #: isn't an answer. ``anywhere``: it gets that at every other address too.
         self.sites: Dict[Tuple[str, int], Dict[str, Any]] = {}
         #: (address, port, name) -> what tlsx gets.
         self.tls: Dict[Tuple[str, int, str], Dict[str, Any]] = {}
@@ -229,12 +230,14 @@ class Net:
         self.hosts[address] = Host(tcp=dict(tcp or {}), **more)
         return self.hosts[address]
 
-    def site(self, name: str, address: str, cert: Optional[Cert] = None, **page: Any) -> None:
-        """A website: over TLS with ``cert`` and a redirect on port 80, else on port 80 only."""
-        shown = {"address": address, "status_code": 200, "title": name, "server": "nginx/1.24.0", "certificate": cert, **page}
-        self.sites[(name, 443 if cert else 80)] = {"scheme": "https" if cert else "http", **shown}
+    def site(self, name: str, address: str, cert: Optional[Cert] = None, anywhere: bool = False, **page: Any) -> None:
+        """A website: over TLS with ``cert`` and a redirect on port 80, else on port 80 only. A platform's is
+        ``anywhere``: its names lead to other addresses at every lookup, and all of them have it."""
+        shown = {"status_code": 200, "title": name, "server": "nginx/1.24.0", "certificate": cert, **page}
+        at = {"address": address, "anywhere": anywhere}
+        self.sites[(name, 443 if cert else 80)] = {"scheme": "https" if cert else "http", **at, **shown}
         if cert:
-            self.sites[(name, 80)] = {"scheme": "http", "address": address, "status_code": 301, "location": f"https://{name}/"}
+            self.sites[(name, 80)] = {"scheme": "http", **at, "status_code": 301, "location": f"https://{name}/"}
             self.tls[(address, 443, name)] = {"version": "tls13", "cipher": "TLS_AES_128_GCM_SHA256", "certificate": cert}
 
     def resolve(self, name: str) -> Dict[str, List[str]]:
@@ -582,15 +585,38 @@ class Probe(Work):
         self.groups: Dict[Tuple[str, ...], List[str]] = defaultdict(list)
         for target in self.body["targets"]:
             self.groups[tuple(sorted(target["addresses"]))].append(target["name"])
-        self.units = bool(self.body["http_ports"]) + (len(self.groups) if self.body["tls_ports"] else 0)
 
-    def _web(self) -> List[Dict[str, Any]]:
+    @property
+    def units(self) -> int:
+        return len(self._parts())
+
+    def _parts(self) -> List[List[Dict[str, Any]]]:
+        """The records, by the unit that writes them."""
+        parts = []
+        if self.body["http_ports"]:
+            names = {target["name"]: None for target in self.body["targets"]}
+            elsewhere = self._led_elsewhere()
+            parts.append(self._web({name: None for name in names if name not in elsewhere}))
+            if elsewhere:
+                parts.append(self._web(elsewhere))
+        if self.body["tls_ports"]:
+            parts += [self._tls(addresses, names) for addresses, names in self.groups.items()]
+        return parts
+
+    def _led_elsewhere(self) -> Dict[str, str]:
+        """The names that lead httpx to an address it may not connect to, each with the one it is told then."""
         allowed = {address for target in self.body["targets"] for address in target["addresses"]}
+        leading = {name for (name, _), page in self.net.sites.items() if "address" in page and page["address"] not in allowed}
+        return {target["name"]: target["addresses"][0] for target in reversed(self.body["targets"]) if target["name"] in leading}
+
+    def _web(self, names: Dict[str, Optional[str]]) -> List[Dict[str, Any]]:
+        """What httpx gets by these names, at the address it is told or the one the name leads it to."""
         answered, failed = [], []
-        for name in sorted({target["name"] for target in self.body["targets"]}):
+        for name, told in sorted(names.items()):
             for number in self.body["http_ports"]:
                 page = self.net.sites.get((name, number)) or {"status": "refused"}
-                status = page.get("status", "ok" if page["address"] in allowed else "not_allowed") if "address" in page else page["status"]
+                there = "address" in page and (page.get("anywhere") or told in (None, page["address"]))
+                status = page.get("status", "ok" if there else "refused")
                 record = {
                     **{"type": "web", "name": name, "address": None, "port": number, "scheme": None, "status": status},
                     **dict.fromkeys(("status_code", "title", "server", "content_type", "content_length", "location")),
@@ -598,6 +624,7 @@ class Probe(Work):
                 }
                 if status == "ok":
                     record.update({key: value for key, value in page.items() if key in record})
+                    record["address"] = told or page["address"]
                     record["certificate"] = page["certificate"].probe() if page.get("certificate") else None
                     answered.append(record)
                 else:
@@ -619,10 +646,7 @@ class Probe(Work):
         return records
 
     def records(self, done: int) -> List[Dict[str, Any]]:
-        units = [self._web] if self.body["http_ports"] else []
-        if self.body["tls_ports"]:
-            units += [lambda addresses=addresses, names=names: self._tls(addresses, names) for addresses, names in self.groups.items()]
-        return [record for unit in units[:done] for record in unit()]
+        return [record for part in self._parts()[:done] for record in part]
 
     def details(self, done: int, times: Times) -> Dict[str, Any]:
         counts = Counter(

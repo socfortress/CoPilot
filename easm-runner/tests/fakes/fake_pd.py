@@ -10,10 +10,12 @@ $FAKE_PD_WORLD:
 - ``dns``: name -> {"a": [...], "aaaa": [...], "cname": [...]}; ``wildcard``: parent ->
   the answer for any random name under it; ``ptr``: address -> [names]
 - ``edges``: address -> {"cdn": name} | {"waf": name} | {"cloud": name}
-- ``http``: "name:port" -> httpx fields (``host_ip`` is checked against ``-allow``), or
-  ``error``, what httpx says when it got no answer (nothing listens on a port left out)
+- ``http``: "name:port" -> httpx fields (``host_ip``, where the name leads and the site is, is
+  checked against ``-allow``; with ``anywhere`` the site is at every other address too, as S3's
+  are), or ``error``, what httpx says when it got no answer (nothing listens on a port left out)
 - ``tls``: "address:port:sni" -> tlsx fields
-- ``fail``: {"tool": <tool>, "exit": n}; ``sleep``: {"tool": <tool>, "seconds": n}
+- ``fail``: {"tool": <tool>, "exit": n, "after": how many of its runs go well first};
+  ``sleep``: {"tool": <tool>, "seconds": n}
 """
 
 import json
@@ -33,9 +35,10 @@ def lines_of(path):
 
 
 def record(tool, argv):
+    """Note this run, and say how many of the tool's came before it."""
     record_dir = os.environ.get("FAKE_RECORD_DIR")
     if not record_dir:
-        return
+        return 0
     record_dir = Path(record_dir)
     record_dir.mkdir(parents=True, exist_ok=True)
     count = len(list(record_dir.glob(f"{tool}-*.json")))
@@ -46,6 +49,7 @@ def record(tool, argv):
             inputs[flag] = lines_of(path)
     data = {"argv": argv, "env": dict(os.environ), "inputs": inputs, "home_exists": Path(os.environ.get("HOME", "/nonexistent")).is_dir()}
     (record_dir / f"{tool}-{count}.json").write_text(json.dumps(data))
+    return count
 
 
 def emit(value):
@@ -88,19 +92,26 @@ def cdncheck(argv, world):
 def httpx(argv, world):
     allowed = set(lines_of(value_after(argv, "-allow")))
     ports = [int(port) for port in value_after(argv, "-p").split(",")]
-    for name in lines_of(value_after(argv, "-l")):
+    sites = world.get("http", {})
+    leads_to = {key.rpartition(":")[0]: entry["host_ip"] for key, entry in sites.items() if "host_ip" in entry}
+    for line in lines_of(value_after(argv, "-l")):
+        # A name, or an object that also gives the address: that one is asked, and nothing is looked up.
+        told = json.loads(line) if line.startswith("{") else {"target": line}
+        name = told["target"]
+        address = told.get("ip") or leads_to.get(name)
+        failure = {"input": line, "words": 0, "lines": 0, "status_code": 0, "content_length": 0, "failed": True}
+        failure.update({"host_ip": told["ip"]} if "ip" in told else {})
         for port in ports:
-            entry = world.get("http", {}).get(f"{name}:{port}")
-            failure = {"input": name, "words": 0, "lines": 0, "status_code": 0, "content_length": 0, "failed": True}
-            if entry is None or "error" in entry:
-                error = entry["error"] if entry else f'{port} chain="connection refused"'
-                emit({**failure, "url": f"https://{name}:{port}", "error": error})
-            elif entry.get("host_ip") not in allowed:
+            entry = dict(sites.get(f"{name}:{port}") or {})
+            anywhere = entry.pop("anywhere", False)
+            if address and address not in allowed:
                 # As httpx 1.13.1 does: a failure before connecting reports 443's fallback as port 80.
                 url = f"http://{name}:80" if port == 443 else f"https://{name}:{port}"
                 emit({**failure, "url": url, "error": 'cause="denied address found for host"'})
+            elif "host_ip" in entry and (anywhere or entry["host_ip"] == address):
+                emit({"input": line, "host": name, "port": str(port), "failed": False, **entry, "host_ip": address})
             else:
-                emit({"input": name, "host": name, "port": str(port), "failed": False, **entry})
+                emit({**failure, "url": f"https://{name}:{port}", "error": entry.get("error", f'{port} chain="connection refused"')})
 
 
 def tlsx(argv, world):
@@ -121,12 +132,12 @@ def main(argv):
     tool, arguments = argv[0], argv[1:]
     world_file = Path(os.environ.get("FAKE_PD_WORLD", "/nonexistent"))
     world = json.loads(world_file.read_text()) if world_file.is_file() else {}
-    record(tool, arguments)
+    before = record(tool, arguments)
     sleep = world.get("sleep") or {}
     if sleep.get("tool") == tool:
         time.sleep(sleep.get("seconds", 600))
     fail = world.get("fail") or {}
-    if fail.get("tool") == tool:
+    if fail.get("tool") == tool and before >= fail.get("after", 0):
         print("[FTL] fake failure", file=sys.stderr)
         return fail.get("exit", 1)
     print("[INF] fake tool starting", file=sys.stderr)

@@ -651,9 +651,11 @@ PROBE_WORLD = {
             "status_code": 301,
             "location": "https://www.example.com/",
         },
-        # Resolves today to an address CoPilot didn't vet.
+        # Resolves today to an address CoPilot didn't vet, and isn't at the one it did.
         "moved.example.com:80": {"host_ip": "198.51.100.50"},
         "moved.example.com:443": {"host_ip": "198.51.100.50"},
+        # Has other addresses at every lookup, and is at all of them.
+        "files.example.com:443": {"url": "https://files.example.com", "host_ip": "198.51.100.60", "status_code": 403, "anywhere": True},
     },
     "tls": {
         "192.0.2.10:443:www.example.com": {
@@ -674,6 +676,7 @@ def test_a_probe_end_to_end(client, settings):
             {"name": "www.example.com", "addresses": ["192.0.2.10"]},
             {"name": "api.example.com", "addresses": ["192.0.2.10"]},
             {"name": "moved.example.com", "addresses": ["192.0.2.20"]},
+            {"name": "files.example.com", "addresses": ["192.0.2.31", "192.0.2.30"]},
         ],
     }
     status, summary, records = run_job(client, body)
@@ -684,9 +687,13 @@ def test_a_probe_end_to_end(client, settings):
         ("www.example.com", 443): "ok",
         ("api.example.com", 80): "refused",
         ("api.example.com", 443): "refused",
-        ("moved.example.com", 80): "not_allowed",
-        ("moved.example.com", 443): "not_allowed",
+        ("moved.example.com", 80): "refused",
+        ("moved.example.com", 443): "refused",
+        ("files.example.com", 80): "refused",
+        ("files.example.com", 443): "ok",
     }
+    assert len([record for record in records if record["type"] == "web"]) == len(web)
+    assert (web[("files.example.com", 443)]["address"], web[("files.example.com", 443)]["status_code"]) == ("192.0.2.31", 403)
     assert web[("www.example.com", 443)]["certificate"]["sha256"] == "428faa06cae80e15f57f063eca1726970e6d14ad06f4fcee35dbeebc77ed6105"
     assert web[("www.example.com", 80)]["location"] == "https://www.example.com/"
     tls = {(record["name"], record["address"]): record for record in records if record["type"] == "tls"}
@@ -694,22 +701,38 @@ def test_a_probe_end_to_end(client, settings):
         ("www.example.com", "192.0.2.10"): "ok",
         ("api.example.com", "192.0.2.10"): "closed",
         ("moved.example.com", "192.0.2.20"): "closed",
+        ("files.example.com", "192.0.2.30"): "closed",
+        ("files.example.com", "192.0.2.31"): "closed",
     }
     assert tls[("www.example.com", "192.0.2.10")]["version"] == "tls13"
-    assert summary["counts"] == {"web": 6, "web_ok": 2, "tls": 3, "tls_ok": 1}
+    assert summary["counts"] == {"web": 8, "web_ok": 3, "tls": 5, "tls_ok": 1}
     assert summary["source"] == {"declared": ["203.0.113.250"]}
 
-    (httpx,) = calls(settings, "httpx")
+    httpx, again = calls(settings, "httpx")
     argv = httpx["argv"]
-    assert httpx["inputs"]["-allow"] == ["192.0.2.10", "192.0.2.20"]
+    vetted = ["192.0.2.10", "192.0.2.20", "192.0.2.30", "192.0.2.31"]
+    assert httpx["inputs"]["-l"] == ["api.example.com", "files.example.com", "moved.example.com", "www.example.com"]
+    assert httpx["inputs"]["-allow"] == vetted
     assert argv[argv.index("-p") + 1] == "80,443"
     assert argv[argv.index("-H") + 1] == f"User-Agent: {settings.user_agent}"
     assert "-random-agent=false" in argv
     assert "-fr" not in argv and "-follow-redirects" not in argv
     assert argv[argv.index("-rl") + 1] == "50"
+    # The names that led elsewhere, each at its first vetted address, with everything else as before.
+    assert [json.loads(line) for line in again["inputs"]["-l"]] == [
+        {"target": "files.example.com", "ip": "192.0.2.31"},
+        {"target": "moved.example.com", "ip": "192.0.2.20"},
+    ]
+    assert again["inputs"]["-allow"] == vetted
+    files = {argv.index("-l") + 1, argv.index("-allow") + 1}
+    assert [word for at, word in enumerate(again["argv"]) if at not in files] == [word for at, word in enumerate(argv) if at not in files]
     tlsx = calls(settings, "tlsx")
     groups = {tuple(call["inputs"]["-l"]): call["inputs"]["-sni"] for call in tlsx}
-    assert groups == {("192.0.2.10",): ["api.example.com", "www.example.com"], ("192.0.2.20",): ["moved.example.com"]}
+    assert groups == {
+        ("192.0.2.10",): ["api.example.com", "www.example.com"],
+        ("192.0.2.20",): ["moved.example.com"],
+        ("192.0.2.30", "192.0.2.31"): ["files.example.com"],
+    }
 
 
 def test_a_probe_on_http_ports_only_runs_no_tls(client, settings):
@@ -728,6 +751,38 @@ def test_a_probe_fails_when_httpx_fails(client, settings):
     job = start(client, {"kind": "probe", "targets": [{"name": "www.example.com", "addresses": ["192.0.2.10"]}]})
     status = wait_for(client, job["job_id"])
     assert (status["status"], status["error"]["code"]) == ("failed", "tool_failed")
+
+
+def test_a_probe_asks_again_only_what_led_elsewhere(client, settings):
+    """A name that answers, is refused or doesn't answer in time has been asked."""
+    world = {
+        "www.example.com:80": {"host_ip": "192.0.2.10", "status_code": 200},
+        "slow.example.com:80": {"error": "context deadline exceeded"},
+    }
+    write_world(settings, "pd", {"http": world})
+    names = ("www.example.com", "slow.example.com", "shut.example.com")
+    _, _, records = run_job(
+        client,
+        {
+            "kind": "probe",
+            "targets": [{"name": name, "addresses": ["192.0.2.10"]} for name in names],
+            "http_ports": [80],
+            "tls_ports": [],
+        },
+    )
+    assert {record["name"]: record["status"] for record in records} == dict(zip(names, ("ok", "timeout", "refused")))
+    assert len(calls(settings, "httpx")) == 1
+
+
+def test_a_probe_keeps_its_first_look_when_the_second_fails(client, settings):
+    write_world(settings, "pd", {**PROBE_WORLD, "fail": {"tool": "httpx", "after": 1}})
+    names = ("www.example.com", "files.example.com")
+    job = start(client, {"kind": "probe", "targets": [{"name": name, "addresses": ["192.0.2.10"]} for name in names]})
+    status = wait_for(client, job["job_id"])
+    assert (status["status"], status["error"]["code"]) == ("partial", "tool_failed")
+    _, records = result(client, job["job_id"])
+    # Nothing is said of the name that was still to be asked: not that it's closed, nor that it isn't.
+    assert {(record["name"], record["port"]) for record in records} == {("www.example.com", 80), ("www.example.com", 443)}
 
 
 def test_a_probe_keeps_its_http_records_when_tls_fails(client, settings):
