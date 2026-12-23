@@ -1,8 +1,9 @@
 /**
  * RB-21: in the library's template and saved rows, the More/Less button is no longer nested inside the row's
- * role="button" load control: the control holds the name and description, and More/Less, the tags and the meta line
- * are its siblings. Behaviour is unchanged: a click anywhere on the row loads it (once), Enter/Space on the row loads
- * it, More/Less only toggles (by click or by Enter), and dragging the row still carries `playbooks:<id>`.
+ * role="button" load control: the control holds the name and description, and More/Less and a saved row's facts are its
+ * siblings (a template's facts, and every tag, are in the preview). Behaviour is unchanged: a click anywhere on the row loads it (once), Enter/Space on the row loads
+ * it, More/Less only toggles (by click or by Enter). The library is a page now: a row is no longer draggable (a
+ * sub-playbook block is added from the catalogue), and its Run / Edit / Preview buttons never also load it through the row.
  */
 import type { VueWrapper } from "@vue/test-utils"
 import { mount } from "@vue/test-utils"
@@ -10,6 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { defineComponent, h, nextTick, ref } from "vue"
 import { BuilderKey } from "@/views/responseBuilder/useBuilder"
 import LibraryPanel from "../LibraryPanel.vue"
+import { ENTRY, openEntry } from "./libraryPage"
 
 vi.mock("../clipboard", () => ({ writeClipboard: async () => true }))
 vi.mock("@/components/common/Icon.vue", () => ({
@@ -85,9 +87,14 @@ function ctx() {
 	}
 }
 
-/** Mounts the panel with every description overflowing, so each row offers More. */
-async function render(c: ReturnType<typeof ctx>): Promise<VueWrapper> {
+/** The navigation entry that lists a row: the saved playbooks, or the template's scenario (it names none: Other). */
+const ENTRY_OF: Record<string, string> = { "template:a": ENTRY.other, "p1": ENTRY.saved }
+
+/** Mounts the page on the entry that lists `id`, with every description overflowing, so each row offers More. */
+async function render(c: ReturnType<typeof ctx>, id: string): Promise<VueWrapper> {
 	const w = mount(LibraryPanel, { global: { provide: { [BuilderKey]: c } }, attachTo: document.body })
+	await nextTick()
+	await openEntry(w, ENTRY_OF[id])
 	await nextTick()
 	for (const d of w.findAll("[data-pb-id]")) {
 		Object.defineProperty(d.element, "scrollHeight", { value: 67, configurable: true })
@@ -108,7 +115,7 @@ describe("libraryPanel rows (RB-21)", () => {
 	for (const id of ["template:a", "p1"]) {
 		it(`${id}: More/Less is not inside the row's role=button, and only toggles`, async () => {
 			const c = ctx()
-			const w = await render(c)
+			const w = await render(c, id)
 			const item = rowOf(w, id)
 			const more = item.find(".rb-lib-more")
 			expect(more.exists()).toBe(true)
@@ -131,13 +138,14 @@ describe("libraryPanel rows (RB-21)", () => {
 			w.unmount()
 		})
 
-		it(`${id}: a click on the load control or the meta line loads it once; Enter on the row loads it`, async () => {
+		it(`${id}: a click on the load control or beside it loads it once; Enter on the row loads it`, async () => {
 			const c = ctx()
-			const w = await render(c)
+			const w = await render(c, id)
 			await rowOf(w, id).find(".rb-lib-main").trigger("click")
 			expect(c.loadPlaybook).toHaveBeenCalledTimes(1)
 			expect(c.loadPlaybook).toHaveBeenLastCalledWith(id)
-			await rowOf(w, id).find(".rb-lib-meta").trigger("click")
+			// beside the control: the saved row's facts, the template row's tile
+			await rowOf(w, id).find(id === "p1" ? ".rb-lib-meta" : ".rb-lib-tile").trigger("click")
 			expect(c.loadPlaybook).toHaveBeenCalledTimes(2)
 			await rowOf(w, id).find(".rb-lib-main").trigger("keydown", { key: "Enter" })
 			expect(c.loadPlaybook).toHaveBeenCalledTimes(3)
@@ -146,12 +154,9 @@ describe("libraryPanel rows (RB-21)", () => {
 			w.unmount()
 		})
 
-		it(`${id}: dragging the row still carries playbooks:<id>`, async () => {
-			const w = await render(ctx())
-			const data: Record<string, string> = {}
-			const dataTransfer = { setData: (k: string, v: string) => (data[k] = v), effectAllowed: "" }
-			await rowOf(w, id).trigger("dragstart", { dataTransfer })
-			expect(Object.values(data)).toContain(`playbooks:${id}`)
+		it(`${id}: the row is not draggable (the library is a page; the canvas is not under it)`, async () => {
+			const w = await render(ctx(), id)
+			expect(rowOf(w, id).attributes("draggable")).toBeUndefined()
 			w.unmount()
 		})
 	}

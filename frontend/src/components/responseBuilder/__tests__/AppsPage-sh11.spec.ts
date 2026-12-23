@@ -90,7 +90,8 @@ async function render(customer: string | null, props: Record<string, unknown> = 
 }
 
 function count(text: string): number {
-	return Number(/\((\d+)\)/.exec(text)?.[1])
+	// a tab reads its name, then its count in a badge ("Needs setup 12")
+	return Number(/(\d+)$/.exec(text)?.[1])
 }
 
 describe("appsPage: tab counts (SH11)", () => {
@@ -113,7 +114,7 @@ describe("appsPage: tab counts (SH11)", () => {
 
 	it("reads All (21) / Ready (9) / Needs setup (12): the eleven Shuffle apps and the fixture's degraded Velociraptor", async () => {
 		const w = await render("acme")
-		expect(w.findAll("[role=tab]").map(t => t.text())).toEqual(["All apps (21)", "Ready (9)", "Needs setup (12)"])
+		expect(w.findAll("[role=tab]").map(t => t.text())).toEqual(["All apps 21", "Ready 9", "Needs setup 12"])
 		w.unmount()
 	})
 })

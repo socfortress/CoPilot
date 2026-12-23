@@ -7,6 +7,9 @@
  * Changed 2026-12-09 (PB-11): Vue Flow's key is now always off (`:delete-key-code="null"`). Even with the editor shown it
  * deleted a selected block while a side-panel or modal button had the focus, skipping the builder's delete path. The
  * builder's own handler (useBuilder.ts onKeydown) is the only delete path, and stays off under the same covers.
+ *
+ * The covers now: a page over the editor (Apps, or the library), the approvals panel beside it, a sheet or the maximized
+ * Data pane over the canvas; and Run mode, where the graph is read, never edited.
  */
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
@@ -70,15 +73,25 @@ async function backspaceOnRow(row: HTMLElement) {
 }
 
 describe("the editor's delete key while the Apps page is shown", () => {
-	it("responseBuilder.vue turns Vue Flow's delete key off while the Apps page or the approvals queue is shown", () => {
+	it("responseBuilder.vue turns Vue Flow's delete key off, and the builder's own stays off under a page, the approvals queue and in Run", () => {
 		const src = readFileSync(BUILDER, "utf-8")
 		const flow = src.match(/<VueFlow\b[\s\S]*?>/)
 		expect(flow?.[0]).toContain(':delete-key-code="null"')
-		// editorCovered is the Apps page or the approvals queue (useBuilder.ts)
 		const builder = readFileSync(join(__dirname, "../../../views/responseBuilder/useBuilder.ts"), "utf-8")
-		expect(builder).toContain("const editorCovered = computed(() => appsView.value || approvalsView.value)")
+		// a page over the editor is the Apps page or the library; editorCovered adds the approvals queue (useBuilder.ts)
+		expect(builder).toContain("const pageCovered = computed(() => appsView.value || libraryOpen.value)")
+		expect(builder).toContain("const editorCovered = computed(() => pageCovered.value || approvalsView.value)")
 		// RB-41: canvasCovered is a sheet or the maximized Data pane (workspace.ts:floatCover)
 		expect(builder).toContain("const canvasCovered = computed(() => floatCover(ws.leftState.value, ws.rightState.value).canvas)")
+		// in Run the graph is read, never edited
+		expect(builder).toContain('const canvasReadOnly = computed(() => mode.value === "run")')
+		// the builder's delete handler leaves before it reads the key, under any of them
+		const at = builder.indexOf("function onKeydown(e: KeyboardEvent) {")
+		expect(at).toBeGreaterThan(-1)
+		const body = builder.slice(at, builder.indexOf("\n\t}", at))
+		const guard = body.indexOf("if (editorCovered.value || canvasCovered.value || canvasReadOnly.value) return")
+		expect(guard).toBeGreaterThan(-1)
+		expect(guard).toBeLessThan(body.indexOf('e.key !== "Delete"'))
 	})
 
 	it("backspace on an Apps-page row leaves a selected block alone, and so does Vue Flow with its key off in the Editor", async () => {

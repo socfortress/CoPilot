@@ -66,9 +66,25 @@ function header(w: VueWrapper, appId: string) {
 	return w.find(`[data-app-header="${appId}"]`)
 }
 
+/** Opens an app and, when its list is cut short ("Show all N actions"), asks for all of it. */
 async function openApp(w: VueWrapper, appId: string) {
 	await header(w, appId).find(".rb-cat-app-toggle").trigger("click")
 	await flushPromises()
+	const more = w.find(`[data-row-key="more:${appId}"] [data-test=cat-show-all]`)
+	if (more.exists()) {
+		await more.trigger("click")
+		await flushPromises()
+	}
+}
+
+/** Favourites and Recently used are folded until opened: opens one (`fav`, `recent`). */
+async function openPin(w: VueWrapper, id: "fav" | "recent") {
+	await w.find(`[data-row-key="pin:${id}"] .rb-cat-pin-toggle`).trigger("click")
+	await flushPromises()
+}
+
+function tile(w: VueWrapper, name: string) {
+	return w.findAll(".rb-tile").find(t => t.find(".rb-tile-name").text() === name)
 }
 
 function row(w: VueWrapper, key: string) {
@@ -87,15 +103,22 @@ async function click(target: { element: Element } | undefined, detail: number) {
 describe("appsBrowser", () => {
 	it("lists every app with its count, and Velociraptor's degraded reason", async () => {
 		const w = await render()
-		expect(w.text()).toContain("Apps & Actions")
-		expect(w.text()).toContain("205 actions in 10 apps")
+		// the search says what it searches (the pane has no title of its own: BuildPane's header is "Add block")
+		expect(w.find("input").attributes("placeholder")).toBe("Search 205 actions in 10 apps")
+		// a folded app is one row: its name, its count and its state in a word (the status in full is the tag's title)
 		expect(header(w, "copilot_actions").text()).toContain("CoPilot Actions")
-		expect(header(w, "copilot_actions").text()).toContain("· 44")
-		expect(header(w, "copilot_actions").text()).toContain("Windows 26 · Linux 18")
+		expect(header(w, "copilot_actions").find(".rb-cat-app-count").text()).toBe("44")
+		expect(header(w, "copilot_actions").find("[data-test=cat-app-state]").text()).toBe("Ready")
+		expect(header(w, "velociraptor").find(".rb-cat-app-count").text()).toBe("116")
+		const state = header(w, "velociraptor").find("[data-test=cat-app-state]")
+		expect(state.text()).toBe("Needs setup")
+		expect(state.attributes("title")).toBe(`Degraded: ${artifactsData().degraded_reason}`)
+		expect(header(w, "velociraptor").text()).not.toContain("Degraded")
+		// opened, the row says the status in full (what the app holds, group by group, is on its Apps page)
+		await header(w, "velociraptor").find(".rb-cat-app-toggle").trigger("click")
+		await flushPromises()
 		const velo = header(w, "velociraptor").text()
-		expect(velo).toContain("· 116")
 		expect(velo).toContain(`Degraded: ${artifactsData().degraded_reason}`)
-		expect(velo).toContain("Collect 111 (Windows 75 · Linux 24 · macOS 12) · Respond 5 (Commands 3 · Isolation 2)")
 		w.unmount()
 	})
 
@@ -185,7 +208,7 @@ describe("appsBrowser", () => {
 		await click(star(), 2)
 		await star().trigger("dblclick")
 		expect(star().attributes("aria-pressed")).toBe("true")
-		const filter = w.findAll(".rb-tile").find(t => t.text() === "Filter")
+		const filter = tile(w, "Filter")
 		if (!filter) throw new Error("no Filter tile")
 		await click(filter, 1)
 		await click(filter, 2)
@@ -297,7 +320,7 @@ describe("appsBrowser", () => {
 		await new Promise(r => setTimeout(r, 200))
 		await flushPromises()
 		expect(header(w, "playbooks").exists()).toBe(false)
-		const tile = w.findAll(".rb-tile").find(t => t.text() === "Playbook")
+		const playbooks = tile(w, "Playbook")
 		// jsdom has no scrollIntoView: record which row it is asked of
 		const scrolledTo: string[] = []
 		const proto = Element.prototype as unknown as { scrollIntoView?: unknown }
@@ -305,7 +328,7 @@ describe("appsBrowser", () => {
 			scrolledTo.push(this.dataset.rowKey || "")
 		}
 		try {
-			await click(tile, 1)
+			await click(playbooks, 1)
 			await flushPromises()
 		} finally {
 			delete proto.scrollIntoView
@@ -326,9 +349,20 @@ describe("appsBrowser", () => {
 		w.unmount()
 		resetCatalog()
 		const again = await render()
-		expect(again.find(".rb-cat-pin").text()).toContain("Favourites · 1")
+		expect(again.find(".rb-cat-pin .rb-cat-pin-name").text()).toBe("Favourites")
+		expect(again.find(".rb-cat-pin .rbc-cnt").text()).toBe("1")
+		// folded until opened; once opened it stays open across a remount (kept with the list's view)
+		expect(again.find(".rb-cat-pin-toggle").attributes("aria-expanded")).toBe("false")
+		expect(again.find("[data-row-key=\"fav:node:epss_cve\"]").exists()).toBe(false)
+		await openPin(again, "fav")
+		expect(again.find(".rb-cat-pin-toggle").attributes("aria-expanded")).toBe("true")
 		expect(again.find("[data-row-key=\"fav:node:epss_cve\"] .rb-cat-star").attributes("aria-pressed")).toBe("true")
 		again.unmount()
+		resetCatalog()
+		const third = await render()
+		expect(third.find(".rb-cat-pin-toggle").attributes("aria-expanded")).toBe("true")
+		expect(third.find("[data-row-key=\"fav:node:epss_cve\"]").exists()).toBe(true)
+		third.unmount()
 	})
 
 	it("says which block a new one is added after, and lets it go", async () => {
@@ -472,6 +506,7 @@ describe("appsBrowser: the documentation in the pane (D05)", () => {
 		localStorage.setItem("rb.catalog.recent.ana", JSON.stringify([IP_BLOCK]))
 		resetCatalog()
 		const w = await render()
+		await openPin(w, "recent")
 		await openApp(w, "copilot_actions")
 		const copies = w.findAll(`.rb-cat-row[data-entry-key="${IP_BLOCK}"]`)
 		expect(copies.length).toBeGreaterThanOrEqual(2)
@@ -555,12 +590,112 @@ describe("appsBrowser: one app's list on the Apps page (D05)", () => {
 	})
 })
 
+// Board A2: every filter and display option sits behind one Filters button, folded until asked for.
+describe("appsBrowser: Filters (board A2)", () => {
+	it("is folded at first; the button opens the chips and how descriptions show, and counts the chips on", async () => {
+		const w = await render()
+		const toggle = w.find("[data-test=filters-toggle]")
+		const panel = w.find("[data-test=filters-panel]")
+		expect(toggle.attributes("aria-expanded")).toBe("false")
+		expect(toggle.attributes("aria-controls")).toBe(panel.attributes("id"))
+		expect(panel.isVisible()).toBe(false)
+		expect(w.find("[data-test=filters-count]").exists()).toBe(false)
+		await toggle.trigger("click")
+		expect(toggle.attributes("aria-expanded")).toBe("true")
+		expect(panel.isVisible()).toBe(true)
+		// in the panel: Descriptions (Off, 2 lines, Full) and the chips with their counts
+		expect(panel.findAll(".rb-seg button").map(b => b.text())).toEqual(["Off", "2 lines", "Full"])
+		expect(panel.findAll(".rb-facet").length).toBeGreaterThan(3)
+		const chip = panel.findAll(".rb-facet").find(c => c.text().startsWith("Needs approval"))
+		await chip?.trigger("click")
+		await flushPromises()
+		expect(chip?.attributes("aria-pressed")).toBe("true")
+		expect(w.find("[data-test=filters-count]").text()).toBe("1")
+		expect(toggle.attributes("aria-label")).toBe("Filters, 1 on")
+		// folded again, the filter stays on, the button still counts it, and "Clear filters" is beside the count shown
+		await toggle.trigger("click")
+		expect(panel.isVisible()).toBe(false)
+		expect(w.find("[data-test=filters-count]").text()).toBe("1")
+		expect(w.find(".rb-apps-count").text()).toContain("Showing")
+		await w.find(".rb-apps-count button").trigger("click")
+		await flushPromises()
+		expect(w.find("[data-test=filters-count]").exists()).toBe(false)
+		expect(w.find(".rb-apps-count").exists()).toBe(false)
+		w.unmount()
+	})
+
+	it("the search says what it searches, with the editor's / key while it is empty", async () => {
+		const w = await render()
+		expect(w.find("input").attributes("placeholder")).toBe("Search 205 actions in 10 apps")
+		expect(w.find(".rb-apps-search .rbc-kbd").text()).toBe("/")
+		await w.find("input").setValue("firewall")
+		expect(w.find(".rb-apps-search .rbc-kbd").exists()).toBe(false)
+		w.unmount()
+	})
+
+	it("each block type is a tile with the editor's number key where it has one (none invented for Shuffle)", async () => {
+		const w = await render()
+		const keys = w.findAll(".rb-tile").map(t => [t.find(".rb-tile-name").text(), t.find(".rb-tile-key").exists() ? t.find(".rb-tile-key").text() : ""])
+		expect(keys).toEqual([
+			["Action", "1"],
+			["Playbook", "2"],
+			["Utility", "4"],
+			["Filter", "5"],
+			["Decision", "6"],
+			["Format", "7"],
+			["Prompt", "8"]
+		])
+		w.unmount()
+	})
+})
+
+// Board A2: an app with many actions lists its first few, then "Show all N actions".
+describe("appsBrowser: an app's list is cut short until asked for (board A2)", () => {
+	const actionRows = (w: VueWrapper) => w.findAll(".rb-cat-row").filter(r => (r.attributes("data-entry-key") || "").startsWith("copilot-actions:"))
+
+	it("lists the first 8 of 44 with 'Show all 44 actions'; the row lists the rest and focuses the first one left out", async () => {
+		const w = await render()
+		await header(w, "copilot_actions").find(".rb-cat-app-toggle").trigger("click")
+		await flushPromises()
+		expect(actionRows(w)).toHaveLength(8)
+		const more = w.find("[data-row-key=\"more:copilot_actions\"] [data-test=cat-show-all]")
+		expect(more.text()).toBe("Show all 44 actions")
+		await more.trigger("click")
+		await flushPromises()
+		expect(actionRows(w)).toHaveLength(44)
+		expect(w.find("[data-test=cat-show-all]").exists()).toBe(false)
+		expect(document.activeElement).toBe(actionRows(w)[8].element)
+		// folded and opened again, the app lists its first actions again
+		await header(w, "copilot_actions").find(".rb-cat-app-toggle").trigger("click")
+		await header(w, "copilot_actions").find(".rb-cat-app-toggle").trigger("click")
+		await flushPromises()
+		expect(actionRows(w)).toHaveLength(8)
+		w.unmount()
+	})
+
+	it("never cuts a search's matches, the list by action, or one app's own page", async () => {
+		const w = await render()
+		await w.find("input").setValue("windows")
+		await new Promise(r => setTimeout(r, 200))
+		await flushPromises()
+		expect(w.find("[data-test=cat-show-all]").exists()).toBe(false)
+		expect(actionRows(w).length).toBeGreaterThan(8)
+		w.unmount()
+		resetCatalog()
+		const page = await render({ density: "page", scopeAppId: "copilot_actions" })
+		expect(page.find("[data-test=cat-show-all]").exists()).toBe(false)
+		expect(page.findAll(".rb-cat-row")).toHaveLength(44)
+		page.unmount()
+	})
+})
+
 // DE-10: the facet chips count every action in their scope, so the row says which scope it is.
 describe("appsBrowser: the facets say their scope (DE-10)", () => {
 	it("on one app's list: 'All actions in this app:'; in the pane: 'Across apps:'", async () => {
 		const page = await render({ density: "page", scopeAppId: "velociraptor" })
 		expect(page.find("[data-test=facets-scope]").text()).toBe("All actions in this app:")
-		expect(page.find(".rb-apps-title").text()).toBe("Velociraptor")
+		// the Apps page names the app above the list; the list's own header counts its actions
+		expect(page.find(".rb-apps-title").text()).toBe("Actions · 116")
 		expect(page.find("input").attributes("placeholder")).toBe("Search 116 actions in Velociraptor")
 		page.unmount()
 		const pane = await render()

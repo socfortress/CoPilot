@@ -604,13 +604,14 @@ describe("browser preferences", () => {
 	})
 
 	it("clamps and steps the pane width", () => {
-		expect(clampPaneWidth(Number.NaN)).toBe(380)
-		expect(clampPaneWidth(50)).toBe(300)
+		// the Console layout's left pane: 304px by default, 280 to 640
+		expect(clampPaneWidth(Number.NaN)).toBe(304)
+		expect(clampPaneWidth(50)).toBe(280)
 		expect(clampPaneWidth(9999)).toBe(640)
 		expect(clampPaneWidth("abc")).toBe(PANE_WIDTH.def)
 		expect(stepPaneWidth(380, "ArrowRight")).toBe(396)
-		expect(stepPaneWidth(300, "ArrowLeft")).toBe(300)
-		expect(stepPaneWidth(380, "Home")).toBe(300)
+		expect(stepPaneWidth(280, "ArrowLeft")).toBe(280)
+		expect(stepPaneWidth(380, "Home")).toBe(280)
 		expect(stepPaneWidth(380, "End")).toBe(640)
 		expect(stepPaneWidth(380, "a")).toBeNull()
 	})

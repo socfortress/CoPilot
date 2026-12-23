@@ -1,5 +1,5 @@
 /**
- * SH11 (a, b): the library drawer's description show-more. A description that fits its three lines exactly is capped
+ * SH11 (a, b): the library drawer's description show-more. A description that fits its line exactly is capped
  * but never faded (its last line stays readable) and offers no More; one that overflows is faded and offers More. The
  * drawer renders its content only once opened and the rows arrive after the list loads, so the panel observes its
  * container and every description (a ResizeObserver, one measure per frame) and measures again when the listed rows
@@ -126,7 +126,7 @@ function render(c: ReturnType<typeof ctx>) {
 }
 
 describe("libraryPanel: description show-more (SH11)", () => {
-	it("a description that fits its three lines exactly is capped but not faded, and offers no More", async () => {
+	it("a description that fits its line exactly is capped but not faded, and offers no More", async () => {
 		const w = render(ctx())
 		await nextTick()
 		const desc = w.find("[data-pb-id='template:a']")

@@ -7,6 +7,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import { computed, defineComponent, h, ref } from "vue"
 import { BuilderKey } from "@/views/responseBuilder/useBuilder"
 import LibraryPanel from "../LibraryPanel.vue"
+import { ENTRY, navEntries, openEntry } from "./libraryPage"
 
 const api = vi.hoisted(() => ({ shuffleUsecases: vi.fn() }))
 vi.mock("@/api", () => ({ default: { playbooks: api } }))
@@ -59,9 +60,14 @@ beforeEach(() => {
 })
 
 describe("libraryPanel: Shuffle use-cases (SB-27D)", () => {
-	it("without a customer: SH11's line in the Templates tab, no section, nothing asked", () => {
+	it("without a customer: SH11's line in the Shuffle use-cases entry, no section, nothing asked", async () => {
 		const w = mount(LibraryPanel, { global: { provide: { [BuilderKey]: ctx(null) } } })
-		const pane = w.find("[data-pane='templates']")
+		// the entry closes the Templates part of the navigation, with no count (nothing is read until it is opened)
+		expect(navEntries(w).at(-1)).toMatchObject({ key: "usecases", label: "Shuffle use-cases", count: "" })
+		await openEntry(w, ENTRY.usecases)
+		expect(w.find('[data-test="lib-title"]').text()).toBe("Shuffle use-cases")
+		const pane = w.find(".rb-lib-usecases")
+		expect(pane.isVisible()).toBe(true)
 		expect(pane.find("[data-test='uc-no-customer']").text()).toBe(
 			"Pick a customer to see Shuffle's use-cases: it comes from the customer code in Start · run inputs, or from a single customer chosen in the sidebar's customer filter"
 		)
@@ -69,30 +75,38 @@ describe("libraryPanel: Shuffle use-cases (SB-27D)", () => {
 		expect(api.shuffleUsecases).not.toHaveBeenCalled()
 	})
 
-	it("with one customer: a collapsed section after the starter rows, read only once opened", async () => {
-		const w = mount(LibraryPanel, { global: { provide: { [BuilderKey]: ctx("acme") } } })
-		const pane = w.find("[data-pane='templates']")
+	it("with one customer: a collapsed section in its own entry, read only once opened", async () => {
+		const w = mount(LibraryPanel, { attachTo: document.body, global: { provide: { [BuilderKey]: ctx("acme") } } })
+		// the page opens on the starter's scenario: its row as before, the use-cases not shown there
+		const items = w.findAll(".rb-lib-item")
+		expect(items).toHaveLength(1)
+		expect(items[0].find(".rb-lib-title").text()).toBe("Starter A")
+		expect(w.find(".rb-lib-usecases").isVisible()).toBe(false)
+		await openEntry(w, ENTRY.usecases)
+		const pane = w.find(".rb-lib-usecases")
+		expect(pane.isVisible()).toBe(true)
+		expect(w.findAll(".rb-lib-item")).toHaveLength(0)
 		const toggle = pane.find("[data-test='uc-toggle']")
 		expect(toggle.text()).toContain("Shuffle use-cases")
 		expect(toggle.find("[data-test='uc-customer']").text()).toBe("acme")
 		expect(toggle.attributes("aria-expanded")).toBe("false")
-		// the starter row is as before, and the section sits after it
-		const items = pane.findAll(".rb-lib-item")
-		expect(items).toHaveLength(1)
-		expect(items[0].find(".rb-lib-title").text()).toBe("Starter A")
-		const html = pane.html()
-		expect(html.indexOf("Starter A")).toBeLessThan(html.indexOf("uc-section"))
-		expect(w.find("[data-pane='saved'] [data-test='uc-section']").exists()).toBe(false)
 		expect(api.shuffleUsecases).not.toHaveBeenCalled()
 		await toggle.trigger("click")
 		await flushPromises()
 		expect(api.shuffleUsecases).toHaveBeenCalledTimes(1)
 		expect(api.shuffleUsecases.mock.calls[0][0]).toBe("acme")
+		// another entry and back: what was opened and read stays (the section is kept mounted), nothing is asked again
+		await openEntry(w, ENTRY.saved)
+		expect(w.find(".rb-lib-usecases").isVisible()).toBe(false)
+		await openEntry(w, ENTRY.usecases)
+		expect(w.find("[data-test='uc-toggle']").attributes("aria-expanded")).toBe("true")
+		expect(api.shuffleUsecases).toHaveBeenCalledTimes(1)
+		w.unmount()
 	})
 })
 
 describe("libraryPanel: the search reaches the use-cases (SB-27D)", () => {
-	it("the drawer's search narrows the section's templates and says what it hides", async () => {
+	it("the page's search narrows the section's templates and says what it hides, under every match", async () => {
 		const c = ctx("acme")
 		const tpl = (id: string, name: string) => ({
 			id,
@@ -113,13 +127,18 @@ describe("libraryPanel: the search reaches the use-cases (SB-27D)", () => {
 		api.shuffleUsecases.mockResolvedValue({
 			data: { success: true, message: "", templates: [tpl("shuffle-usecase:case", "Open a case"), tpl("shuffle-usecase:x", "Other")], not_offered: [], listed: 2, note: "" }
 		})
-		const w = mount(LibraryPanel, { global: { provide: { [BuilderKey]: c } } })
+		const w = mount(LibraryPanel, { attachTo: document.body, global: { provide: { [BuilderKey]: c } } })
+		await openEntry(w, ENTRY.usecases)
 		await w.find("[data-test='uc-toggle']").trigger("click")
 		await flushPromises()
 		expect(w.findAll("[data-test='uc-template']")).toHaveLength(2)
 		c.librarySearch.value = "case"
 		await flushPromises()
+		// a typed search lists every match: the use-cases' own follow the playbooks'
+		expect(w.find('[data-test="lib-title"]').text()).toBe("Search results")
+		expect(w.find(".rb-lib-usecases").isVisible()).toBe(true)
 		expect(w.findAll("[data-test='uc-template-name']").map(n => n.text())).toEqual(["Open a case"])
 		expect(w.find("[data-test='uc-search-note']").text()).toBe("The search hides 1 of 2 templates")
+		w.unmount()
 	})
 })

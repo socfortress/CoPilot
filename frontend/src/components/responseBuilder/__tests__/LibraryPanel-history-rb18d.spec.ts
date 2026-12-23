@@ -11,6 +11,7 @@ import { BuilderKey } from "@/views/responseBuilder/useBuilder"
 import { useRunHistory } from "@/views/responseBuilder/useRunHistory"
 import LibraryPanel from "../LibraryPanel.vue"
 import { emptyHistoryState, HISTORY_EMPTY, HISTORY_END, HISTORY_LOAD_FAILED } from "../runHistory"
+import { ENTRY, openEntry } from "./libraryPage"
 
 const api = vi.hoisted(() => ({ runHistory: vi.fn() }))
 vi.mock("@/api", () => ({ default: { playbooks: api } }))
@@ -65,14 +66,17 @@ function ctx(over: Record<string, unknown> = {}) {
 function historyState(over: Partial<RunHistoryState> = {}): RunHistoryState {
 	return reactive({ ...emptyHistoryState(), loaded: true, ...over })
 }
-function render(c: Record<string, unknown>) {
-	return mount(LibraryPanel, { global: { provide: { [BuilderKey]: c } } })
+/** The page on its Recent runs entry. */
+async function render(c: Record<string, unknown>) {
+	const w = mount(LibraryPanel, { global: { provide: { [BuilderKey]: c } } })
+	await openEntry(w, ENTRY.runs)
+	return w
 }
 
 describe("libraryPanel Recent runs paging (RB-18D)", () => {
 	it("a failed read shows the error and Retry, never the empty line", async () => {
 		const loadHistory = vi.fn()
-		const w = render(ctx({ historyState: historyState({ error: "Database unavailable" }), loadHistory, loadOlderHistory: vi.fn() }))
+		const w = await render(ctx({ historyState: historyState({ error: "Database unavailable" }), loadHistory, loadOlderHistory: vi.fn() }))
 		await flushPromises()
 		expect(w.find("[data-test=\"history-error\"]").text()).toContain(`${HISTORY_LOAD_FAILED}: Database unavailable`)
 		expect(w.text()).not.toContain(HISTORY_EMPTY)
@@ -83,14 +87,14 @@ describe("libraryPanel Recent runs paging (RB-18D)", () => {
 	it("load older runs calls loadOlderHistory while older runs exist", async () => {
 		const loadOlderHistory = vi.fn()
 		const runs = [{ run_id: "run_1", status: "completed", dry_run: false, mode: "live", simulated: false, node_count: 1, ok_count: 1 }]
-		const w = render(ctx({ history: ref(runs), historyState: historyState({ hasMore: true, cursor: "c1" }), loadHistory: vi.fn(), loadOlderHistory }))
+		const w = await render(ctx({ history: ref(runs), historyState: historyState({ hasMore: true, cursor: "c1" }), loadHistory: vi.fn(), loadOlderHistory }))
 		await flushPromises()
 		await w.find("[data-test=\"history-load-older\"]").trigger("click")
 		expect(loadOlderHistory).toHaveBeenCalledTimes(1)
 	})
 
 	it("a context without historyState still shows the empty line and offers nothing older", async () => {
-		const w = render(ctx())
+		const w = await render(ctx())
 		await flushPromises()
 		expect(w.text()).toContain(HISTORY_EMPTY)
 		expect(w.find("[data-test=\"history-more\"]").exists()).toBe(false)
@@ -98,7 +102,7 @@ describe("libraryPanel Recent runs paging (RB-18D)", () => {
 	})
 
 	it("a first read in flight says it is loading rather than empty", async () => {
-		const w = render(ctx({ historyState: historyState({ loaded: false, loading: true }), loadHistory: vi.fn(), loadOlderHistory: vi.fn() }))
+		const w = await render(ctx({ historyState: historyState({ loaded: false, loading: true }), loadHistory: vi.fn(), loadOlderHistory: vi.fn() }))
 		await flushPromises()
 		expect(w.find("[data-test=\"history-loading\"]").exists()).toBe(true)
 		expect(w.text()).not.toContain(HISTORY_EMPTY)
@@ -111,7 +115,7 @@ describe("libraryPanel Recent runs paging (RB-18D)", () => {
 		api.runHistory.mockResolvedValueOnce(page(["run_new", "run_mid"], "c1"))
 		const store = useRunHistory()
 		await store.load()
-		const w = render(ctx({ history: store.runs, historyState: store.state, loadHistory: store.load, loadOlderHistory: store.loadOlder }))
+		const w = await render(ctx({ history: store.runs, historyState: store.state, loadHistory: store.load, loadOlderHistory: store.loadOlder }))
 		await flushPromises()
 		const shown = () => w.findAll("[data-test=\"rb-run-id\"]").map(e => e.text())
 		expect(shown()).toEqual(["run_new", "run_mid"])

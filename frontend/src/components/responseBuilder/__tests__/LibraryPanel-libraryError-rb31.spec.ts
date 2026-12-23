@@ -1,8 +1,9 @@
 /**
- * RB-31 in the Library drawer: a library read that failed with nothing held says so in Templates and Saved (the
- * server's message, as text) with Retry (cat.reload("library")), never "No starter templates." / "No saved playbooks
- * yet."; a successful empty answer still says those; a failed re-read over a list still held says it couldn't refresh
- * above the rows; a read in flight says it is loading; an older context without the state reads as before.
+ * RB-31 on the library page: a library read that failed with nothing held says so above the list of every entry that
+ * lists playbooks (the server's message, as text) with Retry (cat.reload("library")), never "No starter templates." /
+ * "No saved playbooks yet."; a successful empty answer still says those (the templates' line under the navigation's
+ * Templates label, the saved playbooks' in their entry); a failed re-read over a list still held says it couldn't
+ * refresh above the rows; a read in flight says it is loading; an older context without the state reads as before.
  */
 import type { LibraryLoadState } from "../libraryLoad"
 import { flushPromises, mount } from "@vue/test-utils"
@@ -11,6 +12,7 @@ import { defineComponent, h, ref } from "vue"
 import { BuilderKey } from "@/views/responseBuilder/useBuilder"
 import { LIBRARY_LOAD_FAILED, LIBRARY_REFRESH_FAILED, LIBRARY_STALE_NOTE } from "../libraryLoad"
 import LibraryPanel from "../LibraryPanel.vue"
+import { ENTRY, navEntries, openEntry, openPreview, PreviewStub, sectionHeads } from "./libraryPage"
 
 const api = vi.hoisted(() => ({ runHistory: vi.fn() }))
 vi.mock("@/api", () => ({ default: { playbooks: api } }))
@@ -73,33 +75,40 @@ function catWith(state: { held: boolean; loading: boolean; error: string | null 
 	return { libraryLoad: ref(state), reload: vi.fn(async () => {}) }
 }
 function render(c: Record<string, unknown>) {
-	return mount(LibraryPanel, { global: { provide: { [BuilderKey]: c } } })
+	return mount(LibraryPanel, { global: { provide: { [BuilderKey]: c }, stubs: { LibraryPreview: PreviewStub } } })
 }
-const pane = (w: ReturnType<typeof render>, name: string) => w.find(`[data-pane="${name}"]`)
+/** The navigation column (the templates' loading and empty lines) and the open entry's list. */
+const nav = (w: ReturnType<typeof render>) => w.find(".rb-lib-nav")
+const list = (w: ReturnType<typeof render>) => w.find(".rb-lib-list")
 
 describe("libraryPanel when the library read failed (RB-31)", () => {
-	it("shows the error with Retry in Templates and Saved, never the empty lines; Retry reads the library again", async () => {
+	it("shows the error with Retry above the list, never the empty lines; Retry reads the library again", async () => {
 		const cat = catWith({ held: false, loading: false, error: "Database unavailable" })
 		const w = render(ctx({}, cat))
 		await flushPromises()
-		for (const name of ["templates", "saved"]) {
-			const p = pane(w, name)
-			expect(p.find("[data-test=\"library-error\"]").text()).toContain(`${LIBRARY_LOAD_FAILED}: Database unavailable`)
-			expect(p.find("[data-test=\"library-error\"]").attributes("role")).toBe("alert")
-		}
+		// nothing is held: the page opens on the saved playbooks, with no scenario to list
+		expect(navEntries(w).map(e => e.key)).toEqual(["saved", "runs", "usecases"])
+		expect(list(w).findAll("[data-test=\"library-error\"]")).toHaveLength(1)
+		expect(list(w).find("[data-test=\"library-error\"]").text()).toContain(`${LIBRARY_LOAD_FAILED}: Database unavailable`)
+		expect(list(w).find("[data-test=\"library-error\"]").attributes("role")).toBe("alert")
+		// no empty section head under the note, and neither empty line
+		expect(sectionHeads(w)).toEqual([])
 		expect(w.text()).not.toContain("No starter templates.")
 		expect(w.text()).not.toContain("No saved playbooks yet.")
-		await pane(w, "saved").find("[data-test=\"library-retry\"]").trigger("click")
+		await list(w).find("[data-test=\"library-retry\"]").trigger("click")
 		expect(cat.reload).toHaveBeenCalledWith("library")
-		await pane(w, "templates").find("[data-test=\"library-retry\"]").trigger("click")
-		expect(cat.reload).toHaveBeenCalledTimes(2)
+		expect(cat.reload).toHaveBeenCalledTimes(1)
+		// Recent runs has its own read: the library's failure is not said there
+		await openEntry(w, ENTRY.runs)
+		expect(w.find("[data-test=\"library-error\"]").exists()).toBe(false)
 	})
 
 	it("a successful empty answer still says there is nothing, with no error", async () => {
 		const w = render(ctx({}, catWith({ held: true, loading: false, error: null })))
 		await flushPromises()
-		expect(pane(w, "templates").text()).toContain("No starter templates.")
-		expect(pane(w, "saved").text()).toContain("No saved playbooks yet.")
+		expect(nav(w).text()).toContain("No starter templates.")
+		expect(list(w).text()).toContain("No saved playbooks yet.")
+		expect(sectionHeads(w)).toEqual(["Saved playbooks · 0"])
 		expect(w.find("[data-test=\"library-error\"]").exists()).toBe(false)
 		expect(w.find("[data-test=\"library-stale\"]").exists()).toBe(false)
 	})
@@ -110,7 +119,7 @@ describe("libraryPanel when the library read failed (RB-31)", () => {
 			ctx({ savedPlaybooks: ref([ROW]), filteredSavedPlaybooks: ref([ROW]), templates: ref([{ ...ROW, id: "template:t" }]), filteredTemplates: ref([{ ...ROW, id: "template:t" }]) }, cat)
 		)
 		await flushPromises()
-		const saved = pane(w, "saved")
+		const saved = list(w)
 		const stale = saved.find("[data-test=\"library-stale\"]")
 		expect(stale.text()).toContain(`${LIBRARY_REFRESH_FAILED}: Timed out after 60 s. ${LIBRARY_STALE_NOTE}`)
 		expect(stale.attributes("role")).toBe("status")
@@ -121,23 +130,27 @@ describe("libraryPanel when the library read failed (RB-31)", () => {
 		expect(html.indexOf("library-stale")).toBeLessThan(html.indexOf("Contain host"))
 		await stale.find("[data-test=\"library-stale-retry\"]").trigger("click")
 		expect(cat.reload).toHaveBeenCalledWith("library")
-		expect(pane(w, "templates").find("[data-test=\"library-stale\"]").exists()).toBe(true)
+		// the template's scenario (it names none: Other) says it too, above its row
+		await openEntry(w, ENTRY.other)
+		expect(list(w).find("[data-test=\"library-stale\"]").exists()).toBe(true)
+		expect(list(w).findAll(".rb-lib-item")).toHaveLength(1)
 	})
 
 	it("a first read in flight says it is loading, never empty nor failed", async () => {
 		const w = render(ctx({ libraryLoading: ref(true) }, catWith({ held: false, loading: true, error: null })))
 		await flushPromises()
-		expect(pane(w, "templates").text()).toContain("Loading starter templates")
-		expect(pane(w, "saved").text()).toContain("Loading saved playbooks")
+		expect(nav(w).text()).toContain("Loading starter templates")
+		expect(list(w).text()).toContain("Loading saved playbooks")
 		expect(w.text()).not.toContain("No saved playbooks yet.")
+		expect(w.text()).not.toContain("No starter templates.")
 		expect(w.find("[data-test=\"library-error\"]").exists()).toBe(false)
 	})
 
 	it("an older context without the library's state reads as before", async () => {
 		const w = render(ctx())
 		await flushPromises()
-		expect(pane(w, "templates").text()).toContain("No starter templates.")
-		expect(pane(w, "saved").text()).toContain("No saved playbooks yet.")
+		expect(nav(w).text()).toContain("No starter templates.")
+		expect(list(w).text()).toContain("No saved playbooks yet.")
 		expect(w.find("[data-test=\"library-error\"]").exists()).toBe(false)
 	})
 })
@@ -149,7 +162,7 @@ describe("libraryPanel while a Retry is in flight, and the Shuffle rows (RB-31)"
 		const loading = ref(false)
 		const w = render(ctx({ libraryLoading: loading }, cat))
 		await flushPromises()
-		const retry = () => pane(w, "saved").find("[data-test=\"library-retry\"]")
+		const retry = () => list(w).find("[data-test=\"library-retry\"]")
 		expect(retry().attributes("data-loading")).toBe("false")
 		// the Retry is pressed: the read is in flight, the note (and the button holding focus) stays
 		state.value = { held: false, loading: true, error: "Database unavailable" }
@@ -157,26 +170,26 @@ describe("libraryPanel while a Retry is in flight, and the Shuffle rows (RB-31)"
 		await flushPromises()
 		expect(retry().exists()).toBe(true)
 		expect(retry().attributes("data-loading")).toBe("true")
-		expect(pane(w, "saved").text()).not.toContain("Loading saved playbooks")
-		expect(pane(w, "templates").text()).not.toContain("Loading starter templates")
+		expect(w.text()).not.toContain("Loading saved playbooks")
+		expect(w.text()).not.toContain("Loading starter templates")
 		// it answers: the note goes, the empty answer is said
 		state.value = { held: true, loading: false, error: null }
 		loading.value = false
 		await flushPromises()
 		expect(w.find("[data-test=\"library-error\"]").exists()).toBe(false)
-		expect(pane(w, "saved").text()).toContain("No saved playbooks yet.")
+		expect(list(w).text()).toContain("No saved playbooks yet.")
 	})
 
 	it("a stale list keeps its note while its Retry reads", async () => {
 		const state = ref<LibraryLoadState>({ held: true, loading: true, error: "Timed out after 60 s" })
 		const w = render(ctx({ savedPlaybooks: ref([ROW]), filteredSavedPlaybooks: ref([ROW]) }, { libraryLoad: state, reload: vi.fn(async () => {}) }))
 		await flushPromises()
-		const retry = pane(w, "saved").find("[data-test=\"library-stale-retry\"]")
+		const retry = list(w).find("[data-test=\"library-stale-retry\"]")
 		expect(retry.exists()).toBe(true)
 		expect(retry.attributes("data-loading")).toBe("true")
 	})
 
-	it("a Shuffle row whose customer's re-read failed points at the note's Retry, not at reopening the drawer", async () => {
+	it("a Shuffle row whose customer's re-read failed points at the note's Retry, not at reopening the library", async () => {
 		const TPL = {
 			...ROW,
 			id: "template:hive",
@@ -198,9 +211,11 @@ describe("libraryPanel while a Retry is in flight, and the Shuffle rows (RB-31)"
 		}
 		const w = render(ctx({ templates: ref([TPL]), filteredTemplates: ref([TPL]) }, cat))
 		await flushPromises()
-		const templates = pane(w, "templates")
+		// no saved playbook: the page opens on the template's scenario (it names none: Other)
+		const templates = list(w)
 		expect(templates.find("[data-test=\"library-stale\"]").exists()).toBe(true)
-		expect(templates.find("[data-test=\"lib-shuffle-checking\"]").text()).toBe("This customer's Shuffle hasn't been checked: use Retry above")
-		expect(templates.text()).not.toContain("reopen the library")
+		await openPreview(w)
+		expect(w.find("[data-test=\"lib-shuffle-checking\"]").text()).toBe("This customer's Shuffle hasn't been checked: use Retry above the list")
+		expect(w.text()).not.toContain("reopen the library")
 	})
 })

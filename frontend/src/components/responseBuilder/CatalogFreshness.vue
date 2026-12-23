@@ -11,7 +11,7 @@
 		<button
 			v-if="showButton"
 			type="button"
-			class="rb-cf-btn"
+			class="rbc-btn rbc-btn--s rb-cf-btn"
 			data-test="catalog-refresh"
 			:aria-disabled="refreshing ? 'true' : 'false'"
 			:aria-busy="refreshing ? 'true' : 'false'"
@@ -76,13 +76,15 @@ function refresh() {
 </script>
 
 <style scoped lang="scss">
+/* one line under the app's status: when its list was read, a stale copy in words, and the admin's re-read */
 .rb-cf {
 	display: flex;
 	flex-wrap: wrap;
 	align-items: center;
 	gap: 4px 10px;
 	min-width: 0;
-	font-size: 11.5px;
+	font-size: 12px;
+	line-height: 1.4;
 	color: var(--rb-fg-2);
 }
 .rb-cf-time,
@@ -92,33 +94,20 @@ function refresh() {
 	gap: 4px;
 	min-width: 0;
 	overflow-wrap: anywhere;
+	> :first-child {
+		flex: none;
+		margin-top: 2px;
+	}
 }
 .rb-cf-stale {
 	font-weight: 600;
 	color: var(--rb-ink-warning);
 }
 .rb-cf-btn {
-	display: inline-flex;
-	align-items: center;
-	gap: 3px;
-	padding: 0 6px;
-	border: 1px solid var(--rb-line);
-	border-radius: 6px;
-	background: var(--rb-surface);
-	color: var(--rb-fg);
-	font-size: 11.5px;
 	font-weight: 600;
-	cursor: pointer;
-	&:hover:not([aria-disabled="true"]) {
-		border-color: var(--primary-color);
-	}
+	/* while its re-read runs the button stays (its focus kept) and says so */
 	&[aria-disabled="true"] {
 		cursor: progress;
-		opacity: 0.6;
-	}
-	&:focus-visible {
-		outline: 2px solid var(--primary-color);
-		outline-offset: 1px;
 	}
 }
 </style>

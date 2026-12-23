@@ -1,124 +1,147 @@
 <template>
 	<div class="rb-apps" :class="{ 'doc-open': !!docKey, 'page': isPage }" @dblclick="onRootDblclick">
 		<div class="rb-apps-head" :inert="!!docKey || undefined">
-			<!-- DE-10: the Apps page's header already counts this app's actions; the search box says how many it searches -->
-			<div v-if="isPage" class="rb-apps-title">
-				<span>{{ visibleText(scopedApp?.label || "") }}</span>
-			</div>
-			<div v-else class="rb-apps-title">
-				<span>Apps &amp; Actions</span>
-				<span class="rb-apps-total">· {{ total.toLocaleString() }} actions in {{ model.apps.length.toLocaleString() }} apps</span>
-			</div>
-			<n-input
-				ref="searchRef"
-				v-model:value="query"
-				size="small"
-				clearable
-				:placeholder="searchPlaceholder"
-				:input-props="{ 'aria-label': searchLabel }"
-				@keydown="onSearchKey"
-			>
-				<template #prefix><Icon name="carbon:search" :size="14" /></template>
-			</n-input>
-
-			<div class="rb-apps-controls">
-				<div class="rb-seg" role="group" aria-label="List by">
-					<button type="button" :aria-pressed="view.mode === 'app' ? 'true' : 'false'" @click="setMode('app')">By app</button>
-					<button type="button" :aria-pressed="view.mode === 'action' ? 'true' : 'false'" @click="setMode('action')">By action</button>
-				</div>
-				<div class="rb-seg" role="group" aria-label="Descriptions">
-					<span class="rb-seg-label">Descriptions</span>
-					<button
-						v-for="d in descriptionModes"
-						:key="d.value"
-						type="button"
-						:aria-pressed="view.descriptions === d.value ? 'true' : 'false'"
-						@click="setDescriptions(d.value)"
-					>
-						{{ d.label }}
-					</button>
-				</div>
-			</div>
-
-			<div class="rb-facets" role="group" aria-label="Filters">
-				<!-- DE-10: the chips say what they count: every action in scope, or (a search or a chip active) the matches -->
-				<span v-if="anyFacetChip" class="rb-facets-scope" data-test="facets-scope">{{ facetsScopeLabel }}</span>
-				<template v-for="os in OS_ORDER" :key="os">
-					<button
-						v-if="counts.os[os] || facets.os.includes(os)"
-						type="button"
-						class="rb-facet"
-						:aria-pressed="facets.os.includes(os) ? 'true' : 'false'"
-						@click="toggleOs(os)"
-					>
-						{{ os }} · {{ counts.os[os].toLocaleString() }}
-					</button>
-				</template>
-				<template v-for="r in RISK_ORDER" :key="r">
-					<button
-						v-if="counts.risk[r] || facets.risk.includes(r)"
-						type="button"
-						class="rb-facet"
-						:aria-pressed="facets.risk.includes(r) ? 'true' : 'false'"
-						@click="toggleRisk(r)"
-					>
-						{{ riskWordFor(r, effectiveScope?.id ?? null) }} · {{ counts.risk[r].toLocaleString() }}
-					</button>
-				</template>
-				<button
-					v-if="favourites.length || facets.favouritesOnly"
-					type="button"
-					class="rb-facet"
-					:aria-pressed="facets.favouritesOnly ? 'true' : 'false'"
-					@click="facets.favouritesOnly = !facets.favouritesOnly"
-				>
-					<Icon name="carbon:star-filled" :size="11" />
-					Favourites only · {{ counts.favourites.toLocaleString() }}
-				</button>
-				<button
-					v-if="anyUnavailable"
-					type="button"
-					class="rb-facet"
-					:aria-pressed="facets.availableOnly ? 'true' : 'false'"
-					@click="facets.availableOnly = !facets.availableOnly"
-				>
-					Available only · {{ counts.available.toLocaleString() }}
-				</button>
-			</div>
-
-			<div v-if="filtering" class="rb-apps-count">
-				<span>Showing {{ hits.length.toLocaleString() }} of {{ total.toLocaleString() }}</span>
-				<button type="button" class="rb-link" @click="clearFilters">Clear filters</button>
-			</div>
-
-			<div v-if="addAfterLabel && !isPage && !picking" class="rb-add-after">
-				<span>Adding after <strong>{{ visibleText(addAfterLabel) }}</strong></span>
-				<button type="button" class="rb-icon" aria-label="Add as a new root block instead" title="Add as a new root block instead" @click="emit('clear-add-after')">
-					<Icon name="carbon:close" :size="13" />
-				</button>
-			</div>
-
+			<!-- the block types: a tile each, its number key in the corner where the editor has one -->
 			<div v-if="!isPage && !picking" class="rb-strip" role="group" aria-label="Block types">
 				<button
 					v-for="t in shownTiles"
 					:key="t.id"
 					type="button"
 					class="rb-tile"
-					:class="`cat-${t.cat}`"
 					:disabled="!tileEnabled(t)"
 					:title="t.title"
 					@click="onTileClick($event, t)"
 				>
-					<Icon :name="t.icon" :size="15" />
-					<span>{{ t.label }}</span>
+					<span class="rbc-tile" :class="`rbc-cat-${t.cat}`"><Icon :name="t.icon" :size="15" /></span>
+					<span class="rb-tile-name">{{ t.label }}</span>
+					<span v-if="t.key" class="rbc-kbd rb-tile-key" aria-hidden="true">{{ t.key }}</span>
 				</button>
+			</div>
+
+			<div class="rb-apps-find">
+				<!-- DE-10: the Apps page's header already counts this app's actions; the search box says how many it searches -->
+				<div v-if="isPage" class="rb-apps-title">Actions · {{ total.toLocaleString() }}</div>
+				<n-input
+					ref="searchRef"
+					v-model:value="query"
+					class="rb-apps-search"
+					size="small"
+					clearable
+					:placeholder="searchPlaceholder"
+					:input-props="{ 'aria-label': searchLabel }"
+					@keydown="onSearchKey"
+				>
+					<template #prefix><Icon name="carbon:search" :size="14" /></template>
+					<template v-if="!isPage && !picking && !query" #suffix><span class="rbc-kbd" aria-hidden="true">/</span></template>
+				</n-input>
+
+				<div class="rb-apps-controls">
+					<div class="rbc-seg rbc-seg--sm rb-seg" role="group" aria-label="List by">
+						<button type="button" class="rbc-seg-opt" :aria-pressed="view.mode === 'app' ? 'true' : 'false'" @click="setMode('app')">By app</button>
+						<button type="button" class="rbc-seg-opt" :aria-pressed="view.mode === 'action' ? 'true' : 'false'" @click="setMode('action')">By action</button>
+					</div>
+					<span class="rbc-x" />
+					<!-- every filter and display option is behind this one button; its number says how many filters are on -->
+					<button
+						type="button"
+						class="rbc-btn rbc-btn--q rbc-btn--s rb-filters-btn"
+						:class="{ 'rbc-btn--on': filtersOpen }"
+						:aria-expanded="filtersOpen ? 'true' : 'false'"
+						:aria-controls="`${uid}-filters`"
+						:aria-label="activeFilters ? `Filters, ${activeFilters.toLocaleString()} on` : 'Filters'"
+						data-test="filters-toggle"
+						@click="filtersOpen = !filtersOpen"
+					>
+						<Icon name="carbon:filter" :size="13" />
+						Filters
+						<span v-if="activeFilters" class="rbc-cnt" data-test="filters-count">{{ activeFilters.toLocaleString() }}</span>
+					</button>
+				</div>
+
+				<div v-show="filtersOpen" :id="`${uid}-filters`" class="rb-filters" data-test="filters-panel">
+					<div class="rb-filters-row">
+						<span :id="`${uid}-desc-label`" class="rbc-lb">Descriptions</span>
+						<div class="rbc-seg rbc-seg--sm rb-seg" role="group" :aria-labelledby="`${uid}-desc-label`">
+							<button
+								v-for="d in descriptionModes"
+								:key="d.value"
+								type="button"
+								class="rbc-seg-opt"
+								:aria-pressed="view.descriptions === d.value ? 'true' : 'false'"
+								@click="setDescriptions(d.value)"
+							>
+								{{ d.label }}
+							</button>
+						</div>
+					</div>
+					<div class="rb-facets" role="group" aria-label="Filters">
+						<!-- DE-10: the chips say what they count: every action in scope, or (a search or a chip active) the matches -->
+						<span v-if="anyFacetChip" class="rbc-lb rb-facets-scope" data-test="facets-scope">{{ facetsScopeLabel }}</span>
+						<template v-for="os in OS_ORDER" :key="os">
+							<button
+								v-if="counts.os[os] || facets.os.includes(os)"
+								type="button"
+								class="rb-facet"
+								:aria-pressed="facets.os.includes(os) ? 'true' : 'false'"
+								@click="toggleOs(os)"
+							>
+								<Icon v-if="facets.os.includes(os)" name="carbon:checkmark" :size="11" />
+								{{ os }} · {{ counts.os[os].toLocaleString() }}
+							</button>
+						</template>
+						<template v-for="r in RISK_ORDER" :key="r">
+							<button
+								v-if="counts.risk[r] || facets.risk.includes(r)"
+								type="button"
+								class="rb-facet"
+								:aria-pressed="facets.risk.includes(r) ? 'true' : 'false'"
+								@click="toggleRisk(r)"
+							>
+								<Icon v-if="facets.risk.includes(r)" name="carbon:checkmark" :size="11" />
+								{{ riskWordFor(r, effectiveScope?.id ?? null) }} · {{ counts.risk[r].toLocaleString() }}
+							</button>
+						</template>
+						<button
+							v-if="favourites.length || facets.favouritesOnly"
+							type="button"
+							class="rb-facet"
+							:aria-pressed="facets.favouritesOnly ? 'true' : 'false'"
+							@click="facets.favouritesOnly = !facets.favouritesOnly"
+						>
+							<Icon :name="facets.favouritesOnly ? 'carbon:checkmark' : 'carbon:star-filled'" :size="11" />
+							Favourites only · {{ counts.favourites.toLocaleString() }}
+						</button>
+						<button
+							v-if="anyUnavailable"
+							type="button"
+							class="rb-facet"
+							:aria-pressed="facets.availableOnly ? 'true' : 'false'"
+							@click="facets.availableOnly = !facets.availableOnly"
+						>
+							<Icon v-if="facets.availableOnly" name="carbon:checkmark" :size="11" />
+							Available only · {{ counts.available.toLocaleString() }}
+						</button>
+					</div>
+				</div>
+
+				<div v-if="filtering" class="rb-apps-count">
+					<span>Showing {{ hits.length.toLocaleString() }} of {{ total.toLocaleString() }}</span>
+					<button type="button" class="rbc-link rb-link" @click="clearFilters">Clear filters</button>
+				</div>
+
+				<div v-if="addAfterLabel && !isPage && !picking" class="rb-add-after">
+					<span>Adding after <strong>{{ visibleText(addAfterLabel) }}</strong></span>
+					<button type="button" class="rb-icon" aria-label="Add as a new root block instead" title="Add as a new root block instead" @click="emit('clear-add-after')">
+						<Icon name="carbon:close" :size="13" />
+					</button>
+				</div>
 			</div>
 		</div>
 
 		<div v-if="!model.apps.length" class="rb-apps-empty" :inert="!!docKey || undefined">
 			<template v-if="nodeTypesError">
 				<span>Couldn't load the blocks: {{ visibleText(nodeTypesError) }}</span>
-				<button type="button" class="rb-link" @click="catalog.reload('nodeTypes')">
+				<button type="button" class="rbc-link rb-link" @click="catalog.reload('nodeTypes')">
 					<Icon name="carbon:renew" :size="12" />
 					Retry
 				</button>
@@ -127,7 +150,7 @@
 		</div>
 		<div v-else-if="!rows.length" class="rb-apps-empty" :inert="!!docKey || undefined">
 			<span>Nothing matches. Try fewer words, or</span>
-			<button type="button" class="rb-link" @click="clearFilters">clear the filters</button>
+			<button type="button" class="rbc-link rb-link" @click="clearFilters">clear the filters</button>
 		</div>
 
 		<div v-else class="rb-apps-list" :inert="!!docKey || undefined">
@@ -145,7 +168,10 @@
 			>
 				<template #default="{ item }">
 					<div class="rb-apps-item" role="listitem" :data-row-app="rowAppId(item)" :data-row-kind="item.kind" :data-row-key="item.key">
-						<CatalogRow v-bind="rowProps(item)" v-on="rowEvents" @select="(e: CatalogEntry, d: number) => onSelect(e, d, item.key)" />
+						<button v-if="item.kind === 'more'" type="button" class="rb-apps-more" data-test="cat-show-all" @click="showAll(item.appId)">
+							<span class="rbc-link">Show all {{ item.total.toLocaleString() }} actions</span>
+						</button>
+						<CatalogRow v-else v-bind="rowProps(item)" v-on="rowEvents" @select="(e: CatalogEntry, d: number) => onSelect(e, d, item.key)" />
 					</div>
 				</template>
 			</n-virtual-list>
@@ -165,7 +191,10 @@
 						:data-row-kind="row.kind"
 						:data-row-key="row.key"
 					>
-						<CatalogRow v-bind="rowProps(row)" v-on="rowEvents" @select="(e: CatalogEntry, d: number) => onSelect(e, d, row.key)" />
+						<button v-if="row.kind === 'more'" type="button" class="rb-apps-more" data-test="cat-show-all" @click="showAll(row.appId)">
+							<span class="rbc-link">Show all {{ row.total.toLocaleString() }} actions</span>
+						</button>
+						<CatalogRow v-else v-bind="rowProps(row)" v-on="rowEvents" @select="(e: CatalogEntry, d: number) => onSelect(e, d, row.key)" />
 					</div>
 				</div>
 			</div>
@@ -187,7 +216,7 @@
 				@star="onStar"
 			/>
 			<div v-else class="rb-apps-doc-gone">
-				<button type="button" class="rb-link" @click="closeDoc()">
+				<button type="button" class="rbc-link rb-link" @click="closeDoc()">
 					<Icon name="carbon:arrow-left" :size="12" />
 					Back
 				</button>
@@ -198,17 +227,20 @@
 </template>
 
 <script setup lang="ts">
-// The Apps & Actions browser (SOAR_BUILDER_DESIGN.md sections 4.3-4.4): every app with its status, and
-// every action it offers (each CoPilot Action, each Velociraptor artifact, each shell and quarantine
+// The Apps & Actions browser (SOAR_BUILDER_DESIGN.md sections 4.3-4.4; the Console board A2): every app with its
+// status, and every action it offers (each CoPilot Action, each Velociraptor artifact, each shell and quarantine
 // action, each playbook, each block), searchable by name, real identifier, description and parameter,
 // filtered by OS and risk, listed by app or A to Z. "+", Enter or a double-click adds an action's preset
 // block; dragging drops it on the canvas. Nothing is cut: names and identifiers wrap.
+// Top to bottom: the block types (a tile each), the search, "By app | By action" and Filters (the chips and how
+// descriptions show, folded until asked for), where the next block lands, then the list. Favourites and Recently
+// used fold; an app with many actions lists the first few and "Show all N actions".
 import type { BrowserRow, CatalogEntry, CatalogOs, CatalogRisk, FacetSelection, SourceKey } from "./catalog"
 import type { DescriptionMode, ViewMode, ViewPrefs } from "./prefs"
 import type { AddWhere } from "./useBlockPlacement"
 import type { CatalogHandle } from "./useCatalog"
 import { NInput, NVirtualList, useMessage } from "naive-ui"
-import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from "vue"
+import { computed, nextTick, onBeforeUnmount, reactive, ref, useId, watch } from "vue"
 import Icon from "@/components/common/Icon.vue"
 import ActionDoc from "./ActionDoc.vue"
 import {
@@ -240,7 +272,18 @@ interface BlockTile {
 	/** focus the search, open an app, or add a block type */
 	action: "search" | "app" | "block"
 	target?: string
+	/** The editor's number key for this block type (shortcuts.ts), shown as a key cap. */
+	key?: string
 }
+
+/** An app's list cut short: the row that shows the rest. */
+interface MoreRow {
+	kind: "more"
+	key: string
+	appId: string
+	total: number
+}
+type ListRow = BrowserRow | MoreRow
 
 const props = withDefaults(
 	defineProps<{
@@ -275,20 +318,25 @@ const OPEN_DELAY_MS = 250
 /** After a click opens the documentation, a slow second click still counts as the row's double-click. */
 const ARMING_MS = 400
 
+/** An open app lists this many actions, then "Show all N actions" (when it holds more than CAP_OVER). */
+const CAP = 8
+const CAP_OVER = 10
+
+// the key caps are the editor's own shortcuts (shortcuts.ts: 1, 2, 4-8; 3 is no block)
 const BLOCK_TILES: BlockTile[] = [
-	{ id: "action", label: "Action", icon: "carbon:search", cat: "investigate", title: "Search every action", action: "search" },
-	{ id: "playbook", label: "Playbook", icon: "carbon:flow", cat: "playbook", title: "Show the playbooks", action: "app", target: "playbooks" },
-	{ id: "utility", label: "Utility", icon: "carbon:function", cat: "logic", title: "Show the utilities", action: "app", target: "utilities" },
-	{ id: "filter", label: "Filter", icon: "carbon:filter", cat: "logic", title: "Add a Filter block", action: "block", target: "filter" },
-	{ id: "decision", label: "Decision", icon: "carbon:branch", cat: "logic", title: "Add a Decision block", action: "block", target: "decision" },
-	{ id: "format", label: "Format", icon: "carbon:string-integer", cat: "logic", title: "Add a Format block", action: "block", target: "format" },
-	{ id: "prompt", label: "Prompt", icon: "carbon:help", cat: "prompt", title: "Add a Prompt block", action: "block", target: "prompt" },
+	{ id: "action", label: "Action", icon: "carbon:search", cat: "investigate", title: "Search every action", action: "search", key: "1" },
+	{ id: "playbook", label: "Playbook", icon: "carbon:flow", cat: "playbook", title: "Show the playbooks", action: "app", target: "playbooks", key: "2" },
+	{ id: "utility", label: "Utility", icon: "carbon:function", cat: "logic", title: "Show the utilities", action: "app", target: "utilities", key: "4" },
+	{ id: "filter", label: "Filter", icon: "carbon:filter", cat: "logic", title: "Add a Filter block", action: "block", target: "filter", key: "5" },
+	{ id: "decision", label: "Decision", icon: "carbon:branch", cat: "logic", title: "Add a Decision block", action: "block", target: "decision", key: "6" },
+	{ id: "format", label: "Format", icon: "carbon:string-integer", cat: "logic", title: "Add a Format block", action: "block", target: "format", key: "7" },
+	{ id: "prompt", label: "Prompt", icon: "carbon:chat", cat: "prompt", title: "Add a Prompt block", action: "block", target: "prompt", key: "8" },
 	// SH2: shown only while the Shuffle app is offered; it opens the app, whose Workflows section comes first
 	{
 		id: "shuffle",
-		label: "Shuffle workflow",
+		label: "Shuffle",
 		icon: "carbon:flow-connection",
-		cat: "investigate",
+		cat: "write",
 		title: "Show the customer's Shuffle workflows",
 		action: "app",
 		target: SHUFFLE_APP_ID
@@ -313,6 +361,7 @@ const descriptionModes = computed<{ value: DescriptionMode; label: string }[]>((
 	{ value: "full", label: "Full" }
 ])
 
+const uid = `rb-apps-${useId()}`
 const searchRef = ref<InstanceType<typeof NInput> | null>(null)
 const docRef = ref<InstanceType<typeof ActionDoc> | null>(null)
 const vlRef = ref<InstanceType<typeof NVirtualList> | null>(null)
@@ -337,6 +386,11 @@ watch(
 )
 onBeforeUnmount(() => clearTimeout(debounceTimer))
 const facets = reactive<FacetSelection>({ os: [], risk: [], favouritesOnly: false, availableOnly: false })
+/** The Filters disclosure: the chips and how descriptions show. Folded until asked for; its button counts the chips on. */
+const filtersOpen = ref(false)
+const activeFilters = computed(() => facets.os.length + facets.risk.length + (facets.favouritesOnly ? 1 : 0) + (facets.availableOnly ? 1 : 0))
+/** Apps whose whole list was asked for ("Show all N actions"); forgotten when the app is collapsed. */
+const expanded = ref<Set<string>>(new Set())
 const view = ref<ViewPrefs>(readViewPrefs(props.catalog.user.value))
 /** Apps opened or collapsed by hand during the current search; forgotten when the search changes. */
 const searchOpen = ref<Record<string, boolean>>({})
@@ -356,11 +410,11 @@ const scopedApp = computed(() => (isPage.value && props.scopeAppId ? (appsById.v
 const effectiveScope = computed(() => (scopedView.value && props.scopeAppId ? (appsById.value.get(props.scopeAppId) ?? null) : null))
 const listed = computed(() => (scopedView.value ? (effectiveScope.value?.entries ?? []) : model.value.entries))
 const total = computed(() => listed.value.length)
-const searchPlaceholder = computed(() =>
-	isPage.value
-		? `Search ${total.value.toLocaleString()} actions in ${visibleText(scopedApp.value?.label || "")}`
-		: `Search ${total.value.toLocaleString()} actions — name, artifact, description, parameter`
-)
+const searchPlaceholder = computed(() => {
+	if (isPage.value) return `Search ${total.value.toLocaleString()} actions in ${visibleText(scopedApp.value?.label || "")}`
+	if (picking.value) return `Search ${total.value.toLocaleString()} actions`
+	return `Search ${total.value.toLocaleString()} actions in ${model.value.apps.length.toLocaleString()} apps`
+})
 const searchLabel = computed(() =>
 	isPage.value ? `Search the actions of ${visibleText(scopedApp.value?.label || "")}` : "Search apps and actions"
 )
@@ -387,7 +441,7 @@ const anyFacetChip = computed(
 )
 const overrides = computed(() => (filtering.value ? searchOpen.value : view.value.openApps))
 
-const rows = computed<BrowserRow[]>(() =>
+const baseRows = computed<BrowserRow[]>(() =>
 	browserRows(effectiveScope.value ? [effectiveScope.value] : scopedView.value ? [] : model.value.apps, hits.value, {
 		mode: view.value.mode,
 		filtering: filtering.value,
@@ -399,11 +453,66 @@ const rows = computed<BrowserRow[]>(() =>
 		query: tokens.value
 	})
 )
+/** Whether a pinned group (Favourites, Recently used) shows its actions: folded until opened by hand (kept with the view). */
+function pinIsOpen(key: string): boolean {
+	return view.value.openApps[key] === true
+}
+/**
+ * The rows as listed: a folded pinned group keeps only its heading, and (the pane, by app, no search) an open app
+ * with more than CAP_OVER actions lists its first CAP and a "Show all N actions" row.
+ */
+const rows = computed<ListRow[]>(() => {
+	const capping = !scopedView.value && !filtering.value && view.value.mode === "app"
+	const out: ListRow[] = []
+	let pinFolded = false
+	let capApp: string | null = null
+	let capTotal = 0
+	let taken = 0
+	let cut = false
+	for (const row of baseRows.value) {
+		if (row.kind === "pin") {
+			pinFolded = !pinIsOpen(row.key)
+			capApp = null
+			out.push(row)
+			continue
+		}
+		if (row.kind === "app") {
+			pinFolded = false
+			const over = capping && row.open && row.shown > CAP_OVER && !expanded.value.has(row.app.id)
+			capApp = over ? row.app.id : null
+			capTotal = row.shown
+			taken = 0
+			cut = false
+			out.push(row)
+			continue
+		}
+		if (pinFolded && row.kind === "entry" && row.pinned) continue
+		if (capApp) {
+			if (row.kind === "entry") {
+				if (taken >= CAP) {
+					if (!cut) {
+						cut = true
+						// a group's heading whose first action is the first one left out goes with it
+						const last = out[out.length - 1]
+						if (last && last.kind === "section" && !last.note) out.pop()
+						out.push({ kind: "more", key: `more:${capApp}`, appId: capApp, total: capTotal })
+					}
+					continue
+				}
+				taken++
+			} else if (cut && row.kind === "section" && !row.note) {
+				continue
+			}
+		}
+		out.push(row)
+	}
+	return out
+})
 const virtual = computed(() => rows.value.length > VIRTUAL_ROWS)
 /** The plain list's groups: one per app (its header, sections and rows), one per pin, and any rows before. */
 const plainGroups = computed(() => {
-	const groups: { key: string; rows: BrowserRow[] }[] = []
-	let cur: { key: string; rows: BrowserRow[] } | null = null
+	const groups: { key: string; rows: ListRow[] }[] = []
+	let cur: { key: string; rows: ListRow[] } | null = null
 	for (const row of rows.value) {
 		if (!cur || row.kind === "app" || row.kind === "pin") {
 			cur = { key: `g:${row.key}`, rows: [] }
@@ -413,7 +522,10 @@ const plainGroups = computed(() => {
 	}
 	return groups
 })
-const overlayRow = computed(() => (overlayAppId.value ? rows.value.find(r => r.key === `app:${overlayAppId.value}`) || null : null))
+const overlayRow = computed<BrowserRow | null>(() => {
+	const row = overlayAppId.value ? baseRows.value.find(r => r.key === `app:${overlayAppId.value}`) : undefined
+	return row ?? null
+})
 
 watch(
 	() => props.catalog.user.value,
@@ -485,12 +597,42 @@ function toggleApp(appId: string) {
 	if (!app) return
 	// SB-25D: an unread app a search names counts as a hit, as browserRows counts it
 	const shown = hits.value.filter(h => h.entry.appId === appId).length + (filtering.value ? unreadMatches(app, true, tokens.value).length : 0)
-	setOpen(appId, !appOpen(app, shown, overrides.value, filtering.value))
+	const open = !appOpen(app, shown, overrides.value, filtering.value)
+	// a collapsed app forgets "Show all": opened again, it lists its first actions
+	if (!open && expanded.value.has(appId)) {
+		const next = new Set(expanded.value)
+		next.delete(appId)
+		expanded.value = next
+	}
+	setOpen(appId, open)
+}
+/** Favourites and Recently used fold; kept with the view's opened apps (the keys `pin:fav`, `pin:recent`). */
+function togglePin(key: string) {
+	view.value = { ...view.value, openApps: { ...view.value.openApps, [key]: !pinIsOpen(key) } }
+	saveView()
+}
+/** "Show all N actions": the app lists every action, and the focus moves to the first one it had left out. */
+function showAll(appId: string) {
+	const entries = baseRows.value.filter(r => r.kind === "entry" && !r.pinned && r.appId === appId)
+	const first = entries[CAP]?.key ?? null
+	expanded.value = new Set(expanded.value).add(appId)
+	if (!first) return
+	nextTick(() => {
+		if (virtual.value) {
+			const index = rows.value.findIndex(r => r.key === first)
+			if (index >= 0) vlRef.value?.scrollTo({ index })
+		}
+		nextTick(() => {
+			const root = listRoot()
+			const wrapper = root ? Array.from(root.querySelectorAll<HTMLElement>("[data-row-key]")).find(el => el.dataset.rowKey === first) : undefined
+			wrapper?.querySelector<HTMLElement>("[data-entry-key]")?.focus({ preventScroll: true })
+		})
+	})
 }
 
-function rowAppId(row: BrowserRow): string {
+function rowAppId(row: ListRow): string {
 	if (row.kind === "app" || row.kind === "status") return row.app.id
-	if (row.kind === "section" || row.kind === "entry") return row.appId
+	if (row.kind === "section" || row.kind === "entry" || row.kind === "more") return row.appId
 	return ""
 }
 
@@ -511,7 +653,9 @@ function rowProps(row: BrowserRow) {
 		showApp: isEntry && (view.value.mode === "action" || row.pinned),
 		appLabel: app?.label,
 		appIcon: app?.icon,
-		openRunInputs: props.openRunInputs ?? null
+		openRunInputs: props.openRunInputs ?? null,
+		density: (isPage.value ? "page" : "pane") as "pane" | "page",
+		pinOpen: row.kind === "pin" ? pinIsOpen(row.key) : true
 	}
 }
 
@@ -639,7 +783,8 @@ const rowEvents = {
 	add: onAdd,
 	star: onStar,
 	"toggle-desc": onToggleDesc,
-	"toggle-steps": onToggleSteps
+	"toggle-steps": onToggleSteps,
+	"toggle-pin": togglePin
 }
 
 /** The tiles shown: the Shuffle one only while the Shuffle app is offered. */
@@ -686,6 +831,8 @@ function scrollToApp(appId: string) {
 		clearFilters()
 	}
 	if (view.value.mode !== "app") setMode("app")
+	// a tile or a link asked for this app: its whole list
+	expanded.value = new Set(expanded.value).add(appId)
 	setOpen(appId, true)
 	nextTick(() => {
 		const key = `app:${appId}`
@@ -775,7 +922,13 @@ defineExpose({ focusSearch, scrollToApp, reveal, focusRow })
 	min-height: 0;
 	min-width: 0;
 	color: var(--rb-fg);
-	background: var(--rb-surface);
+	background: var(--rb-pane);
+	font-size: 13px;
+	line-height: 1.35;
+	/* the Apps page's list sits on the page's ground */
+	&.page {
+		background: var(--rb-body);
+	}
 	/* the documentation covers the list, which stays mounted (its search, filters and scroll kept) */
 	&.doc-open > .rb-apps-head,
 	&.doc-open > .rb-apps-list,
@@ -788,7 +941,9 @@ defineExpose({ focusSearch, scrollToApp, reveal, focusRow })
 	inset: 0;
 	z-index: 3;
 	overflow-y: auto;
-	background: var(--rb-surface);
+	scrollbar-width: thin;
+	scrollbar-color: var(--rb-line) transparent;
+	background: var(--rb-pane);
 	&.arming {
 		pointer-events: none;
 	}
@@ -798,74 +953,145 @@ defineExpose({ focusSearch, scrollToApp, reveal, focusRow })
 	flex-direction: column;
 	align-items: flex-start;
 	gap: 8px;
-	padding: 14px 12px;
-	font-size: 12.5px;
+	padding: 12px;
+	font-size: 12px;
 	color: var(--rb-fg-2);
 }
 .rb-apps-head {
 	display: flex;
 	flex-direction: column;
-	gap: 8px;
-	padding: 10px 12px;
-	border-bottom: 1px solid var(--rb-line);
+	flex: none;
+	border-bottom: 1px solid var(--rb-hair);
 }
-.rb-apps-title {
+
+/* ---- the block types: four tiles a row (board A2 `.bt`) */
+.rb-strip {
+	display: grid;
+	grid-template-columns: repeat(4, minmax(0, 1fr));
+	gap: 6px;
+	padding: 12px;
+}
+.rb-tile {
+	position: relative;
 	display: flex;
-	flex-wrap: wrap;
-	align-items: baseline;
-	gap: 4px 6px;
-	font-size: 14px;
-	font-weight: 700;
-	.rb-apps-total {
-		font-size: 12px;
-		font-weight: 500;
-		color: var(--rb-fg-2);
-		font-variant-numeric: tabular-nums;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	gap: 5px;
+	min-width: 0;
+	min-height: 52px;
+	padding: 4px 2px;
+	border: 1px solid var(--rb-hair);
+	border-radius: var(--rb-r);
+	background: var(--rb-raise);
+	color: var(--rb-fg);
+	font: 500 11px/1.2 var(--font-family);
+	cursor: pointer;
+	transition: border-color 0.15s;
+	.rb-tile-name {
+		max-width: 100%;
+		overflow-wrap: anywhere;
+		text-align: center;
 	}
+	.rb-tile-key {
+		position: absolute;
+		top: 3px;
+		right: 3px;
+		height: 14px;
+		min-width: 14px;
+		padding: 0 3px;
+		border: 0;
+	}
+	&:hover:not(:disabled) {
+		border-color: var(--rb-line);
+	}
+	&:disabled {
+		cursor: not-allowed;
+		opacity: 0.45;
+	}
+	&:focus-visible {
+		outline: 2px solid var(--primary-color);
+		outline-offset: 1px;
+	}
+}
+
+/* ---- the search, how the list is shown, the filters */
+.rb-apps-find {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	padding: 12px;
+}
+.rb-strip + .rb-apps-find {
+	padding-top: 0;
+}
+/* the search field: the board's filled input (28px, no border until focused) */
+.rb-apps-search.n-input {
+	--n-height: 28px !important;
+	--n-border-radius: var(--rb-r) !important;
+	--n-color: var(--rb-fill) !important;
+	--n-color-focus: var(--rb-fill) !important;
+	--n-border: 1px solid transparent !important;
+	--n-border-hover: 1px solid transparent !important;
+	--n-border-focus: 1px solid var(--primary-color) !important;
+	--n-box-shadow-focus: none !important;
+	--n-placeholder-color: var(--rb-fg-3) !important;
+	--n-icon-color: var(--rb-fg-3) !important;
+	--n-font-size: 13px !important;
+	--n-padding-left: 10px !important;
+	--n-padding-right: 8px !important;
 }
 .rb-apps-controls {
 	display: flex;
+	align-items: center;
 	flex-wrap: wrap;
-	gap: 6px 10px;
+	gap: 6px 8px;
 }
-.rb-seg {
-	display: inline-flex;
+.rb-filters-btn {
+	font-weight: 500;
+}
+/* the Apps page (board A7): one header row, "Actions · N", the search, then the same controls */
+.rb-apps.page {
+	.rb-apps-head {
+		background: color-mix(in srgb, var(--rb-fg) 2.5%, transparent);
+	}
+	.rb-apps-find {
+		flex-direction: row;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 6px 12px;
+		padding: 6px 16px;
+	}
+	.rb-apps-search {
+		flex: 1 1 200px;
+		width: auto;
+		min-width: 0;
+	}
+	.rb-filters,
+	.rb-apps-count {
+		flex: 1 1 100%;
+	}
+}
+.rb-apps-title {
+	font-size: 11px;
+	font-weight: 600;
+	color: var(--rb-fg-2);
+	font-variant-numeric: tabular-nums;
+}
+.rb-filters {
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+	padding: 10px;
+	border: 1px solid var(--rb-hair);
+	border-radius: var(--rb-r);
+	background: var(--rb-raise);
+}
+.rb-filters-row {
+	display: flex;
 	flex-wrap: wrap;
 	align-items: center;
-	gap: 2px;
-	padding: 2px;
-	border: 1px solid var(--rb-line);
-	border-radius: 7px;
-	background: var(--rb-sunken);
-	.rb-seg-label {
-		padding: 0 4px 0 6px;
-		font-size: 11px;
-		font-weight: 600;
-		color: var(--rb-fg-2);
-	}
-	button {
-		padding: 2px 8px;
-		border: none;
-		border-radius: 5px;
-		background: transparent;
-		color: var(--rb-fg-2);
-		font-size: 12px;
-		font-weight: 600;
-		cursor: pointer;
-		&[aria-pressed="true"] {
-			background: var(--rb-surface);
-			color: var(--rb-fg);
-			box-shadow: var(--rb-card-shadow);
-		}
-		&:hover:not([aria-pressed="true"]):not(:disabled):not([aria-disabled="true"]) {
-			color: var(--rb-fg);
-			background: var(--rb-hover);
-		}
-		&:focus-visible {
-			outline: 2px solid var(--primary-color);
-			outline-offset: 1px;
-		}
-	}
+	gap: 6px 10px;
 }
 .rb-facets {
 	display: flex;
@@ -874,39 +1100,37 @@ defineExpose({ focusSearch, scrollToApp, reveal, focusRow })
 	gap: 4px;
 }
 .rb-facets-scope {
-	font-size: 11.5px;
-	font-weight: 600;
-	color: var(--rb-fg-2);
+	flex: 1 1 100%;
 	overflow-wrap: anywhere;
 }
+/* a filter: a tag that is pressed (the check says so, not the colour alone) */
 .rb-facet {
 	display: inline-flex;
 	align-items: center;
 	gap: 4px;
-	padding: 1px 9px;
-	border: 1px solid var(--rb-line);
-	border-radius: 999px;
-	background: var(--rb-surface);
+	min-height: 22px;
+	padding: 1px 8px;
+	border: 1px solid transparent;
+	border-radius: var(--rb-rs);
+	background: var(--rb-fill);
 	color: var(--rb-fg-2);
-	font-size: 11.5px;
-	font-weight: 600;
+	font: 500 11px/1.3 var(--font-family);
 	font-variant-numeric: tabular-nums;
 	cursor: pointer;
 	&:hover {
-		border-color: var(--primary-color);
+		color: var(--rb-fg);
 	}
 	&[aria-pressed="true"] {
-		border-color: var(--primary-color);
+		border-color: color-mix(in srgb, var(--primary-color) 55%, transparent);
 		color: var(--rb-ink-primary);
-		background: color-mix(in srgb, var(--primary-color) var(--rb-tint), var(--rb-surface));
+		background: color-mix(in srgb, var(--primary-color) 14%, transparent);
 	}
 	&:focus-visible {
 		outline: 2px solid var(--primary-color);
 		outline-offset: 1px;
 	}
 }
-.rb-apps-count,
-.rb-add-after {
+.rb-apps-count {
 	display: flex;
 	flex-wrap: wrap;
 	align-items: center;
@@ -915,81 +1139,49 @@ defineExpose({ focusSearch, scrollToApp, reveal, focusRow })
 	color: var(--rb-fg-2);
 	font-variant-numeric: tabular-nums;
 }
+/* where the next block lands: a small chip, with its way out */
 .rb-add-after {
 	align-self: flex-start;
-	padding: 2px 4px 2px 10px;
-	border: 1px solid var(--primary-color);
-	border-radius: 999px;
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	max-width: 100%;
+	min-height: 22px;
+	padding: 1px 3px 1px 8px;
+	border-radius: var(--rb-rs);
+	font-size: 11px;
+	font-weight: 500;
+	line-height: 1.3;
 	color: var(--rb-ink-primary);
-	background: color-mix(in srgb, var(--primary-color) 8%, var(--rb-surface));
+	background: color-mix(in srgb, var(--primary-color) 14%, transparent);
+	> span {
+		min-width: 0;
+	}
 	strong {
-		overflow-wrap: break-word;
+		font-weight: 600;
+		overflow-wrap: anywhere;
 	}
 }
 .rb-link {
 	display: inline-flex;
 	align-items: center;
 	gap: 3px;
-	padding: 0;
-	border: none;
-	background: transparent;
-	color: var(--rb-ink-primary);
-	font-size: 12px;
-	font-weight: 600;
-	cursor: pointer;
-	&:hover {
-		text-decoration: underline;
-	}
 }
 .rb-icon {
 	display: inline-flex;
 	align-items: center;
-	padding: 2px;
+	justify-content: center;
+	flex: none;
+	width: 18px;
+	height: 18px;
+	padding: 0;
 	border: none;
-	border-radius: 999px;
+	border-radius: var(--rb-rs);
 	background: transparent;
 	color: inherit;
 	cursor: pointer;
 	&:hover {
-		background: var(--rb-hover);
-	}
-}
-.rb-strip {
-	display: flex;
-	flex-wrap: wrap;
-	gap: 4px;
-}
-.rb-tile {
-	display: inline-flex;
-	align-items: center;
-	gap: 5px;
-	padding: 3px 8px;
-	border: 1px solid var(--rb-line);
-	border-radius: 7px;
-	background: var(--rb-surface);
-	color: var(--rb-fg);
-	font-size: 12px;
-	font-weight: 500;
-	cursor: pointer;
-	--tile: var(--rb-cat-investigate);
-	&.cat-logic {
-		--tile: var(--rb-cat-logic);
-	}
-	&.cat-prompt {
-		--tile: var(--rb-cat-prompt);
-	}
-	&.cat-playbook {
-		--tile: var(--rb-cat-playbook);
-	}
-	:deep(.n-icon) {
-		color: var(--tile);
-	}
-	&:hover:not(:disabled) {
-		border-color: var(--primary-color);
-	}
-	&:disabled {
-		cursor: not-allowed;
-		opacity: 0.5;
+		background: var(--rb-fill);
 	}
 	&:focus-visible {
 		outline: 2px solid var(--primary-color);
@@ -1002,7 +1194,7 @@ defineExpose({ focusSearch, scrollToApp, reveal, focusRow })
 	align-items: center;
 	gap: 6px;
 	padding: 14px 12px;
-	font-size: 12.5px;
+	font-size: 12px;
 	color: var(--rb-fg-2);
 	overflow-wrap: break-word;
 }
@@ -1017,6 +1209,8 @@ defineExpose({ focusSearch, scrollToApp, reveal, focusRow })
 	flex: 1;
 	min-height: 0;
 	overflow-y: auto;
+	scrollbar-width: thin;
+	scrollbar-color: var(--rb-line) transparent;
 }
 .rb-apps-vlist {
 	flex: 1;
@@ -1028,6 +1222,7 @@ defineExpose({ focusSearch, scrollToApp, reveal, focusRow })
 	position: sticky;
 	top: 0;
 	z-index: 1;
+	background: var(--rb-pane);
 }
 .rb-apps-overlay {
 	position: absolute;
@@ -1035,6 +1230,28 @@ defineExpose({ focusSearch, scrollToApp, reveal, focusRow })
 	left: 0;
 	right: 0;
 	z-index: 2;
+	background: var(--rb-pane);
 	box-shadow: var(--rb-card-shadow);
+}
+/* "Show all N actions": the rest of an app's list, one press away */
+.rb-apps-more {
+	display: flex;
+	align-items: center;
+	width: 100%;
+	min-height: 30px;
+	padding: 4px 12px 4px 34px;
+	border: none;
+	border-bottom: 1px solid var(--rb-hair);
+	background: transparent;
+	font: inherit;
+	text-align: left;
+	cursor: pointer;
+	&:hover {
+		background: var(--rb-fill);
+	}
+	&:focus-visible {
+		outline: 2px solid var(--primary-color);
+		outline-offset: -2px;
+	}
 }
 </style>

@@ -482,6 +482,8 @@ export interface CatalogApp {
 	 * (`actions_unread`), each said once in the app's list as "Actions not loaded"; never an empty or failed list.
 	 */
 	unreadApps?: { appId: string; label: string }[]
+	/** How many built-in templates have a block of this app; absent when the server doesn't say. */
+	templateCount?: number
 	/** Top-level groups with their counts, and their sub-groups'. */
 	breakdown: { label: string; count: number; parts: { label: string; count: number }[] }[]
 }
@@ -1897,6 +1899,7 @@ export function buildCatalog(src: CatalogSources): CatalogModel {
 			description: a.description || "",
 			...(a.id === SHUFFLE_APP_ID ? shuffleAppState(src.shuffle) : appState(a, sourceOf.get(a.id) ?? "nodeTypes", src)),
 			...(a.id === SHUFFLE_APP_ID ? { unreadApps: shuffleUnreadApps(src.shuffle) } : {}),
+			templateCount: a.template_count,
 			entries,
 			breakdown: breakdownOf(entries)
 		}

@@ -109,6 +109,9 @@ describe("appsPage: the any-tool apps (SH10)", () => {
 		const { w } = await render()
 		const any = w.find("section[data-section='any']")
 		expect(any.findAll(".rb-ap-card")).toHaveLength(0)
+		// the headings say how many the line stands for, so the tabs' counts add up
+		expect(any.find(".rb-ap-section-title").text()).toMatch(/^Any tool\s*· 10 ·/)
+		expect(w.find("[data-nav-section='any'] .rb-ap-nav-th").text()).toBe("Any tool · 10")
 		// the section's own words, never the Shuffle app's "Open to load" (an app the analyst isn't looking at)
 		const notice = any.find("[data-test='any-tool-notice']").text()
 		expect(notice).toContain("Each category's tool comes from acme's Shuffle, which hasn't been read yet")

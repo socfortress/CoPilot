@@ -1,10 +1,10 @@
 <template>
-	<div ref="rootRef" class="rb-ap">
+	<div ref="rootRef" class="rb-ap" :class="{ wide, 'narrow': narrow, 'has-app': !!app }">
 		<!-- before the blocks arrive -->
 		<div v-if="!model.apps.length" class="rb-ap-empty">
 			<template v-if="nodeTypesError">
 				<span>Couldn't load the blocks: {{ visibleText(nodeTypesError) }}</span>
-				<button type="button" class="rb-ap-link" @click="catalog.reload('nodeTypes')">
+				<button type="button" class="rbc-btn rbc-btn--s rb-ap-link" @click="catalog.reload('nodeTypes')">
 					<Icon name="carbon:renew" :size="12" />
 					Retry
 				</button>
@@ -12,176 +12,265 @@
 			<span v-else>Loading apps and actions</span>
 		</div>
 
-		<!-- the app grid -->
-		<div v-else-if="!app" class="rb-ap-grid-page">
-			<p v-if="appId" class="rb-ap-notice" role="status">
-				<Icon name="carbon:information" :size="13" />
-				<span>No app called {{ visibleText(appId) }}</span>
-			</p>
-			<h2 class="rb-ap-title">
-				Apps &amp; Actions
-				<span class="rb-ap-sub">· {{ model.entries.length.toLocaleString() }} actions in {{ model.apps.length.toLocaleString() }} apps</span>
-			</h2>
-			<div class="rb-ap-tabs" role="tablist" aria-label="Apps">
-				<button
-					v-for="(t, i) in tabs"
-					:id="`${uid}-tab-${t.id}`"
-					:key="t.id"
-					:ref="el => setTabRef(el, i)"
-					type="button"
-					role="tab"
-					class="rb-ap-tab"
-					:aria-selected="tab === t.id ? 'true' : 'false'"
-					:aria-controls="`${uid}-grid`"
-					:tabindex="tab === t.id ? 0 : -1"
-					@click="tab = t.id"
-					@keydown="onTabKey($event, i)"
-				>
-					{{ t.label }} ({{ t.count.toLocaleString() }})
-				</button>
-			</div>
-			<div :id="`${uid}-grid`" role="tabpanel" :aria-labelledby="`${uid}-tab-${tab}`">
-				<p v-if="!tabApps.length" class="rb-ap-empty">{{ emptyTabText }}</p>
-				<template v-else>
-					<section v-for="sec in tabSections" :key="sec.id" class="rb-ap-section" :data-section="sec.id">
-						<h3 v-if="sec.title" class="rb-ap-section-title">
-							{{ sec.title }}
-							<span class="rb-ap-sub">· {{ sec.subtitle }}</span>
-						</h3>
-						<!-- SH10: the "any tool" apps need this customer's Shuffle read first: one line says why, never ten cards -->
-						<p v-if="sec.notice" class="rb-ap-notice rb-ap-any-notice" role="status" data-test="any-tool-notice">
-							<Icon name="carbon:information" :size="13" />
+		<template v-else>
+			<!-- 1: every app, by state (board A7's left column); alone when the page is too narrow for an app beside it -->
+			<nav v-if="showNav" class="rb-ap-nav" aria-label="Apps" data-test="ap-nav">
+				<div class="rbc-tabs rbc-tabs--sm rb-ap-tabs" role="tablist" aria-label="Apps">
+					<button
+						v-for="(t, i) in tabs"
+						:id="`${uid}-tab-${t.id}`"
+						:key="t.id"
+						:ref="el => setTabRef(el, i)"
+						type="button"
+						role="tab"
+						class="rbc-tab rb-ap-tab"
+						:aria-selected="tab === t.id ? 'true' : 'false'"
+						:aria-controls="showOverview ? `${uid}-nav ${uid}-grid` : `${uid}-nav`"
+						:tabindex="tab === t.id ? 0 : -1"
+						@click="tab = t.id"
+						@keydown="onTabKey($event, i)"
+					>
+						{{ t.label }}
+						<span class="rbc-cnt rbc-cnt--n">{{ t.count.toLocaleString() }}</span>
+					</button>
+				</div>
+				<div class="rb-ap-nav-find">
+					<label class="rbc-inp rb-ap-nav-search">
+						<Icon name="carbon:search" :size="14" />
+						<input v-model="appQuery" type="search" placeholder="Search apps" aria-label="Search apps" data-test="ap-nav-search" />
+					</label>
+				</div>
+				<div :id="`${uid}-nav`" class="rb-ap-nav-list">
+					<!-- the overview: what the page holds, and the way back from an app -->
+					<button
+						type="button"
+						class="rb-ap-nav-row rb-ap-back"
+						:class="{ on: !app }"
+						:aria-current="!app ? 'true' : undefined"
+						data-test="ap-nav-all"
+						@click="backToApps"
+					>
+						<span class="rbc-tile rbc-cat-playbook"><Icon name="carbon:catalog" :size="15" /></span>
+						<span class="rb-ap-nav-text">
+							<span class="rb-ap-nav-name">All apps</span>
+							<span class="rb-ap-nav-sub">
+								{{ model.entries.length.toLocaleString() }} actions in {{ model.apps.length.toLocaleString() }} apps
+							</span>
+						</span>
+					</button>
+					<p v-if="!tabApps.length" class="rb-ap-nav-empty">{{ emptyTabText }}</p>
+					<p v-else-if="!shownSections.length" class="rb-ap-nav-empty">No app matches</p>
+					<div v-for="sec in shownSections" :key="sec.id" class="rb-ap-nav-section" :data-nav-section="sec.id">
+						<div v-if="sec.title" class="rbc-th rb-ap-nav-th" :title="sec.subtitle">{{ sec.title }} · {{ sec.apps.length.toLocaleString() }}</div>
+						<!-- SH10: the "any tool" apps need this customer's Shuffle read first: one line says why -->
+						<p v-if="sec.notice" class="rb-ap-nav-note" role="status" data-test="nav-any-tool-notice">
 							<span>{{ visibleText(sec.notice) }}</span>
-							<button v-if="anyToolAction" type="button" class="rb-ap-link" data-test="any-tool-load" @click="onAnyToolAction">
+							<button v-if="anyToolAction" type="button" class="rbc-btn rbc-btn--s" data-test="nav-any-tool-load" @click="onAnyToolAction">
 								<Icon :name="anyToolAction.kind === 'run_inputs' ? 'carbon:play-filled-alt' : 'carbon:renew'" :size="12" />
 								{{ visibleText(anyToolAction.label) }}
 							</button>
 						</p>
-						<div v-else class="rb-ap-grid" role="list">
-							<div v-for="a in sec.apps" :key="a.id" class="rb-ap-card" role="listitem" :data-app-card="a.id">
-								<button type="button" class="rb-ap-card-main" @click="openApp(a.id)">
-									<span class="rb-ap-card-head">
-										<span class="rb-ap-tile"><Icon :name="a.icon" :size="18" /></span>
-										<span class="rb-ap-card-name">{{ visibleText(a.label) }}</span>
-										<span v-if="appCountKnown(a)" class="rb-ap-card-count">· {{ a.entries.length.toLocaleString() }}</span>
-									</span>
-									<span v-if="a.description" class="rb-ap-card-desc">{{ visibleText(a.description) }}</span>
-									<span v-if="cardRiskCounts(a.entries).length" class="rb-ap-risks">
-										<span v-for="r in cardRiskCounts(a.entries)" :key="r.risk" class="rb-ap-risk" :class="`risk-${r.risk}`">
-											{{ r.risk === "unknown" ? RISK_UNKNOWN_WORD : riskWordFor(r.risk, a.id) }} · {{ r.count.toLocaleString() }}
-										</span>
-									</span>
-									<span v-if="breakdownText(a)" class="rb-ap-breakdown">{{ visibleText(breakdownText(a)) }}</span>
-								</button>
-								<div class="rb-ap-status" :class="`st-${a.status}`">
+						<template v-else>
+							<button
+								v-for="a in sec.apps"
+								:key="a.id"
+								type="button"
+								class="rb-ap-nav-row"
+								:class="{ on: a.id === app?.id }"
+								:aria-current="a.id === app?.id ? 'true' : undefined"
+								:data-app-nav="a.id"
+								@click="openApp(a.id)"
+							>
+								<span class="rbc-tile rbc-cat-playbook"><Icon :name="a.icon" :size="15" /></span>
+								<span class="rb-ap-nav-text">
+									<span class="rb-ap-nav-name">{{ visibleText(a.label) }}</span>
+									<span class="rb-ap-nav-sub">{{ navSub(a) }}</span>
+								</span>
+								<span class="rbc-tag rb-ap-state" :class="stateOf(a).cls" :title="visibleText(a.statusText)">
 									<Icon v-if="a.status === 'loading'" name="carbon:circle-dash" :size="12" class="rb-ap-spin" />
-									<span v-else class="rb-ap-dot" />
-									<span class="rb-ap-status-text">{{ visibleText(a.statusText) }}</span>
-									<button v-if="a.retry" type="button" class="rb-ap-retry" @click="retry(a.retry)">
-										<Icon name="carbon:renew" :size="12" />
-										Retry
+									{{ stateOf(a).word }}
+								</span>
+							</button>
+						</template>
+					</div>
+				</div>
+			</nav>
+
+			<!-- 2 (no app chosen): the overview, every app as a card with what it offers and its status -->
+			<div v-if="showOverview" class="rb-ap-grid-page">
+				<p v-if="appId" class="rb-ap-notice" role="status">
+					<Icon name="carbon:information" :size="13" />
+					<span>No app called {{ visibleText(appId) }}</span>
+				</p>
+				<h2 class="rb-ap-title">
+					Apps &amp; Actions
+					<span class="rb-ap-sub">· {{ model.entries.length.toLocaleString() }} actions in {{ model.apps.length.toLocaleString() }} apps</span>
+				</h2>
+				<div :id="`${uid}-grid`" role="tabpanel" :aria-labelledby="`${uid}-tab-${tab}`">
+					<p v-if="!tabApps.length" class="rb-ap-empty">{{ emptyTabText }}</p>
+					<p v-else-if="!shownSections.length" class="rb-ap-empty">No app matches</p>
+					<template v-else>
+						<section v-for="sec in shownSections" :key="sec.id" class="rb-ap-section" :data-section="sec.id">
+							<h3 v-if="sec.title" class="rb-ap-section-title">
+								{{ sec.title }}
+								<!-- its count: with one line in place of its cards, the tabs' counts would not add up otherwise -->
+								<span class="rb-ap-sub">· {{ sec.apps.length.toLocaleString() }} · {{ sec.subtitle }}</span>
+							</h3>
+							<!-- SH10: the "any tool" apps need this customer's Shuffle read first: one line says why, never ten cards -->
+							<p v-if="sec.notice" class="rb-ap-notice rb-ap-any-notice" role="status" data-test="any-tool-notice">
+								<Icon name="carbon:information" :size="13" />
+								<span>{{ visibleText(sec.notice) }}</span>
+								<button v-if="anyToolAction" type="button" class="rbc-btn rbc-btn--s rb-ap-link" data-test="any-tool-load" @click="onAnyToolAction">
+									<Icon :name="anyToolAction.kind === 'run_inputs' ? 'carbon:play-filled-alt' : 'carbon:renew'" :size="12" />
+									{{ visibleText(anyToolAction.label) }}
+								</button>
+							</p>
+							<div v-else class="rb-ap-grid" role="list">
+								<div v-for="a in sec.apps" :key="a.id" class="rb-ap-card" role="listitem" :data-app-card="a.id">
+									<button type="button" class="rb-ap-card-main" @click="openApp(a.id)">
+										<span class="rb-ap-card-head">
+											<span class="rbc-tile rbc-cat-playbook"><Icon :name="a.icon" :size="15" /></span>
+											<span class="rb-ap-card-name">{{ visibleText(a.label) }}</span>
+											<span v-if="appCountKnown(a)" class="rb-ap-card-count">{{ a.entries.length.toLocaleString() }}</span>
+											<span class="rbc-tag rb-ap-state" :class="stateOf(a).cls">{{ stateOf(a).word }}</span>
+										</span>
+										<span v-if="a.description" class="rb-ap-card-desc">{{ visibleText(a.description) }}</span>
+										<span v-if="cardRiskCounts(a.entries).length" class="rb-ap-risks">
+											<span v-for="r in cardRiskCounts(a.entries)" :key="r.risk" class="rbc-tag rb-ap-risk" :class="`risk-${r.risk}`">
+												{{ r.risk === "unknown" ? RISK_UNKNOWN_WORD : riskWordFor(r.risk, a.id) }} · {{ r.count.toLocaleString() }}
+											</span>
+										</span>
+										<span v-if="breakdownText(a)" class="rb-ap-breakdown">{{ visibleText(breakdownText(a)) }}</span>
 									</button>
-									<button v-if="a.needsCustomer" type="button" class="rb-ap-retry" data-test="ap-open-run-inputs" @click="openRunInputs">
-										<Icon name="carbon:play-filled-alt" :size="12" />
-										Open Start · run inputs
-									</button>
-								</div>
-								<ShuffleRunsBlocked v-if="a.warning" :text="a.warning" />
-								<div v-for="(note, n) in a.notes" :key="n" class="rb-ap-note">
-									<Icon name="carbon:information" :size="12" />
-									<span>{{ visibleText(note) }}</span>
+									<div class="rb-ap-status" :class="`st-${a.status}`">
+										<Icon v-if="a.status === 'loading'" name="carbon:circle-dash" :size="12" class="rb-ap-spin" />
+										<span v-else class="rbc-dot rb-ap-dot" />
+										<span class="rb-ap-status-text">{{ visibleText(a.statusText) }}</span>
+										<button v-if="a.retry" type="button" class="rbc-btn rbc-btn--s rb-ap-retry" @click="retry(a.retry)">
+											<Icon name="carbon:renew" :size="12" />
+											Retry
+										</button>
+										<button v-if="a.needsCustomer" type="button" class="rbc-btn rbc-btn--s rb-ap-retry" data-test="ap-open-run-inputs" @click="openRunInputs">
+											<Icon name="carbon:play-filled-alt" :size="12" />
+											Open Start · run inputs
+										</button>
+									</div>
+									<ShuffleRunsBlocked v-if="a.warning" :text="a.warning" />
+									<div v-for="(note, n) in a.notes" :key="n" class="rb-ap-note">
+										<Icon name="carbon:information" :size="12" />
+										<span>{{ visibleText(note) }}</span>
+									</div>
 								</div>
 							</div>
+						</section>
+					</template>
+				</div>
+			</div>
+
+			<!-- 2 and 3 (an app chosen): its actions, and the selected action's documentation beside them -->
+			<div v-if="app" class="rb-ap-split" :class="{ narrow, 'has-doc': narrow && !!entry }">
+				<main class="rb-ap-app">
+					<div class="rb-ap-app-head">
+						<button v-if="!showNav" type="button" class="rbc-btn rbc-btn--q rbc-btn--s rb-ap-back" @click="backToApps">
+							<Icon name="carbon:arrow-left" :size="13" />
+							All apps
+						</button>
+						<div class="rb-ap-app-title">
+							<span class="rbc-tile rbc-tile--lg rbc-cat-playbook"><Icon :name="app.icon" :size="18" /></span>
+							<div class="rb-ap-app-names">
+								<h2 ref="appTitleRef" tabindex="-1">{{ visibleText(app.label) }}</h2>
+								<!-- the app's own count; the list below heads itself "Actions · N" -->
+								<span v-if="appCountKnown(app)" class="rb-ap-sub">{{ app.entries.length.toLocaleString() }} actions{{ templatesText(app) }}</span>
+							</div>
+							<span class="rbc-tag rb-ap-state" :class="stateOf(app).cls" data-test="ap-app-state">
+								<Icon v-if="app.status === 'loading'" name="carbon:circle-dash" :size="12" class="rb-ap-spin" />
+								{{ stateOf(app).word }}
+							</span>
 						</div>
-					</section>
-				</template>
-			</div>
-		</div>
+						<!-- the status in words: a notice while the app needs setup (with what can be done about it), a line otherwise -->
+						<div v-if="statusShown" class="rb-ap-status" :class="[`st-${app.status}`, needsSetup ? 'rbc-al rbc-al--warn' : 'plain']">
+							<Icon v-if="needsSetup" name="carbon:warning-alt" :size="16" class="rbc-al-icon" />
+							<span class="rbc-x rb-ap-status-text">{{ visibleText(app.statusText) }}</span>
+							<button v-if="app.retry" type="button" class="rbc-btn rbc-btn--s rb-ap-retry" @click="retry(app.retry)">
+								<Icon name="carbon:renew" :size="12" />
+								Retry
+							</button>
+							<button v-if="app.needsCustomer" type="button" class="rbc-btn rbc-btn--s rb-ap-retry" data-test="ap-open-run-inputs" @click="openRunInputs">
+								<Icon name="carbon:play-filled-alt" :size="12" />
+								Open Start · run inputs
+							</button>
+							<!-- a connector CoPilot holds isn't set up: where that is done (a new tab: the editor keeps its unsaved work) -->
+							<a
+								v-if="connectorsHref"
+								class="rbc-btn rbc-btn--s rb-ap-connectors"
+								:href="connectorsHref"
+								target="_blank"
+								rel="noopener noreferrer"
+								data-test="ap-open-connectors"
+							>
+								<Icon name="carbon:arrow-right" :size="13" />
+								Open Connectors
+							</a>
+						</div>
+						<!-- RB-16: when the inventory was read, a stale copy said plainly, and an admin's "Re-read from source" -->
+						<CatalogFreshness v-if="freshnessSource" :catalog :source="freshnessSource" />
+						<ShuffleRunsBlocked v-if="app.warning" :text="app.warning" live />
+						<div v-for="(note, n) in appHeadNotes" :key="n" class="rb-ap-note">
+							<Icon name="carbon:information" :size="12" />
+							<span>{{ visibleText(note) }}</span>
+						</div>
+						<p v-if="app.description" class="rb-ap-app-desc">{{ visibleText(app.description) }}</p>
+						<!-- SH10: an "any tool" app: the tool this customer's Shuffle chose, and what its labels come from -->
+						<p v-for="(line, n) in anyToolLines" :key="`any${n}`" class="rb-ap-note" data-test="any-tool-banner">
+							<Icon name="carbon:information" :size="12" />
+							<span>{{ visibleText(line) }}</span>
+						</p>
+						<p v-if="breakdownText(app)" class="rb-ap-breakdown">By group: {{ visibleText(breakdownText(app)) }}</p>
+						<!-- SH8: Shuffle's whole public library, beside the apps already in the customer's Shuffle -->
+						<ShuffleLibrary v-if="app.id === SHUFFLE_APP_ID" :catalog :open-run-inputs @jump="onLibraryJump" />
+						<!-- SB-17D: this customer's Shuffle datastore, read only: a key picked is used in a datastore read block -->
+						<ShuffleDatastoreBrowser
+							v-if="app.id === SHUFFLE_APP_ID"
+							:catalog
+							purpose="browse"
+							:open-run-inputs
+							@use="(key: string, category: string) => emit('use-datastore-key', key, category)"
+						/>
+						<!-- SB-28D: this customer's Shuffle notifications (failed runs, app errors), read only, asked only once opened -->
+						<ShuffleNotifications
+							v-if="app.id === SHUFFLE_APP_ID"
+							mode="browse"
+							:customer="shuffleCustomer"
+							:shared-text="notifSharedText"
+							:open-run-inputs
+						/>
+						<p v-if="app.id === SHUFFLE_APP_ID && libraryNote" class="rb-ap-note" role="status" data-test="shuffle-library-jump-note">
+							<Icon name="carbon:information" :size="12" />
+							<span>{{ visibleText(libraryNote) }}</span>
+						</p>
+					</div>
 
-		<!-- one app: its actions on the left, the selected action's documentation on the right -->
-		<div v-else class="rb-ap-app">
-			<div class="rb-ap-app-head">
-				<button type="button" class="rb-ap-back" @click="backToApps">
-					<Icon name="carbon:arrow-left" :size="14" />
-					All apps
-				</button>
-				<div class="rb-ap-app-title">
-					<span class="rb-ap-tile"><Icon :name="app.icon" :size="18" /></span>
-					<h2 ref="appTitleRef" tabindex="-1">{{ visibleText(app.label) }}</h2>
-					<!-- DE-10: every count says what it counts: this app's actions here, the facets' chips say theirs -->
-					<span v-if="appCountKnown(app)" class="rb-ap-sub">· {{ app.entries.length.toLocaleString() }} actions in this app</span>
-				</div>
-				<div class="rb-ap-status" :class="`st-${app.status}`">
-					<Icon v-if="app.status === 'loading'" name="carbon:circle-dash" :size="12" class="rb-ap-spin" />
-					<span v-else class="rb-ap-dot" />
-					<span class="rb-ap-status-text">{{ visibleText(app.statusText) }}</span>
-					<button v-if="app.retry" type="button" class="rb-ap-retry" @click="retry(app.retry)">
-						<Icon name="carbon:renew" :size="12" />
-						Retry
-					</button>
-					<button v-if="app.needsCustomer" type="button" class="rb-ap-retry" data-test="ap-open-run-inputs" @click="openRunInputs">
-						<Icon name="carbon:play-filled-alt" :size="12" />
-						Open Start · run inputs
-					</button>
-				</div>
-				<!-- RB-16: when the inventory was read, a stale copy said plainly, and an admin's "Re-read from source" -->
-				<CatalogFreshness v-if="freshnessSource" :catalog :source="freshnessSource" />
-				<ShuffleRunsBlocked v-if="app.warning" :text="app.warning" live />
-				<div v-for="(note, n) in appHeadNotes" :key="n" class="rb-ap-note">
-					<Icon name="carbon:information" :size="12" />
-					<span>{{ visibleText(note) }}</span>
-				</div>
-				<p v-if="app.description" class="rb-ap-app-desc">{{ visibleText(app.description) }}</p>
-				<!-- SH10: an "any tool" app: the tool this customer's Shuffle chose, and what its labels come from -->
-				<p v-for="(line, n) in anyToolLines" :key="`any${n}`" class="rb-ap-note" data-test="any-tool-banner">
-					<Icon name="carbon:information" :size="12" />
-					<span>{{ visibleText(line) }}</span>
-				</p>
-				<p v-if="breakdownText(app)" class="rb-ap-breakdown">By group: {{ visibleText(breakdownText(app)) }}</p>
-				<!-- SH8: Shuffle's whole public library, beside the apps already in the customer's Shuffle -->
-				<ShuffleLibrary v-if="app.id === SHUFFLE_APP_ID" :catalog :open-run-inputs @jump="onLibraryJump" />
-				<!-- SB-17D: this customer's Shuffle datastore, read only: a key picked is used in a datastore read block -->
-				<ShuffleDatastoreBrowser
-					v-if="app.id === SHUFFLE_APP_ID"
-					:catalog
-					purpose="browse"
-					:open-run-inputs
-					@use="(key: string, category: string) => emit('use-datastore-key', key, category)"
-				/>
-				<!-- SB-28D: this customer's Shuffle notifications (failed runs, app errors), read only, asked only once opened -->
-				<ShuffleNotifications
-					v-if="app.id === SHUFFLE_APP_ID"
-					mode="browse"
-					:customer="shuffleCustomer"
-					:shared-text="notifSharedText"
-					:open-run-inputs
-				/>
-				<p v-if="app.id === SHUFFLE_APP_ID && libraryNote" class="rb-ap-note" role="status" data-test="shuffle-library-jump-note">
-					<Icon name="carbon:information" :size="12" />
-					<span>{{ visibleText(libraryNote) }}</span>
-				</p>
-			</div>
-
-			<div ref="splitRef" class="rb-ap-split" :class="{ narrow, 'has-doc': narrow && !!entry }">
-				<div
-					class="rb-ap-list"
+					<div class="rb-ap-list" :inert="(narrow && !!entry) || undefined">
+						<!-- SH11: the app's head already offers "Open Start · run inputs"; the list beside it says why without a second button -->
+						<AppsBrowser
+							ref="browserRef"
+							:catalog
+							density="page"
+							:scope-app-id="app.id"
+							:active-key="entry?.key ?? null"
+							:open-run-inputs="null"
+							@select="onListSelect"
+							@add="onListAdd"
+						/>
+					</div>
+				</main>
+				<PaneResizeHandle v-if="!narrow" :pane label="Resize the documentation" />
+				<aside
+					v-if="!narrow || entry"
+					class="rb-ap-doc rb-doc-scroll"
 					:style="narrow ? undefined : { width: `${pane.effectiveWidth.value}px` }"
-					:inert="(narrow && !!entry) || undefined"
+					aria-label="Documentation"
 				>
-					<!-- SH11: the app's head already offers "Open Start · run inputs"; the list beside it says why without a second button -->
-					<AppsBrowser
-						ref="browserRef"
-						:catalog
-						density="page"
-						:scope-app-id="app.id"
-						:active-key="entry?.key ?? null"
-						:open-run-inputs="null"
-						@select="onListSelect"
-						@add="onListAdd"
-					/>
-				</div>
-				<PaneResizeHandle v-if="!narrow" :pane label="Resize the list of actions" />
-				<div v-if="!narrow || entry" class="rb-ap-doc rb-doc-scroll">
 					<ActionDoc
 						v-if="entry"
 						ref="docRef"
@@ -202,7 +291,7 @@
 						</template>
 						<template v-else-if="action && app.status === 'error'">
 							<span>{{ visibleText(app.statusText) }}</span>
-							<button v-if="app.retry" type="button" class="rb-ap-retry" @click="retry(app.retry)">
+							<button v-if="app.retry" type="button" class="rbc-btn rbc-btn--s rb-ap-retry" @click="retry(app.retry)">
 								<Icon name="carbon:renew" :size="12" />
 								Retry
 							</button>
@@ -210,24 +299,28 @@
 						<span v-else-if="action">{{ visibleText(app.label) }} has no action {{ visibleText(action) }}</span>
 						<span v-else>Choose an action to read its documentation</span>
 					</div>
-				</div>
+				</aside>
 			</div>
-		</div>
+		</template>
 	</div>
 </template>
 
 <script setup lang="ts">
-// The Apps page (SOAR_BUILDER_DESIGN.md section 2.6, `?view=apps`): every app as a card with its status
-// and what it offers by risk, under All apps | Ready | Needs setup; then one app's actions in a resizable
-// list beside the selected action's documentation. It reads the URL's app and action through its props
-// and says what the analyst picks through events: the builder owns the route, and "Add to playbook"
-// places the block in the editor. Nothing here is cut, and every API string is a text node.
+// The Apps page (SOAR_BUILDER_DESIGN.md section 2.6, `?view=apps`; the Console board A7), three columns: every
+// app under All apps | Ready | Needs setup with a search (left); the chosen app, its status in words and its
+// actions (middle); the chosen action's documentation, resizable (right). With no app chosen the middle is the
+// overview: every app as a card with what it offers by risk and its status. Narrower than three columns, the
+// list of apps, the app and the documentation take turns (each with its way back).
+// It reads the URL's app and action through its props and says what the analyst picks through events: the builder
+// owns the route, and "Add to playbook" places the block in the editor. Nothing here is cut, and every API string
+// is a text node.
 import type { AppBucket, CatalogApp, CatalogEntry, SourceKey } from "./catalog"
 import type { AddWhere } from "./useBlockPlacement"
 import type { CatalogHandle } from "./useCatalog"
 import { useElementSize } from "@vueuse/core"
 import { useMessage } from "naive-ui"
-import { computed, nextTick, ref, useId, watch } from "vue"
+import { computed, inject, nextTick, ref, useId, watch } from "vue"
+import { routerKey } from "vue-router"
 import Icon from "@/components/common/Icon.vue"
 import ActionDoc from "./ActionDoc.vue"
 import AppsBrowser from "./AppsBrowser.vue"
@@ -284,6 +377,11 @@ const emit = defineEmits<{
 
 /** Below this width the list and the documentation take turns (the documentation with Back). */
 const NARROW = 760
+/** From this width the three columns show together; below it the list of apps and an app take turns. */
+const WIDE = 1000
+/** The list of apps (board A7: 300px), and the least the middle column keeps beside the documentation. */
+const NAV_WIDTH = 300
+const MAIN_MIN = 340
 
 type Tab = "all" | AppBucket
 
@@ -297,7 +395,6 @@ try {
 const uid = `rb-ap-${useId()}`
 const tab = ref<Tab>("all")
 const tabRefs: (HTMLElement | null)[] = []
-const splitRef = ref<HTMLElement | null>(null)
 const browserRef = ref<InstanceType<typeof AppsBrowser> | null>(null)
 const rootRef = ref<HTMLElement | null>(null)
 const appTitleRef = ref<HTMLElement | null>(null)
@@ -341,6 +438,51 @@ const tabs = computed<{ id: Tab; label: string; count: number }[]>(() => [
 	{ id: "needs_setup", label: "Needs setup", count: counts.value.needs_setup }
 ])
 const tabApps = computed(() => (tab.value === "all" ? model.value.apps : model.value.apps.filter(a => appBucket(a) === tab.value)))
+/** "Search apps": the tab's apps whose name holds every word typed. */
+const appQuery = ref("")
+const shownApps = computed(() => {
+	const words = appQuery.value.toLowerCase().split(/\s+/).filter(Boolean)
+	if (!words.length) return tabApps.value
+	return tabApps.value.filter(a => {
+		const label = a.label.toLowerCase()
+		return words.every(w => label.includes(w))
+	})
+})
+/** An app's state in a word (the board's tag): Ready or Needs setup as the tabs count it, Loading while it is read. */
+function stateOf(a: CatalogApp): { word: string; cls: string } {
+	if (a.status === "loading") return { word: "Loading", cls: "" }
+	return appBucket(a) === "ready" ? { word: "Ready", cls: "rbc-tag--ok" } : { word: "Needs setup", cls: "rbc-tag--warn" }
+}
+/** Under an app's name in the list: how many actions it holds, or (not known yet) its status. */
+function navSub(a: CatalogApp): string {
+	if (!appCountKnown(a)) return visibleText(a.statusText)
+	const n = a.entries.length
+	return `${n.toLocaleString()} ${n === 1 ? "action" : "actions"}`
+}
+/** " · used by 6 templates": the built-in templates with a block of this app; nothing when none does, or none is known. */
+function templatesText(a: CatalogApp): string {
+	const n = a.templateCount ?? 0
+	return n > 0 ? ` · used by ${n.toLocaleString()} ${n === 1 ? "template" : "templates"}` : ""
+}
+const needsSetup = computed(() => !!app.value && app.value.status !== "loading" && appBucket(app.value) === "needs_setup")
+/** The status is said in words unless the tag already says all of it ("Ready"). */
+const statusShown = computed(() => {
+	const a = app.value
+	if (!a) return false
+	return needsSetup.value || !!a.retry || !!a.needsCustomer || visibleText(a.statusText) !== stateOf(a).word
+})
+const router = inject(routerKey, null)
+/**
+ * "Open Connectors": only when the status is CoPilot's own "Not configured" (a connector of the deployment is missing or
+ * unverified: set up under Platform → Connectors). A Shuffle status (no customer, a shared org) is not a connector's.
+ */
+const connectorsHref = computed<string | null>(() => {
+	const a = app.value
+	if (!a || a.status !== "not_configured" || a.needsCustomer || a.sharedReason) return null
+	if (a.id === SHUFFLE_APP_ID || isCategoryAppId(a.id)) return null
+	if (!visibleText(a.statusText).startsWith("Not configured")) return null
+	return router?.resolve({ path: "/connectors" }).href ?? "/connectors"
+})
 /**
  * SH10: why the "any tool" apps can't be listed yet (this customer's Shuffle not read, unavailable, or its tool
  * choices unreadable); null once they can.
@@ -391,9 +533,9 @@ interface AppSection {
 	notice: string | null
 }
 /** The tab's apps: CoPilot's and Shuffle's first, then the "any tool" apps under their own heading. */
-const tabSections = computed<AppSection[]>(() => {
-	const plain = tabApps.value.filter(a => !isCategoryAppId(a.id))
-	const anyTool = tabApps.value.filter(a => isCategoryAppId(a.id))
+const shownSections = computed<AppSection[]>(() => {
+	const plain = shownApps.value.filter(a => !isCategoryAppId(a.id))
+	const anyTool = shownApps.value.filter(a => isCategoryAppId(a.id))
 	const out: AppSection[] = []
 	if (plain.length) out.push({ id: "apps", title: "", subtitle: "", apps: plain, notice: null })
 	if (anyTool.length) {
@@ -426,9 +568,24 @@ const anyToolLines = computed<string[]>(() => {
 /** SH11: every app is in exactly one of Ready and Needs setup, so an empty tab needs no "see All apps". */
 const emptyTabText = computed(() => (tab.value === "ready" ? "No app is ready yet" : "Every app is set up"))
 
-const { width: splitWidth } = useElementSize(splitRef)
-const narrow = computed(() => splitWidth.value > 0 && splitWidth.value < NARROW)
-const pane = usePaneWidth(() => props.catalog.user.value, splitWidth, { key: "appsListWidth", def: 420, reserved: 360 })
+const { width: pageWidth } = useElementSize(rootRef)
+/** Room for the three columns (a width not measured yet counts as wide). */
+const wide = computed(() => pageWidth.value === 0 || pageWidth.value >= WIDE)
+/** Too narrow for an app's list beside its documentation: they take turns. */
+const narrow = computed(() => pageWidth.value > 0 && pageWidth.value < NARROW)
+/** The list of apps shows beside an app only when wide; with no app chosen it is the page. */
+const showNav = computed(() => wide.value || !app.value)
+/** The overview cards fill the middle while no app is chosen (wide only: narrower, the list of apps is the page). */
+const showOverview = computed(() => !app.value && wide.value)
+// the documentation's width (board A7: 340px), dragged from its left edge; the middle column keeps MAIN_MIN
+const pane = usePaneWidth(() => props.catalog.user.value, pageWidth, {
+	key: "appsDocWidth",
+	def: 340,
+	min: 300,
+	max: 720,
+	direction: -1,
+	reserved: () => (wide.value ? NAV_WIDTH : 0) + MAIN_MIN
+})
 
 function setTabRef(el: unknown, i: number) {
 	tabRefs[i] = el instanceof HTMLElement ? el : null
@@ -522,7 +679,10 @@ function backToApps() {
 function focusCard(id: string) {
 	const card = Array.from(rootRef.value?.querySelectorAll<HTMLElement>("[data-app-card]") ?? []).find(el => el.dataset.appCard === id)
 	const button = card?.querySelector<HTMLElement>(".rb-ap-card-main")
+	// no overview (the page is the list of apps): the app's row in the list
+	const row = Array.from(rootRef.value?.querySelectorAll<HTMLElement>("[data-app-nav]") ?? []).find(el => el.dataset.appNav === id)
 	if (button) button.focus()
+	else if (row) row.focus()
 	else tabRefs[tabs.value.findIndex(t => t.id === tab.value)]?.focus()
 }
 function applyPendingFocus() {
@@ -565,81 +725,174 @@ watch(
 </script>
 
 <style scoped lang="scss">
+/* ---- the page: three columns on the page's ground (board A7) */
 .rb-ap {
 	display: flex;
-	flex-direction: column;
 	min-height: 0;
 	min-width: 0;
-	overflow-y: auto;
 	color: var(--rb-fg);
-	background: var(--rb-surface);
+	background: var(--rb-body);
+	font-size: 13px;
+	line-height: 1.35;
 }
 .rb-ap-empty {
 	display: flex;
 	flex-wrap: wrap;
 	align-items: center;
 	gap: 6px;
+	margin: 0;
 	padding: 16px;
-	font-size: 12.5px;
+	font-size: 12px;
 	color: var(--rb-fg-2);
 	overflow-wrap: break-word;
 }
-.rb-ap-grid-page {
-	padding: 16px 20px 24px;
+
+/* ---- 1: the apps */
+.rb-ap-nav {
+	display: flex;
+	flex-direction: column;
+	flex: 0 0 300px;
 	min-width: 0;
+	min-height: 0;
+	background: var(--rb-pane);
+	border-right: 1px solid var(--rb-hair);
+}
+/* alone on the page (too narrow for an app beside it): the list takes the width */
+.rb-ap:not(.wide) .rb-ap-nav {
+	flex: 1 1 auto;
+	border-right: none;
+}
+.rb-ap-tab {
+	font-variant-numeric: tabular-nums;
+}
+.rb-ap-nav-find {
+	flex: none;
+	padding: 12px;
+	border-bottom: 1px solid var(--rb-hair);
+}
+.rb-ap-nav-search input[type="search"] {
+	appearance: none;
+}
+.rb-ap-nav-list {
+	flex: 1 1 auto;
+	min-height: 0;
+	overflow-y: auto;
+	scrollbar-width: thin;
+	scrollbar-color: var(--rb-line) transparent;
+}
+.rb-ap-nav-row {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	width: 100%;
+	min-height: 44px;
+	padding: 6px 12px;
+	border: none;
+	border-bottom: 1px solid var(--rb-hair);
+	background: transparent;
+	color: inherit;
+	font: inherit;
+	text-align: left;
+	cursor: pointer;
+	&:hover {
+		background: var(--rb-fill);
+	}
+	&:focus-visible {
+		outline: 2px solid var(--primary-color);
+		outline-offset: -2px;
+	}
+	/* the chosen app: tinted, and an edge the colour doesn't carry alone (aria-current says it too) */
+	&.on {
+		background: color-mix(in srgb, var(--primary-color) 9%, transparent);
+		box-shadow: inset 2px 0 0 var(--primary-color);
+	}
+}
+.rb-ap-nav-text {
+	display: flex;
+	flex-direction: column;
+	flex: 1 1 0;
+	min-width: 0;
+}
+.rb-ap-nav-name {
+	font-weight: 600;
+	overflow-wrap: anywhere;
+}
+.rb-ap-nav-sub {
+	font-size: 11px;
+	color: var(--rb-fg-3);
+	overflow-wrap: anywhere;
+	font-variant-numeric: tabular-nums;
+}
+.rb-ap-state {
+	max-width: 50%;
+	flex: 0 1 auto;
+	overflow-wrap: anywhere;
+}
+.rb-ap-nav-th {
+	overflow-wrap: anywhere;
+}
+.rb-ap-nav-empty,
+.rb-ap-nav-note {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px;
+	margin: 0;
+	padding: 10px 12px;
+	border-bottom: 1px solid var(--rb-hair);
+	font-size: 12px;
+	line-height: 1.4;
+	color: var(--rb-fg-2);
+	overflow-wrap: anywhere;
+	> span {
+		min-width: 0;
+	}
+}
+
+/* ---- 2 (no app chosen): the overview */
+.rb-ap-grid-page {
+	flex: 1 1 0;
+	min-width: 0;
+	min-height: 0;
+	padding: 16px;
+	overflow-y: auto;
+	scrollbar-width: thin;
+	scrollbar-color: var(--rb-line) transparent;
 }
 .rb-ap-notice {
 	display: flex;
 	align-items: flex-start;
-	gap: 6px;
-	margin: 0 0 10px;
-	padding: 6px 10px;
-	border-radius: 8px;
-	font-size: 12.5px;
-	color: var(--rb-ink-warning);
-	background: color-mix(in srgb, var(--warning-color) var(--rb-tint), transparent);
+	gap: 8px;
+	margin: 0 0 12px;
+	padding: 9px 10px;
+	border: 1px solid color-mix(in srgb, var(--warning-color) 32%, transparent);
+	border-radius: var(--rb-r);
+	font-size: 12px;
+	line-height: 1.4;
+	color: var(--rb-fg);
+	background: color-mix(in srgb, var(--warning-color) 9%, transparent);
 	overflow-wrap: anywhere;
+	> :first-child {
+		flex: none;
+		margin-top: 2px;
+		color: var(--rb-ink-warning);
+	}
+	> span {
+		min-width: 0;
+	}
 }
 .rb-ap-title {
 	display: flex;
 	flex-wrap: wrap;
 	align-items: baseline;
 	gap: 4px 8px;
-	margin: 0 0 10px;
-	font-size: 18px;
-	font-weight: 700;
+	margin: 0 0 12px;
+	font: 600 16px/1.3 var(--rb-disp);
 }
 .rb-ap-sub {
-	font-size: 12.5px;
-	font-weight: 500;
+	font: 400 12px/1.35 var(--font-family);
 	color: var(--rb-fg-2);
 	font-variant-numeric: tabular-nums;
-}
-.rb-ap-tabs {
-	display: flex;
-	flex-wrap: wrap;
-	gap: 2px;
-	margin-bottom: 14px;
-	border-bottom: 1px solid var(--rb-line);
-}
-.rb-ap-tab {
-	padding: 6px 12px;
-	border: none;
-	border-bottom: 2px solid transparent;
-	background: transparent;
-	color: var(--rb-fg-2);
-	font-size: 13px;
-	font-weight: 600;
-	font-variant-numeric: tabular-nums;
-	cursor: pointer;
-	&[aria-selected="true"] {
-		color: var(--rb-fg);
-		border-bottom-color: var(--primary-color);
-	}
-	&:focus-visible {
-		outline: 2px solid var(--primary-color);
-		outline-offset: -2px;
-	}
 }
 .rb-ap-section + .rb-ap-section {
 	margin-top: 18px;
@@ -650,9 +903,14 @@ watch(
 	align-items: baseline;
 	gap: 4px 8px;
 	margin: 0 0 8px;
-	font-size: 14px;
-	font-weight: 700;
+	font-size: 11px;
+	font-weight: 600;
+	color: var(--rb-fg-2);
 	overflow-wrap: break-word;
+	.rb-ap-sub {
+		font-size: 11px;
+		color: var(--rb-fg-3);
+	}
 }
 .rb-ap-any-notice {
 	flex-wrap: wrap;
@@ -669,12 +927,12 @@ watch(
 	gap: 6px;
 	min-width: 0;
 	padding: 12px;
-	border: 1px solid var(--rb-line);
-	border-radius: 10px;
-	background: var(--rb-surface);
+	border: 1px solid var(--rb-hair);
+	border-radius: var(--rb-r);
+	background: var(--rb-raise);
 	box-shadow: var(--rb-card-shadow);
 	&:hover {
-		border-color: var(--primary-color);
+		border-color: var(--rb-line);
 	}
 }
 .rb-ap-card-main {
@@ -687,42 +945,31 @@ watch(
 	border: none;
 	background: transparent;
 	color: inherit;
+	font: inherit;
 	text-align: left;
 	cursor: pointer;
 	&:focus-visible {
 		outline: 2px solid var(--primary-color);
 		outline-offset: 3px;
-		border-radius: 6px;
+		border-radius: var(--rb-rs);
 	}
 }
 .rb-ap-card-head {
 	display: flex;
 	align-items: center;
-	flex-wrap: wrap;
 	gap: 8px;
 	min-width: 0;
 }
-.rb-ap-tile {
-	display: inline-flex;
-	align-items: center;
-	justify-content: center;
-	flex-shrink: 0;
-	width: 30px;
-	height: 30px;
-	border-radius: 7px;
-	color: var(--rb-ink-primary);
-	background: color-mix(in srgb, var(--primary-color) var(--rb-tint), transparent);
-}
 .rb-ap-card-name {
+	flex: 1 1 0;
 	min-width: 0;
-	overflow-wrap: break-word;
-	font-size: 14px;
-	font-weight: 700;
+	overflow-wrap: anywhere;
+	font-weight: 600;
 }
 .rb-ap-card-count {
-	font-size: 12.5px;
-	font-weight: 600;
-	color: var(--rb-fg-2);
+	flex: none;
+	font-size: 11px;
+	color: var(--rb-fg-3);
 	font-variant-numeric: tabular-nums;
 }
 .rb-ap-card-desc,
@@ -730,12 +977,12 @@ watch(
 	min-width: 0;
 	overflow-wrap: break-word;
 	white-space: pre-wrap;
-	font-size: 12.5px;
+	font-size: 12px;
 	line-height: 1.45;
 	color: var(--rb-fg-2);
 }
 .rb-ap-app-desc {
-	margin: 4px 0 0;
+	margin: 0;
 }
 .rb-ap-risks {
 	display: flex;
@@ -743,39 +990,33 @@ watch(
 	gap: 4px;
 }
 .rb-ap-risk {
-	padding: 1px 7px;
-	border-radius: 999px;
-	font-size: 11px;
-	font-weight: 600;
 	font-variant-numeric: tabular-nums;
-	color: var(--rb-ink-success);
-	background: color-mix(in srgb, var(--success-color) var(--rb-tint), transparent);
+	color: var(--rb-ink-info);
+	background: color-mix(in srgb, var(--info-color) 20%, transparent);
 	&.risk-write {
 		color: var(--rb-ink-primary);
-		background: color-mix(in srgb, var(--primary-color) var(--rb-tint), transparent);
+		background: color-mix(in srgb, var(--primary-color) 14%, transparent);
 	}
 	&.risk-change {
 		color: var(--rb-ink-error);
-		background: color-mix(in srgb, var(--error-color) var(--rb-tint), transparent);
+		background: color-mix(in srgb, var(--error-color) 16%, transparent);
 	}
-	&.risk-prompt {
+	&.risk-prompt,
+	&.risk-unknown {
 		color: var(--rb-ink-warning);
-		background: color-mix(in srgb, var(--warning-color) var(--rb-tint), transparent);
+		background: color-mix(in srgb, var(--warning-color) 14%, transparent);
 	}
 	&.risk-playbook {
 		color: var(--rb-fg-2);
-		background: var(--rb-sunken);
-	}
-	&.risk-unknown {
-		color: var(--rb-ink-warning);
-		background: color-mix(in srgb, var(--warning-color) var(--rb-tint), transparent);
+		background: var(--rb-fill);
 	}
 }
 .rb-ap-breakdown {
 	min-width: 0;
 	margin: 0;
 	overflow-wrap: break-word;
-	font-size: 11.5px;
+	font-size: 11px;
+	line-height: 1.4;
 	color: var(--rb-fg-2);
 	font-variant-numeric: tabular-nums;
 }
@@ -783,20 +1024,21 @@ watch(
 	display: flex;
 	align-items: center;
 	flex-wrap: wrap;
-	gap: 4px 6px;
+	gap: 4px 8px;
 	min-width: 0;
-	font-size: 11.5px;
+	font-size: 12px;
+	line-height: 1.4;
 	color: var(--rb-fg-2);
+	.rb-ap-status-text {
+		flex: 1 1 8em;
+		min-width: 0;
+		overflow-wrap: anywhere;
+	}
 	.rb-ap-dot {
 		width: 7px;
 		height: 7px;
-		flex-shrink: 0;
-		border-radius: 999px;
-		background: var(--rb-fg-3);
-	}
-	.rb-ap-status-text {
-		min-width: 0;
-		overflow-wrap: break-word;
+		margin-top: 5px;
+		align-self: flex-start;
 	}
 	&.st-ready .rb-ap-dot {
 		background: var(--success-color);
@@ -805,133 +1047,142 @@ watch(
 	&.st-degraded .rb-ap-dot {
 		background: var(--warning-color);
 	}
-	&.st-degraded,
-	&.st-not_configured {
-		color: var(--rb-ink-warning);
-	}
 	&.st-not_configured .rb-ap-dot,
 	&.st-error .rb-ap-dot {
 		background: var(--error-color);
 	}
+	&.st-degraded,
+	&.st-not_configured {
+		color: var(--rb-ink-warning);
+	}
 	&.st-error {
 		color: var(--rb-ink-error);
 	}
+	/* the app's setup notice (board A7): the status in the foreground ink, on the notice's own tint */
+	&.rbc-al {
+		align-items: flex-start;
+		font-size: 13px;
+		color: var(--rb-fg);
+		.rb-ap-status-text {
+			font-weight: 600;
+		}
+	}
+}
+.rb-ap-connectors {
+	text-decoration: none;
 }
 .rb-ap-note {
 	display: flex;
 	align-items: flex-start;
 	gap: 4px;
 	min-width: 0;
+	margin: 0;
 	overflow-wrap: break-word;
-	font-size: 11.5px;
+	font-size: 12px;
+	line-height: 1.4;
 	color: var(--rb-fg-2);
+	> :first-child {
+		flex: none;
+		margin-top: 2px;
+	}
 }
 .rb-ap-retry,
 .rb-ap-link {
-	display: inline-flex;
-	align-items: center;
-	gap: 3px;
-	padding: 0 6px;
-	border: 1px solid var(--rb-line);
-	border-radius: 6px;
-	background: var(--rb-surface);
-	color: var(--rb-fg);
-	font-size: 11.5px;
 	font-weight: 600;
-	cursor: pointer;
-	&:hover {
-		border-color: var(--primary-color);
-	}
 }
 
+/* ---- 2 and 3 (an app chosen): the app, and an action's documentation */
+.rb-ap-split {
+	position: relative;
+	display: flex;
+	flex: 1 1 0;
+	min-height: 0;
+	min-width: 0;
+}
 .rb-ap-app {
 	display: flex;
 	flex-direction: column;
-	flex: 1;
+	flex: 1 1 0;
 	min-height: 0;
 	min-width: 0;
+	overflow-y: auto;
+	scrollbar-width: thin;
+	scrollbar-color: var(--rb-line) transparent;
 }
 .rb-ap-app-head {
 	display: flex;
 	flex-direction: column;
-	gap: 4px;
-	padding: 12px 16px;
-	border-bottom: 1px solid var(--rb-line);
+	flex: none;
+	gap: 8px;
+	padding: 16px 16px 14px;
 }
 .rb-ap-back {
 	align-self: flex-start;
-	display: inline-flex;
-	align-items: center;
-	gap: 4px;
-	padding: 2px 8px 2px 4px;
-	border: 1px solid var(--rb-line);
-	border-radius: 6px;
-	background: var(--rb-surface);
-	color: var(--rb-fg);
-	font-size: 12px;
-	font-weight: 600;
-	cursor: pointer;
-	&:hover {
-		border-color: var(--primary-color);
-	}
-	&:focus-visible {
-		outline: 2px solid var(--primary-color);
-		outline-offset: 1px;
-	}
+}
+/* the list's first row is a row like the others: `.rb-ap-back` only names what it does */
+.rb-ap-nav-row.rb-ap-back {
+	align-self: auto;
 }
 .rb-ap-app-title {
 	display: flex;
 	align-items: center;
-	flex-wrap: wrap;
-	gap: 8px;
+	gap: 12px;
 	min-width: 0;
 	h2 {
+		align-self: flex-start;
 		min-width: 0;
+		max-width: 100%;
 		margin: 0;
-		overflow-wrap: break-word;
-		font-size: 17px;
-		font-weight: 700;
+		overflow-wrap: anywhere;
+		font: 600 16px/1.3 var(--rb-disp);
+		&:focus-visible {
+			outline: 2px solid var(--primary-color);
+			outline-offset: 2px;
+		}
 	}
 }
-.rb-ap-split {
-	position: relative;
+.rb-ap-app-names {
 	display: flex;
-	flex: 1;
-	min-height: 480px;
+	flex-direction: column;
+	flex: 1 1 0;
+	gap: 2px;
 	min-width: 0;
 }
 .rb-ap-list {
 	display: flex;
 	flex-direction: column;
-	flex-shrink: 0;
+	flex: 1 0 auto;
 	min-width: 0;
-	min-height: 0;
-	border-right: 1px solid var(--rb-line);
+	min-height: 320px;
+	border-top: 1px solid var(--rb-hair);
 }
-.rb-ap-split.narrow .rb-ap-list {
-	flex: 1;
-	border-right: none;
-}
-/* narrow, with a doc open: the list stays mounted under it (its search and scroll kept) */
-.rb-ap-split.has-doc .rb-ap-list {
+/* narrow, with a doc open: the app stays mounted under it (its search and scroll kept) */
+.rb-ap-split.has-doc .rb-ap-app {
 	position: absolute;
 	inset: 0;
 	visibility: hidden;
 }
 .rb-ap-doc {
-	flex: 1;
+	flex: none;
 	min-width: 0;
 	min-height: 0;
 	overflow-y: auto;
-	background: var(--rb-surface);
+	scrollbar-width: thin;
+	scrollbar-color: var(--rb-line) transparent;
+	background: var(--rb-pane);
+	border-left: 1px solid var(--rb-hair);
+}
+.rb-ap-split.narrow .rb-ap-doc {
+	flex: 1 1 auto;
+	border-left: none;
 }
 .rb-ap-doc-empty {
 	display: flex;
 	flex-wrap: wrap;
 	align-items: center;
 	gap: 6px;
-	padding: 24px 16px;
-	font-size: 13px;
+	padding: 16px 12px;
+	font-size: 12px;
 	color: var(--rb-fg-2);
 	overflow-wrap: anywhere;
 }

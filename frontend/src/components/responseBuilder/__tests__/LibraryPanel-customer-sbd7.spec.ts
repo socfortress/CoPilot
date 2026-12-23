@@ -8,6 +8,7 @@ import { describe, expect, it, vi } from "vitest"
 import { computed, defineComponent, h, nextTick, ref } from "vue"
 import { BuilderKey } from "@/views/responseBuilder/useBuilder"
 import LibraryPanel from "../LibraryPanel.vue"
+import { openPreview, PreviewStub } from "./libraryPage"
 
 vi.mock("../clipboard", () => ({ writeClipboard: async () => true }))
 vi.mock("@/components/common/Icon.vue", () => ({
@@ -94,8 +95,9 @@ const ROW = summary("template:hive", "Open a TheHive case", {
 })
 
 describe("libraryPanel: a listing made for a customer with no alert (SBD-7)", () => {
-	it("says that customer's lines and offers the re-check for it", () => {
-		const w = mount(LibraryPanel, { global: { provide: { [BuilderKey]: ctx(catalog("acme", "acme"), [ROW]) } } })
+	it("says that customer's lines and offers the re-check for it", async () => {
+		const w = mount(LibraryPanel, { global: { provide: { [BuilderKey]: ctx(catalog("acme", "acme"), [ROW]) }, stubs: { LibraryPreview: PreviewStub } } })
+		await openPreview(w)
 		expect(w.find("[data-test='lib-shuffle-missing']").text()).toBe(MISSING)
 		expect(w.find("[data-test='lib-shuffle-unready']").text()).toBe(UNREADY)
 		expect(w.find("[data-test='sh-recheck-button']").exists()).toBe(true)
@@ -105,7 +107,8 @@ describe("libraryPanel: a listing made for a customer with no alert (SBD-7)", ()
 	it("after a customer change, while the reload is pending, drops the old customer's lines and says it is checking", async () => {
 		const cat = catalog("acme", "acme")
 		const c = ctx(cat, [ROW])
-		const w = mount(LibraryPanel, { global: { provide: { [BuilderKey]: c } } })
+		const w = mount(LibraryPanel, { global: { provide: { [BuilderKey]: c }, stubs: { LibraryPreview: PreviewStub } } })
+		await openPreview(w)
 		cat.cust.value = "globex"
 		c.libraryLoading.value = true
 		await nextTick()
@@ -126,7 +129,8 @@ describe("libraryPanel: a listing made for a customer with no alert (SBD-7)", ()
 
 	it("after a failed reload keeps the old customer's lines out, and says so", async () => {
 		const cat = catalog("acme", "acme")
-		const w = mount(LibraryPanel, { global: { provide: { [BuilderKey]: ctx(cat, [ROW]) } } })
+		const w = mount(LibraryPanel, { global: { provide: { [BuilderKey]: ctx(cat, [ROW]) }, stubs: { LibraryPreview: PreviewStub } } })
+		await openPreview(w)
 		cat.cust.value = "globex"
 		await nextTick()
 		expect(w.find("[data-test='lib-shuffle-missing']").exists()).toBe(false)

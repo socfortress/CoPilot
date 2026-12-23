@@ -11,6 +11,7 @@ import { BuilderKey } from "@/views/responseBuilder/useBuilder"
 import LibraryPanel from "../LibraryPanel.vue"
 import LIBRARY_SOURCE from "../LibraryPanel.vue?raw"
 import USECASES_SOURCE from "../ShuffleUsecases.vue?raw"
+import { ENTRY, openEntry } from "./libraryPage"
 
 vi.mock("../clipboard", () => ({ writeClipboard: async () => true }))
 vi.mock("@/components/common/Icon.vue", () => ({
@@ -70,7 +71,9 @@ describe("libraryPanel entry points go through the guarded paths (RB-4)", () => 
 	it("a starter row and a saved row open through loadPlaybook on click", async () => {
 		const c = ctx()
 		const w = render(c)
+		await openEntry(w, ENTRY.other)
 		await row(w, "Isolate host").trigger("click")
+		await openEntry(w, ENTRY.saved)
 		await row(w, "My playbook").trigger("click")
 		expect(c.loadPlaybook).toHaveBeenNthCalledWith(1, "template:x")
 		expect(c.loadPlaybook).toHaveBeenNthCalledWith(2, "7")
@@ -81,7 +84,9 @@ describe("libraryPanel entry points go through the guarded paths (RB-4)", () => 
 	it("enter and Space on a row open it through loadPlaybook", async () => {
 		const c = ctx()
 		const w = render(c)
+		await openEntry(w, ENTRY.other)
 		await row(w, "Isolate host").trigger("keydown", { key: "Enter" })
+		await openEntry(w, ENTRY.saved)
 		await row(w, "My playbook").trigger("keydown", { key: " " })
 		expect(c.loadPlaybook).toHaveBeenNthCalledWith(1, "template:x")
 		expect(c.loadPlaybook).toHaveBeenNthCalledWith(2, "7")
@@ -92,6 +97,7 @@ describe("libraryPanel entry points go through the guarded paths (RB-4)", () => 
 	it("a Recent runs row reopens the run through openRun", async () => {
 		const c = ctx()
 		const w = render(c)
+		await openEntry(w, ENTRY.runs)
 		const runRow = w.findAll("button.rb-lib-main").find(b => b.text().includes("My playbook"))
 		if (!runRow) throw new Error("no run row")
 		await runRow.trigger("click")

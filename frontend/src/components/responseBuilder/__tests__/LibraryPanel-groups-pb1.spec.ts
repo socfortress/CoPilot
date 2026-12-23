@@ -1,9 +1,9 @@
 /**
- * PB-1: the library's Templates tab with the scenario pack. Past a dozen templates it shows Suggested first and open
- * (the best fits; a suggested template is also in its scenario group), then one header per scenario (a button with
- * aria-expanded, its count, and aria-controls naming a region that always exists) whose rows show only once opened; a
- * search opens every group with a match and counts "n of m", and a click there flips the group at once without
- * changing the groups left open or closed while browsing. Names show in full as text; the new styles cut nothing.
+ * PB-1: the library's starter templates with the scenario pack. The navigation lists "For this alert" first and open
+ * (the best fits; a suggested template is also in its scenario), then one entry per scenario (a button with its count,
+ * the open one marked aria-current) whose rows show once it is opened; a search lists every match at once, section by
+ * section, counted "n of m" in the sections and in the navigation, and an entry picked meanwhile narrows the matches
+ * to it without losing the search. Names show in full as text; the navigation's styles cut nothing.
  */
 import type { PlaybookSummary } from "@/types/playbooks.d"
 import { readFileSync } from "node:fs"
@@ -14,6 +14,7 @@ import { computed, defineComponent, h, nextTick, ref } from "vue"
 import { BuilderKey } from "@/views/responseBuilder/useBuilder"
 import LibraryPanel from "../LibraryPanel.vue"
 import { templateMatches } from "../templateGroups"
+import { navEntries, openEntry, sectionHeads } from "./libraryPage"
 
 vi.mock("@/components/common/Icon.vue", () => ({
 	default: defineComponent({ name: "Icon", props: { name: String, size: Number }, setup: () => () => h("i", { class: "icon-stub" }) })
@@ -76,8 +77,8 @@ function pack(): PlaybookSummary[] {
 	]
 }
 
-function render() {
-	const templates = ref(pack())
+function render(list = pack()) {
+	const templates = ref(list)
 	const librarySearch = ref("")
 	const filteredTemplates = computed(() => templates.value.filter(t => templateMatches(t, librarySearch.value)))
 	const c = {
@@ -99,115 +100,164 @@ function render() {
 	return { w, librarySearch }
 }
 
-function headers(w: ReturnType<typeof render>["w"]) {
-	return w.findAll('[data-test="lib-group"]').map(b => ({
-		label: b.find(".rb-lib-group-label").text(),
-		count: b.find('[data-test="lib-group-count"]').text(),
-		expanded: b.attributes("aria-expanded"),
-		controls: b.attributes("aria-controls"),
-		tag: b.element.tagName
-	}))
-}
-
-function groupButton(w: ReturnType<typeof render>["w"], label: string) {
-	const found = w.findAll('[data-test="lib-group"]').find(b => b.text().includes(label))
-	if (!found) throw new Error(`no ${label} group`)
-	return found
-}
-
 function rowTitles(w: ReturnType<typeof render>["w"]) {
 	return w.findAll(".rb-lib-title").map(t => t.text())
 }
+const current = (w: ReturnType<typeof render>["w"]) => navEntries(w).filter(e => e.current).map(e => e.key)
 
-describe("libraryPanel scenario groups (PB-1)", () => {
-	it("shows Suggested first and open, every scenario as a closed header button with its count", () => {
+describe("libraryPanel scenario entries (PB-1)", () => {
+	it("lists For this alert first and open, every scenario as an entry (a button) with its count", () => {
 		const { w } = render()
-		expect(headers(w)).toEqual([
-			{ label: "Suggested", count: "1", expanded: "true", controls: "rb-lib-group-suggested", tag: "BUTTON" },
-			{ label: "General", count: "4", expanded: "false", controls: "rb-lib-group-general", tag: "BUTTON" },
-			{ label: "Windows", count: "2", expanded: "false", controls: "rb-lib-group-windows", tag: "BUTTON" },
-			{ label: "Linux", count: "2", expanded: "false", controls: "rb-lib-group-linux", tag: "BUTTON" },
-			{ label: "EDR vendors", count: "4", expanded: "false", controls: "rb-lib-group-edr", tag: "BUTTON" },
-			{ label: "Email & identity", count: "3", expanded: "false", controls: "rb-lib-group-email-identity", tag: "BUTTON" },
-			{ label: "Network", count: "3", expanded: "false", controls: "rb-lib-group-network", tag: "BUTTON" },
-			{ label: "Other", count: "2", expanded: "false", controls: "rb-lib-group-other", tag: "BUTTON" }
+		expect(navEntries(w).map(e => [e.label, e.count, e.key, e.tag])).toEqual([
+			["For this alert", "1", "alert", "BUTTON"],
+			["Saved playbooks", "0", "saved", "BUTTON"],
+			["Recent runs", "0", "runs", "BUTTON"],
+			["General", "4", "scenario:general", "BUTTON"],
+			["Windows", "2", "scenario:windows", "BUTTON"],
+			["Linux", "2", "scenario:linux", "BUTTON"],
+			["EDR vendors", "4", "scenario:edr", "BUTTON"],
+			["Email & identity", "3", "scenario:email-identity", "BUTTON"],
+			["Network", "3", "scenario:network", "BUTTON"],
+			["Other", "2", "scenario:other", "BUTTON"],
+			["Shuffle use-cases", "", "usecases", "BUTTON"]
 		])
-		// only the open group's rows render; every header's region exists (a closed one hidden and empty)
+		expect(w.find('[data-test="lib-nav-templates"]').text()).toBe("Templates · 20")
+		// only the open entry's rows render
+		expect(current(w)).toEqual(["alert"])
+		expect(sectionHeads(w)).toEqual(["Suggested for this alert · 1"])
 		expect(rowTitles(w)).toEqual(["ioc triage"])
-		for (const h of headers(w)) expect(w.find(`#${h.controls}`).exists()).toBe(true)
-		expect(w.find("#rb-lib-group-suggested").attributes("hidden")).toBeUndefined()
-		expect(w.find("#rb-lib-group-edr").attributes("hidden")).toBeDefined()
-		expect(w.find("#rb-lib-group-edr").findAll(".rb-lib-item")).toHaveLength(0)
 	})
 
-	it("closes and reopens Suggested on its header's click; a suggested template is in its scenario group too", async () => {
+	it("the tag says why it fits: the source, the host's OS, or the alert's own values, in words", async () => {
+		const fits = [
+			tpl("a", ["scenario:general"], { suggested: true, suggest_score: 9, suggest_reason: "source" }),
+			tpl("b", ["scenario:general"], { suggested: true, suggest_score: 8, suggest_reason: "os" }),
+			tpl("c", ["scenario:general"], { suggested: true, suggest_score: 7, suggest_reason: "entities", suggest_entities: ["host"] }),
+			tpl("d", ["scenario:general"], { suggested: true, suggest_score: 6, suggest_reason: "entities", suggest_entities: ["user", "ip"] }),
+			tpl("e", ["scenario:general"], { suggested: true, suggest_score: 5, suggest_reason: "entities", suggest_entities: ["host", "user", "ip"] })
+		]
+		const { w } = render(fits)
+		await openEntry(w, "alert")
+		const tags = w.findAll('[data-test="lib-suggested-tag"]')
+		expect(tags.map(t => t.text())).toEqual(["Fits the source", "Fits the host's OS", "Fits the host", "Fits the IP and user", "Fits 3 of its inputs"])
+		expect(tags[4].attributes("title")).toBe("Its blocks use the alert's IP, host and user")
+	})
+
+	it("a suggested template is in its scenario too, marked Suggested; another entry takes the place of the open one", async () => {
 		const { w } = render()
-		const suggested = () => groupButton(w, "Suggested")
-		await suggested().trigger("click")
-		expect(suggested().attributes("aria-expanded")).toBe("false")
-		expect(rowTitles(w)).toEqual([])
-		await groupButton(w, "General").trigger("click")
+		await openEntry(w, "scenario:general")
+		expect(current(w)).toEqual(["scenario:general"])
+		expect(w.find('[data-test="lib-title"]').text()).toBe("Templates · General")
+		expect(sectionHeads(w)).toEqual(["General · 4"])
 		expect(rowTitles(w)).toEqual(["ioc triage", "hash triage", "domain url triage", "host deep dive"])
-		await suggested().trigger("click")
-		expect(suggested().attributes("aria-expanded")).toBe("true")
-		expect(rowTitles(w)).toEqual(["ioc triage", "ioc triage", "hash triage", "domain url triage", "host deep dive"])
-	})
-
-	it("a click while searching flips that group at once, and clearing the search brings back the browsing state", async () => {
-		const { w, librarySearch } = render()
-		await groupButton(w, "Linux").trigger("click") // opened while browsing
-		librarySearch.value = "triage"
-		await nextTick()
-		const edrOpen = () => groupButton(w, "EDR vendors").attributes("aria-expanded")
-		expect(edrOpen()).toBe("true")
-		await groupButton(w, "EDR vendors").trigger("click")
-		expect(edrOpen()).toBe("false")
-		expect(rowTitles(w)).not.toContain("sentinelone threat triage")
-		librarySearch.value = ""
-		await nextTick()
-		expect(headers(w).filter(h => h.expanded === "true").map(h => h.label)).toEqual(["Suggested", "Linux"])
-		// a new search starts with every matching group open again
-		librarySearch.value = "triage"
-		await nextTick()
-		expect(edrOpen()).toBe("true")
-	})
-
-	it("opens a group on its header's click, and closes it again", async () => {
-		const { w } = render()
-		const edr = () => groupButton(w, "EDR vendors")
-		await edr().trigger("click")
-		expect(edr().attributes("aria-expanded")).toBe("true")
-		expect(w.find("#rb-lib-group-edr").exists()).toBe(true)
-		expect(rowTitles(w)).toEqual(["ioc triage", LONG_NAME, "crowdstrike critical containment", "defender block file hash", "sentinelone threat triage"])
-		await edr().trigger("click")
-		expect(edr().attributes("aria-expanded")).toBe("false")
+		const rows = w.findAll(".rb-lib-item")
+		expect(rows[0].find('[data-test="lib-suggested-tag"]').text()).toBe("Suggested")
+		expect(rows[1].find('[data-test="lib-suggested-tag"]').exists()).toBe(false)
+		await openEntry(w, "scenario:edr")
+		expect(current(w)).toEqual(["scenario:edr"])
+		expect(rowTitles(w)).toEqual([LONG_NAME, "crowdstrike critical containment", "defender block file hash", "sentinelone threat triage"])
+		await openEntry(w, "alert")
 		expect(rowTitles(w)).toEqual(["ioc triage"])
 	})
 
-	it("a search opens every group with a match, counted n of m", async () => {
+	it("a search lists every match section by section, counted n of m, in the navigation too", async () => {
 		const { w, librarySearch } = render()
 		librarySearch.value = "crowdstrike isolate"
 		await nextTick()
-		expect(headers(w).map(h => [h.label, h.count, h.expanded])).toEqual([["EDR vendors", "1 of 4", "true"]])
+		expect(w.find('[data-test="lib-title"]').text()).toBe("Search results")
+		expect(current(w)).toEqual([])
+		expect(sectionHeads(w)).toEqual(["EDR vendors · 1 of 4"])
 		expect(rowTitles(w)).toEqual([LONG_NAME])
+		expect(navEntries(w).find(e => e.key === "scenario:edr")?.count).toBe("1 of 4")
+		expect(navEntries(w).find(e => e.key === "scenario:linux")?.count).toBe("0 of 2")
 		librarySearch.value = "email"
 		await nextTick()
-		expect(headers(w).map(h => [h.label, h.count])).toEqual([["Email & identity", "3 of 3"]])
+		expect(sectionHeads(w)).toEqual(["Email & identity · 3 of 3"])
+		librarySearch.value = "triage"
+		await nextTick()
+		expect(sectionHeads(w)).toEqual(["General · 3 of 4", "Linux · 1 of 2", "EDR vendors · 2 of 4", "Network · 1 of 3"])
+	})
+
+	it("an entry picked while searching narrows the matches to it; a new search lists every match again; clearing it stays on the entry", async () => {
+		const { w, librarySearch } = render()
+		await openEntry(w, "scenario:linux") // opened while browsing
+		librarySearch.value = "triage"
+		await nextTick()
+		expect(current(w)).toEqual([])
+		await openEntry(w, "scenario:edr")
+		expect(current(w)).toEqual(["scenario:edr"])
+		expect(sectionHeads(w)).toEqual(["EDR vendors · 2 of 4"])
+		expect(rowTitles(w)).toEqual([LONG_NAME, "sentinelone threat triage"])
+		// it says the list is narrowed, and offers every match again
+		expect(w.find('[data-test="lib-search-scope"]').text()).toContain("Matches in this section only.")
+		await w.find('[data-test="lib-search-all"]').trigger("click")
+		expect(current(w)).toEqual([])
+		expect(sectionHeads(w)).toHaveLength(4)
+		// a changed search starts from every match
+		await openEntry(w, "scenario:edr")
+		librarySearch.value = "triage "
+		await nextTick()
+		librarySearch.value = "tria"
+		await nextTick()
+		expect(current(w)).toEqual([])
+		// the search cleared: the entry last picked, whole
+		librarySearch.value = ""
+		await nextTick()
+		expect(current(w)).toEqual(["scenario:edr"])
+		expect(sectionHeads(w)).toEqual(["EDR vendors · 4"])
+		expect(w.find('[data-test="lib-search-scope"]').exists()).toBe(false)
+	})
+
+	it("an entry with no match says so, under its head", async () => {
+		const { w, librarySearch } = render()
+		librarySearch.value = "crowdstrike"
+		await nextTick()
+		await openEntry(w, "scenario:linux")
+		expect(sectionHeads(w)).toEqual(["Linux · 0 of 2"])
+		expect(w.findAll(".rb-lib-empty").map(e => e.text())).toEqual(["No template matches the search."])
 	})
 
 	it("shows names in full, tags by their readable names, as text", async () => {
 		const { w } = render()
-		await groupButton(w, "EDR vendors").trigger("click")
+		await openEntry(w, "scenario:edr")
 		const row = w.findAll(".rb-lib-item").find(r => r.text().includes(LONG_NAME))
 		expect(row?.find(".rb-lib-title").text()).toBe(LONG_NAME)
-		expect(row?.findAll(".rb-lib-tag").map(t => t.text())).toEqual(["response", "EDR vendors", "CrowdStrike"])
+		// the tags are in the row's preview
+		await row?.find('[data-test="lib-preview"]').trigger("click")
+		expect(w.findAll('[data-test="lib-preview-tags"] .rb-lib-tag').map(t => t.text())).toEqual(["response", "EDR vendors", "CrowdStrike"])
+	})
+
+	it("past the best fits, Suggested says how many more fit and where they are", () => {
+		const many = Array.from({ length: 11 }, (_, i) => tpl(`fit-${i}`, ["scenario:windows"], { suggested: true, suggest_score: 100 - i }))
+		const templates = ref(many)
+		const c = {
+			libraryOpen: ref(true),
+			librarySearch: ref(""),
+			templates,
+			savedPlaybooks: ref([]),
+			filteredTemplates: templates,
+			filteredSavedPlaybooks: ref([]),
+			libraryLoading: ref(false),
+			history: ref([]),
+			loadPlaybook: vi.fn(),
+			deletePlaybook: vi.fn(),
+			canDeletePlaybook: () => true,
+			openRun: vi.fn(),
+			runAge: () => ""
+		}
+		const w = mount(LibraryPanel, { global: { provide: { [BuilderKey]: c } } })
+		expect(sectionHeads(w)).toEqual(["Suggested for this alert · 8 of 11"])
+		expect(rowTitles(w)).toHaveLength(8)
+		expect(w.find('[data-test="lib-suggested-note"]').text()).toBe("The 8 best fits for this alert. All 11 that fit are tagged with the reason in their scenario.")
+		expect(navEntries(w).find(e => e.key === "alert")?.count).toBe("8")
 	})
 
 	it("adds no cut-off styles and no markup binding", () => {
 		const src = readFileSync(join(__dirname, "..", "LibraryPanel.vue"), "utf-8")
 		const style = src.slice(src.indexOf("<style"))
-		const groupCss = style.slice(style.indexOf(".rb-lib-group {"), style.indexOf(".rb-lib-group-rows"))
-		expect(groupCss).not.toMatch(/ellipsis|line-clamp|nowrap|text-overflow/)
+		const navCss = style.slice(style.indexOf(".rb-lib-nav {"), style.indexOf(".rb-lib-main-col"))
+		expect(navCss.length).toBeGreaterThan(40)
+		expect(navCss).not.toMatch(/ellipsis|line-clamp|nowrap|text-overflow/)
 		expect(src).not.toContain("v-html")
 	})
 })

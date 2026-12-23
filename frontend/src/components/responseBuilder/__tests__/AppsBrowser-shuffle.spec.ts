@@ -92,7 +92,8 @@ describe("appsBrowser: Shuffle", () => {
 		const w = await render()
 		expect(header(w).exists()).toBe(true)
 		expect(header(w).text()).toContain("Shuffle")
-		expect(header(w).text()).toContain("Open to load acme's Shuffle apps")
+		// folded, the row says its state in a word; what opening does is the tag's title (and the app's line once open)
+		expect(header(w).find("[data-test=cat-app-state]").attributes("title")).toContain("Open to load acme's Shuffle apps")
 		expect(api.shuffleStatus).not.toHaveBeenCalled()
 		w.unmount()
 	})
@@ -148,19 +149,19 @@ describe("appsBrowser: Shuffle", () => {
 
 	it("offers the Shuffle workflow tile only with the app", async () => {
 		const w = await render()
-		expect(w.findAll(".rb-tile").some(t => t.text() === "Shuffle workflow")).toBe(true)
+		expect(w.findAll(".rb-tile").some(t => t.find(".rb-tile-name").text() === "Shuffle")).toBe(true)
 		w.unmount()
 		resetCatalog()
 		api.nodeTypes.mockImplementation(async () => ({ data: nodeTypesData() }))
 		const plain = await render()
-		expect(plain.findAll(".rb-tile").some(t => t.text() === "Shuffle workflow")).toBe(false)
+		expect(plain.findAll(".rb-tile").some(t => t.find(".rb-tile-name").text() === "Shuffle")).toBe(false)
 		expect(header(plain).exists()).toBe(false)
 		plain.unmount()
 	})
 
 	it("the tile opens the app on its workflows", async () => {
 		const w = await render()
-		const tile = w.findAll(".rb-tile").find(t => t.text() === "Shuffle workflow")
+		const tile = w.findAll(".rb-tile").find(t => t.find(".rb-tile-name").text() === "Shuffle")
 		// jsdom has no scrollIntoView: record which row it is asked of
 		const scrolledTo: string[] = []
 		Object.defineProperty(Element.prototype, "scrollIntoView", {

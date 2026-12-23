@@ -11,6 +11,7 @@ import { defineComponent, h, ref } from "vue"
 import { BuilderKey } from "@/views/responseBuilder/useBuilder"
 import LibraryPanel from "../LibraryPanel.vue"
 import { catalogueWithCategories, CUSTOMER, shuffleData } from "./fixtures/shuffle"
+import { openPreview, PreviewStub } from "./libraryPage"
 
 vi.mock("../clipboard", () => ({ writeClipboard: async () => true }))
 vi.mock("@/components/common/Icon.vue", () => ({
@@ -60,42 +61,47 @@ function ctx(templates: Record<string, unknown>[], cat?: { sources: { value: { s
 }
 
 function render(c: ReturnType<typeof ctx>) {
-	return mount(LibraryPanel, { global: { provide: { [BuilderKey]: c } } })
+	return mount(LibraryPanel, { global: { provide: { [BuilderKey]: c }, stubs: { LibraryPreview: PreviewStub } } })
 }
 
 const EDR = { requires_shuffle_categories: ["EDR"] }
 
 describe("libraryPanel: any-tool templates (SH10)", () => {
-	it("shows the Shuffle tag, the category used, and the server's missing one as a chip", () => {
+	it("shows the Shuffle tag, the category used, and the server's missing one as a chip", async () => {
 		const w = render(ctx([summary("template:shuffle-any-edr-isolate-host", "Isolate the alert's host", { ...EDR, shuffle_missing_categories: ["EDR"] })]))
+		await openPreview(w)
 		expect(w.find("[data-test='lib-shuffle-tag']").text()).toBe("Shuffle")
 		expect(w.find("[data-test='lib-shuffle-uses']").text()).toBe("Uses Shuffle: any EDR tool")
 		expect(w.findAll("[data-test='lib-shuffle-missing-tool']").map(c => c.text())).toEqual(["Needs an EDR tool chosen in Shuffle"])
 		expect(w.find("[data-test='lib-shuffle-missing']").exists()).toBe(false)
 	})
 
-	it("unknown (null) and nothing read: no chip", () => {
+	it("unknown (null) and nothing read: no chip", async () => {
 		const w = render(ctx([summary("template:a", "A", { ...EDR, shuffle_missing_categories: null })]))
+		await openPreview(w)
 		expect(w.find("[data-test='lib-shuffle-uses']").exists()).toBe(true)
 		expect(w.find("[data-test='lib-shuffle-missing-tool']").exists()).toBe(false)
 	})
 
-	it("falls back to the same customer's catalogue already read, and never asks for it", () => {
+	it("falls back to the same customer's catalogue already read, and never asks for it", async () => {
 		const load = vi.fn()
 		const cat = { sources: { value: { shuffle: shuffleState(CUSTOMER) } }, shuffleCustomer: { value: CUSTOMER }, load }
 		const w = render(ctx([summary("template:n", "Block on the firewall", { requires_shuffle_categories: ["Network", "EDR"], shuffle_missing_categories: null })], cat))
+		await openPreview(w)
 		expect(w.findAll("[data-test='lib-shuffle-missing-tool']").map(c => c.text())).toEqual(["Needs a Network tool chosen in Shuffle"])
 		expect(load).not.toHaveBeenCalled()
 	})
 
-	it("never uses a catalogue read for another customer", () => {
+	it("never uses a catalogue read for another customer", async () => {
 		const cat = { sources: { value: { shuffle: shuffleState("globex") } }, shuffleCustomer: { value: CUSTOMER }, load: vi.fn() }
 		const w = render(ctx([summary("template:n", "N", { requires_shuffle_categories: ["Network"], shuffle_missing_categories: null })], cat))
+		await openPreview(w)
 		expect(w.find("[data-test='lib-shuffle-missing-tool']").exists()).toBe(false)
 	})
 
-	it("a template with both apps and categories lists both", () => {
+	it("a template with both apps and categories lists both", async () => {
 		const w = render(ctx([summary("template:x", "X", { requires_shuffle_apps: ["TheHive 5"], shuffle_missing_apps: [], ...EDR, shuffle_missing_categories: [] })]))
+		await openPreview(w)
 		expect(w.find("[data-test='lib-shuffle-uses']").text()).toBe("Uses Shuffle: TheHive 5, any EDR tool")
 		expect(w.find("[data-test='lib-shuffle-missing-tool']").exists()).toBe(false)
 	})
