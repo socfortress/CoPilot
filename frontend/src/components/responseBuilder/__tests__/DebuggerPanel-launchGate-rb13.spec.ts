@@ -61,7 +61,7 @@ function ctx(alertId: number | null, over: Record<string, unknown> = {}) {
 }
 
 async function render(c: ReturnType<typeof ctx>) {
-	const w = mount(DebuggerPanel, { props: { variant: "debugger" }, global: { provide: { [BuilderKey]: c } }, attachTo: document.body })
+	const w = mount(DebuggerPanel, { props: { variant: "run" }, global: { provide: { [BuilderKey]: c } }, attachTo: document.body })
 	await flushPromises()
 	return w
 }
@@ -143,7 +143,7 @@ describe("debuggerPanel Run goes through the launch gate (RB-13)", () => {
 		const bare: Record<string, unknown> = { ...c }
 		delete bare.launchGuarded
 		delete bare.running
-		const w = mount(DebuggerPanel, { props: { variant: "debugger" }, global: { provide: { [BuilderKey]: bare } }, attachTo: document.body })
+		const w = mount(DebuggerPanel, { props: { variant: "run" }, global: { provide: { [BuilderKey]: bare } }, attachTo: document.body })
 		await flushPromises()
 		expect(disabled(w, "run")).toBe(false)
 		await btn(w, "run").trigger("click")

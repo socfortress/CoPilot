@@ -145,7 +145,7 @@ function ctx(runStatus: Record<string, unknown>) {
 describe("debugger run tag (SB-15D)", () => {
 	it("a run that only waits is tagged with the wait, not 'needs resume'", async () => {
 		const w = mount(DebuggerPanel, {
-			props: { variant: "debugger" },
+			props: { variant: "run" },
 			global: { provide: { [BuilderKey]: ctx({ run_id: "r1", status: "interrupted", dry_run: false, nodes: [OK, WAITING] }) } },
 			attachTo: document.body
 		})
@@ -158,7 +158,7 @@ describe("debugger run tag (SB-15D)", () => {
 	it("any other interrupted run still needs a resume", async () => {
 		const timedOut: PlaybookNodeRun = { node_id: "t", node_type: "alert_comment", status: "interrupted", summary: "", data: { timed_out: true } }
 		const w = mount(DebuggerPanel, {
-			props: { variant: "debugger" },
+			props: { variant: "run" },
 			global: { provide: { [BuilderKey]: ctx({ run_id: "r1", status: "interrupted", dry_run: false, nodes: [WAITING, timedOut] }) } },
 			attachTo: document.body
 		})

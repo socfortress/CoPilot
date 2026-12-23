@@ -62,11 +62,12 @@ function ctx(o: Opts) {
 }
 
 async function lines(o: Opts): Promise<{ act: string | null; land: string }> {
-	const w = mount(DebuggerPanel, { props: { variant: "debugger" }, global: { provide: { [BuilderKey]: ctx(o) } }, attachTo: document.body })
+	const w = mount(DebuggerPanel, { props: { variant: "run" }, global: { provide: { [BuilderKey]: ctx(o) } }, attachTo: document.body })
 	await flushPromises()
 	const dest = w.find(".rb-dbg-dest-t")
 	const act = dest.exists() ? dest.text() : null
-	const land = w.findAll(".rb-dbg-note").map(n => n.text()).find(t => t.includes("Write-backs land on")) ?? ""
+	// with a run open, what the next one writes to is the commands' tooltip
+	const land = w.find("[data-test=run]").attributes("title") ?? w.find("[data-test=launch-help]").text()
 	w.unmount()
 	return { act, land }
 }

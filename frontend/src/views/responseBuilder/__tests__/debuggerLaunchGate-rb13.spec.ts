@@ -113,7 +113,7 @@ async function mountDebugger(): Promise<{ b: Builder; w: VueWrapper }> {
 			const b = createBuilder({ bodyRef: ref(null) })
 			holder.b = b
 			provide(BuilderKey, b)
-			return () => h(DebuggerPanel, { variant: "debugger" })
+			return () => h(DebuggerPanel, { variant: "run" })
 		}
 	})
 	wrapper = mount(Host, { attachTo: document.body })

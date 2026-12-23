@@ -39,7 +39,7 @@ import {
 	readRecents,
 	readViewPrefs,
 	resetMemoryPrefs,
-	stepPaneWidth,
+	stepWidth,
 	toggleFavourite,
 	writeFavourites,
 	writeLayout,
@@ -609,11 +609,11 @@ describe("browser preferences", () => {
 		expect(clampPaneWidth(50)).toBe(280)
 		expect(clampPaneWidth(9999)).toBe(640)
 		expect(clampPaneWidth("abc")).toBe(PANE_WIDTH.def)
-		expect(stepPaneWidth(380, "ArrowRight")).toBe(396)
-		expect(stepPaneWidth(280, "ArrowLeft")).toBe(280)
-		expect(stepPaneWidth(380, "Home")).toBe(280)
-		expect(stepPaneWidth(380, "End")).toBe(640)
-		expect(stepPaneWidth(380, "a")).toBeNull()
+		expect(stepWidth(380, "ArrowRight", PANE_WIDTH)).toBe(396)
+		expect(stepWidth(280, "ArrowLeft", PANE_WIDTH)).toBe(280)
+		expect(stepWidth(380, "Home", PANE_WIDTH)).toBe(280)
+		expect(stepWidth(380, "End", PANE_WIDTH)).toBe(640)
+		expect(stepWidth(380, "a", PANE_WIDTH)).toBeNull()
 	})
 })
 

@@ -6,7 +6,6 @@
 // a run order the engine won't follow. A cycle is guarded (its nodes land in one final rank, flagged) rather
 // than looping forever.
 import type { LayoutDirection } from "./graphView"
-import { anyOverlap, CARD_BOX } from "./blockView"
 import { dependencyIds } from "./graphView"
 
 /** The box a card is assumed to take when its real size has not been measured: 304px wide, its name on two lines. */
@@ -243,9 +242,4 @@ export function arrange(nodes: readonly LayoutNode[], edges: readonly LayoutEdge
 	)
 	const positions = place(order, opts)
 	return { positions, ranks, order, cyclic, maxRank }
-}
-
-/** Whether a set of placed positions has any two cards overlapping, at the default card box (for tests/guards). */
-export function hasOverlap(positions: Record<string, { x: number; y: number }>, box: Size = CARD_BOX): boolean {
-	return anyOverlap(Object.values(positions), box)
 }

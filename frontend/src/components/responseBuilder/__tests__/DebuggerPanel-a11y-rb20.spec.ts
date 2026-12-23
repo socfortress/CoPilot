@@ -57,7 +57,7 @@ function ctx() {
 
 const mounted: VueWrapper[] = []
 async function render() {
-	const w = mount(DebuggerPanel, { props: { variant: "debugger" }, global: { provide: { [BuilderKey]: ctx() } }, attachTo: document.body })
+	const w = mount(DebuggerPanel, { props: { variant: "runlog" }, global: { provide: { [BuilderKey]: ctx() } }, attachTo: document.body })
 	mounted.push(w)
 	await flushPromises()
 	return w
@@ -77,11 +77,11 @@ describe("debuggerPanel accessibility (RB-20)", () => {
 		expect(group.attributes("role")).toBe("group")
 		expect(group.attributes("aria-label")).toBe("Show in the log")
 		const filters = group.findAll(".rb-log-fbtn")
-		expect(filters.length).toBeGreaterThanOrEqual(3)
+		expect(filters.map(f => f.text())).toEqual(["All", "Problems"])
 		expect(filters.map(f => f.attributes("aria-pressed"))).toEqual(filters.map((_, i) => (i === 0 ? "true" : "false")))
-		await filters[2].trigger("click")
-		expect(filters.map(f => f.attributes("aria-pressed"))).toEqual(filters.map((_, i) => (i === 2 ? "true" : "false")))
-		expect(filters[2].classes()).toContain("on")
+		await filters[1].trigger("click")
+		expect(filters.map(f => f.attributes("aria-pressed"))).toEqual(filters.map((_, i) => (i === 1 ? "true" : "false")))
+		expect(filters[1].classes()).toContain("on")
 	})
 
 	it("wrap and Follow say whether they are on, and flip when clicked", async () => {
@@ -96,43 +96,21 @@ describe("debuggerPanel accessibility (RB-20)", () => {
 		}
 	})
 
-	it("each label names its control, with ids unique per panel", async () => {
+	it("the alert number's label names its field, with ids unique per panel", async () => {
 		// two panels in one app (useId is unique per app, as in the builder)
-		const Two = defineComponent({ setup: () => () => h("div", [h(DebuggerPanel, { variant: "debugger" }), h(DebuggerPanel, { variant: "debugger" })]) })
+		const Two = defineComponent({ setup: () => () => h("div", [h(DebuggerPanel, { variant: "run" }), h(DebuggerPanel, { variant: "run" })]) })
 		const w = mount(Two, { global: { provide: { [BuilderKey]: ctx() } }, attachTo: document.body })
 		mounted.push(w)
 		await flushPromises()
 		const panels = w.findAllComponents(DebuggerPanel)
 		expect(panels).toHaveLength(2)
-		const ids: string[] = []
-		for (const p of panels) {
-			const recentLabel = p.findAll("label.rb-dbg-lbl").find(l => l.text() === "Recent runs")
-			const recentId = recentLabel?.attributes("id")
-			expect(recentId).toBeTruthy()
-			// the element Tab lands on (tabindex 0 inside the select) carries the name, not the select's generic root
-			const focusable = p.find('[data-test="recent-runs-select"] [tabindex="0"]')
-			expect(focusable.exists()).toBe(true)
-			expect(focusable.attributes("aria-labelledby")).toBe(recentId)
-			expect(focusable.attributes("role")).toBe("combobox")
-			expect(p.find('[data-test="recent-runs-select"]').attributes("aria-labelledby")).toBeUndefined()
-			expect(w.element.querySelectorAll(`[aria-labelledby="${recentId}"]`)).toHaveLength(1)
-
-			const testLabel = p.findAll("label.rb-dbg-lbl").find(l => l.text() === "Test against alert #")
-			const forId = testLabel?.attributes("for")
+		const ids = panels.map(p => {
+			const forId = p.findAll("label.rb-dbg-lbl").find(l => l.text() === "Run on alert #")?.attributes("for")
 			expect(forId).toBeTruthy()
 			expect(p.find(".rb-dbg-test-id input").attributes("id")).toBe(forId)
 			expect(w.element.querySelectorAll(`[id="${forId}"]`)).toHaveLength(1)
-			ids.push(String(recentId), String(forId))
-		}
+			return forId
+		})
 		expect(new Set(ids).size).toBe(ids.length)
-	})
-
-	it("the Recent runs select says whether its menu is open", async () => {
-		const w = await render()
-		const focusable = () => w.find('[data-test="recent-runs-select"] .n-base-selection-label')
-		expect(focusable().attributes("aria-expanded")).toBe("false")
-		w.findAllComponents({ name: "Select" })[0].vm.$emit("update:show", true)
-		await flushPromises()
-		expect(focusable().attributes("aria-expanded")).toBe("true")
 	})
 })

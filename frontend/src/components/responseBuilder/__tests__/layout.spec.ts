@@ -10,8 +10,12 @@ import type { LayoutEdge, LayoutNode } from "../layout"
  * bug cannot hide behind the shared code, against hand-derived wave numbers for five representative graphs.
  */
 import { describe, expect, it } from "vitest"
-import { anyOverlap } from "../blockView"
 import { arrange, DEFAULT_NODE_SIZE, dependencies, orderRanks, place, rankNodes } from "../layout"
+
+/** Whether any two cards placed at these points overlap, each `box` in size. */
+function anyOverlap(points: { x: number; y: number }[], box: { w: number; h: number }): boolean {
+	return points.some((a, i) => points.slice(i + 1).some(b => Math.abs(a.x - b.x) < box.w && Math.abs(a.y - b.y) < box.h))
+}
 
 // --- the starter-template graphs, copied from backend/app/playbooks/services/library.py STARTER_TEMPLATES ---
 interface TemplateNode {

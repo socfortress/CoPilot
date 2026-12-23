@@ -309,7 +309,6 @@ describe("editing the graph (D36)", () => {
 		const group = b.bindingOptions(vt).find((o: any) => o.key === "__nodes__") as any
 		const offered = (group?.children ?? []).map((c: any) => c.value)
 		expect(offered).toEqual(["__node__:other"])
-		expect(b.foreachNodeOptions(vt).map(o => o.value)).toEqual(["other"])
 	})
 })
 
@@ -388,15 +387,5 @@ describe("used_by, delete rights, Settings' scope and loops (D36)", () => {
 		api.saveLibrary.mockResolvedValue(savedAnswer("50", "Shared one", null))
 		await b.saveAsCopy("Shared one")
 		expect(api.saveLibrary.mock.calls[0][0].customer_code).toBeNull()
-	})
-
-	it("a loop already set on a block now downstream stays listed, flagged and not pickable", async () => {
-		const b = await makeBuilder()
-		b.nodes.value = [
-			flowNode("vt", VT_DEF, { ioc: { entity: "ip" } }, { node: "fmt", path: "items" }),
-			flowNode("fmt", FMT_DEF, { template: { node: "vt", path: "data" } }, null, 400)
-		]
-		const opts = b.foreachNodeOptions(b.nodes.value[0] as any)
-		expect(opts).toEqual([{ label: "Output of fmt_1 (creates a loop: pick another)", value: "fmt", disabled: true }])
 	})
 })

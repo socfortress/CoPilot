@@ -69,7 +69,6 @@ const OPTIONS = [{ label: "Acme Corporation of the Very Long Name Holdings Inter
 describe("scope selects keep long customer names (RB-22)", () => {
 	it("playbookSettings' scope select spreads WIDE_SELECT", () => {
 		const c = {
-			settingsOpen: ref(true),
 			pbName: ref("My playbook"),
 			pbDescription: ref(""),
 			pbTags: ref([]),
@@ -126,7 +125,6 @@ describe("scope selects keep long customer names (RB-22)", () => {
 			issues: ref([]),
 			issueCount: ref(0),
 			selectIssueBlock: vi.fn(),
-			settingsOpen: ref(false),
 			saving: ref(false),
 			saveOrSaveAs: vi.fn(),
 			openSaveAs: vi.fn(),
@@ -143,7 +141,6 @@ describe("scope selects keep long customer names (RB-22)", () => {
 			saveAsScope: ref<string | null>(null),
 			pbStoredScope: ref<string | null>(null),
 			pbCreatedBy: ref<string | null>(null),
-			issuesOpen: ref(false),
 			validating: ref(false),
 			validateNow: vi.fn(),
 			issueCheckedClean: ref(false),

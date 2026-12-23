@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { collectorNames, collectorNote, endpointHostOs } from "../alertAssets"
+import { collectorNames, collectorNote } from "../alertAssets"
 
 describe("pB-8: collector assets", () => {
 	it("lists each collector's hostname once, in order, and skips endpoints and blanks", () => {
@@ -11,7 +11,6 @@ describe("pB-8: collector assets", () => {
 			{ hostname: "ashwzhma", role: "collector" }
 		] as any
 		expect(collectorNames(assets)).toEqual(["soc-grlog02", "ashwzhma"])
-		expect(endpointHostOs(assets)).toBe("Windows 11")
 		expect(collectorNames(null)).toEqual([])
 	})
 

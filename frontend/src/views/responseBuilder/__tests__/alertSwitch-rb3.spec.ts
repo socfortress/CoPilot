@@ -464,35 +464,6 @@ describe("a run launched after a switch targets the new alert only (RB-3)", () =
 	})
 })
 
-describe("the catalogue filters an alert's host OS set don't outlive it (RB-3)", () => {
-	it("a Windows alert sets them; switching to an alert with no host OS puts them back to all platforms", async () => {
-		const b = await withAlertA()
-		expect(b.catalogOsFilter.value).toBe("Windows")
-		expect(b.actionTechFilter.value).toBe("Windows")
-		await b.testAgainstAlert(2)
-		await flushPromises()
-		expect(b.catalogOsFilter.value).toBeNull()
-		expect(b.actionTechFilter.value).toBeNull()
-	})
-
-	it("clear alert resets the filters the alert set, and keeps one the analyst picked since", async () => {
-		const b = await withAlertA()
-		b.catalogOsFilter.value = "Linux"
-		b.clearAlert()
-		expect(b.catalogOsFilter.value).toBe("Linux")
-		expect(b.actionTechFilter.value).toBeNull()
-	})
-
-	it("a refused switch keeps the filters of the alert still loaded", async () => {
-		const b = await withAlertA()
-		api.alertContext.mockRejectedValueOnce(new Error("Network Error"))
-		await b.testAgainstAlert(2)
-		await flushPromises()
-		expect(b.catalogOsFilter.value).toBe("Windows")
-		expect(b.actionTechFilter.value).toBe("Windows")
-	})
-})
-
 describe("the page's ?alert= follows the builder's alert (RB-3)", () => {
 	it("a switch writes the new id (a replace), a refused one leaves it, and Clear alert removes it", async () => {
 		route.query = { view: "editor" }

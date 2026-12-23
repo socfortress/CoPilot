@@ -34,7 +34,6 @@ vi.mock("naive-ui", () => ({
 
 function ctx(over: Record<string, unknown> = {}) {
 	return {
-		settingsOpen: ref(true),
 		pbName: ref("P"),
 		pbDescription: ref("d"),
 		pbTags: ref(["ir"]),

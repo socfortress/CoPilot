@@ -37,7 +37,6 @@ vi.mock("naive-ui", () => ({
 
 function ctx(over: Record<string, unknown> = {}) {
 	return {
-		leftView: ref("add"),
 		selectedNode: ref(null),
 		selectedId: ref<string | null>(null),
 		cat: {},

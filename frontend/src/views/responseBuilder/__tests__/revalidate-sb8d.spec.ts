@@ -172,7 +172,7 @@ describe("revalidate (SB-8D)", () => {
 		await b.revalidate()
 		expect(api.validateGraph).toHaveBeenCalledTimes(1)
 		expect(b.issues.value.some(i => i.code === "shuffle_credential_none")).toBe(true)
-		expect(b.issuesOpen.value).toBe(false)
+		expect(b.inspectorTab.value).not.toBe("playbook")
 		expect(showEditor).not.toHaveBeenCalled()
 		noToast()
 		route.query = {}
@@ -181,7 +181,7 @@ describe("revalidate (SB-8D)", () => {
 		api.validateGraph.mockResolvedValue({ data: CLEAN_ANSWER })
 		await b.revalidate()
 		expect(b.issues.value.some(i => i.code === "shuffle_credential_none")).toBe(false)
-		expect(b.issuesOpen.value).toBe(false)
+		expect(b.inspectorTab.value).not.toBe("playbook")
 		noToast()
 	})
 

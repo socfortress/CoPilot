@@ -135,141 +135,6 @@
 			</template>
 		</template>
 
-		<!-- the all-in-one debugger's controls (the run row, Recent runs, the alert to test against, Dry run and Run) -->
-		<template v-else-if="variant === 'debugger'">
-			<div v-if="runId" class="rb-dbg-run">
-				<span class="rb-dbg-run-k">Run</span>
-				<code class="rb-dbg-run-v"><Breakable :text="runId" /></code>
-				<button type="button" class="rb-dbg-text" @click="copyRunId">Copy</button>
-				<!-- D33: only when the server says this analyst may cancel the open run (R17 can_cancel) -->
-				<button v-if="canCancelRun" type="button" class="rb-dbg-text rb-dbg-cancel" :disabled="!!deciding" @click="cancelRun">Cancel run</button>
-			</div>
-			<!-- RB-28D: the open run can no longer be read by this analyst (its read answered 404) -->
-			<RunUnavailableNotice v-if="runId" compact data-test="dbg-run-unavailable" />
-
-			<div v-if="runId" class="rb-dbg-dest">
-				<span v-if="isDryRun" class="rb-dbg-tag">Dry run</span>
-				<span v-if="isSimulated" class="rb-dbg-tag rb-dbg-tag--sim">Simulated</span>
-				<span v-if="isSimulatedLive" class="rb-dbg-tag rb-dbg-tag--sim-live">Launched simulated · a change may have run live</span>
-				<span v-if="runStatus?.status === 'interrupted'" class="rb-dbg-tag rb-dbg-tag--sim">{{ interruptedTag }}</span>
-				<span v-else-if="runStatus?.status === 'cancelled'" class="rb-dbg-tag rb-dbg-tag--muted">{{ RUN_STATUS_VIEW.cancelled.word }}</span>
-				<!-- RB-5 / RB-6: a failed run, or one stopped by a changed endpoint mode: its status (icon + word); the reason is in the timeline -->
-				<StatusChip v-else-if="endNotice" :view="endNotice.view" data-test="run-end-tag" />
-				<span class="rb-dbg-dest-t">Write-backs act on {{ runTargetLine }}</span>
-			</div>
-
-			<div v-if="replayRunId" class="rb-dbg-replay">
-				<Icon name="carbon:time" :size="14" class="rb-dbg-replay-i" />
-				<span class="rb-dbg-replay-t">
-					Viewing run <code class="rb-dbg-replay-id"><Breakable :text="replayRunId" /></code>
-					<template v-if="replayFromLabel"> from {{ replayFromLabel }}</template>
-				</span>
-				<button type="button" class="rb-dbg-text" @click="editAsNewPlaybook">Edit as new playbook</button>
-			</div>
-			<p v-if="replayRunId && !replayWiring" class="rb-dbg-note rb-dbg-warn">
-				This run's wiring wasn't recorded — its blocks are shown without their edges.
-			</p>
-
-			<div class="rb-dbg-field">
-				<label :id="RECENT_LABEL_ID" class="rb-dbg-lbl">Recent runs</label>
-				<!-- DE-9: a label is name · status · facts · time · run id: the options wrap (WIDE_SELECT), never an ellipsis -->
-				<n-select
-					v-select-label="{ labelledby: RECENT_LABEL_ID, expanded: recentOpen }"
-					v-bind="WIDE_SELECT"
-					size="small"
-					class="rb-dbg-select"
-					data-test="recent-runs-select"
-					:options="recentOptions"
-					:value="null"
-					:loading="recentLoading || !!historyState?.loading"
-					placeholder="Reopen a past run"
-					@update:value="onPickRecent"
-					@update:show="recentOpen = $event"
-				/>
-				<!-- RB-18D: a failed read says so (Retry); older runs are appended to the menu on request -->
-				<RunHistoryMore
-					:state="historyState"
-					:count="history.length"
-					where="the Recent runs menu"
-					@retry="loadHistory()"
-					@older="loadOlderHistory?.()"
-				/>
-			</div>
-
-			<div class="rb-dbg-field rb-dbg-test">
-				<label class="rb-dbg-lbl" :for="TEST_ALERT_INPUT_ID">Test against alert #</label>
-				<div class="rb-dbg-test-row">
-					<n-input-number
-						v-model:value="testAlert"
-						size="small"
-						class="rb-dbg-test-id"
-						:show-button="false"
-						:min="1"
-						placeholder="alert id"
-						:input-props="{ id: TEST_ALERT_INPUT_ID }"
-					/>
-					<button type="button" class="rb-dbg-text" data-test="load-alert" :disabled="!testAlert || isAlertLoading" @click="onLoadTest">
-						Load
-					</button>
-					<button v-if="launchedAlertId" type="button" class="rb-dbg-text" data-test="clear-alert" @click="onClearAlert">
-						Clear alert
-					</button>
-					<button
-						type="button"
-						class="rb-dbg-text"
-						data-test="dry-run"
-						:disabled="!nodesCount || launchBlocked || isRunning"
-						:aria-describedby="launchNoteId"
-						@click="onDryRun"
-					>
-						Dry run
-					</button>
-					<button
-						type="button"
-						class="rb-dbg-text rb-dbg-run-btn"
-						data-test="run"
-						:disabled="!nodesCount || launchBlocked || isRunning"
-						:aria-describedby="launchNoteId"
-						@click="onRun"
-					>
-						Run
-					</button>
-				</div>
-				<!-- RB-3: Run and Dry run launch against the loaded alert only, never a number typed but not loaded. A load in
-				flight is said first (the typed id differs from the loaded one until it answers). A polite live region, tied to
-				the two buttons, so a screen reader hears why they are off. -->
-				<div role="status" aria-live="polite" class="rb-dbg-test-status">
-					<p v-if="isAlertLoading" :id="LOADING_NOTE_ID" class="rb-dbg-note" data-test="test-alert-loading">
-						Loading
-						<template v-if="loadingAlert">alert #{{ loadingAlert }}</template>
-						<template v-else>the alert</template>. Run and Dry run wait for it.
-					</p>
-					<p v-else-if="typedDiffers" :id="HINT_ID" class="rb-dbg-note rb-dbg-warn" data-test="test-alert-hint">
-						Load this alert first: Run and Dry run use
-						<template v-if="launchedAlertId">alert #{{ launchedAlertId }}</template>
-						<template v-else>no alert</template>
-					</p>
-				</div>
-			</div>
-			<p class="rb-dbg-note">Run keeps every gate (approval, scope, customer, host). Write-backs land on {{ launchTargetLine }}.</p>
-
-			<RunTimeline
-				v-if="runNodes.length"
-				:nodes="runNodes"
-				:labels="nodeLabels"
-				:type-labels
-				:selected-id
-				:focus-id="innerFocus"
-				:simulated="isSimulated"
-				:simulated-live="isSimulatedLive"
-				:sentences
-				:end-notice
-				@select="selectLogBlock"
-			>
-				<template #after="{ nodeId }"><slot name="row-after" :node-id /></template>
-			</RunTimeline>
-		</template>
-
 		<div v-if="hasLog" class="rb-log-wrap">
 			<div class="rbc-pb rb-log-bar">
 				<!-- the run this log is of, with its id whole (Copy id) and how it was launched -->
@@ -289,7 +154,7 @@
 				<div class="rb-log-find">
 					<div v-if="variant !== 'logs'" class="rbc-seg rbc-seg--sm rb-log-filters" role="group" aria-label="Show in the log">
 						<button
-							v-for="f in filterTabs"
+							v-for="f in FILTER_TABS"
 							:key="f.key"
 							type="button"
 							class="rbc-seg-opt rb-log-fbtn"
@@ -408,31 +273,26 @@
 <script setup lang="ts">
 import type { BlockSentence as Sentence } from "./blockSentence"
 import type { PlaybookNodeType } from "@/types/playbooks.d"
-// The Debugger and per-block Logs (D17, SOAR's debugger): a timestamped, filterable log of every block's
-// transition, each entry expanding to the resolved inputs it received and its output (JsonTree). The run row,
-// a recent-runs picker, "Test against alert #" and a real gated Dry run / Run drive the debugger; the Logs
-// tab reuses the same log forced to the selected block. Two-way sync: clicking an entry selects and centres
-// its block, selecting a block filters the Logs tab. Every untrusted string is bound as a text node, never as
-// raw markup; the log is mono, wraps and never clamps; the growing log is announced only through a throttled region.
-import { NDropdown, NInputNumber, NSelect } from "naive-ui"
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from "vue"
+// A run's commands and its log (D17). The log is timestamped and filterable: every block's transition, each entry
+// expanding to the resolved inputs it received and its output (JsonTree). Two-way sync: clicking an entry selects and
+// centres its block, selecting a block filters its Log tab. Every untrusted string is bound as a text node, never as raw
+// markup; the log wraps and never clamps; the growing log is announced only through a throttled region.
+import { NDropdown, NInputNumber } from "naive-ui"
+import { computed, nextTick, onBeforeUnmount, ref, useId, watch } from "vue"
 import Icon from "@/components/common/Icon.vue"
 import { useBuilderContext } from "@/views/responseBuilder/useBuilder"
 import { runSentences } from "./blockSentence"
 import BlockSentence from "./BlockSentence.vue"
-import { recentRunRow, RUN_STATUS_VIEW, runEndNotice, timelineLabel } from "./blockView"
+import { RUN_STATUS_VIEW, runEndNotice, timelineLabel } from "./blockView"
 import Breakable from "./Breakable.vue"
 import { writeClipboard } from "./clipboard"
 import JsonTree from "./JsonTree.vue"
 import { downloadText, exportFileName } from "./resultExport"
 import { truncationNote } from "./resultShape"
-import RunHistoryMore from "./RunHistoryMore.vue"
 import { entryInputs, entryTime, formatLog, logEntryKeys, viewedRunEntities } from "./runLog"
 import { simulationState } from "./runState"
 import RunTimeline from "./RunTimeline.vue"
 import RunUnavailableNotice from "./RunUnavailableNotice.vue"
-import { vSelectLabel } from "./selectLabel"
-import { WIDE_SELECT } from "./selectMenu"
 import { onlyWaitsForShuffleInput, WAITING_INPUT_VIEW } from "./shuffleWaiting"
 import StatusChip from "./StatusChip.vue"
 import { logRowLabel, outerBlockId } from "./subplaybookRuns"
@@ -440,17 +300,16 @@ import { stripHidden, visibleText } from "./untrustedText"
 
 // The variants: `run` is the Run pane's controls and timeline (no log); `runlog` the whole run's log, with its
 // filters (the right pane's Run log tab); `logs` the same log held to the selected block (a block's Log tab).
-// `debugger` is both halves in one panel.
 const props = withDefaults(
 	defineProps<{
-		variant?: "debugger" | "logs" | "run" | "runlog"
+		variant: "logs" | "run" | "runlog"
 		/**
 		 * The `run` variant: whether the Run pane's inputs editor ("Change") is open, which is where the alert number
 		 * and Load belong. Unset (the panel on its own): the field is always shown.
 		 */
 		editInputs?: boolean
 	}>(),
-	{ variant: "debugger", editInputs: undefined }
+	{ editInputs: undefined }
 )
 const hasLog = computed(() => props.variant !== "run")
 
@@ -470,12 +329,6 @@ const {
 	replayRunId,
 	replayFrom,
 	replayWiring,
-	history,
-	loadHistory,
-	// RB-18D: older test contexts may lack these two, so they are read optionally
-	historyState,
-	loadOlderHistory,
-	openRun,
 	launch,
 	// RB-13: Run goes through the top bar's launch gate; older test contexts may lack these two, so they are read optionally
 	launchGuarded,
@@ -494,14 +347,12 @@ const {
 	deciding
 } = useBuilderContext()
 
+// The whole log's filters. The selected block's entries are its own Log tab, beside its result.
 const FILTER_TABS = [
 	{ key: "all", label: "All" },
-	{ key: "selected", label: "Selected" },
 	{ key: "problems", label: "Problems" }
 ] as const
 type FilterKey = (typeof FILTER_TABS)[number]["key"]
-// The Run log leaves "Selected" out: the selected block's entries are its own Log tab, beside its result.
-const filterTabs = computed(() => (props.variant === "runlog" ? FILTER_TABS.filter(f => f.key !== "selected") : FILTER_TABS))
 
 const filter = ref<FilterKey>("all")
 const search = ref("")
@@ -537,14 +388,10 @@ const LOG_DETAIL_PREFIX = `rb-dbg-log-${noteUid}`
 const HINT_ID = `rb-dbg-test-alert-hint-${noteUid}`
 const LOADING_NOTE_ID = `rb-dbg-test-alert-loading-${noteUid}`
 // RB-20: each label names its control for assistive tech, with ids unique per panel instance
-const RECENT_LABEL_ID = `rb-dbg-recent-label-${noteUid}`
 const TEST_ALERT_INPUT_ID = `rb-dbg-test-alert-input-${noteUid}`
 // the note that says why Run and Dry run are off, for aria-describedby (none when they aren't blocked by the alert)
 const launchNoteId = computed(() => (isAlertLoading.value ? LOADING_NOTE_ID : typedDiffers.value ? HINT_ID : undefined))
 const liveMsg = ref("")
-const recentLoading = ref(false)
-// RB-20: the Recent runs menu open or closed (aria-expanded on the select's focusable element)
-const recentOpen = ref(false)
 const scrollEl = ref<HTMLElement | null>(null)
 
 const isDryRun = computed(() => !!runStatus.value?.dry_run)
@@ -597,7 +444,7 @@ const sentences = computed((): Map<string, Sentence> => {
 	})
 })
 
-// The inner row a Debugger or timeline click focused (D24), marked on its own timeline row.
+// The inner row a log or timeline click focused (D24), marked on its own timeline row.
 const innerFocus = computed(() => innerFocusId?.value ?? null)
 
 // An entry belongs to the selected block when it is that block's own, or an inner block of the selected sub-playbook
@@ -664,8 +511,8 @@ function clockOf(stamp: string, firstDay: string): string {
 	return time && day === firstDay ? time : stamp
 }
 
-// The Logs tab forces the filter to the selected block; the Debugger honours the chosen filter.
-const effectiveFilter = computed<FilterKey>(() => (props.variant === "logs" ? "selected" : filter.value))
+// A block's Log tab is held to the selected block; the run's log honours the chosen filter.
+const effectiveFilter = computed<FilterKey | "selected">(() => (props.variant === "logs" ? "selected" : filter.value))
 
 const filteredEntries = computed(() => {
 	const q = stripHidden(search.value).trim().toLowerCase()
@@ -747,22 +594,6 @@ const launchHelp = computed(
 	() => `Dry run executes nothing. Launch keeps every gate (approval, scope, customer, host). Write-backs land on ${launchTargetLine.value}.`
 )
 
-// DE-9: a past run as every list of runs says it: the playbook's name first, then its status word (RUN_STATUS_VIEW), its
-// facts, when (no milliseconds) and the run id; untrusted names through visibleText, nothing cut
-const recentOptions = computed(() =>
-	history.value.map(r => {
-		const row = recentRunRow(r)
-		const parts = [visibleText(row.name), row.view.word, ...row.meta.map(m => visibleText(m)), row.time?.local ?? "", r.run_id]
-		const label = parts.filter(Boolean).join(" · ")
-		return {
-			label: `${label}${r.simulated ? " (launched simulated)" : ""}${r.needs_resume ? " · needs resume" : ""}`,
-			value: r.run_id
-		}
-	})
-)
-function onPickRecent(id: string | null) {
-	if (id) openRun(id)
-}
 function onLoadTest() {
 	if (testAlert.value && !isAlertLoading.value) testAgainstAlert(testAlert.value)
 }
@@ -865,12 +696,6 @@ watch(
 	}
 )
 
-onMounted(() => {
-	recentLoading.value = true
-	Promise.resolve(loadHistory()).finally(() => {
-		recentLoading.value = false
-	})
-})
 onBeforeUnmount(() => {
 	if (liveTimer) clearTimeout(liveTimer)
 })
@@ -878,8 +703,6 @@ onBeforeUnmount(() => {
 
 <style scoped lang="scss">
 .rb-dbg { display: flex; flex-direction: column; min-width: 0; font-size: 13px; color: var(--rb-fg); }
-/* the all-in-one panel keeps its own rhythm */
-.rb-dbg--debugger { gap: 10px; font-size: 12px; }
 /* a log in the right pane fills it: the bar on top, the entries scrolling, the footer at the bottom */
 .rb-dbg--logs, .rb-dbg--runlog { height: 100%; min-height: 0; }
 /* DataPanel wraps a log in its padded, scrolling body: the log draws edge to edge and scrolls on its own */
@@ -906,29 +729,8 @@ onBeforeUnmount(() => {
 	.rb-dbg-test-status:empty { display: none; }
 }
 
-// --- the all-in-one debugger's controls ----------------------------------------------------------
-.rb-dbg-run { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.rb-dbg-run-k { flex-shrink: 0; font-weight: 600; color: var(--rb-fg-2); }
-.rb-dbg-run-v { min-width: 0; overflow-wrap: anywhere; font-family: var(--rb-mono); font-size: 12px; color: var(--rb-fg); }
-.rb-dbg-text {
-	flex-shrink: 0; border: 1px solid var(--rb-line); border-radius: var(--rb-rs); padding: 2px 8px; background: var(--rb-raise);
-	color: var(--rb-fg-2); font-size: 12px; cursor: pointer;
-	&:hover:not(:disabled) { border-color: var(--primary-color); color: var(--rb-ink-primary); }
-	&.on { border-color: var(--primary-color); color: var(--rb-ink-primary); }
-	&:disabled { opacity: 0.45; cursor: default; }
-	&:focus-visible { outline: 2px solid var(--primary-color); outline-offset: 2px; }
-	&.rb-dbg-run-btn { color: var(--rb-ink-info); font-weight: 600; }
-	&.rb-dbg-cancel { color: var(--rb-ink-error); font-weight: 600; }
-}
 .rb-dbg-dest { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; min-width: 0; color: var(--rb-fg-2); }
 .rb-dbg-dest-t { min-width: 0; overflow-wrap: anywhere; }
-.rb-dbg--debugger .rb-dbg-tag {
-	flex-shrink: 0; padding: 1px 7px; border-radius: var(--rb-rs); background: color-mix(in srgb, var(--info-color) 16%, transparent);
-	color: var(--rb-ink-info); font-size: 11px; font-weight: 600;
-	&.rb-dbg-tag--sim { background: color-mix(in srgb, var(--warning-color) 14%, transparent); color: var(--rb-ink-warning); }
-	&.rb-dbg-tag--sim-live { background: color-mix(in srgb, var(--error-color) 12%, transparent); color: var(--rb-ink-error); }
-	&.rb-dbg-tag--muted { background: var(--rb-fill); color: var(--rb-fg-2); }
-}
 .rb-dbg-replay {
 	display: flex; align-items: center; flex-wrap: wrap; gap: 7px; padding: 7px 10px; border: 1px solid var(--rb-line);
 	border-radius: var(--rb-r); background: var(--rb-sunken); min-width: 0;
@@ -940,13 +742,11 @@ onBeforeUnmount(() => {
 .rb-dbg-warn { color: var(--rb-ink-warning); }
 .rb-dbg-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .rb-dbg-lbl { font-size: 11px; font-weight: 600; color: var(--rb-fg-2); }
-.rb-dbg-select { min-width: 0; }
 .rb-dbg-test-row { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; min-width: 0; }
 .rb-dbg-test-id { width: 110px; }
 
 // --- the log -------------------------------------------------------------------------------------
 .rb-log-wrap { display: flex; flex-direction: column; min-width: 0; min-height: 0; flex: 1; }
-.rb-dbg--debugger .rb-log-wrap { border: 1px solid var(--rb-hair); border-radius: var(--rb-r); background: var(--rb-raise); }
 .rb-dbg .rb-log-bar { flex: none; gap: 8px; border-bottom: 1px solid var(--rb-hair); }
 .rb-log-run { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .rb-log-run-id { flex: 1 1 0; min-width: 0; padding: 0; background: none; overflow-wrap: anywhere; font: 400 11px/1.35 var(--rb-mono); color: var(--rb-fg-2); }
@@ -960,7 +760,6 @@ onBeforeUnmount(() => {
 	p { margin: 0; font-size: 12px; line-height: 1.45; color: var(--rb-fg-2); }
 }
 .rb-log { flex: 1; min-height: 0; overflow-y: auto; font-size: 13px; line-height: 1.35; scrollbar-width: thin; scrollbar-color: var(--rb-line) transparent; }
-.rb-dbg--debugger .rb-log { max-height: 60vh; /* rb-cap: scrolls inside */ }
 .rb-log-none { margin: 0; padding: 16px 12px; text-align: center; color: var(--rb-fg-2); font-size: 12px; }
 .rb-log-row {
 	border-bottom: 1px solid var(--rb-hair);

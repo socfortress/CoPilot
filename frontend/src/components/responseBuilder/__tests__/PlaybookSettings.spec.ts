@@ -44,7 +44,6 @@ vi.mock("naive-ui", () => ({
 
 function ctx(over: Record<string, unknown> = {}) {
 	return {
-		settingsOpen: ref(true),
 		pbName: ref("My playbook"),
 		pbDescription: ref("does triage"),
 		pbTags: ref(["ir"]),
@@ -130,12 +129,10 @@ describe("playbookSettings (D18)", () => {
 		expect(w.find('[data-testid="rb-set-shared-note"]').text()).toContain("Only an admin can change a shared playbook")
 	})
 
-	it("opening the drawer loads the caller's customers (D36)", async () => {
+	it("opening the settings loads the caller's customers (D36)", async () => {
 		libraryItem.mockResolvedValue({ data: { playbook: { graph: { nodes: [] } } } })
 		const loadScopeCustomers = vi.fn()
-		const c = ctx({ settingsOpen: ref(false), loadScopeCustomers })
-		render(c)
-		;(c.settingsOpen as any).value = true
+		render(ctx({ loadScopeCustomers }))
 		await nextTick()
 		expect(loadScopeCustomers).toHaveBeenCalledTimes(1)
 	})

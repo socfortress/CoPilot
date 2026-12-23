@@ -152,11 +152,6 @@ export function stepWidth(width: number, key: string, range: { min: number; max:
 	return null
 }
 
-/** The Build pane's width after a key press on its handle, or null for any other key. */
-export function stepPaneWidth(width: number, key: string): number | null {
-	return stepWidth(width, key, PANE_WIDTH, 1)
-}
-
 export function readLayout(user: string): LayoutPrefs {
 	const stored = readJson<Record<string, unknown>>(layoutKey(user), isRecord, {})
 	const out: LayoutPrefs = { ...stored }
@@ -216,8 +211,6 @@ export function pushRecent(list: readonly string[], key: string): string[] {
 export function writeRecents(user: string, list: string[]): void {
 	writeJson(recentsKey(user), stringList(list, MAX_RECENTS))
 }
-
-export const DEFAULT_VIEW: ViewPrefs = { mode: "app", descriptions: "short", openApps: {} }
 
 export function readViewPrefs(user: string): ViewPrefs {
 	const stored = readJson<Record<string, unknown>>(viewKey(user), isRecord, {})

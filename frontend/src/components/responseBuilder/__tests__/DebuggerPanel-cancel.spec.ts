@@ -1,9 +1,8 @@
 /**
- * D33/D34 in the Debugger: Cancel run shows only when the server says this analyst may cancel (`can_cancel`, through
- * the builder's canCancelRun), calls cancelRun and waits while a decision is in flight; the run row tags an interrupted
- * or cancelled run; the Recent runs picker flags only the runs that need a resume.
+ * D33/D34 in the Run pane's commands: Cancel run shows only when the server says this analyst may cancel (`can_cancel`, through
+ * the builder's canCancelRun), calls cancelRun and waits while a decision is in flight; an interrupted or cancelled run
+ * is tagged above them.
  */
-import type { RunHistoryItem } from "@/types/playbooks.d"
 import { flushPromises, mount } from "@vue/test-utils"
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
 import { reactive, ref } from "vue"
@@ -21,10 +20,6 @@ beforeAll(() => {
 })
 afterAll(() => vi.unstubAllGlobals())
 
-function hist(run_id: string, over: Partial<RunHistoryItem> = {}): RunHistoryItem {
-	return { run_id, status: "completed", dry_run: false, mode: "live", simulated: false, node_count: 1, ok_count: 0, created_at: "2026-11-23T10:00:00Z", ...over }
-}
-
 function ctx(over: Record<string, unknown> = {}) {
 	return {
 		runId: ref("run-1"),
@@ -41,7 +36,7 @@ function ctx(over: Record<string, unknown> = {}) {
 		replayRunId: ref(null),
 		replayFrom: ref(null),
 		replayWiring: ref(true),
-		history: ref<RunHistoryItem[]>([]),
+		history: ref([]),
 		loadHistory: vi.fn(() => Promise.resolve()),
 		openRun: vi.fn(),
 		launch: vi.fn(),
@@ -56,7 +51,7 @@ function ctx(over: Record<string, unknown> = {}) {
 }
 
 async function render(c: ReturnType<typeof ctx>) {
-	const w = mount(DebuggerPanel, { props: { variant: "debugger" }, global: { provide: { [BuilderKey]: c } }, attachTo: document.body })
+	const w = mount(DebuggerPanel, { props: { variant: "run" }, global: { provide: { [BuilderKey]: c } }, attachTo: document.body })
 	await flushPromises()
 	return w
 }
@@ -94,48 +89,6 @@ describe("debuggerPanel Cancel run (D33)", () => {
 		await flushPromises()
 		expect(w.find(".rb-dbg-dest").text()).toContain("Cancelled")
 		expect(w.find(".rb-dbg-dest").text()).not.toContain("needs resume")
-		w.unmount()
-	})
-})
-
-describe("debuggerPanel Recent runs picker (D34)", () => {
-	it("appends ' · needs resume' only to the runs whose needs_resume is true", async () => {
-		const c = ctx({ history: ref([hist("run-a", { status: "interrupted", needs_resume: true }), hist("run-b", { status: "interrupted", needs_resume: false })]) })
-		const w = await render(c)
-		const select = w.findComponent({ name: "Select" })
-		const options = select.props("options") as { label: string; value: string }[]
-		expect(options.map(o => o.value)).toEqual(["run-a", "run-b"])
-		expect(options[0].label.endsWith(" · needs resume")).toBe(true)
-		expect(options[1].label).not.toContain("needs resume")
-		w.unmount()
-	})
-})
-
-// DE-9: the picker says a past run as every list of runs does: the playbook's name first, then the status word.
-describe("debuggerPanel Recent runs picker (DE-9)", () => {
-	it("leads with the playbook's name (else 'Unsaved playbook'), then the shared status word, the run id last but the suffixes", async () => {
-		const c = ctx({
-			history: ref([
-				hist("run-a", { status: "awaiting_approval", playbook_name: "Isolate host", needs_resume: false }),
-				hist("run-b", { status: "interrupted", playbook_name: null, needs_resume: true })
-			])
-		})
-		const w = await render(c)
-		const options = w.findComponent({ name: "Select" }).props("options") as { label: string; value: string }[]
-		expect(options[0].label.startsWith("Isolate host · Awaiting approval · ")).toBe(true)
-		expect(options[0].label.endsWith(" · run-a")).toBe(true)
-		expect(options[1].label.startsWith("Unsaved playbook · Interrupted · ")).toBe(true)
-		expect(options[1].label.endsWith("run-b · needs resume")).toBe(true)
-		expect(options.every(o => !/\d{2}:\d{2}:\d{2}\.\d{3}/.test(o.label))).toBe(true)
-		w.unmount()
-	})
-
-	it("its long options wrap in a wide menu (WIDE_SELECT's rb-wide-menu), never an ellipsis", async () => {
-		const w = await render(ctx({ history: ref([hist("run-a", { status: "completed", playbook_name: "Isolate host" })]) }))
-		const sel = w.findComponent({ name: "Select" })
-		expect(sel.props("menuProps")).toEqual({ class: "rb-scope rb-wide-menu" })
-		expect(sel.props("consistentMenuWidth")).toBe(false)
-		expect(sel.props("virtualScroll")).toBe(false)
 		w.unmount()
 	})
 })

@@ -6,7 +6,6 @@ import type { NodeDefLike } from "../blockView"
 import { describe, expect, it } from "vitest"
 import {
 	actionIdentifier,
-	anyOverlap,
 	bindingText,
 	blockBadges,
 	breakable,
@@ -30,8 +29,6 @@ import {
 	own,
 	paramEntries,
 	sameRecord,
-	spreadIfOverlapping,
-	spreadToFit,
 	STATUS_VIEW,
 	statusView,
 	timelineLabel,
@@ -383,42 +380,6 @@ describe("statuses, collapse, labels, placement and icons", () => {
 		expect(sameRecord({ a: "1" }, { a: "1", b: "2" })).toBe(false)
 	})
 
-	it("spreads the Enrich & escalate template so no two cards overlap, and only pushes", () => {
-		const pts = [
-			{ id: "vt", x: 60, y: 60 },
-			{ id: "intel", x: 60, y: 210 },
-			{ id: "dec", x: 320, y: 135 },
-			{ id: "case", x: 580, y: 70 },
-			{ id: "cm", x: 580, y: 210 }
-		]
-		const out = spreadToFit(pts, CARD_BOX)
-		const ids = Object.keys(out)
-		for (const a of ids) {
-			for (const b of ids) {
-				if (a === b) continue
-				const close = Math.abs(out[a].x - out[b].x) < CARD_BOX.w && Math.abs(out[a].y - out[b].y) < CARD_BOX.h
-				expect(close, `${a} overlaps ${b}`).toBe(false)
-			}
-		}
-		for (const p of pts) {
-			expect(out[p.id].x).toBeGreaterThanOrEqual(p.x)
-			expect(out[p.id].y).toBeGreaterThanOrEqual(p.y)
-		}
-		expect(out.vt.x).toBeLessThan(out.dec.x)
-		expect(out.dec.x).toBeLessThan(out.case.x)
-		const again = spreadToFit(
-			ids.map(id => ({ id, ...out[id] })),
-			CARD_BOX
-		)
-		expect(again).toEqual(out)
-		const spaced = [
-			{ id: "a", x: 0, y: 0 },
-			{ id: "b", x: 500, y: 0 },
-			{ id: "c", x: 500, y: 300 }
-		]
-		expect(spreadToFit(spaced, CARD_BOX)).toEqual({ a: { x: 0, y: 0 }, b: { x: 500, y: 0 }, c: { x: 500, y: 300 } })
-	})
-
 	it("finds the first free spot below the start", () => {
 		expect(freeSpot({ x: 0, y: 0 }, [], CARD_BOX)).toEqual({ x: 0, y: 0 })
 		expect(freeSpot({ x: 0, y: 0 }, [{ x: 10, y: 0 }], CARD_BOX)).toEqual({ x: 0, y: CARD_BOX.h })
@@ -539,44 +500,6 @@ describe("cardIdentifier", () => {
 	it("still prompts on a block being built", () => {
 		expect(cardIdentifier(T.copilot_action, {}, null, LABELS, {}, { stored: true })).toMatchObject({ kind: "empty", prompt: "Choose an action" })
 		expect(cardIdentifier(T.alert_comment, {}, null, LABELS, {}, { stored: true })).toBeNull()
-	})
-})
-
-describe("spreadIfOverlapping (saved playbooks laid out for 210px cards)", () => {
-	// The starter templates' old columns: x 60 / 320 / 580, rows 150 apart.
-	const old = [
-		{ id: "a", x: 60, y: 40 },
-		{ id: "b", x: 320, y: 40 },
-		{ id: "c", x: 580, y: 40 },
-		{ id: "d", x: 320, y: 190 }
-	]
-
-	it("spreads a graph at 260px spacing so no two cards overlap, and counts the moves", () => {
-		const { positions, moved } = spreadIfOverlapping(old)
-		const pts = Object.values(positions)
-		expect(anyOverlap(pts)).toBe(false)
-		expect(moved).toBeGreaterThan(0)
-		for (const p of old) {
-			expect(positions[p.id].x).toBeGreaterThanOrEqual(p.x)
-			expect(positions[p.id].y).toBeGreaterThanOrEqual(p.y)
-		}
-	})
-
-	it("leaves a well-spaced saved graph exactly where its author put it", () => {
-		const spaced = [
-			{ id: "a", x: 0, y: 0 },
-			{ id: "b", x: 500, y: 0 },
-			{ id: "c", x: 120, y: 700 }
-		]
-		const { positions, moved } = spreadIfOverlapping(spaced)
-		expect(moved).toBe(0)
-		expect(positions).toEqual({ a: { x: 0, y: 0 }, b: { x: 500, y: 0 }, c: { x: 120, y: 700 } })
-	})
-
-	it("is stable: a spread graph needs no second spread", () => {
-		const once = spreadIfOverlapping(old).positions
-		const again = spreadIfOverlapping(Object.entries(once).map(([id, p]) => ({ id, ...p })))
-		expect(again.moved).toBe(0)
 	})
 })
 

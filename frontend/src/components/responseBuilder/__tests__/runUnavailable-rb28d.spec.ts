@@ -350,18 +350,7 @@ function dbgCtx(over: Record<string, unknown> = {}) {
 }
 
 describe("debuggerPanel while the run is gone", () => {
-	it("says the run is no longer available, in the run header, and offers no Cancel run", async () => {
-		const w = mount(DebuggerPanel, { props: { variant: "debugger" }, global: { provide: { [BuilderKey]: dbgCtx({ runUnavailableNotice: ref(NOTICE) }) } }, attachTo: document.body })
-		await flushPromises()
-		const notice = w.find("[data-test=dbg-run-unavailable]")
-		expect(notice.exists()).toBe(true)
-		expect(notice.text()).toContain("Run not found")
-		expect(notice.text()).toContain(RUN_UNAVAILABLE_TEXT)
-		expect(w.findAll("button").some(b => b.text().trim() === "Cancel run")).toBe(false)
-		w.unmount()
-	})
-
-	it("the Run pane's half (variant 'run') says it too, above the run's controls, and offers no Cancel run", async () => {
+	it("says the run is no longer available, above the run's controls, and offers no Cancel run", async () => {
 		const w = mount(DebuggerPanel, { props: { variant: "run" }, global: { provide: { [BuilderKey]: dbgCtx({ runUnavailableNotice: ref(NOTICE) }) } }, attachTo: document.body })
 		await flushPromises()
 		const notice = w.find("[data-test=dbg-run-unavailable]")
@@ -373,7 +362,7 @@ describe("debuggerPanel while the run is gone", () => {
 	})
 
 	it("shows nothing of it for a run that is still readable", async () => {
-		const w = mount(DebuggerPanel, { props: { variant: "debugger" }, global: { provide: { [BuilderKey]: dbgCtx({ runUnavailableNotice: ref(null) }) } }, attachTo: document.body })
+		const w = mount(DebuggerPanel, { props: { variant: "run" }, global: { provide: { [BuilderKey]: dbgCtx({ runUnavailableNotice: ref(null) }) } }, attachTo: document.body })
 		await flushPromises()
 		expect(w.find("[data-test=dbg-run-unavailable]").exists()).toBe(false)
 		w.unmount()

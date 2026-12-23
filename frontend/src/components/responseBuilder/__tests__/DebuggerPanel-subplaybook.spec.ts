@@ -59,7 +59,7 @@ function ctx(selected: string, status = "awaiting_approval") {
 	}
 }
 
-async function render(variant: "logs" | "debugger", selected: string, status?: string) {
+async function render(variant: "logs" | "runlog", selected: string, status?: string) {
 	const w = mount(DebuggerPanel, { props: { variant }, global: { provide: { [BuilderKey]: ctx(selected, status) } }, attachTo: document.body })
 	await flushPromises()
 	return w
@@ -75,15 +75,15 @@ describe("debuggerPanel with a sub-playbook block (D24)", () => {
 		w.unmount()
 	})
 
-	it("an inner entry of the selected block is highlighted in the Debugger", async () => {
-		const w = await render("debugger", "sub")
+	it("an inner entry of the selected block is highlighted in the run's log", async () => {
+		const w = await render("runlog", "sub")
 		const sel = w.findAll(".rb-log-row.sel")
 		expect(sel.length).toBe(3)
 		w.unmount()
 	})
 
 	it("names each inner entry by its own name behind its outer block, so two quarantines read apart", async () => {
-		const w = await render("debugger", "tail")
+		const w = await render("runlog", "tail")
 		const text = w.find(".rb-log").text()
 		expect(text).toContain("enrich_ip › isolate_web")
 		expect(text).toContain("enrich_ip › isolate_db")
@@ -108,7 +108,7 @@ describe("debuggerPanel empty-list text (DE-P1)", () => {
 	})
 
 	it("a search that finds nothing says it was the search", async () => {
-		const w = await render("debugger", "tail")
+		const w = await render("runlog", "tail")
 		await w.find(".rb-log-si").setValue("zzz-no-such-entry")
 		await flushPromises()
 		expect(w.find(".rb-log-none").text()).toBe("No log entries match the search.")
@@ -119,7 +119,7 @@ describe("debuggerPanel empty-list text (DE-P1)", () => {
 // DE-P1 review: the selection is checked before the search, a settled run never says "yet", and the Problems and
 // fallback lines each have their own text.
 describe("debuggerPanel empty-list text, review fixes (DE-P1)", () => {
-	async function renderWith(variant: "logs" | "debugger", selected: string, status: string, log: { ts: number; level: string; nodeId: string; event: string; text: string }[] | null = null) {
+	async function renderWith(variant: "logs" | "runlog", selected: string, status: string, log: { ts: number; level: string; nodeId: string; event: string; text: string }[] | null = null) {
 		const c = ctx(selected, status)
 		if (log) c.runLog.value = log
 		const w = mount(DebuggerPanel, { props: { variant }, global: { provide: { [BuilderKey]: c } }, attachTo: document.body })
@@ -142,7 +142,7 @@ describe("debuggerPanel empty-list text, review fixes (DE-P1)", () => {
 	})
 
 	it("the Problems filter on a run with no warning or error says the run had none", async () => {
-		const w = await renderWith("debugger", "tail", "completed", [{ ts: TS, level: "ok", nodeId: "tail", event: "OK", text: "done" }])
+		const w = await renderWith("runlog", "tail", "completed", [{ ts: TS, level: "ok", nodeId: "tail", event: "OK", text: "done" }])
 		const problems = w.findAll(".rb-log-fbtn").find(b => b.text() === "Problems")
 		if (!problems) throw new Error("no Problems filter")
 		await problems.trigger("click")
@@ -152,10 +152,10 @@ describe("debuggerPanel empty-list text, review fixes (DE-P1)", () => {
 	})
 
 	it("an empty log reads 'yet' while the run is open and not once it has settled", async () => {
-		const open = await renderWith("debugger", "tail", "running", [])
+		const open = await renderWith("runlog", "tail", "running", [])
 		expect(open.find(".rb-log-none").text()).toBe("No log entries yet.")
 		open.unmount()
-		const done = await renderWith("debugger", "tail", "failed", [])
+		const done = await renderWith("runlog", "tail", "failed", [])
 		expect(done.find(".rb-log-none").text()).toBe("No log entries in this run.")
 		done.unmount()
 	})

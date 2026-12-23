@@ -1,6 +1,6 @@
 /**
- * RunTimeline (D26): a simulated run says so in the timeline's head, and a block whose own action was faked
- * (`data.simulated`) says so on its row; a live run shows neither.
+ * RunTimeline: a block whose own action was faked (`data.simulated`, D26) says so on its row, the bars that place each
+ * block within the run, the sub-playbook rows, and what each row's text says.
  */
 import type { PlaybookNodeRun } from "@/types/playbooks.d"
 import { mount } from "@vue/test-utils"
@@ -26,19 +26,16 @@ const NODES: PlaybookNodeRun[] = [
 ]
 
 describe("runTimeline simulated badge (D26)", () => {
-	it("a simulated run carries the badge in its head and on the faked block's row", () => {
-		const w = mount(RunTimeline, { props: { nodes: NODES, simulated: true } })
-		expect(w.find(".rb-timeline-head .rb-tl-sim").text()).toBe("Simulated")
+	it("a faked block carries the badge on its row, a real one doesn't", () => {
+		const w = mount(RunTimeline, { props: { nodes: NODES } })
 		const rows = w.findAll(".rb-tl-row")
-		const faked = rows.find(r => r.text().includes("quarantined (simulated)"))
-		const real = rows.find(r => r.text().includes("host found"))
-		expect(faked?.find(".rb-tl-sim").exists()).toBe(true)
-		expect(real?.find(".rb-tl-sim").exists()).toBe(false)
+		expect(rows.find(r => r.text().includes("quarantined (simulated)"))?.find(".rb-tl-sim").text()).toBe("Simulated")
+		expect(rows.find(r => r.text().includes("host found"))?.find(".rb-tl-sim").exists()).toBe(false)
 	})
 
 	it("a live run shows no 'Simulated' anywhere", () => {
 		const live = NODES.map(n => ({ ...n, data: null, summary: n.node_id === "q" ? "quarantined" : n.summary }))
-		const w = mount(RunTimeline, { props: { nodes: live, simulated: false } })
+		const w = mount(RunTimeline, { props: { nodes: live } })
 		expect(w.text()).not.toContain("Simulated")
 	})
 })

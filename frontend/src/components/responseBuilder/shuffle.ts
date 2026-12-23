@@ -1167,8 +1167,6 @@ export function shuffleSnapshotView(result: { target_snapshot?: unknown } | null
 
 // interim: mirrors domain/shuffle.py DATASTORE_PREVIEW_MAX (how much of a value a delete's approval card shows)
 export const DATASTORE_PREVIEW_MAX = 500
-/** What a datastore delete acts on, as a drift refusal names it (backend domain/shuffle.py's subject). */
-export const SHUFFLE_DATASTORE_SUBJECT = "the Shuffle datastore entry"
 
 /** A queued Shuffle datastore delete, as the run RECORDED it for the approver (never the canvas). */
 export interface ShuffleDatastoreView {

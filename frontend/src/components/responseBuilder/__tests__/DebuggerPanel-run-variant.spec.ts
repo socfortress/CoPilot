@@ -86,10 +86,8 @@ describe("debuggerPanel: the Run pane's half (variant run)", () => {
 
 	it("doesn't repeat the run id row (the outcome carries it), and holds no History of its own (the pane's header does)", async () => {
 		const w = await render(ctx(), "run")
-		expect(w.find(".rb-dbg-run").exists()).toBe(false)
+		expect(w.find('[data-test="log-run"]').exists()).toBe(false)
 		expect(w.find('[data-test="run-history"]').exists()).toBe(false)
-		// the Recent runs select is the all-in-one debugger's, never the Run pane's
-		expect(w.find('[data-test="recent-runs-select"]').exists()).toBe(false)
 		w.unmount()
 	})
 

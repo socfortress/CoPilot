@@ -20,8 +20,6 @@ import { STOPPED_ROW_ABORT_WORD, STOPPED_ROW_WORD, WAITING_ROW_WORD } from "./sh
 
 /** The most items a Shuffle block's for-each runs over (backend domain/shuffle.py MAX_SHUFFLE_FOREACH_ITEMS). */
 export const MAX_SHUFFLE_FOREACH_ITEMS = 10
-/** The most Shuffle app runs one run may make (backend domain/shuffle.py MAX_SHUFFLE_BLOCKS_PER_RUN). */
-export const MAX_SHUFFLE_APP_RUNS = 10
 /** The Shuffle run blocks that may run once per item: the reads only (backend domain/shuffle.py SHUFFLE_FOREACH_TYPES). */
 export const SHUFFLE_FOREACH_TYPES: ReadonlySet<string> = new Set([SHUFFLE_ACTION_TYPE.read, SHUFFLE_WORKFLOW_TYPE.read])
 /** SB-6: "Recent runs of a Shuffle workflow" (backend domain/shuffle.py SHUFFLE_RUNS_TYPE): never in a for-each. */

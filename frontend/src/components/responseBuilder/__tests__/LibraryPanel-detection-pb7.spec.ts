@@ -14,7 +14,7 @@ import { computed, defineComponent, h, ref } from "vue"
 import { BuilderKey } from "@/views/responseBuilder/useBuilder"
 import LibraryPanel from "../LibraryPanel.vue"
 import { DETECTION_NEEDS_SHUFFLE } from "../shuffleLibrary"
-import { DETECTION_LABEL, GROUPING_MIN_TEMPLATES, templateMatches } from "../templateGroups"
+import { DETECTION_LABEL, templateMatches } from "../templateGroups"
 import { navEntries, openEntry, PreviewStub, sectionHeads } from "./libraryPage"
 
 vi.mock("@/components/common/Icon.vue", () => ({
@@ -147,7 +147,7 @@ describe("libraryPanel detection tag (PB-7)", () => {
 	})
 	it("the demoted detection template is in its own section after Suggested, its note shown without a click (PB-11)", () => {
 		const shuffleGap = { requires_shuffle: true, requires_shuffle_categories: ["EDR"], shuffle_available: false, shuffle_missing_categories: ["EDR"] }
-		const filler = Array.from({ length: GROUPING_MIN_TEMPLATES + 2 }, (_, i) => tpl(`network-triage-${i}`, ["scenario:network"]))
+		const filler = Array.from({ length: 14 }, (_, i) => tpl(`network-triage-${i}`, ["scenario:network"]))
 		const w = render([
 			tpl("ioc-triage", ["enrichment", "scenario:general"], { suggested: true, suggest_score: 20 }),
 			...filler,

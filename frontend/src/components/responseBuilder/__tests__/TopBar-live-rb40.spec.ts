@@ -92,7 +92,6 @@ function ctx(over: Record<string, unknown> = {}) {
 		issues: ref<{ nodeId: string; name: string; kind: string; detail: string }[]>([]),
 		issueCount: ref(0),
 		selectIssueBlock: vi.fn(),
-		settingsOpen: ref(false),
 		saving: ref(false),
 		saveOrSaveAs: vi.fn(),
 		openSaveAs: vi.fn(),
@@ -111,7 +110,6 @@ function ctx(over: Record<string, unknown> = {}) {
 		pbStoredScope: ref<string | null>("acme"),
 		pbCreatedBy: ref<string | null>("alice"),
 		// D22
-		issuesOpen: ref(false),
 		validating: ref(false),
 		validateNow: vi.fn(),
 		issueCheckedClean: ref(false),

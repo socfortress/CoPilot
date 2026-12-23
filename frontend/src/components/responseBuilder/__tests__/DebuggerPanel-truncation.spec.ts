@@ -1,4 +1,4 @@
-// D21: the Data pane's Logs and Debugger tabs show a block's output with the same note as Block results
+// D21: a block's Log tab and the Run log show a block's output with the same note as Block results
 // when the block cut a list (R46's `truncated`), and none for the write-backs' boolean `truncated`.
 import { flushPromises, mount } from "@vue/test-utils"
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
@@ -45,7 +45,7 @@ function ctxFor(type: string, data: unknown) {
 	}
 }
 
-async function expandOutput(type: string, data: unknown, variant: "logs" | "debugger") {
+async function expandOutput(type: string, data: unknown, variant: "logs" | "runlog") {
 	const w = mount(DebuggerPanel, { props: { variant }, global: { provide: { [BuilderKey]: ctxFor(type, data) } }, attachTo: document.body })
 	await flushPromises()
 	await w.find(".rb-log-line").trigger("click")
@@ -54,7 +54,7 @@ async function expandOutput(type: string, data: unknown, variant: "logs" | "debu
 }
 
 describe("debuggerPanel truncation note (D21)", () => {
-	for (const variant of ["logs", "debugger"] as const) {
+	for (const variant of ["logs", "runlog"] as const) {
 		it(`says a velociraptor_command cut its results in the ${variant} output`, async () => {
 			const w = await expandOutput("velociraptor_command", velociraptorCommandResult().data, variant)
 			const cuts = w.findAll(".rb-log-output .jt-cut")

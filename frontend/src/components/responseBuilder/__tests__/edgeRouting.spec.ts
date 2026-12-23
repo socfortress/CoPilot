@@ -5,7 +5,7 @@
  * built with "+"/drags carries the same {source,target,branch} as one built with the Branches dropdown).
  */
 import { describe, expect, it } from "vitest"
-import { BLOCK_MENU_ROWS, menuRowAvailability } from "../blockMenu"
+import { BLOCK_MENU_ROWS } from "../blockMenu"
 import { branchFor, connectionRefusal, edgePayload, FAILURE_BRANCH, isValidConnection, normalizeBranch, rewireThroughNode } from "../edgeRouting"
 import { END_ID, START_ID } from "../graphView"
 
@@ -209,24 +209,6 @@ describe("block menu structure", () => {
 		expect(types).toEqual(["extract", "merge", "join", "filter", "decision", "format", "prompt"])
 		// Action and Playbook are picker rows (no node:<type> entry)
 		expect(BLOCK_MENU_ROWS.filter(r => r.kind === "picker").map(r => r.scope)).toEqual(["copilot_action", "subplaybook"])
-	})
-
-	it("menuRowAvailability marks a row present or absent by its node:<type> key", () => {
-		const present = new Map<string, unknown>([
-			["node:extract", {}],
-			["node:merge", {}],
-			["node:join", {}],
-			["node:filter", {}],
-			["node:decision", {}],
-			["node:format", {}],
-			["node:prompt", {}]
-		])
-		const all = menuRowAvailability(present)
-		expect(all.decision).toBe(true)
-		expect(all.extract).toBe(true)
-		// an older backend without the join node drops that row
-		present.delete("node:join")
-		expect(menuRowAvailability(present).join).toBe(false)
 	})
 })
 

@@ -59,22 +59,6 @@ export const BLOCK_MENU_ROWS: readonly BlockMenuRow[] = [
 	{ id: "prompt", key: "8", kind: "type", nodeType: "prompt" }
 ]
 
-/**
- * Whether each `type` row's `node:<type>` entry is present in the catalogue. A row an older backend doesn't
- * offer (its node type missing) is marked unavailable, so the menu drops it rather than offering a dead row.
- */
-export function menuRowAvailability(byKey: ReadonlyMap<string, unknown>): Record<string, boolean> {
-	const out: Record<string, boolean> = {}
-	const walk = (rows: readonly BlockMenuRow[]) => {
-		for (const r of rows) {
-			if (r.kind === "type" && r.nodeType) out[r.id] = byKey.has(`node:${r.nodeType}`)
-			if (r.children) walk(r.children)
-		}
-	}
-	walk(BLOCK_MENU_ROWS)
-	return out
-}
-
 // RB-32: where the menu and its Utility flyout sit, as pure arithmetic over the viewport (no DOM here). The menu
 // keeps inside the window whatever its measured height: below the anchor when it fits, flipped above it when it
 // doesn't, else pinned inside the viewport, where it scrolls (BlockMenu's `.rb-bm` is capped at the window, overflow-y: auto).

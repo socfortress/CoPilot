@@ -1,19 +1,9 @@
 /**
  * PB-4 / PB-8: reading an alert's assets. An asset with role "collector" is the server that received or forwarded the
  * event's log (the Wazuh manager, agent 000; or, for a syslog or network-device alert, the log server such as a Graylog
- * node), never the device the alert is about. Its OS says nothing about which catalogue platform fits the alert, and it
- * is never offered as the alert's host.
+ * node), never the device the alert is about, so it is never offered as the alert's host.
  */
 import type { AlertContextAsset } from "@/types/playbooks.d"
-
-/** The OS of the alert's first endpoint asset (not a collector) whose OS is known, else null. Pure. */
-export function endpointHostOs(assets: readonly AlertContextAsset[] | null | undefined): string | null {
-	for (const asset of assets ?? []) {
-		if (asset.role === "collector") continue
-		if (typeof asset.os === "string" && asset.os.trim()) return asset.os
-	}
-	return null
-}
 
 /** PB-8: the hostnames of the alert's collector assets, each once, in order. Pure. */
 export function collectorNames(assets: readonly AlertContextAsset[] | null | undefined): string[] {

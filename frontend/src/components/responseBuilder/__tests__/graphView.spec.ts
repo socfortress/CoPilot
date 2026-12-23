@@ -6,7 +6,6 @@
  */
 import { describe, expect, it } from "vitest"
 import {
-	deletableSelection,
 	DERIVED_PREFIX,
 	derivedEdges,
 	emptyFlowEdge,
@@ -14,7 +13,6 @@ import {
 	flowEdgesFor,
 	isTerminalId,
 	isVirtualEdge,
-	leftViewFor,
 	placeTerminals,
 	portOffset,
 	runOutcomeText,
@@ -97,32 +95,6 @@ describe("derivedEdges", () => {
 		// "b" still reads from "a", but "a" is no longer in the graph — Vue Flow would log "node not found".
 		const out = derivedEdges([node("b", { ioc: nodeRef("a") })], [])
 		expect(out).toEqual([])
-	})
-})
-
-describe("leftViewFor", () => {
-	it("shows the Start pane for the Start anchor and the End pane for the End anchor", () => {
-		expect(leftViewFor(START_ID, false)).toBe("start")
-		expect(leftViewFor(END_ID, false)).toBe("end")
-		// a terminal always wins, even if a block happened to be reported selected
-		expect(leftViewFor(START_ID, true)).toBe("start")
-	})
-	it("shows Configure for a selected block and Add when nothing is selected", () => {
-		// In the builder selectedId and selectedNode move together: a selected block id yields Configure,
-		// no selection (null id, no node) yields Add.
-		expect(leftViewFor("a", true)).toBe("configure")
-		expect(leftViewFor(null, false)).toBe("add")
-	})
-})
-
-describe("deletableSelection", () => {
-	it("is false for the Start and End anchors and for no selection", () => {
-		expect(deletableSelection(START_ID)).toBe(false)
-		expect(deletableSelection(END_ID)).toBe(false)
-		expect(deletableSelection(null)).toBe(false)
-	})
-	it("is true for a real block", () => {
-		expect(deletableSelection("a")).toBe(true)
 	})
 })
 

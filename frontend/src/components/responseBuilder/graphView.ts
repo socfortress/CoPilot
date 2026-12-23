@@ -279,19 +279,6 @@ export function emptyFlowEdge(): DerivedEdge {
 	return derivedEdge(START_ID, END_ID)
 }
 
-/** Which pane the Build (left) side shows for the current selection: a terminal's pane, a block's config, or Add. */
-export type LeftView = "start" | "end" | "configure" | "add"
-export function leftViewFor(selectedId: string | null, hasSelectedNode: boolean): LeftView {
-	if (selectedId === START_ID) return "start"
-	if (selectedId === END_ID) return "end"
-	return hasSelectedNode ? "configure" : "add"
-}
-
-/** Whether Delete / Backspace removes the current selection — never a Start / End anchor, and never nothing. */
-export function deletableSelection(selectedId: string | null): boolean {
-	return !!selectedId && !isTerminalId(selectedId)
-}
-
 interface GraphLike<N extends { id: string }, E extends EdgeLike> {
 	nodes: N[]
 	edges: E[]

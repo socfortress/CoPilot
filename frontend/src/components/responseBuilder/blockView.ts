@@ -984,40 +984,6 @@ export function sameRecord(a: Record<string, unknown>, b: Record<string, unknown
 
 /** The nominal box a card takes on the canvas, with room around it. */
 export const CARD_BOX = { w: 336, h: 164 }
-const COLUMN_SNAP = 40
-
-/**
- * Spreads positions so no two cards overlap a nominal box. Push-only: columns (x within 40px) move
- * right, cards in a column move down, nothing moves left or up. Running it again changes nothing.
- */
-export function spreadToFit(
-	points: { id: string; x: number; y: number }[],
-	box: { w: number; h: number } = CARD_BOX
-): Record<string, { x: number; y: number }> {
-	const sorted = [...points].sort((a, b) => a.x - b.x || a.y - b.y)
-	const columns: { minX: number; items: { id: string; x: number; y: number }[] }[] = []
-	for (const p of sorted) {
-		const last = columns[columns.length - 1]
-		if (last && p.x - last.minX <= COLUMN_SNAP) last.items.push(p)
-		else columns.push({ minX: p.x, items: [p] })
-	}
-	const out: Record<string, { x: number; y: number }> = {}
-	let prevMaxX = Number.NEGATIVE_INFINITY
-	for (const col of columns) {
-		const dx = Math.max(0, prevMaxX + box.w - col.minX)
-		let prevY = Number.NEGATIVE_INFINITY
-		let maxX = Number.NEGATIVE_INFINITY
-		for (const p of [...col.items].sort((a, b) => a.y - b.y)) {
-			const x = p.x + dx
-			const y = Math.max(p.y, prevY + box.h)
-			out[p.id] = { x, y }
-			prevY = y
-			maxX = Math.max(maxX, x)
-		}
-		prevMaxX = maxX
-	}
-	return out
-}
 
 function overlaps(a: { x: number; y: number }, b: { x: number; y: number }, box: { w: number; h: number }): boolean {
 	return Math.abs(a.x - b.x) < box.w && Math.abs(a.y - b.y) < box.h
@@ -1032,35 +998,6 @@ export function freeSpot(
 	const spot = { x: start.x, y: start.y }
 	for (let i = 0; i < 1000 && occupied.some(o => overlaps(spot, o, box)); i++) spot.y += box.h
 	return spot
-}
-
-/** Whether any two points' nominal boxes overlap. */
-export function anyOverlap(points: { x: number; y: number }[], box: { w: number; h: number } = CARD_BOX): boolean {
-	for (let i = 0; i < points.length; i++) {
-		for (let j = i + 1; j < points.length; j++) {
-			if (overlaps(points[i], points[j], box)) return true
-		}
-	}
-	return false
-}
-
-/**
- * A loaded graph's positions: left as they are when no two cards overlap, else spread (push-only),
- * with how many blocks moved so the builder can say so.
- */
-export function spreadIfOverlapping(
-	points: { id: string; x: number; y: number }[],
-	box: { w: number; h: number } = CARD_BOX
-): { positions: Record<string, { x: number; y: number }>; moved: number } {
-	if (!anyOverlap(points, box)) {
-		return { positions: Object.fromEntries(points.map(p => [p.id, { x: p.x, y: p.y }])), moved: 0 }
-	}
-	const positions = spreadToFit(points, box)
-	const moved = points.filter(p => {
-		const q = own(positions, p.id)
-		return !!q && (q.x !== p.x || q.y !== p.y)
-	}).length
-	return { positions, moved }
 }
 
 // --- times (shared by the run timeline and the result viewer) --------------------------------------

@@ -61,7 +61,7 @@ function ctx() {
 
 describe("de-7 DebuggerPanel sentence", () => {
 	it("an expanded Decision entry shows its sentence, even with no inputs or output to show", async () => {
-		const w = mount(DebuggerPanel, { props: { variant: "debugger" }, global: { provide: { [BuilderKey]: ctx() } }, attachTo: document.body })
+		const w = mount(DebuggerPanel, { props: { variant: "runlog" }, global: { provide: { [BuilderKey]: ctx() } }, attachTo: document.body })
 		await flushPromises()
 		const line = w.find(".rb-log-line")
 		expect(line.classes()).toContain("expandable")
@@ -70,13 +70,19 @@ describe("de-7 DebuggerPanel sentence", () => {
 		w.unmount()
 	})
 
-	it("the run timeline receives the sentences, and the search finds the sentence's words", async () => {
-		const w = mount(DebuggerPanel, { props: { variant: "debugger" }, global: { provide: { [BuilderKey]: ctx() } }, attachTo: document.body })
+	it("the run timeline receives the sentences", async () => {
+		const w = mount(DebuggerPanel, { props: { variant: "run" }, global: { provide: { [BuilderKey]: ctx() } }, attachTo: document.body })
 		await flushPromises()
 		const sent = w.findComponent(RunTimeline).props("sentences")
 		expect(sent?.get("d1")?.text).toBe("If vt_1 · malicious is greater than “0”")
 		expect(sent?.has("vt")).toBe(false)
 		expect(w.find("[data-test=timeline-sentence]").exists()).toBe(true)
+		w.unmount()
+	})
+
+	it("the log's search finds the sentence's words", async () => {
+		const w = mount(DebuggerPanel, { props: { variant: "runlog" }, global: { provide: { [BuilderKey]: ctx() } }, attachTo: document.body })
+		await flushPromises()
 		await w.find(".rb-log-si").setValue("greater than")
 		expect(w.findAll(".rb-log-row")).toHaveLength(1)
 		await w.find(".rb-log-si").setValue("nothing like it")
@@ -98,7 +104,7 @@ describe("de-7 DebuggerPanel sentence", () => {
 			}
 		}
 		c.runNodes.value = [...c.runNodes.value, { node_id: "sp/d", node_type: "decision", status: "ok", summary: "", started_at: "2026-11-23T10:00:02Z" }]
-		const w = mount(DebuggerPanel, { props: { variant: "debugger" }, global: { provide: { [BuilderKey]: c } }, attachTo: document.body })
+		const w = mount(DebuggerPanel, { props: { variant: "run" }, global: { provide: { [BuilderKey]: c } }, attachTo: document.body })
 		await flushPromises()
 		const sent = w.findComponent(RunTimeline).props("sentences")
 		expect(sent?.get("d1")?.text).toBe("If vt_1 · malicious is greater than “0”")

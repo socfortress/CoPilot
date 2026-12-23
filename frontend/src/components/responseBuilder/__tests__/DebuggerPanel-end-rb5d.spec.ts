@@ -53,7 +53,7 @@ function ctx(runStatus: Record<string, unknown>, runNodes: PlaybookNodeRun[], ov
 }
 
 async function render(c: ReturnType<typeof ctx>) {
-	const w = mount(DebuggerPanel, { props: { variant: "debugger" }, global: { provide: { [BuilderKey]: c } }, attachTo: document.body })
+	const w = mount(DebuggerPanel, { props: { variant: "run" }, global: { provide: { [BuilderKey]: c } }, attachTo: document.body })
 	await flushPromises()
 	return w
 }

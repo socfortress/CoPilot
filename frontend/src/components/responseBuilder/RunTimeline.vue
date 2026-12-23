@@ -2,8 +2,6 @@
 	<div class="rb-timeline">
 		<div class="rbc-row rbc-row--head rb-timeline-head">
 			<span class="rbc-lb rb-timeline-title">Timeline</span>
-			<span v-if="simulated" class="rbc-tag rbc-tag--warn rb-tl-sim">Simulated</span>
-			<span v-if="simulatedLive" class="rbc-tag rbc-tag--err rb-tl-sim rb-tl-sim--live">Launched simulated · a change may have run live</span>
 			<span class="rbc-x" />
 			<!-- how far the run is, and how long it took (the span from its first start to its last finish) -->
 			<span v-if="progress.total" class="rb-timeline-progress" data-test="timeline-progress">{{ progress.done }} of {{ progress.total }} done</span>
@@ -133,13 +131,6 @@ const props = defineProps<{
 	 * siblings the dashed one, so the timeline keeps which inner block the analyst picked.
 	 */
 	focusId?: string | null
-	/**
-	 * D26: the run was launched simulated and every change action that ran says it was faked (R11): the head says
-	 * so; a block whose own action was faked does too.
-	 */
-	simulated?: boolean
-	/** Launched simulated, but a change action ran without its result saying it was faked: never "Simulated". */
-	simulatedLive?: boolean
 	/** DE-7: each logic block's sentence by node id (blockSentence.ts), shown under its row; none when absent. */
 	sentences?: ReadonlyMap<string, Sentence> | null
 	/** RB-5 / RB-6: a failed run's (or a mode-stopped run's) status and fixed reason, shown under the head; none when absent. */

@@ -158,7 +158,7 @@ describe("validate (D22 wiring)", () => {
 		expect(b.issueMarks.value.get("act")?.severity).toBe("error")
 		expect(b.issueMarks.value.has("vt")).toBe(false)
 		expect(b.issues.value.find(i => i.code === "select_must_be_literal")).toMatchObject({ nodeId: "act", severity: "error" })
-		expect(b.issuesOpen.value).toBe(true)
+		expect(b.inspectorTab.value).toBe("playbook")
 		expect(b.issueCheckedClean.value).toBe(false)
 		// re-binding to a literal clears the mark until the next check
 		rebind(b, "act", { hostname: { entity: "host" }, action_name: "SOME-ACTION" })
@@ -174,7 +174,7 @@ describe("validate (D22 wiring)", () => {
 		const pending = b.validateNow()
 		await nextTick()
 		expect(b.validating.value).toBe(true)
-		expect(b.issuesOpen.value).toBe(true)
+		expect(b.inspectorTab.value).toBe("playbook")
 		answer({ data: CLEAN_ANSWER })
 		await pending
 		expect(b.validating.value).toBe(false)
@@ -255,7 +255,7 @@ describe("launch (D22 wiring)", () => {
 		expect(b.runNodes.value).toEqual([prior])
 		expect(b.running.value).toBe(false)
 		expect(b.issueMarks.value.get("act")?.severity).toBe("error")
-		expect(b.issuesOpen.value).toBe(true)
+		expect(b.inspectorTab.value).toBe("playbook")
 		expect(ui.message.error).toHaveBeenCalledWith("The playbook has 1 issue.")
 	})
 
@@ -266,7 +266,7 @@ describe("launch (D22 wiring)", () => {
 		await b.launch(true)
 		expect(b.nodes.value.every((n: any) => n.data.result === null)).toBe(true)
 		expect(b.runNodes.value).toEqual([])
-		expect(b.issuesOpen.value).toBe(false)
+		expect(b.inspectorTab.value).not.toBe("playbook")
 	})
 
 	it("a successful launch after an errored Validate never reads as a clean check, even back on the validated graph", async () => {
@@ -371,7 +371,7 @@ describe("validate with the launch's context (CF-D1)", () => {
 		expect(api.validateGraph.mock.calls[0][1]).toMatchObject({ customer_code: "00001" })
 		expect(b.issues.value.find(i => i.code === "shuffle_unknown_action")).toMatchObject({ nodeId: "sh", severity: "error" })
 		expect(b.issueMarks.value.get("sh")?.severity).toBe("error")
-		expect(b.issuesOpen.value).toBe(true)
+		expect(b.inspectorTab.value).toBe("playbook")
 		expect(api.run).not.toHaveBeenCalled()
 	})
 
@@ -461,7 +461,7 @@ describe("a launch's warnings (SBD-3 wiring)", () => {
 		await nextTick()
 		const row = b.issues.value.find(i => i.code === "shuffle_runs_blocked")
 		expect(row).toMatchObject({ severity: "warning", kind: "server", detail: RUNS_BLOCKED })
-		expect(b.issuesOpen.value).toBe(true)
+		expect(b.inspectorTab.value).toBe("playbook")
 		expect(ui.message.warning).toHaveBeenCalledWith(`The run started with a warning: ${RUNS_BLOCKED}`)
 		expect(ui.message.error).not.toHaveBeenCalled()
 		expect(b.runId.value).toBe("r1")

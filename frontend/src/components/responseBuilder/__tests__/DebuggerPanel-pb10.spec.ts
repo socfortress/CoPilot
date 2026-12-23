@@ -79,7 +79,7 @@ function ctx() {
 
 const mounted: VueWrapper[] = []
 async function render(c: ReturnType<typeof ctx>) {
-	const w = mount(DebuggerPanel, { props: { variant: "debugger" }, global: { provide: { [BuilderKey]: c } }, attachTo: document.body })
+	const w = mount(DebuggerPanel, { props: { variant: "runlog" }, global: { provide: { [BuilderKey]: c } }, attachTo: document.body })
 	mounted.push(w)
 	await flushPromises()
 	return w

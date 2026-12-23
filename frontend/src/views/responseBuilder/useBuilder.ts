@@ -51,7 +51,7 @@ import { nanoid } from "nanoid"
 import { computed, h, inject, nextTick, onBeforeMount, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from "vue"
 import { onBeforeRouteLeave, useRoute, useRouter } from "vue-router"
 import Api from "@/api"
-import { collectorNames, endpointHostOs } from "@/components/responseBuilder/alertAssets"
+import { collectorNames } from "@/components/responseBuilder/alertAssets"
 import { FINGERPRINT_RE, isShuffleWaitCode, runModeChanged } from "@/components/responseBuilder/approvalCard"
 import { approveConfirm, criticalHost, hostTarget, runApprovalItem } from "@/components/responseBuilder/approvalsQueue"
 import { useAppsRoute } from "@/components/responseBuilder/appsRoute"
@@ -94,7 +94,6 @@ import {
 	flowEdgesFor,
 	isTerminalId,
 	isVirtualEdge,
-	leftViewFor,
 	placeTerminals,
 	runOutcomeText,
 	spineEdges,
@@ -295,7 +294,6 @@ export function createBuilder({ bodyRef }: { bodyRef: Ref<HTMLElement | null> })
 	// The Apps & Actions catalogue (node types, artifacts, CoPilot Actions, the library), loaded once per
 	// session; the inspector's pickers and the library drawer read the same answers.
 	const cat = useCatalog({ alertId: () => launchedAlertId.value })
-	const simulateMode = computed(() => cat.simulate.value)
 	const nodeTypes = computed<PlaybookNodeType[]>(() => cat.nodeTypes.value)
 	const defByType = computed(() => Object.fromEntries(nodeTypes.value.map(t => [t.type, t])) as Record<string, PlaybookNodeType>)
 	// RB-30: a /node-types answer is held (a failed re-read keeps the last good one). Without one, defByType is empty and
@@ -397,14 +395,10 @@ export function createBuilder({ bodyRef }: { bodyRef: Ref<HTMLElement | null> })
 	const alertLoading = ref(false)
 	// the alert being loaded (named by the Debugger's loading note); null when none is
 	const alertLoadingId = ref<number | null>(null)
-	// The catalogue filters the loaded alert's host OS set (null: it set none). A switch or Clear alert puts each filter
-	// back to all platforms while it still holds that value, so a filter the analyst picked since is kept.
-	let alertOsFilters: { artifact: string | null; tech: string | null } = { artifact: null, tech: null }
 
 	// --- D18: playbook identity (editable name, source, scope) and the unsaved-change flag ------------
 	// Who the loaded graph is: its library id (null for New / a reopened run), where it came from, and the
-	// editable metadata (name, description, tags, customer scope) a Save sends. `loadedName` stays a read-only
-	// alias of the editable name so every existing binding keeps working.
+	// editable metadata (name, description, tags, customer scope) a Save sends.
 	const loadedId = ref<string | null>(null)
 	const loadedKind = ref<PlaybookSource>("new")
 	const pbName = ref("")
@@ -422,7 +416,6 @@ export function createBuilder({ bodyRef }: { bodyRef: Ref<HTMLElement | null> })
 	// D36: the server's used_by for the loaded saved playbook (R20: every parent, disabled or in customers the caller
 	// can't see included), from the last load or save answer; null when nothing saved is loaded or it wasn't sent.
 	const pbUsedBy = ref<number | null>(null)
-	const loadedName = computed<string | null>(() => pbName.value || null)
 	const sourceLabelText = computed(() => sourceLabel(loadedKind.value))
 	const isSavedPlaybook = computed(() => isSavedNonTemplate(loadedKind.value, loadedId.value))
 	// D36: Shared is offered (and a shared playbook changed) only by an admin; the server still decides (R20).
@@ -511,8 +504,7 @@ export function createBuilder({ bodyRef }: { bodyRef: Ref<HTMLElement | null> })
 			scopeCustomersLoaded.value = true
 		})
 	}
-	// The gear drawer and the Save-as modal.
-	const settingsOpen = ref(false)
+	// The Save-as modal.
 	const saveAsOpen = ref(false)
 	// The dirty flag is a pure compare of two snapshots: the graph (positions, bindings, edges, for-each, names,
 	// notes and the flow direction; Start/End stripped) AND the playbook identity (name, description, tags,
@@ -606,7 +598,6 @@ export function createBuilder({ bodyRef }: { bodyRef: Ref<HTMLElement | null> })
 	const validating = ref(false)
 	// SB-27D: the Validate requests still waiting for an answer (a forced one can overlap the analyst's own)
 	let validatesInFlight = 0
-	const issuesOpen = ref(false)
 	// Bumped by every validate/save/launch and by a load/clear: an answer whose token is stale is dropped.
 	let issueSeq = 0
 	// A refused Save as keeps the name the analyst typed for the next open of the modal.
@@ -649,7 +640,6 @@ export function createBuilder({ bodyRef }: { bodyRef: Ref<HTMLElement | null> })
 		issueSeq++
 		serverIssues.value = null
 		carriedWarnings.value = null
-		issuesOpen.value = false
 		keepSaveName = false
 	}
 	// A refusal keeps the previous answer's warnings beside its errors; any other answer replaces them.
@@ -658,13 +648,6 @@ export function createBuilder({ bodyRef }: { bodyRef: Ref<HTMLElement | null> })
 		carriedWarnings.value = refusal ? carryWarnings(serverIssues.value, carriedWarnings.value) : null
 		serverIssues.value = rec
 		return true
-	}
-	// Opened a tick later, so the chip (v-if on the count) is mounted before its popover shows.
-	function openIssues() {
-		showPlaybookTab()
-		nextTick(() => {
-			issuesOpen.value = true
-		})
 	}
 	// CF-D1: the name a reopened run was launched under (its status's playbook_name), sent with a launch from that
 	// canvas so the new run isn't "Unsaved playbook". Launch-only: Save never reads it. Cleared by every identity reset.
@@ -732,15 +715,6 @@ export function createBuilder({ bodyRef }: { bodyRef: Ref<HTMLElement | null> })
 
 	// Phase 2: the Velociraptor collect catalogue (the catalogue's artifacts answer).
 	const catalog = computed<CatalogArtifact[]>(() => cat.artifacts.value)
-	const catalogLoading = computed(() => cat.isLoading("artifacts"))
-	const catalogOsFilter = ref<string | null>(null)
-	const artifactOsOptions = [
-		{ label: "All systems", value: null },
-		{ label: "Windows", value: "Windows" },
-		{ label: "Linux", value: "Linux" },
-		{ label: "macOS", value: "MacOS" },
-		{ label: "Generic", value: "Generic" }
-	]
 
 	// The CoPilot Actions catalogue (remediation/response scripts): the catalogue's actions answer.
 	const actionCatalog = computed<CopilotActionItem[]>(() => cat.actions.value)
@@ -750,17 +724,6 @@ export function createBuilder({ bodyRef }: { bodyRef: Ref<HTMLElement | null> })
 		const src = cat.sources.value.actions
 		return src.data?.status_reason || src.error || "No CoPilot Actions available — check the deployment's COPILOT_API_KEY."
 	})
-	const actionTechFilter = ref<string | null>(null)
-	const actionTechOptions = [
-		{ label: "All technologies", value: null },
-		{ label: "Windows", value: "Windows" },
-		{ label: "Linux", value: "Linux" },
-		{ label: "macOS", value: "macOS" },
-		{ label: "Wazuh", value: "Wazuh" },
-		{ label: "Velociraptor", value: "Velociraptor" },
-		{ label: "Network", value: "Network" },
-		{ label: "Cloud", value: "Cloud" }
-	]
 
 	const selectedNode = computed(() => nodes.value.find(n => n.id === selectedId.value) || null)
 	// "Adding after <block>" for a picker row (D11): the anchor a chosen Action/Playbook chains after, with the
@@ -1525,9 +1488,6 @@ export function createBuilder({ bodyRef }: { bodyRef: Ref<HTMLElement | null> })
 	function outgoingEdges(id: string): FlowEdge[] {
 		return edges.value.filter(e => e.source === id)
 	}
-	function edgeTargetLabel(e: FlowEdge): string {
-		return `→ ${blockRef(e.target)}`
-	}
 	function setEdgeBranch(edgeId: string, value: string) {
 		const branch = value === "__none__" ? undefined : value
 		edges.value = edges.value.map(e => (e.id === edgeId ? brandEdge({ ...e, branch }) : e))
@@ -1566,19 +1526,6 @@ export function createBuilder({ bodyRef }: { bodyRef: Ref<HTMLElement | null> })
 		if (isItemRef(node, name)) node.data.bindings[name] = { item: value }
 	}
 	// --- for-each (run a block once per item of an upstream list) ----------------
-	function foreachNodeOptions(node: FlowNode) {
-		const opts: { label: string; value: string; disabled?: boolean }[] = upstreamCandidates(node).map(n => ({
-			label: `Output of ${blockRef(n.id)}`,
-			value: n.id
-		}))
-		// A loop already set on a block that is now downstream (a cycle) stays listed, flagged and not pickable, so the
-		// select reads its name instead of a bare id and the analyst can clear it.
-		const current = node.data.foreach?.node
-		if (current && !opts.some(o => o.value === current) && nodes.value.some(n => n.id === current)) {
-			opts.push({ label: `Output of ${blockRef(current)} (creates a loop: pick another)`, value: current, disabled: true })
-		}
-		return opts
-	}
 	function setForeachNode(node: FlowNode, value: string | null) {
 		node.data.foreach = value ? { node: value, path: node.data.foreach?.path || "items" } : null
 		// Dropping the loop: revert any "current item" bindings to a literal so they don't dangle.
@@ -1595,10 +1542,6 @@ export function createBuilder({ bodyRef }: { bodyRef: Ref<HTMLElement | null> })
 	function foreachText(node: FlowNode): string {
 		const f = node.data.foreach
 		return f ? bindingText({ node: f.node, path: f.path ?? "" }, nodeLabels.value, entities).text : ""
-	}
-	function isNodeRef(node: FlowNode, name: string): boolean {
-		const b = node.data.bindings[name]
-		return !!(b && typeof b === "object" && "node" in b)
 	}
 	function nodeRefPath(node: FlowNode, name: string): string {
 		const b = node.data.bindings[name]
@@ -1627,28 +1570,6 @@ export function createBuilder({ bodyRef }: { bodyRef: Ref<HTMLElement | null> })
 		const b = node.data.bindings[name]
 		if (b && typeof b === "object" && "node" in b) node.data.bindings[name] = withOptional(b, false)
 	}
-	// --- SOAR datapath picker: bind an input to a field of the upstream block's output ----------
-	const DATAPATH_WHOLE = "__whole__"
-	// The output fields declared by the node this input's NodeRef points at.
-	function nodeRefTargetFields(node: FlowNode, name: string): string[] {
-		const b = node.data.bindings[name]
-		if (!b || typeof b !== "object" || !("node" in b)) return []
-		const target = nodes.value.find(n => n.id === (b as { node: string }).node)
-		return target?.data.def.output_fields || []
-	}
-	function datapathOptions(node: FlowNode, name: string) {
-		return [{ label: "whole output", value: DATAPATH_WHOLE }, ...nodeRefTargetFields(node, name).map(f => ({ label: f, value: f }))]
-	}
-	// Which option is selected: whole output (empty path), a declared field, or null (a custom path the
-	// free-text field holds, so the select shows its placeholder).
-	function datapathSelectValue(node: FlowNode, name: string): string | null {
-		const path = nodeRefPath(node, name)
-		if (!path) return DATAPATH_WHOLE
-		return nodeRefTargetFields(node, name).includes(path) ? path : null
-	}
-	function onDatapathSelect(node: FlowNode, name: string, value: string) {
-		setNodeRefPath(node, name, value === DATAPATH_WHOLE ? "" : value)
-	}
 	function literalValue(node: FlowNode, name: string): string {
 		const b = node.data.bindings[name]
 		return typeof b === "string" ? b : ""
@@ -1663,26 +1584,6 @@ export function createBuilder({ bodyRef }: { bodyRef: Ref<HTMLElement | null> })
 	// The catalogue loads every answer at mount; these are no-ops once it has them.
 	function loadCatalog() {
 		cat.load("artifacts")
-	}
-	const artifactSelectOptions = computed(() => {
-		let list = catalog.value
-		if (catalogOsFilter.value) list = list.filter(a => a.os === catalogOsFilter.value)
-		const byCat: Record<string, CatalogArtifact[]> = {}
-		for (const a of list) (byCat[a.category] ||= []).push(a)
-		return Object.keys(byCat)
-			.sort()
-			.map(cat => ({
-				type: "group",
-				label: cat,
-				key: cat,
-				children: byCat[cat].sort((x, y) => x.label.localeCompare(y.label)).map(a => ({ label: a.label, value: a.name }))
-			}))
-	})
-	function isVeloArtifactInput(node: FlowNode, inp: PlaybookNodeInputDef): boolean {
-		return node.data.def.type === "velociraptor_collect" && inp.name === "artifact_name"
-	}
-	function isVeloParamsInput(node: FlowNode, inp: PlaybookNodeInputDef): boolean {
-		return node.data.def.type === "velociraptor_collect" && inp.name === "parameters"
 	}
 	function currentArtifact(node: FlowNode): string {
 		return literalValue(node, "artifact_name")
@@ -1710,26 +1611,6 @@ export function createBuilder({ bodyRef }: { bodyRef: Ref<HTMLElement | null> })
 	// --- CoPilot Actions catalogue (the copilot_action node) -------------------
 	function loadActions() {
 		cat.load("actions")
-	}
-	const actionSelectOptions = computed(() => {
-		let list = actionCatalog.value
-		if (actionTechFilter.value) list = list.filter(a => a.technology === actionTechFilter.value)
-		const byTech: Record<string, CopilotActionItem[]> = {}
-		for (const a of list) (byTech[a.technology || "Other"] ||= []).push(a)
-		return Object.keys(byTech)
-			.sort()
-			.map(tech => ({
-				type: "group",
-				label: tech,
-				key: tech,
-				children: byTech[tech].sort((x, y) => x.name.localeCompare(y.name)).map(a => ({ label: a.name, value: a.name }))
-			}))
-	})
-	function isCopilotActionInput(node: FlowNode, inp: PlaybookNodeInputDef): boolean {
-		return node.data.def.type === "copilot_action" && inp.name === "action_name"
-	}
-	function isCopilotActionParamsInput(node: FlowNode, inp: PlaybookNodeInputDef): boolean {
-		return node.data.def.type === "copilot_action" && inp.name === "parameters"
 	}
 	function currentAction(node: FlowNode): string {
 		return literalValue(node, "action_name")
@@ -1776,11 +1657,6 @@ export function createBuilder({ bodyRef }: { bodyRef: Ref<HTMLElement | null> })
 	// SB-3: a check of a Shuffle block in Shuffle ("shuffle_check") shares the same lock.
 	type DecisionKind = "approve" | "deny" | "withdraw" | "respond" | "settle" | "cancel" | "resume" | "shuffle_check"
 	const deciding = ref<{ nodeId: string; kind: DecisionKind; option?: string } | null>(null)
-	const approvingId = computed(() => {
-		const d = deciding.value
-		return d && (d.kind === "approve" || d.kind === "deny" || d.kind === "withdraw") ? d.nodeId : null
-	})
-	const respondingId = computed(() => (deciding.value?.kind === "respond" ? deciding.value.nodeId : null))
 	// D29: the refusal each awaiting block's card shows (a drift to acknowledge, a target that changed, a lock, the
 	// approver cap), kept until the block moves on. Always replaced, never mutated.
 	const approvalNotices = shallowRef(new Map<string, ApprovalNotice>())
@@ -2245,7 +2121,7 @@ export function createBuilder({ bodyRef }: { bodyRef: Ref<HTMLElement | null> })
 				const next = afterLaunchAnswer(serverIssues.value, carriedWarnings.value, warned, basis)
 				serverIssues.value = next.server
 				carriedWarnings.value = next.carried
-				if (warned.length) openIssues()
+				if (warned.length) showPlaybookTab()
 			}
 			const warnText = launchWarningsText(warned)
 			if (warnText) message.warning(warnText)
@@ -2267,7 +2143,7 @@ export function createBuilder({ bodyRef }: { bodyRef: Ref<HTMLElement | null> })
 			}
 			message.error(apiErrorText(err, "Couldn't launch the response"))
 			const found = issuesFromError(err)
-			if (found && recordServer(seq, { source: "launch", issues: found, basis }, true)) openIssues()
+			if (found && recordServer(seq, { source: "launch", issues: found, basis }, true)) showPlaybookTab()
 		}
 
 		function restoreRunView() {
@@ -2342,12 +2218,12 @@ export function createBuilder({ bodyRef }: { bodyRef: Ref<HTMLElement | null> })
 		validatesInFlight++
 		validating.value = true
 		// Open the panel at once, so its "Checking" status shows while the server answers.
-		openIssues()
+		showPlaybookTab()
 		try {
 			const res = await Api.playbooks.validateGraph(runGraphPayload(), context)
 			const list = parseServerIssues(res.data?.issues)
 			if (!recordServer(seq, { source: "validate", issues: list, basis })) return
-			openIssues()
+			showPlaybookTab()
 			// The toast tells what the ONE merged list says, never the server's half alone.
 			const n = issueCount.value
 			const elsewhere = issueCheckedElsewhere.value
@@ -3123,7 +2999,7 @@ export function createBuilder({ bodyRef }: { bodyRef: Ref<HTMLElement | null> })
 					validateNow()
 				},
 				onNegativeClick: () => {
-					openIssues()
+					showPlaybookTab()
 				}
 			})
 			return
@@ -3877,7 +3753,7 @@ export function createBuilder({ bodyRef }: { bodyRef: Ref<HTMLElement | null> })
 			settleSave(sent, live)
 			// The save's warnings (an empty set clears stale error marks: the save passed validation).
 			const warn = parseServerIssues(pb?.warnings)
-			if (recordServer(seq, { source: "save", issues: warn, basis }) && warn.length) openIssues()
+			if (recordServer(seq, { source: "save", issues: warn, basis }) && warn.length) showPlaybookTab()
 		} catch (err: unknown) {
 			const inUse = inUseFromError(err)
 			if (inUse) {
@@ -3886,7 +3762,7 @@ export function createBuilder({ bodyRef }: { bodyRef: Ref<HTMLElement | null> })
 			}
 			message.error(apiErrorText(err, "Couldn't update the playbook"))
 			const found = issuesFromError(err)
-			if (found && recordServer(seq, { source: "save", issues: found, basis }, true)) openIssues()
+			if (found && recordServer(seq, { source: "save", issues: found, basis }, true)) showPlaybookTab()
 		} finally {
 			saving.value = false
 		}
@@ -3961,7 +3837,7 @@ export function createBuilder({ bodyRef }: { bodyRef: Ref<HTMLElement | null> })
 			// the copy's name and customer are the modal's; a Settings edit made meanwhile is still the analyst's
 			settleSave(sent, live)
 			const warn = parseServerIssues(pb?.warnings)
-			if (recordServer(seq, { source: "save", issues: warn, basis }) && warn.length) openIssues()
+			if (recordServer(seq, { source: "save", issues: warn, basis }) && warn.length) showPlaybookTab()
 		} catch (err: unknown) {
 			message.error(apiErrorText(err, "Couldn't save the playbook"))
 			const found = issuesFromError(err)
@@ -3969,7 +3845,7 @@ export function createBuilder({ bodyRef }: { bodyRef: Ref<HTMLElement | null> })
 				// Close the modal so the rings and the issues panel are in view; the typed name is kept for the retry.
 				saveAsOpen.value = false
 				keepSaveName = true
-				openIssues()
+				showPlaybookTab()
 			}
 		} finally {
 			saving.value = false
@@ -4082,16 +3958,6 @@ export function createBuilder({ bodyRef }: { bodyRef: Ref<HTMLElement | null> })
 		}
 	}
 
-	// Map a host's free-form OS string ("Windows 10", "Ubuntu 22.04", "macOS 13") to a catalogue filter
-	// value. "artifact" uses the Velociraptor OS vocabulary (MacOS); "tech" uses the CoPilot Action one (macOS).
-	function mapHostOs(os: string, kind: "artifact" | "tech"): string | null {
-		const s = os.toLowerCase()
-		if (s.includes("windows")) return "Windows"
-		if (/linux|ubuntu|debian|centos|red ?hat|rhel|fedora|suse/.test(s)) return "Linux"
-		if (/mac|darwin|osx/.test(s)) return kind === "tech" ? "macOS" : "MacOS"
-		return null
-	}
-
 	// RB-3: empties the run inputs that came from the alert (a value that is one of its candidates; every entity with
 	// `all`) and drops its candidates. A value the analyst typed over the alert's is kept unless `all`.
 	function clearAlertInputs(all: boolean) {
@@ -4155,7 +4021,6 @@ export function createBuilder({ bodyRef }: { bodyRef: Ref<HTMLElement | null> })
 		} else {
 			clearAlertInputs(true)
 		}
-		resetAlertOsFilters()
 		launchedAlertId.value = alertId
 		alertSummary.value = {
 			alert_id: ctx.alert_id,
@@ -4173,17 +4038,6 @@ export function createBuilder({ bodyRef }: { bodyRef: Ref<HTMLElement | null> })
 		customerLocked.value = true
 		syncAlertQuery()
 		for (const e of ctx.entities) addCandidate(e.type, e.value, e.source, !opts.run)
-		// Default the collect/action catalogue filters to the alert host's OS (a convenience; the
-		// analyst can still pick any platform). First enrolled host with a known OS wins.
-		// PB-4: a collector asset (the Wazuh manager that received the event) is never the endpoint, so its OS is skipped.
-		const hostOs = endpointHostOs(ctx.assets)
-		if (hostOs) {
-			const artifactOs = mapHostOs(hostOs, "artifact")
-			const techOs = mapHostOs(hostOs, "tech")
-			if (artifactOs) catalogOsFilter.value = artifactOs
-			if (techOs) actionTechFilter.value = techOs
-			alertOsFilters = { artifact: artifactOs, tech: techOs }
-		}
 		// PB-12: the correlation incident's pivots are other alerts' raw values (possibly attacker-typed, or another host)
 		// that never passed the alert context's rules, so they are only offered as chips, never filled into a run input: a
 		// chip the analyst clicks becomes a typed value. Added only while this alert is still the builder's, so an older
@@ -4232,7 +4086,6 @@ export function createBuilder({ bodyRef }: { bodyRef: Ref<HTMLElement | null> })
 		alertLoading.value = false
 		alertLoadingId.value = null
 		clearAlertInputs(true)
-		resetAlertOsFilters()
 		alertSummary.value = null
 		alertCollectors.value = []
 		customerLocked.value = false
@@ -4273,13 +4126,6 @@ export function createBuilder({ bodyRef }: { bodyRef: Ref<HTMLElement | null> })
 		return contextTargetText(launchedAlertId.value, customerCode.value || null)
 	}
 
-	// RB-3: the catalogue filters the previous alert set go back to all platforms (unless the analyst changed them since).
-	function resetAlertOsFilters() {
-		if (alertOsFilters.artifact && catalogOsFilter.value === alertOsFilters.artifact) catalogOsFilter.value = null
-		if (alertOsFilters.tech && actionTechFilter.value === alertOsFilters.tech) actionTechFilter.value = null
-		alertOsFilters = { artifact: null, tech: null }
-	}
-
 	// RB-3: the page's `?alert=` names the builder's alert (or none), so a reload or a copied link never brings back
 	// an alert that was switched away from, cleared or failed to load. A replace: no history entry of its own.
 	function syncAlertQuery() {
@@ -4300,7 +4146,6 @@ export function createBuilder({ bodyRef }: { bodyRef: Ref<HTMLElement | null> })
 		alertLoading.value = false
 		alertLoadingId.value = null
 		clearAlertInputs(false)
-		resetAlertOsFilters()
 		if (customerLocked.value) customerCode.value = ""
 		launchedAlertId.value = null
 		alertSummary.value = null
@@ -4517,8 +4362,6 @@ export function createBuilder({ bodyRef }: { bodyRef: Ref<HTMLElement | null> })
 			}
 		})
 	})
-	// Which pane the left side shows: the run inputs (Start), the run outcome (End), a block's config, or Add.
-	const leftView = computed(() => leftViewFor(selectedId.value, !!selectedNode.value))
 	// The Start and End cards' views: Start shows the alert, customer and the set run inputs; End shows the
 	// writes/changes before a run, progress while it runs, then the outcome sentence.
 	const terminalViews = computed<Record<string, TerminalView>>(() => {
@@ -4709,7 +4552,7 @@ export function createBuilder({ bodyRef }: { bodyRef: Ref<HTMLElement | null> })
 	})
 
 	// --- D19: keyboard shortcuts, undo / redo and copy / paste ------------------------------------------
-	// Placed here, after every overlay ref (libraryOpen, criticalConfirm, settingsOpen, saveAsOpen, blockMenu)
+	// Placed here, after every overlay ref (libraryOpen, criticalConfirm, saveAsOpen, blockMenu)
 	// is declared, so the central handler reads them without a use-before-define. The new helpers are hoisted
 	// function declarations so the earlier paths (onKeydown, doClearAll, openRun, editAsNewPlaybook, loadPlaybook)
 	// can call them, matching the proven onDebuggerShortcut → openDebugger pattern.
@@ -5314,7 +5157,7 @@ export function createBuilder({ bodyRef }: { bodyRef: Ref<HTMLElement | null> })
 	// is selected, Enter never takes a focused button's), and only a key actually acted on is preventDefaulted.
 	function onShortcut(e: KeyboardEvent) {
 		if (editorCovered.value || e.isComposing) return
-		if (settingsOpen.value || saveAsOpen.value || libraryOpen.value || !!criticalConfirm.value || !!blockMenu.value || shortcutSheetOpen.value) return
+		if (saveAsOpen.value || libraryOpen.value || !!criticalConfirm.value || !!blockMenu.value || shortcutSheetOpen.value) return
 		const el = document.activeElement
 		const intent = resolveShortcut(e)
 		if (!intent) return
@@ -5405,7 +5248,6 @@ export function createBuilder({ bodyRef }: { bodyRef: Ref<HTMLElement | null> })
 		// catalogue + entities
 		ENTITY_TYPES,
 		cat,
-		simulateMode,
 		nodeTypes,
 		entities,
 		candidates,
@@ -5418,7 +5260,6 @@ export function createBuilder({ bodyRef }: { bodyRef: Ref<HTMLElement | null> })
 		clearAlert,
 		alertSummary,
 		alertCollectors,
-		loadedName,
 		// D18: playbook identity, dirty flag, issues and the save/settings surfaces
 		loadedId,
 		loadedKind,
@@ -5446,7 +5287,6 @@ export function createBuilder({ bodyRef }: { bodyRef: Ref<HTMLElement | null> })
 		isDirty,
 		issues,
 		issueCount,
-		settingsOpen,
 		saveAsOpen,
 		saveOrSaveAs,
 		saveInPlace,
@@ -5456,7 +5296,6 @@ export function createBuilder({ bodyRef }: { bodyRef: Ref<HTMLElement | null> })
 		selectIssueBlock,
 		launchGuarded,
 		// D22: server validation issues on the canvas (one surface with D18's)
-		issuesOpen,
 		validating,
 		validateNow,
 		revalidate,
@@ -5506,7 +5345,6 @@ export function createBuilder({ bodyRef }: { bodyRef: Ref<HTMLElement | null> })
 		chooseBlock,
 		removeEdgeById,
 		openEdgeMenu,
-		addAfterCtx,
 		clearAddAfter,
 		dropDepth,
 		onCanvasDragEnter,
@@ -5516,7 +5354,6 @@ export function createBuilder({ bodyRef }: { bodyRef: Ref<HTMLElement | null> })
 		addEntry,
 		addFromApps,
 		useDatastoreKey,
-		revealBlock,
 		removeNode,
 		duplicateNode,
 		clearAll,
@@ -5524,7 +5361,6 @@ export function createBuilder({ bodyRef }: { bodyRef: Ref<HTMLElement | null> })
 		flowNodes,
 		flowEdges,
 		edgeRunStates,
-		leftView,
 		terminalViews,
 		addFirstBlock,
 		START_ID,
@@ -5555,48 +5391,30 @@ export function createBuilder({ bodyRef }: { bodyRef: Ref<HTMLElement | null> })
 		isItemRef,
 		itemRefPath,
 		setItemRefPath,
-		isNodeRef,
 		nodeRefPath,
 		setNodeRefPath,
 		setNodeRefOptional,
 		setNodeRefDefault,
 		clearNodeRefOptional,
-		nodeRefTargetFields,
-		datapathOptions,
-		datapathSelectValue,
-		onDatapathSelect,
 		literalValue,
 		setLiteral,
 		outgoingEdges,
-		edgeTargetLabel,
 		setEdgeBranch,
 		EDGE_BRANCH_OPTIONS,
 		// for-each
-		foreachNodeOptions,
 		setForeachNode,
 		setForeachPath,
 		foreachText,
 		// velociraptor collect
-		catalogOsFilter,
-		artifactOsOptions,
-		catalogLoading,
-		artifactSelectOptions,
-		isVeloArtifactInput,
-		isVeloParamsInput,
 		currentArtifact,
 		selectedArtifactParams,
 		onSelectArtifact,
 		paramValue,
 		setParam,
 		// copilot actions
-		actionTechFilter,
-		actionTechOptions,
 		actionCatalog,
 		actionCatalogLoading,
 		actionsUnavailableText,
-		actionSelectOptions,
-		isCopilotActionInput,
-		isCopilotActionParamsInput,
 		currentAction,
 		selectedActionDesc,
 		selectedActionParams,
@@ -5640,8 +5458,6 @@ export function createBuilder({ bodyRef }: { bodyRef: Ref<HTMLElement | null> })
 		// approvals + prompt (D27-D29: decide by the server's can_decide / can_withdraw)
 		untrustedInputs,
 		deciding,
-		approvingId,
-		respondingId,
 		approveNode,
 		denyNode,
 		withdrawNode,
@@ -5671,7 +5487,6 @@ export function createBuilder({ bodyRef }: { bodyRef: Ref<HTMLElement | null> })
 		// D24: a sub-playbook block's inner rows and the row its inspector is focused on
 		subplaybookInner,
 		innerFocusId,
-		innerByBlock,
 		runLabels,
 		// critical-asset confirmation
 		criticalConfirm,
