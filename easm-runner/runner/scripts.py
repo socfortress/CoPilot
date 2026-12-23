@@ -4,7 +4,8 @@ A script's **outcome** is one of:
 
 - ``output``: it ran and returned something;
 - ``empty``: it ran to the end and returned nothing (no anonymous FTP, no recursion);
-- ``failed``: it stopped with an error, or returned one of the known failure texts below;
+- ``failed``: it stopped with an error, or returned one of the known failures below (nothing at
+  all, for a script that this version of Nmap stops without a word);
 - ``timeout``: it ran out of time (``--script-timeout`` or the host's), or never finished.
 
 A script that never started on a port isn't listed. CoPilot reads ``failed`` and
@@ -49,12 +50,17 @@ class KnownFailure:
     label: str
 
 
+#: Versions whose RDP library loses the server's first answer, so neither RDP script gets past it
+#: (nmap#3592; fixed upstream on 23 November 2026, in no release yet).
+RDP_BUG = ("7.992", "7.993")
+
 #: Output that means the script failed rather than found something. Checked in order,
 #: on the output with its surrounding whitespace removed. Each was seen in the lab checks
-#: of 17 December 2026; add one when a new version or script shows another.
+#: of December 2026; add one when a new version or script shows another.
 KNOWN_FAILURES = (
-    # 7.992 and 7.993 (fixed upstream on 23 November 2026, in no release yet).
-    KnownFailure("rdp-enum-encryption", ("7.992", "7.993"), re.compile(r"^attempt to call a table value$"), "nmap_bug"),
+    KnownFailure("rdp-enum-encryption", RDP_BUG, re.compile(r"^attempt to call a table value$"), "nmap_bug"),
+    # This one ends without a word, which tells nothing about the server.
+    KnownFailure("rdp-ntlm-info", RDP_BUG, re.compile(r"^$"), "nmap_bug"),
     # Needs SMB1, which current Windows and Samba refuse.
     KnownFailure("smb-os-discovery", None, re.compile(r"^ERROR: Could not negotiate a connection"), "smb1_refused"),
     KnownFailure("ssl-date", None, re.compile(r"^ERROR: Unable to obtain data from the target"), "no_data"),
@@ -90,7 +96,12 @@ def has_output(result: ScriptResult) -> bool:
     return bool(result.output.strip()) or any(child.tag in ("elem", "table") for child in result.element)
 
 
-def outcome(events: ScriptEvents | None, result: ScriptResult | None, nmap_version: str | None) -> tuple[str, str | None] | None:
+def outcome(
+    script_id: str,
+    events: ScriptEvents | None,
+    result: ScriptResult | None,
+    nmap_version: str | None,
+) -> tuple[str, str | None] | None:
     """(outcome, reason), or None when the script never started there. A failure wins over
     a timeout, and a timeout over an empty result."""
     if events is not None and events.threw:
@@ -99,13 +110,11 @@ def outcome(events: ScriptEvents | None, result: ScriptResult | None, nmap_versi
         return "failed", clean_text(events.reason, 200) or "stopped"
     if events is not None and events.timed_out:
         return "timeout", None
-    if result is not None:
-        label = known_failure(result.id, result.output, nmap_version)
+    if result is not None or (events is not None and events.finished):
+        label = known_failure(script_id, result.output if result is not None else "", nmap_version)
         if label:
             return "failed", label
-        return ("output", None) if has_output(result) else ("empty", None)
-    if events is not None and events.finished:
-        return "empty", None
+        return ("output", None) if result is not None and has_output(result) else ("empty", None)
     if events is not None and events.started:
         # Started and never finished: the host, or the process, ran out of time.
         return "timeout", None
@@ -284,7 +293,7 @@ def _output_text(script_id: str, output: str) -> str:
 
 def script_record(script_id: str, events: ScriptEvents | None, result: ScriptResult | None, nmap_version: str | None) -> dict | None:
     """One script's entry on a port or host, or None when it never started there."""
-    decided = outcome(events, result, nmap_version)
+    decided = outcome(script_id, events, result, nmap_version)
     if decided is None:
         return None
     state, reason = decided

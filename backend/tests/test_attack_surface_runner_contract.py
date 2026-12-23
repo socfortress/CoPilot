@@ -853,7 +853,8 @@ def _scripts(found: dict) -> dict:
         if said.get("outcome") == "timeout":
             entry["log"] = "timeout"
         elif said.get("outcome") == "failed":
-            entry["log"] = "threw" if said["reason"] == "error" else f"reason:{said['reason']}"
+            # Nmap's own bug ends a script like any other: what makes it a failure is what it didn't say.
+            entry["log"] = {"error": "threw", "nmap_bug": "finished"}.get(said["reason"], f"reason:{said['reason']}")
         if said.get("output"):
             entry["output"] = said["output"]
         if said.get("data"):
@@ -996,14 +997,16 @@ def _internet() -> fake.Net:
     net.edges = {"198.51.100.7": {"cdn": "cloudflare"}, "198.51.100.9": {"cloud": "aws"}, "192.0.2.10": {"waf": "incapsula"}}
     net.ptr = {"192.0.2.10": ["www.example.com", "a.example.org"], "2001:db8::10": ["six.example.com"]}
     # Hosts: web and SSH behind a firewall, one without, one that slows down, and what can go wrong.
-    said, unread = {"output": "it says so", "data": {"Product_Version": "10.0.20348"}}, {"outcome": "failed", "reason": "error"}
-    net.host("192.0.2.10", {22: fake.ssh(), 443: fake.https(cert, cpe=["cpe:/a:igor_sysoev:nginx:1.24.0"]), 8834: fake.guessed("nessus")})
+    said = {"output": "it says so", "data": {"Product_Version": "10.0.20348"}}
+    unread, lost = {"outcome": "failed", "reason": "error"}, {"outcome": "failed", "reason": "nmap_bug"}
+    site = fake.https(cert, cpe=["cpe:/a:igor_sysoev:nginx:1.24.0"], scripts={"http-ntlm-info": said})
+    net.host("192.0.2.10", {22: fake.ssh(), 443: site, 8834: fake.guessed("nessus")})
     net.host(
         "192.0.2.11",
         {
             21: fake.port("ftp", product="vsftpd", version="3.0.5", scripts={"ftp-anon": {}, "banner": {"outcome": "timeout"}}),
             445: fake.port("microsoft-ds", connect_state="filtered"),
-            3389: fake.port("ms-wbt-server", scripts={"rdp-ntlm-info": said, "rdp-enum-encryption": unread, "ssl-cert": {}}),
+            3389: fake.port("ms-wbt-server", scripts={"rdp-ntlm-info": lost, "rdp-enum-encryption": unread, "ssl-cert": {}}),
             9200: fake.port(),
         },
         rest="closed",

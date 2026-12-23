@@ -61,9 +61,11 @@ works round a bug of Nmap 7.991 to 7.993, which in a privileged scan binds every
 version-detection connection to the raw scan's source port, so a service that needs a
 second probe goes unnamed ([nmap#3603](https://github.com/nmap/nmap/issues/3603)). Script
 failures are read with each version's own texts (`KNOWN_FAILURES` in
-`runner/scripts.py`): on 7.992 and 7.993, `rdp-enum-encryption` stops with a Lua error
-that Nmap has fixed but not yet released, and reads as `failed` (`nmap_bug`), never as
-"nothing found".
+`runner/scripts.py`). On 7.992 and 7.993, `rdp-enum-encryption` and `rdp-ntlm-info` stop
+at the server's first answer, a bug that Nmap has fixed but not yet released
+([nmap#3592](https://github.com/nmap/nmap/issues/3592)). The first ends with a Lua error,
+the second without a word, and both read as `failed` (`nmap_bug`), never as "nothing
+found". Debian's 7.95 (below) is older than the bug.
 
 ### Debian's Nmap instead
 
@@ -350,9 +352,10 @@ Change `PYTHON_IMAGE` in the `Dockerfile`, tag and digest
 Change `NMAP_VERSION` and `NMAP_SHA256` in the `Dockerfile`, from
 `https://nmap.org/dist/sigs/nmap-<version>.tar.bz2.digest.txt`. Test the new version
 first: record its XML and debug output for the fixtures, check `KNOWN_FAILURES` in
-`runner/scripts.py` against its script failures, and add it to `TESTED_NMAP_VERSIONS`
-in `runner/toolchain.py` (`tests/test_build.py` fails while the Dockerfile builds a
-version that isn't there).
+`runner/scripts.py` against its script failures (a script that says nothing where the
+version before had an answer is one too), and add it to `TESTED_NMAP_VERSIONS` in
+`runner/toolchain.py` (`tests/test_build.py` fails while the Dockerfile builds a version
+that isn't there).
 
 ## Licences
 
