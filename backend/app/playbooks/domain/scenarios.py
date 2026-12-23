@@ -337,6 +337,26 @@ def template_fit_score(
     return score
 
 
+def template_fit_reason(
+    tags: Iterable[object],
+    template_types: AbstractSet[str],
+    alert_types: AbstractSet[str],
+    source: Optional[str],
+    host_os: Optional[Iterable[object]],
+) -> Tuple[Optional[str], List[str]]:
+    """Why a template ``template_fit_score`` suggests fits its alert, as ``(reason, entity types)``: ``source`` (it is
+    written for the alert's own vendor), ``os`` (a host's known OS is the template's), else ``entities`` with the alert's
+    entity types its blocks read, sorted. The strongest reason first, as the score ranks them; the alert's own detection is
+    ``detection_match``, said apart. Only for a suggested template: it never decides whether one fits. Pure."""
+    tags = list(tags or ())
+    if vendors_of(tags) & source_vendors(source):
+        return "source", []
+    if _endpoint_os_known(scenario_of(tags), _os_list(host_os)):
+        return "os", []
+    shared = sorted(set(template_types) & set(alert_types))
+    return ("entities", shared) if shared else (None, [])
+
+
 # --- what a template needs set up (PB-1, owner 2026-12-04) -----------------------------------------------------------
 
 #: Which integration each block type needs before it can run. Blocks that only read or write CoPilot's own data

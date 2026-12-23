@@ -38,17 +38,22 @@ from typing import Sequence
 from typing import Tuple
 
 from loguru import logger
+from sqlalchemy import or_
+from sqlalchemy import select
 
 from app.auth.models.users import RoleEnum
 from app.auth.models.users import User
 from app.auth.utils import role_scopes
 from app.middleware.customer_access import customer_access_handler
+from app.playbooks.models.runs import ResponsePlaybookRun
 from app.playbooks.services.runs import snapshot_launcher_id
 
 #: RB-28: the key in ``session.info`` of the per-request memo of which alerts a caller may see.
 _VISIBLE_ALERTS_KEY = "playbook_visible_alerts"
 #: RB-28: a memo entry for an alert the caller may not see (or that doesn't exist).
 _HIDDEN = object()
+#: How many of a playbook's newest runs ``last_viewable_run`` judges before it gives up.
+LAST_RUN_SCAN = 10
 #: RB-28: the most alert ids one visibility query names.
 _ALERT_CHUNK = 500
 
@@ -208,6 +213,26 @@ def listing_scope(user: User) -> str:
     if role == "responder":
         return "customers"
     return "own"
+
+
+async def last_viewable_run(user: User, playbook_id: str, session: Any) -> Any:
+    """The newest run of the library item ``playbook_id`` that ``user`` may view, dry runs left out, or ``None``. SQL narrows
+    the candidates as ``listing_scope`` says and ``can_view_run`` judges each; only the newest ``LAST_RUN_SCAN`` are read."""
+    stmt = select(ResponsePlaybookRun).where(ResponsePlaybookRun.playbook_id == playbook_id, ResponsePlaybookRun.dry_run.is_(False))
+    scope = listing_scope(user)
+    if scope != "all":
+        mine = ResponsePlaybookRun.created_by == user.username
+        if scope == "customers":
+            accessible = await customer_access_handler.get_user_accessible_customers(user, session)
+            if "*" not in accessible:
+                stmt = stmt.where(or_(mine, ResponsePlaybookRun.customer_code.in_(sorted(accessible))) if accessible else mine)
+        else:
+            stmt = stmt.where(mine)
+    stmt = stmt.order_by(ResponsePlaybookRun.created_at.desc(), ResponsePlaybookRun.id.desc()).limit(LAST_RUN_SCAN)
+    for run in (await session.execute(stmt)).scalars().all():
+        if await can_view_run(user, run, session):
+            return run
+    return None
 
 
 async def can_decide_node(user: User, run: Any, node_type: Any, target_host: Optional[str], session: Any) -> bool:

@@ -231,6 +231,7 @@ from app.playbooks.services.library import list_library_page
 from app.playbooks.services.library import save_playbook
 from app.playbooks.services.library import save_scope_context
 from app.playbooks.services.library import subplaybook_reference_issues
+from app.playbooks.services.library import template_counts
 from app.playbooks.services.library import update_playbook
 from app.playbooks.services.pickers import customer_code_ok
 from app.playbooks.services.pickers import load_pickers
@@ -383,7 +384,7 @@ def _node_type_out(node_type: NodeType, report: Optional[AppStatusReport] = None
     )
 
 
-def _app_out(app: App, check: Check) -> AppOut:
+def _app_out(app: App, check: Check, template_count: int = 0) -> AppOut:
     return AppOut(
         id=app.id,
         label=app.label,
@@ -392,6 +393,7 @@ def _app_out(app: App, check: Check) -> AppOut:
         status=check.status,
         available=check.available,
         reason=None if check.status == "ready" else check.reason,
+        template_count=template_count,
     )
 
 
@@ -406,10 +408,11 @@ def _app_out(app: App, check: Check) -> AppOut:
 )
 async def list_node_types(session: AsyncSession = Depends(get_db)) -> NodeTypesResponse:
     report = await app_statuses(session)
+    templates = template_counts()
     return NodeTypesResponse(
         node_types=[_node_type_out(nt, report) for nt in REGISTRY.values()],
         simulate_endpoints=report.simulate,
-        apps=[_app_out(a, report.app(a.id)) for a in APPS.values()],
+        apps=[_app_out(a, report.app(a.id), templates.get(a.id, 0)) for a in APPS.values()],
         foreach_outputs=[_output_out(o) for o in FOREACH_OUTPUTS],
         block_outputs=[_output_out(o) for o in BLOCK_OUTPUTS],
         block_status_values=list(BLOCK_STATUS_VALUES),
@@ -1334,7 +1337,7 @@ async def list_playbook_library(
     response_model=PlaybookDetailResponse,
     description=(
         "One saved playbook or starter template, with its graph and ``used_by``: how many saved playbooks use it as a "
-        "sub-playbook (counted, never named)."
+        "sub-playbook (counted, never named), and ``last_run``: its newest real run the caller may view."
     ),
     dependencies=[Security(_scope)],
 )

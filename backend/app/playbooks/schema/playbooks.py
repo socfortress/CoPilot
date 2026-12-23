@@ -175,6 +175,8 @@ class AppOut(BaseModel):
     available: Optional[bool] = None
     #: Why it is not ready: a fixed text, never a URL, key or exception text.
     reason: Optional[str] = None
+    #: How many built-in starter templates have a block of this app on their own graph.
+    template_count: int = 0
 
 
 class NodeTypesResponse(BaseModel):
@@ -926,6 +928,11 @@ class AlertContextOut(BaseModel):
     customer_code: str
     status: Optional[str] = None
     created: Optional[str] = None
+    #: The alert's effective severity (``severity_of``: the stored one, else the deployment's default).
+    severity: Optional[str] = None
+    #: When the alert was opened (ISO UTC, from its SLA clock); None when CoPilot didn't see it open. ``created`` isn't
+    #: that time: ingest moves it to the latest trigger while the alert stays open.
+    opened_at: Optional[str] = None
     #: Deduplicated entities extracted from the alert's assets and IOCs, with provenance.
     entities: List[AlertEntityOut] = Field(default_factory=list)
     assets: List[AlertContextAsset] = Field(default_factory=list)
@@ -1629,6 +1636,11 @@ class PlaybookSummary(BaseModel):
     #: its score includes ``DETECTION_MATCH_SCORE``. PB-11: also kept on a template that is not suggested because its
     #: Shuffle step can't run for this customer. False for anything else; computed per request, never stored.
     detection_match: bool = False
+    #: Why it is suggested: ``source`` (a template for the alert's own vendor), ``os`` (a host's known OS), ``entities``
+    #: (its blocks read ``suggest_entities``, entity types the alert carries); ``null`` when not suggested, or when only the
+    #: alert's detection points to it (``detection_match``). Computed per request, never stored.
+    suggest_reason: Optional[Literal["source", "os", "entities"]] = None
+    suggest_entities: List[str] = Field(default_factory=list)
     created_by: Optional[str] = None
     updated_at: Optional[str] = None
     #: R20: how many saved playbooks (of any customer, disabled ones too) name this one in a sub-playbook block.
@@ -1687,11 +1699,22 @@ class ValidateResponse(BaseModel):
     issues: List[IssueOut] = Field(default_factory=list)
 
 
+class LastRunOut(BaseModel):
+    """The newest run of a playbook the caller may view, dry runs left out: when it was launched (ISO UTC) and its state."""
+
+    at: str
+    status: str
+    simulated: bool = False
+
+
 class PlaybookDetail(PlaybookSummary):
     #: The canvas graph: ``{"nodes": [{id, type, position, inputs}], "edges": [...]}``.
     graph: Dict[str, Any] = Field(default_factory=dict)
     #: Non-blocking validation warnings on the saved graph (e.g. a write block inside a for-each).
     warnings: List[IssueOut] = Field(default_factory=list)
+    #: ``GET /library/{id}`` only; ``null`` when the caller may view no run of it (others may have run it) or it couldn't
+    #: be read.
+    last_run: Optional[LastRunOut] = None
 
 
 class PlaybookSaveRequest(BaseModel):

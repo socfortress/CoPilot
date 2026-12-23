@@ -56,6 +56,7 @@ from loguru import logger
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.models.users import User
+from app.incidents.services.alert_severity import severity_of
 from app.incidents.services.db_operations import get_alert_by_id
 from app.middleware.customer_access import customer_access_handler
 from app.playbooks.domain.detection_hints import MAX_ALERT_NAME_CHARS
@@ -537,6 +538,21 @@ async def check_launch_targets(
             raise HTTPException(status_code=403, detail=LAUNCH_TARGET_REFUSED)
 
 
+async def _opened_at(alert_id: int, session: AsyncSession) -> Optional[str]:
+    """When the alert was opened, ISO UTC, from its SLA clock; None when CoPilot didn't see it open (a clock backfilled
+    for an older alert is approximate) or it can't be read. Best effort: it only labels the alert, never blocks it."""
+    try:
+        from sqlalchemy import select as _select
+
+        from app.soc_management.models.sla import AlertSlaTracking
+
+        stmt = _select(AlertSlaTracking.opened_at).where(AlertSlaTracking.alert_id == alert_id, AlertSlaTracking.tracked.is_(True))
+        opened = (await session.execute(stmt)).scalar_one_or_none()
+        return opened.strftime("%Y-%m-%dT%H:%M:%SZ") if opened else None
+    except Exception:
+        return None
+
+
 async def build_alert_context(alert_id: int, user: User, session: AsyncSession) -> AlertContextOut:
     alert = await get_alert_by_id(alert_id, session, user=user)
     if not await customer_access_handler.check_customer_access(user, alert.customer_code, session):
@@ -647,6 +663,8 @@ async def build_alert_context(alert_id: int, user: User, session: AsyncSession) 
         customer_code=alert.customer_code,
         status=alert.status,
         created=alert.alert_creation_time,
+        severity=severity_of(alert),
+        opened_at=await _opened_at(alert.id, session),
         entities=entities,
         assets=assets,
         dropped_iocs=dropped_iocs,

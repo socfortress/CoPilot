@@ -49,6 +49,7 @@ R20, library integrity:
 """
 from __future__ import annotations
 
+from collections import Counter
 from dataclasses import dataclass
 from typing import Any
 from typing import Dict
@@ -59,6 +60,7 @@ from typing import Optional
 from typing import Tuple
 
 from fastapi import HTTPException
+from loguru import logger
 from pydantic import ValidationError
 from sqlalchemy import Text
 from sqlalchemy import case
@@ -80,7 +82,9 @@ from app.playbooks.domain import shuffle as shuffle_domain
 from app.playbooks.domain.detection_hints import GENERIC_DETECTION_SLUGS
 from app.playbooks.domain.detection_hints import detection_slugs
 from app.playbooks.domain.graph_limits import graph_bound_location
+from app.playbooks.domain.nodes import REGISTRY
 from app.playbooks.domain.scenarios import needs_sentence
+from app.playbooks.domain.scenarios import template_fit_reason
 from app.playbooks.domain.scenarios import template_fit_score
 from app.playbooks.domain.validate import FIXED_MESSAGES
 from app.playbooks.domain.validate import MAX_NODES
@@ -90,6 +94,7 @@ from app.playbooks.domain.validate import issue_as_dict
 from app.playbooks.domain.validate import validate_graph
 from app.playbooks.models.saved import ResponsePlaybook
 from app.playbooks.schema.playbooks import IssueOut
+from app.playbooks.schema.playbooks import LastRunOut
 from app.playbooks.schema.playbooks import PlaybookDetail
 from app.playbooks.schema.playbooks import PlaybookGraph
 from app.playbooks.schema.playbooks import PlaybookParentOut
@@ -101,6 +106,7 @@ from app.playbooks.services.apps import app_statuses
 from app.playbooks.services.expand import MAX_DEPTH as EXPAND_MAX_DEPTH
 from app.playbooks.services.expand import MAX_NODES as EXPAND_MAX_NODES
 from app.playbooks.services.expand import _subplaybook_id
+from app.playbooks.services.run_access import last_viewable_run
 from app.playbooks.services.scenario_templates import SCENARIO_TEMPLATES
 from app.time_utils import now_utc
 
@@ -1908,10 +1914,20 @@ async def list_library_page(
                 )
                 summary.suggested = score is not None
                 summary.suggest_score = score
+                if score is not None:
+                    summary.suggest_reason, summary.suggest_entities = template_fit_reason(
+                        summary.tags,
+                        _graph_entity_types(graph),
+                        alert_types,
+                        alert_source,
+                        host_os,
+                    )
                 # 0 is PB-4's demoted endpoint template: no bonus was applied, so no tag.
                 summary.detection_match = bool(hinted and score)
             else:
-                summary.suggested = bool(_graph_entity_types(graph) & alert_types)
+                summary.suggest_entities = sorted(_graph_entity_types(graph) & alert_types)
+                summary.suggested = bool(summary.suggest_entities)
+                summary.suggest_reason = "entities" if summary.suggested else None
         if unavailable is not None:
             if summary.id in incomplete:
                 summary.unavailable_types = None  # not computed: never an under-report
@@ -2086,13 +2102,29 @@ async def _mark_missing_shuffle_apps(
             # (the shuffle_missing_* fields say what is missing) before it can launch.
             summary.suggested = False
             summary.suggest_score = None
+            summary.suggest_reason, summary.suggest_entities = None, []
 
 
 async def get_library_detail(item_id: str, user: User, session: AsyncSession) -> PlaybookDetail:
-    """``GET /library/{id}``: the item with ``used_by`` (R20). Not found and not visible come first, so nothing is
-    counted for a caller who can't see the item. The launch loader keeps ``get_library_item`` (no scan)."""
-    detail = await get_library_item(item_id, user, session)
-    return _with_used_by(detail, await _reference_index(session))
+    """``GET /library/{id}``: the item with ``used_by`` (R20) and its ``last_run``. Not found and not visible come first, so
+    nothing is counted for a caller who can't see the item. The launch loader keeps ``get_library_item`` (no scan)."""
+    detail = _with_used_by(await get_library_item(item_id, user, session), await _reference_index(session))
+    try:
+        run = await last_viewable_run(user, detail.id, session)
+        if run is not None:
+            detail.last_run = LastRunOut(at=_iso(run.created_at), status=run.status, simulated=bool(run.simulated))
+    except Exception:
+        logger.warning("The last run of a playbook could not be read")  # a label only: never fails the detail
+    return detail
+
+
+def template_counts() -> Dict[str, int]:
+    """How many starter templates have a block of each app on their own graph (a sub-playbook's blocks not counted)."""
+    counts: Counter = Counter()
+    for template in STARTER_TEMPLATES:
+        types = {n.get("type") for n in template["graph"].get("nodes") or []}
+        counts.update({REGISTRY[t].app for t in types if t in REGISTRY})
+    return dict(counts)
 
 
 async def get_library_item(item_id: str, user: User, session: AsyncSession) -> PlaybookDetail:
