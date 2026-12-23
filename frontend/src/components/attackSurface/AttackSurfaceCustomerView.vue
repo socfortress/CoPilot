@@ -71,11 +71,18 @@
 						{{ blockText }}
 					</n-alert>
 					<dl class="bg-border border-default m-0 grid grid-cols-2 gap-px border-t sm:grid-cols-3 lg:grid-cols-4">
-						<div v-for="fact of facts" :key="fact.key" class="bg-default flex min-w-0 flex-col gap-1 px-4 py-2.5">
+						<div
+							v-for="fact of facts"
+							:key="fact.key"
+							class="bg-default flex min-w-0 flex-col gap-1 px-4 py-2.5"
+							:data-testid="`attack-surface-customer-${fact.key}`"
+						>
 							<dt class="text-tertiary text-2xs font-medium tracking-[0.12em] uppercase">{{ fact.label }}</dt>
-							<dd class="m-0 flex min-w-0 flex-wrap items-baseline gap-x-2 text-sm">
+							<dd class="m-0 flex min-w-0 flex-wrap items-baseline gap-x-2 text-sm" :title="fact.title">
 								<span class="text-default">{{ fact.value }}</span>
-								<span v-if="fact.hint" class="text-tertiary text-xs">{{ fact.hint }}</span>
+								<span v-if="fact.hint.length" class="text-tertiary text-xs">
+									<span v-for="part of fact.hint" :key="part" class="inline-block">{{ part }}</span>
+								</span>
 							</dd>
 						</div>
 						<div class="bg-default col-span-2 flex min-w-0 flex-col gap-1 px-4 py-2.5 sm:col-span-3 lg:col-span-2">
@@ -167,7 +174,7 @@ import type { CustomerTab, Drawer } from "./navigation"
 import type { AttackSurfaceCustomer, StartableProfile } from "@/types/attack-surface"
 import type { ApiError } from "@/types/common"
 import { NAlert, NButton, NPopconfirm, NRadio, NRadioGroup, NSpin, NTabPane, NTabs, NTag, useMessage } from "naive-ui"
-import { computed, onBeforeMount, onBeforeUnmount, ref } from "vue"
+import { computed, onBeforeMount, onBeforeUnmount, ref, watch } from "vue"
 import { useRoute, useRouter } from "vue-router"
 import Api from "@/api"
 import Icon from "@/components/common/Icon.vue"
@@ -187,7 +194,7 @@ import AttackSurfaceServiceDrawer from "./AttackSurfaceServiceDrawer.vue"
 import AttackSurfaceServices from "./AttackSurfaceServices.vue"
 import AttackSurfaceSeverityTags from "./AttackSurfaceSeverityTags.vue"
 import AttackSurfaceText from "./AttackSurfaceText.vue"
-import { dateText } from "./format"
+import { dateText, zonedTime, zoneParts } from "./format"
 import { DEFAULT_TAB, isTab, positiveId, TAB_LABELS, TABS, withDrawer, withoutDrawers, withTab } from "./navigation"
 
 const { customerCode, runnerProblem, scanningEnabled } = defineProps<{
@@ -238,28 +245,33 @@ const facts = computed(() => {
 	const current = customer.value
 	if (!current) return []
 	const last = current.last_scan
-	const lastAt = last?.finished_at ?? last?.started_at ?? last?.queued_at ?? null
+	const next = current.next_window_at
+	// By the customer's own clocks, which its windows are set by; the reader's are on hover.
+	const opens = next ? zonedTime(next, current.timezone, dFormats.datetime) : null
+	const beside = [opens?.zone, current.scanning && "a scan is under way"].filter(Boolean).join(", ")
+	// `hint` is what stands beside the value, in the parts it may wrap in.
 	return [
-		{ key: "addresses", label: "Addresses", value: current.addresses.toLocaleString(), hint: "in scope" },
-		{ key: "names", label: "Names", value: current.names.toLocaleString(), hint: "in scope" },
-		{ key: "ports", label: "Open ports", value: current.open_ports.toLocaleString(), hint: "" },
+		{ key: "addresses", label: "Addresses", value: current.addresses.toLocaleString(), hint: ["in scope"] },
+		{ key: "names", label: "Names", value: current.names.toLocaleString(), hint: ["in scope"] },
+		{ key: "ports", label: "Open ports", value: current.open_ports.toLocaleString(), hint: [] },
 		{
 			key: "candidates",
 			label: "Candidates",
 			value: current.candidates.toLocaleString(),
-			hint: current.candidates ? "to look at" : ""
+			hint: current.candidates ? ["to look at"] : []
 		},
 		{
 			key: "last",
 			label: "Last scan",
 			value: last ? SCAN_STATUS_LABELS[last.status] : "Never",
-			hint: lastAt ? dayjs(lastAt).fromNow() : ""
+			hint: last?.ended_at ? [dayjs(last.ended_at).fromNow()] : []
 		},
 		{
 			key: "next",
 			label: "Next window",
-			value: current.next_window_at ? dateText(current.next_window_at, dFormats.datetime) : "—",
-			hint: current.scanning ? "a scan is under way" : ""
+			value: opens?.text ?? "—",
+			hint: zoneParts(beside),
+			title: next ? `${dateText(next, dFormats.datetime)} your time` : undefined
 		}
 	]
 })
@@ -336,6 +348,14 @@ async function scanNow() {
 		starting.value = false
 	}
 }
+
+// Switched for the whole deployment, what blocks this customer and its next window changed.
+watch(
+	() => scanningEnabled,
+	(_now, before) => {
+		if (before !== null) void load(true)
+	}
+)
 
 onBeforeMount(() => {
 	void load()

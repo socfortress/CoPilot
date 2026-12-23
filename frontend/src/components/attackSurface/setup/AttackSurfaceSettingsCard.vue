@@ -26,7 +26,8 @@
 						<n-button size="small" secondary :loading="saving" data-testid="attack-surface-switch-off">Switch off…</n-button>
 					</template>
 					<div class="max-w-72">
-						No new scan of this customer starts. Switching on again needs the end customer's approval confirmed again.
+						No new scan of this customer starts, and one under way stops within a minute. Switching on again
+						needs the end customer's approval confirmed again.
 					</div>
 				</n-popconfirm>
 			</template>

@@ -121,16 +121,27 @@
 							<n-tag :type="SCAN_STATUS_TAGS[customer.last_scan.status]" size="tiny" round :bordered="false">
 								{{ SCAN_STATUS_LABELS[customer.last_scan.status] }}
 							</n-tag>
-							<span class="text-tertiary" :title="dateText(scanTime(customer), dFormats.datetime)">
-								{{ relative(scanTime(customer)) }}
+							<span
+								v-if="customer.last_scan.ended_at"
+								class="text-tertiary"
+								:title="dateText(customer.last_scan.ended_at, dFormats.datetime)"
+							>
+								{{ dayjs(customer.last_scan.ended_at).fromNow() }}
 							</span>
 						</template>
 						<span v-else class="text-tertiary">Never scanned</span>
 					</span>
-					<span class="text-tertiary text-xs" :class="{ 'hidden xl:block': !customer.next_window_at }">
-						<span v-if="customer.next_window_at" class="xl:hidden">Next window</span>
-						{{ customer.next_window_at ? dateText(customer.next_window_at, dFormats.datetime) : "—" }}
+					<span
+						v-if="customer.next_window_at"
+						class="text-tertiary flex flex-wrap gap-x-1 text-xs"
+						:title="`${dateText(customer.next_window_at, dFormats.datetime)} your time`"
+					>
+						<span class="xl:hidden">Next window</span>
+						<span v-for="(parts, index) of nextWindow(customer)" :key="index">
+							<span v-for="part of parts" :key="part" class="inline-block">{{ part }}</span>
+						</span>
 					</span>
+					<span v-else class="text-tertiary hidden text-xs xl:block">—</span>
 				</button>
 			</div>
 		</section>
@@ -141,7 +152,7 @@
 import type { AttackSurfaceCustomer } from "@/types/attack-surface"
 import type { ApiError } from "@/types/common"
 import { NAlert, NEmpty, NInput, NSelect, NSkeleton, NTag } from "naive-ui"
-import { computed, onBeforeMount, onBeforeUnmount, ref } from "vue"
+import { computed, onBeforeMount, onBeforeUnmount, ref, watch } from "vue"
 import Api from "@/api"
 import Icon from "@/components/common/Icon.vue"
 import { SECTION_LABEL } from "@/components/common/section-label"
@@ -152,8 +163,12 @@ import dayjs from "@/utils/dayjs"
 import { BLOCK_TEXT, customerState, SCAN_STATUS_LABELS, SCAN_STATUS_TAGS, severityEntries, totalOf } from "./attackSurface"
 import AttackSurfaceSeverityTags from "./AttackSurfaceSeverityTags.vue"
 import AttackSurfaceText from "./AttackSurfaceText.vue"
-import { dateText } from "./format"
+import { dateText, zonedTime, zoneParts } from "./format"
 
+const { scanningEnabled } = defineProps<{
+	/** The deployment's switch; null while unknown. */
+	scanningEnabled: boolean | null
+}>()
 const emit = defineEmits<{ (e: "open", customerCode: string): void }>()
 
 type StateFilter = "all" | "on" | "attention" | "held" | "not_set_up"
@@ -163,10 +178,10 @@ const HEAD = "text-2xs font-medium tracking-[0.12em] uppercase"
 // One grid for the head and every row, so the columns line up. Written out in full, not composed:
 // Tailwind finds classes by reading the source.
 const COLUMNS =
-	"grid-cols-[minmax(0,1.3fr)_minmax(0,1.2fr)_minmax(0,1.4fr)_minmax(0,1.2fr)_minmax(0,0.7fr)_minmax(0,1fr)_minmax(0,1fr)]"
+	"grid-cols-[minmax(0,1.3fr)_minmax(0,1.2fr)_minmax(0,1.3fr)_minmax(0,1.2fr)_minmax(0,0.7fr)_minmax(0,1fr)_minmax(0,1.2fr)]"
 // Below the breakpoint a row is lines of words, wrapping, each cell saying what it is.
 const COLUMNS_ROW =
-	"xl:grid-cols-[minmax(0,1.3fr)_minmax(0,1.2fr)_minmax(0,1.4fr)_minmax(0,1.2fr)_minmax(0,0.7fr)_minmax(0,1fr)_minmax(0,1fr)]"
+	"xl:grid-cols-[minmax(0,1.3fr)_minmax(0,1.2fr)_minmax(0,1.3fr)_minmax(0,1.2fr)_minmax(0,0.7fr)_minmax(0,1fr)_minmax(0,1.2fr)]"
 const STATE_OPTIONS: { label: string; value: StateFilter }[] = [
 	{ label: "Any state", value: "all" },
 	{ label: "On", value: "on" },
@@ -249,13 +264,11 @@ function heldBecause(customer: AttackSurfaceCustomer): string | undefined {
 	return customer.blocked_by.map(block => BLOCK_TEXT[block]).join(" ") || undefined
 }
 
-function scanTime(customer: AttackSurfaceCustomer): string {
-	const scan = customer.last_scan
-	return scan?.finished_at ?? scan?.started_at ?? scan?.queued_at ?? ""
-}
-
-function relative(value: string): string {
-	return value ? dayjs(value).fromNow() : ""
+/** When its next window opens, by the customer's own clocks, and whose clocks those are: each in the parts it may wrap in. */
+function nextWindow(customer: AttackSurfaceCustomer): string[][] {
+	if (!customer.next_window_at) return []
+	const { text, zone } = zonedTime(customer.next_window_at, customer.timezone, dFormats.datetime)
+	return [[text], zoneParts(zone)]
 }
 
 async function load(quiet = false) {
@@ -276,6 +289,14 @@ async function load(quiet = false) {
 onGlobalCustomerFilterChange(codes => {
 	customerFilter.value = codes
 })
+
+// Switched for the whole deployment, every customer's state and next window changed.
+watch(
+	() => scanningEnabled,
+	(_now, before) => {
+		if (before !== null) void load(true)
+	}
+)
 
 onBeforeMount(() => {
 	void load()

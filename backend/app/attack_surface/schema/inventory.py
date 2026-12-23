@@ -188,8 +188,11 @@ class ScanOut(BaseModel):
     error: Optional[str]
     progress: Optional[Dict[str, Any]]
     queued_at: Moment
+    #: The runner's times. ``finished_at`` is null for a job it didn't finish: one that was cancelled, say.
     started_at: Optional[Moment]
     finished_at: Optional[Moment]
+    #: When it ended, however it did. Null until then.
+    ended_at: Optional[Moment]
     warnings: List[Notice]
     #: How much of each kind of change it brought: ``{"news": {...}, "baseline": {...}}``.
     changes: Dict[str, Dict[str, int]]
@@ -249,6 +252,8 @@ class CustomerOverview(BaseModel):
     last_scan: Optional[ScanOut]
     #: When its next window opens.
     next_window_at: Optional[Moment]
+    #: The time zone its windows are set in. Null while nobody has saved its settings.
+    timezone: Optional[str]
     #: Assets in scope that are there, their open ports and their open findings.
     addresses: int
     names: int

@@ -22,9 +22,9 @@ import { installMockBackend, signIn } from "./mock-backend"
 /**
  * External attack surface (#1468) in a real browser: the page's place in the URL (a customer opened from its
  * row, a service's drawer from its row, browser Back closing the drawer, then back to every customer), what a
- * scanned host sent shown as text with its hidden characters shown, the Nmap notice, the customer's Attack
- * Surface section switching scanning on only once the end customer's approval is ticked, and a phone's width.
- * Tenancy and the API are the backend's tests.
+ * scanned host sent shown as text with its hidden characters shown, the next window by the customer's clocks,
+ * the Nmap notice, the customer's Attack Surface section switching scanning on only once the end customer's
+ * approval is ticked, and a phone's width. Tenancy and the API are the backend's tests.
  */
 
 const SITE = serviceDetail({
@@ -32,6 +32,8 @@ const SITE = serviceDetail({
 	http: { scheme: "https", status_code: 200, title: HOSTILE_TITLE, server: "nginx/1.24.0" },
 	scripts: [{ id: "http-title", outcome: "output", output: "Site: \u202Efdp.exe" }]
 })
+
+const ACME = customer({ next_window_at: "2026-12-22T04:00:00Z", timezone: "America/Argentina/Buenos_Aires" })
 
 const GLOBEX = customer({
 	customer_code: "GLOBEX",
@@ -84,7 +86,7 @@ async function installAttackSurfaceMock(context: BrowserContext): Promise<Mock> 
 			}
 			if (path === "/attack_surface/overview") {
 				const codes = url.searchParams.getAll("customer_codes")
-				const customers = [customer(), GLOBEX].filter(item => !codes.length || codes.includes(item.customer_code))
+				const customers = [ACME, GLOBEX].filter(item => !codes.length || codes.includes(item.customer_code))
 				return json(route, { ...ok, customers, changes_days: 7 })
 			}
 			if (path === "/attack_surface/assets") {
@@ -156,9 +158,13 @@ test.describe("Attack Surface", () => {
 		await expect(notice).toContainText("Port scanning by the Nmap Security Scanner")
 		await expect(notice.locator("a")).toHaveAttribute("href", "https://nmap.org")
 		await expect(page.getByTestId("attack-surface-row-GLOBEX")).toContainText("Not set up")
+		await expect(page.getByTestId("attack-surface-row-ACME")).toContainText(
+			"12/22/2026 01:00America/Argentina/Buenos Aires"
+		)
 
 		await page.getByTestId("attack-surface-row-ACME").click()
 		await expect(page).toHaveURL(/customer=ACME/)
+		await expect(page.getByTestId("attack-surface-customer-next")).toContainText("12/22/2026 01:00")
 		await expect(page.getByTestId("attack-surface-asset-1")).toContainText("192.0.2.10")
 
 		await page.getByTestId("attack-surface-tabs").getByText("Services", { exact: true }).click()

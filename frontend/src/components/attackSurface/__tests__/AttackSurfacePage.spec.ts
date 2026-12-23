@@ -2,9 +2,11 @@ import type { VueWrapper } from "@vue/test-utils"
 /**
  * Exposure → Attack Surface (#1468): every customer the caller may see, a customer opened from its row and
  * its keys dropped on the way back, a service opened from the URL with what its host sent shown as text,
- * the Nmap notice, and an analyst given no admin controls.
+ * the Nmap notice, an analyst given no admin controls, the next window by the customer's clocks, a stopped
+ * scan told from its end, what the deployment's switch changes, and a public source named for what it found.
  */
 import type { Router } from "vue-router"
+import type { AttackSurfaceCustomer } from "@/types/attack-surface"
 import { flushPromises, mount } from "@vue/test-utils"
 import { NMessageProvider } from "naive-ui"
 import { createPinia, setActivePinia } from "pinia"
@@ -15,7 +17,18 @@ import { routes } from "@/router/routes"
 import { useAuthStore } from "@/stores/auth"
 import { AuthUserRole } from "@/types/auth"
 import AttackSurfacePage from "../AttackSurfacePage.vue"
-import { asset, counts, customer, finding, HOSTILE_TITLE, ref, serviceDetail } from "./fixtures"
+import {
+	asset,
+	assetDetail,
+	counts,
+	customer,
+	finding,
+	HOSTILE_TITLE,
+	ref,
+	scan,
+	scanDetail,
+	serviceDetail
+} from "./fixtures"
 
 const api = vi.hoisted(() => ({
 	getRunner: vi.fn(),
@@ -86,6 +99,15 @@ async function render(path: string): Promise<Router> {
 	return router
 }
 
+function overview(...customers: AttackSurfaceCustomer[]) {
+	return { data: { success: true, message: "", customers, changes_days: 7 } }
+}
+
+/** What an element says, as a browser shows it: spaces collapsed. */
+function said(testid: string): string {
+	return current().find(`[data-testid=${testid}]`).text().replace(/\s+/g, " ")
+}
+
 function signInAs(role: AuthUserRole) {
 	useAuthStore().user = { access_token: "t", username: "someone", email: "", role }
 }
@@ -139,6 +161,7 @@ afterEach(() => {
 	wrapper?.unmount()
 	wrapper = null
 	document.body.innerHTML = ""
+	vi.useRealTimers()
 })
 
 describe("the Attack Surface page", () => {
@@ -243,6 +266,100 @@ describe("the Attack Surface page", () => {
 		expect(current().find("[data-testid=attack-surface-deployment-toggle]").exists()).toBe(false)
 		expect(current().find("[data-testid=attack-surface-scan-now]").exists()).toBe(false)
 		expect(current().find("[data-testid=attack-surface-customer]").text()).toContain("Settings")
+	})
+
+	it("tells the next window by the customer's own clocks, and names their time zone", async () => {
+		const acme = customer({ next_window_at: "2026-12-22T06:00:00Z", timezone: "America/New_York" })
+		api.getOverview.mockResolvedValue(overview(acme))
+		await render("/attack-surface")
+		expect(said("attack-surface-row-ACME")).toMatch(/Next window ?12\/22\/2026 01:00 ?America\/New York$/)
+		wrapper?.unmount()
+
+		api.getOverview.mockResolvedValue(overview({ ...acme, scanning: true }))
+		await render("/attack-surface?customer=ACME")
+		expect(said("attack-surface-customer-next")).toMatch(
+			/^Next window ?12\/22\/2026 01:00 ?America\/New York, a scan is under way$/
+		)
+		expect(current().find("[data-testid=attack-surface-customer-next] dd").attributes("title")).toMatch(
+			/ your time$/
+		)
+	})
+
+	it("tells a scan that was stopped from its end, not its start", async () => {
+		vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-22T02:00:00Z") })
+		const stopped = {
+			status: "cancelled",
+			error_code: "cancelled",
+			error: "The job was cancelled.",
+			started_at: "2026-12-22T01:00:00Z",
+			finished_at: null,
+			ended_at: "2026-12-22T01:55:00Z"
+		} as const
+		api.getOverview.mockResolvedValue(overview(customer({ last_scan: scan(stopped) })))
+		api.getScan.mockResolvedValue({ data: { success: true, message: "", scan: scanDetail(stopped) } })
+		await render("/attack-surface")
+		expect(said("attack-surface-row-ACME")).toMatch(/Cancelled ?5 minutes ago/)
+		wrapper?.unmount()
+
+		await render("/attack-surface?customer=ACME&scan=11")
+		expect(said("attack-surface-customer-last")).toMatch(/^Last scan ?Cancelled ?5 minutes ago$/)
+		expect(current().find("[data-testid=drawer]").text()).toContain("ended after an hour")
+		// Nobody counted what it brought, so nothing is said of it: not "Nothing new" either.
+		expect(said("attack-surface-scan-error")).toBe("The job was cancelled.")
+		expect(current().find("[data-testid=attack-surface-scan-changes]").exists()).toBe(false)
+	})
+
+	it("reads the customers again when an admin switches scanning off for this CoPilot", async () => {
+		const paused = customer({ blocked_by: ["deployment_off"], next_window_at: null })
+		for (const path of ["/attack-surface", "/attack-surface?customer=ACME"]) {
+			api.getOverview.mockReset().mockResolvedValueOnce(overview(customer())).mockResolvedValue(overview(paused))
+			api.setGlobal.mockResolvedValue({
+				data: {
+					success: true,
+					message: "Scanning is off",
+					scanning_enabled: false,
+					updated_at: null,
+					updated_by_username: "someone"
+				}
+			})
+			await render(path)
+			// Learning at first that the switch is on isn't a change.
+			expect(api.getOverview, path).toHaveBeenCalledTimes(1)
+
+			await current().find("[data-testid=attack-surface-deployment-toggle]").trigger("click")
+			await flushPromises()
+			document.body.querySelector<HTMLButtonElement>(".n-popconfirm__action .n-button--primary-type")?.click()
+			await flushPromises()
+			expect(api.setGlobal, path).toHaveBeenLastCalledWith(false)
+			expect(api.getOverview, path).toHaveBeenCalledTimes(2)
+			const state = path.includes("customer=") ? "attack-surface-customer-state" : "attack-surface-row-ACME"
+			expect(said(state), path).toContain("Paused")
+			wrapper?.unmount()
+			document.body.innerHTML = ""
+		}
+	})
+
+	it("names the public source that listed a name, with a link to it", async () => {
+		const steps = [
+			{ step: "passive_source", source: "scanmalware", clue: "names mail.example.com" },
+			{ step: "passive_source", source: "from_later", clue: "names mail.example.com" }
+		]
+		const found = assetDetail({
+			kind: "dns_domain",
+			value: "mail.example.com",
+			discovery: { seed: { kind: "domain", value: "example.com" }, steps }
+		})
+		api.getAsset.mockResolvedValue({ data: { success: true, message: "", asset: found } })
+		await render("/attack-surface?customer=ACME&asset=1")
+		const discovery = current().find("[data-testid=attack-surface-asset-discovery]")
+		expect(discovery.findAll("a").map(link => link.text())).toEqual(["ScanMalware"])
+		expect(discovery.find("a").attributes()).toMatchObject({
+			href: "https://scanmalware.com",
+			target: "_blank",
+			rel: "noopener noreferrer"
+		})
+		// One this CoPilot doesn't know shows as it came.
+		expect(discovery.text()).toContain("from_later")
 	})
 
 	it("gives an admin the deployment's switch and Scan now", async () => {
