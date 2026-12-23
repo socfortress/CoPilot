@@ -43,13 +43,28 @@
 	--rb-ink-extra1: color-mix(in srgb, var(--extra1-color) 55%, var(--fg-default-color));
 	--rb-ink-extra2: color-mix(in srgb, var(--extra2-color) 55%, var(--fg-default-color));
 
+	// The Console look (console.scss): three planes, a hairline and a fill built from the theme, so both modes follow.
+	// body = the canvas and page ground, pane = bars and side panes, raise = cards and what sits on a pane.
+	--rb-body: var(--bg-tertiary-color);
+	--rb-pane: var(--bg-secondary-color);
+	--rb-raise: var(--bg-default-color);
+	--rb-hair: color-mix(in srgb, var(--fg-default-color) 9%, transparent);
+	--rb-fill: color-mix(in srgb, var(--fg-default-color) 8%, transparent);
+	--rb-edge: color-mix(in srgb, var(--fg-tertiary-color) 80%, var(--fg-default-color));
+	--rb-disp: var(--font-family-display);
+	--rb-r: var(--border-radius);
+	--rb-rs: var(--border-radius-small);
+	--rb-on-primary: #1d1f25;
+
 	// elevation (section 7.5): a soft card shadow in light mode, border only in dark mode
 	--rb-card-shadow: 0 1px 2px rgb(0 0 0 / 8%);
 	--rb-menu-shadow: 0 8px 24px rgb(0 0 0 / 24%);
+	--rb-ov-shadow: 0 12px 32px rgb(0 0 0 / 28%);
 }
 
 html.theme-dark .rb-scope {
 	--rb-card-shadow: none;
+	--rb-ov-shadow: 0 12px 32px rgb(0 0 0 / 50%);
 	// RB-32: dark mode's tertiary ink needs a stronger mix to reach 4.5:1 on the surface, on hover and on a selected
 	// (primary-tinted) row such as the catalogue's
 	--rb-fg-3: color-mix(in srgb, var(--fg-tertiary-color) 65%, var(--fg-default-color));

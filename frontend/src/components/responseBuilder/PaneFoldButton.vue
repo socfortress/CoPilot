@@ -14,8 +14,9 @@
 </template>
 
 <script setup lang="ts">
-// A docked pane's fold control (DE-1), placed by each pane in its own header row: the last item of the Build
-// pane's header, the first of the Data pane's. It renders nothing outside a docked ResizablePane.
+// A docked pane's fold control (DE-1), placed by each pane in its own header row: the last item of the left pane's
+// header (the catalogue's, the Run pane's) and of the right pane's tab row. It renders nothing outside a docked
+// ResizablePane.
 import { computed, inject } from "vue"
 import Icon from "@/components/common/Icon.vue"
 import { PANE_FOLD_KEY } from "./paneFold"
@@ -30,16 +31,20 @@ const fold = computed(() => injected?.value ?? null)
 	align-items: center;
 	justify-content: center;
 	flex: none;
-	width: 24px;
-	height: 24px;
-	border: 1px solid var(--rb-line);
-	border-radius: 6px;
-	background: var(--rb-surface);
+	width: 22px;
+	height: 22px;
+	border: 1px solid transparent;
+	border-radius: var(--rb-rs);
+	background: transparent;
 	color: var(--rb-fg-2);
 	cursor: pointer;
 	&:hover {
-		color: var(--primary-color);
-		border-color: var(--primary-color);
+		color: var(--rb-fg);
+		background: var(--rb-fill);
+	}
+	&:focus-visible {
+		outline: 2px solid var(--primary-color);
+		outline-offset: 1px;
 	}
 }
 /* the Build pane's control sits at the far end of its header */

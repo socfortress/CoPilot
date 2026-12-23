@@ -5,12 +5,13 @@
 //
 // A stored value is never trusted: each read checks its type and size and picks only the fields it knows.
 
-export const PANE_WIDTH = { def: 380, min: 300, max: 640, step: 16 } as const
+// The left pane (the catalogue in Build, the run in Run): 304px by default, as the Console layout draws it.
+export const PANE_WIDTH = { def: 304, min: 280, max: 640, step: 16 } as const
 /**
- * The Data pane (D07, section 2.4): 440px by default, at least 340px. Its live maximum is 60% of the
+ * The right pane (D07, section 2.4): 360px by default, at least 340px. Its live maximum is 60% of the
  * window (useWorkspace); 1600px is only the ceiling a stored width is clamped to when it is read.
  */
-export const RIGHT_PANE = { def: 440, min: 340, max: 1600, step: 16 } as const
+export const RIGHT_PANE = { def: 360, min: 340, max: 1600, step: 16 } as const
 export const MAX_FAVOURITES = 14
 /** What the browser says when a 15th star is refused. */
 export const FAVOURITES_FULL_TEXT = `You can star up to ${MAX_FAVOURITES} actions; unstar one first`

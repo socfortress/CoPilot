@@ -1,7 +1,7 @@
 /**
  * DE-P1: the polish that lives in templates and styles a mounted test can't reach cheaply. The empty canvas names
- * its template action and shows the flow icon (and keeps its three rb-canvas--empty hooks); the Start / End card
- * head matches a block card's (30px tile, 16px icon, title 600) and keeps its 12px corners, never a dome.
+ * its template action and shows the flow icon (and keeps its three rb-canvas--empty hooks); the Start and End
+ * anchors are the Console look's pills (30px high, 15px corners, a 13px icon, the name at 600), never a domed card.
  */
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
@@ -22,14 +22,17 @@ describe("empty canvas (DE-P1)", () => {
 	})
 })
 
-describe("start / End card head (DE-P1)", () => {
-	it("uses a 30px tile, a 16px icon and a 600 title", () => {
-		expect(terminal).toMatch(/<Icon :name="data\.kind === 'start' \? 'carbon:play-filled-alt' : 'carbon:flag'" :size="16" \/>/)
-		expect(terminal).toMatch(/\.tn-tile \{[^}]*width: 30px;[^}]*height: 30px;/)
+describe("start / End pill (DE-P1, the Console look)", () => {
+	it("uses a 13px icon and a 600 name", () => {
+		expect(terminal).toMatch(/<Icon :name="data\.kind === 'start' \? 'carbon:play-filled-alt' : 'carbon:flag'" :size="13" \/>/)
 		expect(terminal).toMatch(/\.tn-title \{[^}]*font-weight: 600;/)
 	})
 
-	it("keeps the card's 12px corners", () => {
-		expect(terminal).toMatch(/\.tn-node \{[^}]*border-radius: 12px;/)
+	it("is a 30px pill with 15px corners on the pane plane", () => {
+		const pill = terminal.match(/\n\.tn-pill \{[^}]*\}/)?.[0] ?? ""
+		expect(pill).toContain("min-height: 30px;")
+		expect(pill).toContain("border-radius: 15px;")
+		expect(pill).toContain("background: var(--rb-pane);")
+		expect(terminal).not.toContain("999px")
 	})
 })

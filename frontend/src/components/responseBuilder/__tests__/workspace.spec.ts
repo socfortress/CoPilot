@@ -21,16 +21,36 @@ import {
 } from "../workspace"
 
 describe("workspaceMode", () => {
-	it("is a sheet up to 700px, an overlay under 1280px or when two panes can't fit, else docked", () => {
+	it("is a sheet up to a 700px window; else by the workspace's width: overlays, split, docked", () => {
 		expect(workspaceMode(700, 700)).toBe("sheet")
-		expect(workspaceMode(1000, 1000)).toBe("overlay")
-		// a wide window whose workspace is too narrow for both panes + the canvas still overlays
-		expect(workspaceMode(1600, 850)).toBe("overlay")
+		// under 760px of workspace both panes fold to rails
+		expect(workspaceMode(900, 759)).toBe("overlay")
+		// the Console layout's narrow window: the left pane docks, the right one opens over the canvas
+		expect(workspaceMode(900, 760)).toBe("split")
+		expect(workspaceMode(1000, 1000)).toBe("split")
+		expect(workspaceMode(1200, 1024)).toBe("split")
+		// a wide window with a narrow workspace is split too
+		expect(workspaceMode(1600, 850)).toBe("split")
+		expect(workspaceMode(1600, 1119)).toBe("split")
+		expect(workspaceMode(1300, 1120)).toBe("docked")
 		expect(workspaceMode(1440, 1400)).toBe("docked")
+		// before the workspace is measured the window stands in
+		expect(workspaceMode(1000, 0)).toBe("overlay")
+		expect(workspaceMode(1440, 0)).toBe("docked")
 	})
 })
 
 describe("paneState", () => {
+	it("split: the left pane docks (or folds by hand), the right one is a rail that opens over the canvas", () => {
+		const split = { mode: "split" as const, collapsed: false, overlayOpen: null, maximized: false }
+		expect(paneState({ ...split, side: "left" })).toBe("docked")
+		expect(paneState({ ...split, side: "left", collapsed: true })).toBe("rail")
+		expect(paneState({ ...split, side: "right" })).toBe("rail")
+		expect(paneState({ ...split, side: "right", overlayOpen: "right" })).toBe("overlay")
+		// never maximized: the right pane is not docked
+		expect(paneState({ ...split, side: "right", overlayOpen: "right", maximized: true })).toBe("overlay")
+	})
+
 	const base = { mode: "docked" as const, side: "left" as const, collapsed: false, overlayOpen: null, maximized: false }
 	it("docks an open pane, rails a collapsed one, and maximizes the right pane", () => {
 		expect(paneState(base)).toBe("docked")

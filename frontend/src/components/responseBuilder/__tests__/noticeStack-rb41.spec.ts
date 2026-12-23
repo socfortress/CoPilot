@@ -95,16 +95,34 @@ describe("noticeStack: budget (RB-41)", () => {
 	})
 
 	it("splits the list into the shown and the folded, nothing dropped", () => {
-		const list = collectNotices({ banners: [B("simulate"), B("simulated-run")], recovery: null, waiting: { title: "Waiting for approval" } })
+		const list = collectNotices({ banners: [B("artifacts"), B("actions")], recovery: { headline: "Run interrupted" }, waiting: null })
 		const one = planNotices(list, 1)
-		expect(one.shown.map(n => n.kind)).toEqual(["waiting"])
-		expect(one.folded.map(n => n.kind)).toEqual(["simulated-run", "simulate"])
+		expect(one.shown.map(n => n.kind)).toEqual(["recovery"])
+		expect(one.folded.map(n => n.kind)).toEqual(["actions", "artifacts"])
 		const none = planNotices(list, 0)
 		expect(none.shown).toEqual([])
 		expect(none.folded).toHaveLength(3)
 		const all = planNotices(list, 5)
 		expect(all.shown).toHaveLength(3)
 		expect(all.folded).toEqual([])
+	})
+
+	it("what only informs folds whatever the room, and never takes a severe notice's place", () => {
+		const list = collectNotices({
+			banners: [B("simulate"), B("simulated-run"), B("actions")],
+			recovery: null,
+			waiting: { title: "Waiting for approval" }
+		})
+		const plan = planNotices(list, 1)
+		expect(plan.shown.map(n => n.kind)).toEqual(["actions"])
+		expect(plan.folded.map(n => n.kind)).toEqual(["waiting", "simulated-run", "simulate"])
+	})
+
+	it("alone, a plain banner is one line already and stays open; the waiting run's folds", () => {
+		const banner = collectNotices({ banners: [B("simulate")], recovery: null, waiting: null })
+		expect(planNotices(banner, 1).folded).toEqual([])
+		const waiting = collectNotices({ banners: [], recovery: null, waiting: { title: "Waiting for approval" } })
+		expect(planNotices(waiting, 2).folded.map(n => n.kind)).toEqual(["waiting"])
 	})
 })
 
@@ -113,6 +131,8 @@ describe("noticeStack: the folded line (RB-41)", () => {
 		expect(foldedSummary([])).toBe("")
 		expect(foldedSummary([{ title: "Simulated run" }])).toBe("1 more notice: Simulated run")
 		expect(foldedSummary([{ title: "Simulated run" }, { title: "Simulation mode" }])).toBe("2 more notices: Simulated run · Simulation mode")
+		// nothing shown above it: not "more"
+		expect(foldedSummary([{ title: "Simulated run" }], false)).toBe("1 notice: Simulated run")
 		const long = "A".repeat(300)
 		expect(foldedSummary([{ title: long }, { title: "B" }])).toContain(long)
 	})
@@ -182,10 +202,11 @@ describe("noticeStack: an urgent notice and one keyed list (RB-41 review)", () =
 			["waiting", true],
 			["b-simulate", true]
 		])
-		const wide = noticeRows(planNotices(calm, 2))
-		expect(wide.find(r => r.key === "waiting")?.folded).toBe(false)
+		// a read that fails opens the waiting run's, under the same key
+		expect(noticeRows(planNotices(list(true), 1)).find(r => r.key === "waiting")?.folded).toBe(false)
 		// nothing folded: no disclosure line
-		expect(noticeRows(planNotices(calm, 5)).some(r => r.key === "more")).toBe(false)
+		const severe = collectNotices({ banners: [B("simulated-run-live"), B("actions")], recovery: null, waiting: null })
+		expect(noticeRows(planNotices(severe, 5)).some(r => r.key === "more")).toBe(false)
 		expect(noticeRows({ shown: [], folded: [] })).toEqual([])
 	})
 
@@ -209,13 +230,13 @@ describe("noticeStack: an urgent notice and one keyed list (RB-41 review)", () =
 		expect(nameMaxRows(0)).toBe(4)
 	})
 
-	it("at 768px the common state (a waiting run, a simulated run, simulation mode) shows one notice and folds two", () => {
+	it("at 768px the common state (a waiting run, a simulated run, simulation mode) is one line", () => {
 		// what keeps the canvas tall there; the 50svh cap itself is the browser check's (TopBar's .rb-topbar)
 		const plan = planNotices(
 			collectNotices({ banners: [B("simulate"), B("simulated-run")], recovery: null, waiting: { title: "Waiting for approval" } }),
 			noticeBudget(768, false)
 		)
-		expect(plan.shown.map(n => n.kind)).toEqual(["waiting"])
-		expect(plan.folded.map(n => n.kind)).toEqual(["simulated-run", "simulate"])
+		expect(plan.shown).toEqual([])
+		expect(plan.folded.map(n => n.kind)).toEqual(["waiting", "simulated-run", "simulate"])
 	})
 })

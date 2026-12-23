@@ -21,22 +21,43 @@ export const OVERLAY_GAP = 8
 export const WIDE_VIEWPORT = 1440
 export const DOCK_VIEWPORT = 1280
 export const SHEET_VIEWPORT = 700
+/**
+ * The Console layout's narrow window: a workspace narrower than this keeps the left pane docked and opens the right
+ * one over the canvas, so the canvas stays wide (a 1024px workspace: 284 + a 740px canvas, the result over it).
+ */
+export const SPLIT_BODY = 1120
+/** In the split layout the left pane is at most this wide. */
+export const SPLIT_LEFT_MAX = 284
+/** A workspace narrower than this folds both panes to rails (one opens over the canvas at a time). */
+export const OVERLAY_BODY = 760
 
-/** Docked panes beside the canvas, panes over it from their rails, or full-screen sheets. */
-export type WorkspaceMode = "docked" | "overlay" | "sheet"
+/**
+ * Docked panes beside the canvas; split (the left pane docked, the right one over the canvas from its rail); both
+ * panes over the canvas from their rails; or full-screen sheets.
+ */
+export type WorkspaceMode = "docked" | "split" | "overlay" | "sheet"
 export type PaneSide = "left" | "right"
 export type PaneState = "docked" | "rail" | "overlay" | "sheet" | "maximized"
 export type BuildMode = "add" | "configure"
+/** The editor's two modes: Build edits the graph, Run launches it and reads the run. */
+export type BuilderMode = "build" | "run"
+/** The right pane's tab in Build: the selected block's settings, or the playbook's own. */
+export type InspectorTab = "block" | "playbook"
 export type EscapeAction = "restore" | "back-to-add" | "close-overlay" | "clear-anchor"
 
 /**
- * The layout for a window `vw` px wide whose workspace measures `body` px (0 before it is measured):
- * sheets up to 700px, overlays under 1280px or when two panes and the canvas can't fit, else docked.
+ * The layout for a window `vw` px wide whose workspace measures `body` px (0 before it is measured): sheets up to a
+ * 700px window; else by the workspace's own width: both panes as overlays under 760px, split under 1120px, docked
+ * from there. Before the workspace is measured the window's width stands in (under 1280px: overlays).
  */
 export function workspaceMode(vw: number, body: number): WorkspaceMode {
 	if (vw > 0 && vw <= SHEET_VIEWPORT) return "sheet"
+	if (body > 0) {
+		if (body < OVERLAY_BODY) return "overlay"
+		if (body < SPLIT_BODY || body < PANE_WIDTH.min + RIGHT_PANE.min + CANVAS_MIN) return "split"
+		return "docked"
+	}
 	if (vw > 0 && vw < DOCK_VIEWPORT) return "overlay"
-	if (body > 0 && body < PANE_WIDTH.min + RIGHT_PANE.min + CANVAS_MIN) return "overlay"
 	return "docked"
 }
 
@@ -44,6 +65,8 @@ export function workspaceMode(vw: number, body: number): WorkspaceMode {
 export function paneState(o: { mode: WorkspaceMode; side: PaneSide; collapsed: boolean; overlayOpen: PaneSide | null; maximized: boolean }): PaneState {
 	if (o.mode === "sheet") return o.overlayOpen === o.side ? "sheet" : "rail"
 	if (o.mode === "overlay") return o.overlayOpen === o.side ? "overlay" : "rail"
+	// split: the right pane opens over the canvas from its rail; the left one stays docked (or folded by hand)
+	if (o.mode === "split" && o.side === "right") return o.overlayOpen === "right" ? "overlay" : "rail"
 	if (o.collapsed) return "rail"
 	if (o.side === "right" && o.maximized) return "maximized"
 	return "docked"

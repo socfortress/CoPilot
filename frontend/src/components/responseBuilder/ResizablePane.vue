@@ -42,7 +42,8 @@
 		:role="state === 'sheet' ? 'dialog' : 'region'"
 		:aria-label="label"
 	>
-		<div v-if="state !== 'maximized'" class="rb-float-bar">
+		<!-- the right pane closes from its own header (DataPanel, board A8): one Close, never two -->
+		<div v-if="state !== 'maximized' && side === 'left'" class="rb-float-bar">
 			<Icon :name="icon" :size="14" />
 			<span class="rb-float-name">{{ label }}</span>
 			<button class="rb-float-close" :title="`Close ${label}`" :aria-label="`Close ${label}`" @click="ws.collapse(side)">
@@ -127,7 +128,8 @@ watch(
 		const target = coverFocusTarget({ prev, state, stranded: focusStranded(document.activeElement, document.body) })
 		if (target === "float") {
 			const float = floatEl.value
-			const into = float?.querySelector<HTMLElement>("[data-rb-cover-focus], .rb-float-close") ?? float
+			// a sheet's Close, wherever the pane draws it; the maximized pane has none, but its Restore
+			const into = float?.querySelector<HTMLElement>(".rb-float-close") ?? float?.querySelector<HTMLElement>("[data-rb-cover-focus]") ?? float
 			into?.focus()
 		} else if (target === "rail") {
 			railIcon.value?.focus()
@@ -139,7 +141,8 @@ watch(
 	}
 )
 
-// Only a docked pane offers Hide in its header: a floating pane has its float bar's Close, the maximized Data
+// Only a docked pane offers Hide in its header: a floating pane has its Close (the left one's bar, the right one's own
+// header), the maximized Data
 // pane its Restore, and the rail its Show.
 provide(
 	PANE_FOLD_KEY,
@@ -156,6 +159,10 @@ const floatStyle = computed<CSSProperties>(() => {
 	if (props.state === "sheet") {
 		return { left: `${RAIL_WIDTH}px`, right: "0", top: "0", bottom: "0" }
 	}
+	// split: the right pane opens over the canvas from the workspace's right edge (over its own rail)
+	if (props.ws.mode?.value === "split" && props.side === "right") {
+		return { right: "0", top: "0", bottom: "0", width, maxWidth: `calc(100% - ${props.ws.leftOccupied.value + OVERLAY_GAP}px)` }
+	}
 	// overlay: a fixed-width panel anchored to this pane's rail, leaving the canvas edge a small gap
 	return props.side === "left"
 		? { left: `${RAIL_WIDTH}px`, top: "0", bottom: "0", width, maxWidth: `calc(100% - ${RAIL_WIDTH + OVERLAY_GAP}px)` }
@@ -168,7 +175,7 @@ const floatStyle = computed<CSSProperties>(() => {
 	display: flex;
 	min-height: 0;
 	min-width: 0;
-	background: var(--rb-surface);
+	background: var(--rb-pane);
 }
 
 /* docked */
@@ -176,8 +183,8 @@ const floatStyle = computed<CSSProperties>(() => {
 	position: relative;
 	flex-shrink: 0;
 	flex-direction: row;
-	&.rb-pane-docked-left { border-right: 1px solid var(--rb-line); }
-	&.rb-pane-docked-right { border-left: 1px solid var(--rb-line); }
+	&.rb-pane-docked-left { border-right: 1px solid var(--rb-hair); }
+	&.rb-pane-docked-right { border-left: 1px solid var(--rb-hair); }
 	.rb-pane-inner { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow-y: auto; }
 }
 
@@ -189,13 +196,14 @@ const floatStyle = computed<CSSProperties>(() => {
 	align-items: center;
 	gap: 6px;
 	padding-top: 10px;
-	background: var(--rb-sunken);
-	&.rb-rail-left { border-right: 1px solid var(--rb-line); }
-	&.rb-rail-right { border-left: 1px solid var(--rb-line); }
+	background: var(--rb-pane);
+	&.rb-rail-left { border-right: 1px solid var(--rb-hair); }
+	&.rb-rail-right { border-left: 1px solid var(--rb-hair); }
 	.rb-rail-icon {
 		width: 28px; height: 28px; display: flex; align-items: center; justify-content: center; border: none;
-		border-radius: 6px; background: transparent; color: var(--rb-fg-2); cursor: pointer;
-		&:hover { background: var(--rb-hover); color: var(--primary-color); }
+		border-radius: var(--rb-r); background: transparent; color: var(--rb-fg-2); cursor: pointer;
+		&:hover { background: var(--rb-fill); color: var(--rb-ink-primary); }
+		&:focus-visible { outline: 2px solid var(--primary-color); outline-offset: 1px; }
 	}
 	.rb-rail-label {
 		border: none; background: transparent; color: var(--rb-fg-2); cursor: pointer; padding: 4px 0;
@@ -211,12 +219,12 @@ const floatStyle = computed<CSSProperties>(() => {
 	z-index: 20;
 	flex-direction: column;
 	border: 1px solid var(--rb-line);
-	box-shadow: var(--rb-menu-shadow);
-	&.st-overlay.side-left { border-radius: 0 10px 10px 0; }
-	&.st-overlay.side-right { border-radius: 10px 0 0 10px; }
+	box-shadow: var(--rb-ov-shadow);
+	&.st-overlay.side-left { border-radius: 0 var(--rb-r) var(--rb-r) 0; }
+	&.st-overlay.side-right { border-radius: var(--rb-r) 0 0 var(--rb-r); }
 	.rb-float-bar {
 		display: flex; align-items: center; gap: 7px; flex-shrink: 0; padding: 8px 10px;
-		border-bottom: 1px solid var(--rb-line); font-size: 12px; font-weight: 600; color: var(--rb-fg-2);
+		border-bottom: 1px solid var(--rb-hair); font: 600 12px/1.3 var(--rb-disp); color: var(--rb-fg-2);
 		.rb-float-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 		.rb-float-close {
 			border: none; background: transparent; color: var(--rb-fg-2); cursor: pointer; padding: 2px;

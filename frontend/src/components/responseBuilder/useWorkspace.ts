@@ -6,9 +6,9 @@
 import type { Ref } from "vue"
 import type { PaneSide } from "./workspace"
 import { computed, ref, watch } from "vue"
-import { RIGHT_PANE } from "./prefs"
+import { PANE_WIDTH, RIGHT_PANE } from "./prefs"
 import { usePaneWidth } from "./usePaneWidth"
-import { CANVAS_MIN, OVERLAY_GAP, paneState, RAIL_WIDTH, rightCollapsedDefault, workspaceMode } from "./workspace"
+import { CANVAS_MIN, OVERLAY_GAP, paneState, RAIL_WIDTH, rightCollapsedDefault, SPLIT_LEFT_MAX, workspaceMode } from "./workspace"
 
 export interface WorkspaceOptions {
 	user: () => string
@@ -23,6 +23,10 @@ export interface WorkspaceOptions {
 export function useWorkspace(o: WorkspaceOptions) {
 	const mode = computed(() => workspaceMode(o.viewportWidth.value, o.bodyWidth.value))
 	const docked = computed(() => mode.value === "docked")
+	/** Split: the left pane docks, the right one opens over the canvas. */
+	const split = computed(() => mode.value === "split")
+	/** Whether a pane docks beside the canvas in this layout (else it opens over it from its rail). */
+	const docks = (side: PaneSide) => docked.value || (split.value && side === "left")
 	const overlayOpen = ref<PaneSide | null>(null)
 	const maximized = ref(false)
 
@@ -33,11 +37,17 @@ export function useWorkspace(o: WorkspaceOptions) {
 
 	const left = usePaneWidth(o.user, o.bodyWidth, {
 		collapsedKey: "leftCollapsed",
-		reserved: () => (docked.value ? (rightCollapsed.value ? RAIL_WIDTH : RIGHT_PANE.min) + CANVAS_MIN : 2 * RAIL_WIDTH + OVERLAY_GAP)
+		max: () => (split.value ? SPLIT_LEFT_MAX : PANE_WIDTH.max),
+		ceiling: PANE_WIDTH.max,
+		reserved: () => {
+			if (docked.value) return (rightCollapsed.value ? RAIL_WIDTH : RIGHT_PANE.min) + CANVAS_MIN
+			if (split.value) return RAIL_WIDTH + CANVAS_MIN
+			return 2 * RAIL_WIDTH + OVERLAY_GAP
+		}
 	})
 	const leftCollapsed = computed(() => left.collapsed.value ?? false)
 	/** What the Build pane takes beside the canvas: its width when docked and open, else its rail. */
-	const leftOccupied = computed(() => (docked.value && !leftCollapsed.value ? left.effectiveWidth.value : RAIL_WIDTH))
+	const leftOccupied = computed(() => (docks("left") && !leftCollapsed.value ? left.effectiveWidth.value : RAIL_WIDTH))
 
 	const right = usePaneWidth(o.user, o.bodyWidth, {
 		key: "rightWidth",
@@ -47,7 +57,12 @@ export function useWorkspace(o: WorkspaceOptions) {
 		ceiling: RIGHT_PANE.max,
 		direction: -1,
 		collapsedKey: "rightCollapsed",
-		reserved: () => (docked.value ? leftOccupied.value + CANVAS_MIN : 2 * RAIL_WIDTH + OVERLAY_GAP)
+		reserved: () => {
+			if (docked.value) return leftOccupied.value + CANVAS_MIN
+			// split: the result opens over the canvas up to the docked left pane, leaving a small gap
+			if (split.value) return leftOccupied.value + OVERLAY_GAP
+			return 2 * RAIL_WIDTH + OVERLAY_GAP
+		}
 	})
 	rightCollapsedRef = right.collapsed
 
@@ -64,13 +79,13 @@ export function useWorkspace(o: WorkspaceOptions) {
 	}
 	/** Opens a pane: unfolds it when docked, else opens it over the canvas (closing the other). */
 	function expand(side: PaneSide) {
-		if (docked.value) pane(side).setCollapsed(false)
+		if (docks(side)) pane(side).setCollapsed(false)
 		else overlayOpen.value = side
 	}
 	/** Folds a pane to its rail when docked, else closes its overlay. */
 	function collapse(side: PaneSide) {
-		if (docked.value) pane(side).setCollapsed(true)
-		else overlayOpen.value = null
+		if (docks(side)) pane(side).setCollapsed(true)
+		else if (overlayOpen.value === side) overlayOpen.value = null
 	}
 	function toggleMaximize() {
 		maximized.value = canMaximize.value ? !maximized.value : false
@@ -84,6 +99,8 @@ export function useWorkspace(o: WorkspaceOptions) {
 	watch(mode, m => {
 		if (m !== "docked") maximized.value = false
 		if (m === "docked") overlayOpen.value = null
+		// split has no left overlay: the left pane docks
+		if (m === "split" && overlayOpen.value === "left") overlayOpen.value = null
 	})
 	watch(rightCollapsed, c => {
 		if (c) maximized.value = false
@@ -92,6 +109,7 @@ export function useWorkspace(o: WorkspaceOptions) {
 	return {
 		mode,
 		docked,
+		split,
 		left,
 		right,
 		leftCollapsed,

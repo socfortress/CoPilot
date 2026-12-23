@@ -110,6 +110,8 @@ export interface PlaybookApp {
 	status: "ready" | "not_configured" | "simulated" | "unknown"
 	available?: boolean | null
 	reason?: string | null
+	/** How many built-in starter templates have a block of this app; absent from an older backend. */
+	template_count?: number
 }
 
 export interface PlaybookNodeTypesResponse {
@@ -513,6 +515,12 @@ export interface PlaybookSummary {
 	 * False (or absent) for anything else. Computed per request, never stored.
 	 */
 	detection_match?: boolean
+	/**
+	 * Why it is suggested: `source` (a template for the alert's own vendor), `os` (a host's known OS) or `entities` (its
+	 * blocks read `suggest_entities`, entity types the alert carries); null or absent when the server gives none.
+	 */
+	suggest_reason?: "source" | "os" | "entities" | null
+	suggest_entities?: string[]
 	created_by?: string | null
 	updated_at?: string | null
 	/** R20: how many saved playbooks use this one as a sub-playbook (computed by the server on every read). */
@@ -568,6 +576,8 @@ export interface PlaybookDetail extends PlaybookSummary {
 	graph: PlaybookSavedGraph
 	/** D22: a save's non-blocking validation warnings (e.g. a write block inside a for-each). */
 	warnings?: PlaybookValidationIssue[]
+	/** Its newest real run this analyst may view (ISO UTC); null when there is none to show, others' runs included. */
+	last_run?: { at: string; status: string; simulated: boolean } | null
 }
 
 export interface PlaybookLibraryResponse {
@@ -876,6 +886,10 @@ export interface AlertContext {
 	customer_code: string
 	status?: string | null
 	created?: string | null
+	/** The effective severity: the stored one, else the deployment's default. */
+	severity?: string | null
+	/** When the alert was opened (ISO UTC); null when CoPilot didn't see it open. `created` moves to its latest trigger. */
+	opened_at?: string | null
 	entities: AlertContextEntity[]
 	assets: AlertContextAsset[]
 	/** PB-10: how many of the alert's IOCs were dropped as run inputs (a hidden character, too long, or misshapen). */

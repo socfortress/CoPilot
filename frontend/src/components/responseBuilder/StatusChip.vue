@@ -20,13 +20,15 @@ defineProps<{ view: StatusView }>()
 	align-items: center;
 	gap: 4px;
 	min-width: 0;
+	min-height: 20px;
 	padding: 1px 7px;
-	border-radius: 999px;
+	border-radius: var(--rb-rs);
 	overflow-wrap: anywhere;
 	font-size: 11px;
-	font-weight: 600;
+	font-weight: 500;
+	line-height: 1.3;
 	color: var(--rb-fg-2);
-	background: var(--rb-sunken);
+	background: var(--rb-fill);
 	:deep(svg) {
 		flex-shrink: 0;
 	}
@@ -52,7 +54,7 @@ defineProps<{ view: StatusView }>()
 	}
 	&.tone-muted {
 		color: var(--rb-fg-2);
-		background: var(--rb-sunken);
+		background: var(--rb-fill);
 	}
 }
 </style>

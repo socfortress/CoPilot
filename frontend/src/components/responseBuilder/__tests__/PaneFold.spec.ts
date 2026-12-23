@@ -1,11 +1,13 @@
 /**
  * DE-1: a docked pane's fold control sits in that pane's own header row, never floating over it. ResizablePane
- * provides what folding the pane takes (PANE_FOLD_KEY) and the Build pane (Add, Start, End, and Configure through
- * BlockConfig) puts PaneFoldButton last in its header, the Data pane first. Close in Configure closes the block and
- * never folds the pane; the Data pane's name reads in full; its four tool buttons carry aria-labels; a floating or
- * maximized pane offers no Hide in its header; the folded rail still unfolds. jsdom can't measure rectangles, so
- * the "nothing in a header is absolutely positioned" part is checked on the components' styles. The Apps list's
- * no-customer note keeps its info icon inline with its text.
+ * provides what folding the pane takes (PANE_FOLD_KEY). The left pane puts PaneFoldButton last in its header: the
+ * Build pane's "Add block" row, the Run pane's "Run" row. The right pane puts it last in its tab row, in Build
+ * (Block | Playbook) and in Run (Block | Run log) alike; a block's settings (BlockConfig, the Build inspector's Block
+ * tab) hold no fold control of their own, and their Close closes the block and never folds the pane. The Run data's
+ * block name reads in full; its four tool buttons carry aria-labels; a floating or maximized pane offers no Hide in
+ * its header; the folded rail still unfolds. jsdom can't measure rectangles, so the "nothing in a header is
+ * absolutely positioned" part is checked on the components' styles. The Apps list's no-customer note keeps its info
+ * icon inline with its text.
  */
 import type { Component } from "vue"
 import type { CatalogApp } from "../catalog"
@@ -16,17 +18,17 @@ import { join } from "node:path"
 import { flushPromises, mount } from "@vue/test-utils"
 import { NMessageProvider } from "naive-ui"
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
-import { computed, defineComponent, h, nextTick, ref } from "vue"
+import { computed, defineComponent, h, nextTick, reactive, ref } from "vue"
 import { BuilderKey } from "@/views/responseBuilder/useBuilder"
 import BlockConfig from "../BlockConfig.vue"
 import BuildPane from "../BuildPane.vue"
 import { buildCatalog, NO_SHUFFLE_CUSTOMER } from "../catalog"
 import CatalogRow from "../CatalogRow.vue"
 import DataPanel from "../DataPanel.vue"
-import { leftViewFor } from "../graphView"
 import { PANE_FOLD_KEY } from "../paneFold"
 import PaneFoldButton from "../PaneFoldButton.vue"
 import ResizablePane from "../ResizablePane.vue"
+import RunPane from "../RunPane.vue"
 import { categorySources, CUSTOMER, shuffleDefs, shuffleSources } from "./fixtures/shuffle"
 
 vi.mock("@/components/common/Icon.vue", () => ({
@@ -56,6 +58,9 @@ vi.mock("../BindingField.vue", () => ({
 vi.mock("../ResultViewer.vue", () => ({
 	default: defineComponent({ name: "ResultViewer", props: { result: Object, nodeId: String, label: String }, setup: () => () => h("div", { class: "rv-stub" }) })
 }))
+vi.mock("../PlaybookTab.vue", () => ({
+	default: defineComponent({ name: "PlaybookTab", setup: () => () => h("div", { class: "pbtab-stub" }) })
+}))
 vi.mock("../DebuggerPanel.vue", () => ({
 	default: defineComponent({ name: "DebuggerPanel", props: { variant: String }, setup: () => () => h("div", { class: "dbg-stub" }) })
 }))
@@ -71,14 +76,14 @@ beforeAll(() => {
 })
 afterAll(() => vi.unstubAllGlobals())
 
-/** What a header puts in its row, then the fold control (or first, for the Data pane). */
+/** What a header puts in its row, then the fold control. */
 const BuildHead = defineComponent({
 	name: "BuildHead",
 	setup: () => () => h("div", { class: "rb-build-head" }, [h("span", {}, "Add block"), h(PaneFoldButton)])
 })
 const DataHead = defineComponent({
 	name: "DataHead",
-	setup: () => () => h("div", { class: "rb-data-head" }, [h(PaneFoldButton), h("div", { class: "rb-data-which" }, "decision_1")])
+	setup: () => () => h("div", { class: "rb-data-modehead" }, [h("button", { class: "rb-data-modetab" }, "Block"), h(PaneFoldButton)])
 })
 
 function workspace() {
@@ -100,8 +105,10 @@ function pane(side: "left" | "right", state: string, ws = workspace()) {
 	return { w: mount(Host), ws }
 }
 
+/** What a docked ResizablePane provides; the page names its panes Blocks / Run (left) and Settings / Data (right). */
 function provided(label: string, collapse = vi.fn()) {
-	return { fold: computed<PaneFold | null>(() => ({ side: label === "Build" ? "left" : "right", label, collapse })), collapse }
+	const side = label === "Build" || label === "Blocks" || label === "Run" ? "left" : "right"
+	return { fold: computed<PaneFold | null>(() => ({ side, label, collapse })), collapse }
 }
 
 describe("resizablePane: the fold control lives in the pane's header (DE-1)", () => {
@@ -122,20 +129,23 @@ describe("resizablePane: the fold control lives in the pane's header (DE-1)", ()
 		expect(ws.collapse).toHaveBeenCalledWith("left")
 	})
 
-	it("docked Data: first in the header, 'Hide Data', folds the right pane", async () => {
+	it("docked Data: last in its tab row, 'Hide Data', folds the right pane", async () => {
 		const { w, ws } = pane("right", "docked")
-		const head = w.find(".rb-data-head")
+		const head = w.find(".rb-data-modehead")
 		const fold = head.find(".rb-pane-fold")
-		expect(head.element.firstElementChild).toBe(fold.element)
+		expect(head.element.lastElementChild).toBe(fold.element)
 		expect(fold.attributes("aria-label")).toBe("Hide Data")
 		expect(w.find(".rb-pane-docked").classes()).toContain("rb-pane-docked-right")
 		await fold.trigger("click")
 		expect(ws.collapse).toHaveBeenCalledWith("right")
 	})
 
-	it("an overlay, sheet or maximized pane offers no Hide in its header; the float bar's Close still closes", async () => {
+	it("a floating pane offers no Hide in its header; the left one closes from its bar, the right one from its own header (no bar)", async () => {
 		for (const state of ["overlay", "sheet", "maximized"]) {
-			const { w, ws } = pane("right", state)
+			const right = pane("right", state)
+			expect(right.w.find(".rb-pane-fold").exists()).toBe(false)
+			expect(right.w.find(".rb-float-bar").exists()).toBe(false)
+			const { w, ws } = pane("left", state)
 			expect(w.find(".rb-pane-fold").exists()).toBe(false)
 			const close = w.find(".rb-float-close")
 			if (state === "maximized") {
@@ -143,10 +153,10 @@ describe("resizablePane: the fold control lives in the pane's header (DE-1)", ()
 				continue
 			}
 			// the pane's Close names the pane, so it never reads like a block's Close below it
-			expect(close.attributes("aria-label")).toBe("Close Data")
-			expect(close.attributes("title")).toBe("Close Data")
+			expect(close.attributes("aria-label")).toBe("Close Build")
+			expect(close.attributes("title")).toBe("Close Build")
 			await close.trigger("click")
-			expect(ws.collapse).toHaveBeenCalledWith("right")
+			expect(ws.collapse).toHaveBeenCalledWith("left")
 		}
 	})
 
@@ -163,14 +173,23 @@ describe("resizablePane: the fold control lives in the pane's header (DE-1)", ()
 	})
 })
 
-function buildCtx(view: string) {
+function buildCtx() {
 	return {
-		leftView: ref(view),
 		selectedNode: ref(null),
 		selectedId: ref<string | null>(null),
 		cat: {},
 		addAfterLabel: ref(null),
 		addEntry: vi.fn(),
+		clearAddAfter: vi.fn(),
+		openRunInputs: vi.fn(),
+		apps: { enterApps: vi.fn() },
+		nodes: ref([]),
+		runNodes: ref([]),
+		alertSummary: ref(null),
+		customerCode: ref(""),
+		entities: reactive<Record<string, string>>({}),
+		ENTITY_TYPES: [],
+		runInputsOpen: ref<boolean | null>(null),
 		running: ref(false),
 		runProgress: ref(null),
 		runStatus: ref(null),
@@ -181,22 +200,40 @@ function buildCtx(view: string) {
 		summaryPostedHint: ref(""),
 		postingSummary: ref(false),
 		postSummary: vi.fn(),
-		chips: ref([]),
-		openDebugger: vi.fn()
+		chips: ref([])
 	}
 }
 
-describe("buildPane: Hide Build ends every header row (DE-1)", () => {
-	it.each(["add", "start", "end"])("in %s mode", view => {
-		const { fold } = provided("Build")
-		// BuildPane uses naive's message API, so it needs its provider around it
-		const Host = defineComponent({ setup: () => () => h(NMessageProvider, null, { default: () => h(BuildPane) }) })
-		const w = mount(Host, { global: { provide: { [BuilderKey]: buildCtx(view), [PANE_FOLD_KEY]: fold } } })
-		const head = w.find(".rb-build-head")
+/** The left pane of each mode, by the name the page gives it. */
+const LEFT_PANES = [
+	{ name: "Blocks", pane: BuildPane as Component, head: ".rb-build-head", file: "BuildPane.vue" },
+	{ name: "Run", pane: RunPane as Component, head: ".rb-run-head", file: "RunPane.vue" }
+]
+
+describe("the left pane: Hide ends its header row in both modes (DE-1)", () => {
+	it.each(LEFT_PANES)("the $name pane", ({ name, pane: Pane, head: sel }) => {
+		const { fold } = provided(name)
+		// the Run pane's outcome uses naive's message API, so it needs its provider around it
+		const Host = defineComponent({ setup: () => () => h(NMessageProvider, null, { default: () => h(Pane) }) })
+		const w = mount(Host, { global: { provide: { [BuilderKey]: buildCtx(), [PANE_FOLD_KEY]: fold } } })
+		const head = w.find(sel)
 		const last = head.element.lastElementChild
 		expect(last?.classList.contains("rb-pane-fold")).toBe(true)
-		expect(last?.getAttribute("aria-label")).toBe("Hide Build")
+		expect(last?.getAttribute("aria-label")).toBe(`Hide ${name}`)
 		expect(w.findAll(".rb-pane-fold")).toHaveLength(1)
+	})
+
+	it("the Build pane is the Add block browser alone: one header, whatever is selected", () => {
+		const { fold } = provided("Blocks")
+		for (const selected of [null, "__start__", "__end__", "s1"]) {
+			const c = buildCtx()
+			c.selectedId.value = selected
+			const w = mount(BuildPane, { global: { provide: { [BuilderKey]: c, [PANE_FOLD_KEY]: fold } } })
+			expect(w.findAll(".rb-build-head")).toHaveLength(1)
+			expect(w.find(".rb-build-head").text()).toContain("Add block")
+			expect(w.find(".rb-cfg-head").exists()).toBe(false)
+			expect(w.findAll(".rb-pane-fold")).toHaveLength(1)
+		}
 	})
 })
 
@@ -270,20 +307,52 @@ function configCtx() {
 	return { ctx, selectedId, node }
 }
 
-describe("blockConfig: Configure's header ends with Hide Build, apart from Close (DE-1)", () => {
+/** Open the block header's "more" menu (a popover, teleported to the body) and return its Close command. */
+async function closeCommand(w: ReturnType<typeof mount>): Promise<HTMLElement> {
+	await w.find("[data-test=cfg-more]").trigger("click")
+	await flushPromises()
+	const all = document.body.querySelectorAll<HTMLElement>("[data-test=cfg-close]")
+	const close = all[all.length - 1]
+	if (!close) throw new Error("the more menu holds no Close")
+	return close
+}
+
+describe("blockConfig: the header's menu holds Close, and the header no fold control of its own (DE-1)", () => {
 	it("close closes the block and never folds the pane", async () => {
 		const { ctx, selectedId } = configCtx()
-		const { fold, collapse } = provided("Build")
+		const { fold, collapse } = provided("Settings")
 		const w = mount(BlockConfig, { global: { provide: { [BuilderKey]: ctx, [PANE_FOLD_KEY]: fold } }, attachTo: document.body })
 		await flushPromises()
 		const head = w.find(".rb-cfg-head")
-		expect(head.element.lastElementChild?.classList.contains("rb-pane-fold")).toBe(true)
-		expect(head.element.lastElementChild?.getAttribute("aria-label")).toBe("Hide Build")
+		// the pane's Hide is the tab row's, above: a block's settings never draw a second one
+		expect(w.find(".rb-pane-fold").exists()).toBe(false)
+		// the header's row ends with its actions, the menu last (docked, the header draws no Close of its own)
+		const menu = head.find("[data-test=cfg-more]")
+		expect(menu.classes()).not.toContain("rb-pane-fold")
+		expect(head.element.lastElementChild).toBe(menu.element.closest(".rb-cfg-actions"))
+		expect(menu.element.parentElement?.lastElementChild).toBe(menu.element)
+		expect(head.find("button[aria-label=Close]").exists()).toBe(false)
+		const close = await closeCommand(w)
+		close.click()
+		await flushPromises()
+		expect(selectedId.value).toBeNull()
+		expect(collapse).not.toHaveBeenCalled()
+		w.unmount()
+	})
+
+	it.each(["overlay", "sheet", "maximized"])("where the pane floats (%s) the header also ends with Close, which closes the block", async state => {
+		const { ctx, selectedId } = configCtx()
+		const { fold, collapse } = provided("Settings")
+		const floating = { ...ctx, ws: { rightState: ref(state) } }
+		const w = mount(BlockConfig, { global: { provide: { [BuilderKey]: floating, [PANE_FOLD_KEY]: fold } }, attachTo: document.body })
+		await flushPromises()
+		const head = w.find(".rb-cfg-head")
 		const close = head.find("button[aria-label=Close]")
+		expect(close.exists()).toBe(true)
 		expect(close.classes()).not.toContain("rb-pane-fold")
-		// Close and the fold control are separate items of the row, not one stacked over the other
-		expect(close.element.closest(".rb-cfg-actions")).not.toBeNull()
-		expect(head.find(".rb-cfg-actions .rb-pane-fold").exists()).toBe(false)
+		// Close ends the header's row
+		expect(head.element.lastElementChild).toBe(close.element.closest(".rb-cfg-actions"))
+		expect(close.element.parentElement?.lastElementChild).toBe(close.element)
 		await close.trigger("click")
 		expect(selectedId.value).toBeNull()
 		expect(collapse).not.toHaveBeenCalled()
@@ -291,31 +360,52 @@ describe("blockConfig: Configure's header ends with Hide Build, apart from Close
 	})
 })
 
-function dataCtx(labels: Record<string, string> = {}) {
+function dataCtx(labels: Record<string, string> = {}, mode: "build" | "run" = "run") {
 	const selectedId = ref<string | null>(null)
 	return {
 		ctx: {
 			nodes: ref([{ id: "decision_1", data: { def: { label: "Decision" }, result: null } }]),
 			selectedId,
+			selectedNode: ref(null),
 			runOrderIds: ref(["decision_1"]),
 			nodeLabels: ref(labels),
 			ws: { toggleMaximize: vi.fn(), canMaximize: ref(true), maximized: ref(false) },
 			dataTab: ref("results"),
-			dataPinnedId: ref<string | null>(null)
+			dataPinnedId: ref<string | null>(null),
+			mode: ref(mode),
+			setMode: vi.fn(),
+			inspectorTab: ref<"block" | "playbook">("block")
 		},
 		selectedId
 	}
 }
 
-describe("dataPanel: Hide Data leads the header, the name reads in full (DE-1)", () => {
-	it("no block selected", () => {
+describe("dataPanel: Hide ends the tab row, the name reads in full (DE-1)", () => {
+	it("run, no block selected: Hide Data after the tabs", () => {
 		const { ctx } = dataCtx()
 		const { fold } = provided("Data")
 		const w = mount(DataPanel, { global: { provide: { [BuilderKey]: ctx, [PANE_FOLD_KEY]: fold } } })
-		const head = w.find(".rb-data-head")
-		expect(head.element.firstElementChild?.classList.contains("rb-pane-fold")).toBe(true)
-		expect(head.element.firstElementChild?.getAttribute("aria-label")).toBe("Hide Data")
-		expect(w.find(".rb-data-name").text()).toBe("No block selected")
+		const head = w.find(".rb-data-modehead")
+		expect(head.element.lastElementChild?.classList.contains("rb-pane-fold")).toBe(true)
+		expect(head.element.lastElementChild?.getAttribute("aria-label")).toBe("Hide Data")
+		// the tabs come first, in reading order
+		expect(head.element.firstElementChild?.getAttribute("role")).toBe("tab")
+		expect(w.findAll(".rb-pane-fold")).toHaveLength(1)
+		// with no block the header holds only the stepping: no name, and no second Hide
+		expect(w.find(".rb-data-head .rb-data-name").exists()).toBe(false)
+		expect(w.find("[data-test=data-empty]").text()).toBe("Select a block to see its results.")
+		w.unmount()
+	})
+
+	it("build, no block selected: Hide Settings after the tabs", () => {
+		const { ctx } = dataCtx({}, "build")
+		const { fold } = provided("Settings")
+		const w = mount(DataPanel, { global: { provide: { [BuilderKey]: ctx, [PANE_FOLD_KEY]: fold } } })
+		const head = w.find(".rb-data-modehead")
+		expect(head.element.lastElementChild?.classList.contains("rb-pane-fold")).toBe(true)
+		expect(head.element.lastElementChild?.getAttribute("aria-label")).toBe("Hide Settings")
+		expect(head.findAll("[role=tab]").map(t => t.text())).toEqual(["Block", "Playbook"])
+		expect(w.findAll(".rb-pane-fold")).toHaveLength(1)
 		w.unmount()
 	})
 
@@ -338,9 +428,9 @@ describe("dataPanel: Hide Data leads the header, the name reads in full (DE-1)",
 		selectedId.value = "decision_1"
 		await flushPromises()
 		const labels = () => w.findAll(".rb-data-btn").map(b => b.attributes("aria-label"))
-		expect(labels()).toEqual(["Previous block (run order)", "Next block (run order)", "Pin this block", "Maximize over the canvas"])
+		expect(labels()).toEqual(["Maximize over the canvas", "Previous block (run order)", "Next block (run order)", "Pin this block"])
 		await w.find("button[aria-label=\"Pin this block\"]").trigger("click")
-		expect(labels()[2]).toBe("Unpin this block")
+		expect(labels()[3]).toBe("Unpin this block")
 		// no provider: no fold control, the titles stay as they were
 		expect(w.find(".rb-pane-fold").exists()).toBe(false)
 		expect(w.find("button[title=\"Maximize over the canvas\"]").exists()).toBe(true)
@@ -394,6 +484,11 @@ function ruleBlock(css: string, selector: string): string {
 	throw new Error(`unclosed rule for ${selector}`)
 }
 
+/** A style without its generated-content rules (`::before`, `::after`): they draw on an element, they are no control. */
+function withoutGenerated(css: string): string {
+	return css.replace(/[^{};]*::(?:before|after)[^{]*\{[^{}]*\}/g, "")
+}
+
 describe("class contract: pane headers hold no absolutely positioned control (DE-1)", () => {
 	it("the fold control has no position of its own", () => {
 		expect(styleOf("PaneFoldButton.vue")).not.toMatch(/position\s*:/)
@@ -409,6 +504,7 @@ describe("class contract: pane headers hold no absolutely positioned control (DE
 
 	it.each([
 		["BuildPane.vue", ".rb-build-head"],
+		["RunPane.vue", ".rb-run-head"],
 		["BlockConfig.vue", ".rb-cfg-head"],
 		["BlockConfig.vue", ".rb-cfg-actions"],
 		["DataPanel.vue", ".rb-data-head"],
@@ -417,10 +513,24 @@ describe("class contract: pane headers hold no absolutely positioned control (DE
 		expect(ruleBlock(styleOf(file), selector)).not.toMatch(/position\s*:\s*absolute/)
 	})
 
+	it("the right pane's tab row positions no control: the active tab's underline is the tab's own border", () => {
+		const rule = ruleBlock(styleOf("DataPanel.vue"), ".rb-data-modehead")
+		expect(withoutGenerated(rule)).not.toMatch(/position\s*:\s*(absolute|fixed)/)
+		// the tabs are the Console's (.rbc-tab): underlined by their bottom border, with no generated content to place
+		expect(rule).not.toMatch(/::(?:before|after)/)
+		expect(source("DataPanel.vue")).toMatch(/class="rbc-tab rb-data-modetab"/)
+		const tab = ruleBlock(readFileSync(join(__dirname, "..", "console.scss"), "utf-8"), ".rbc-tab")
+		expect(tab).toMatch(/border-bottom: 2px solid transparent/)
+		expect(tab).not.toMatch(/position\s*:/)
+	})
+
 	it("each header places the fold control in its markup", () => {
-		expect(source("BuildPane.vue").match(/<PaneFoldButton \/>/g)).toHaveLength(3)
-		expect(source("BlockConfig.vue").match(/<PaneFoldButton \/>/g)).toHaveLength(1)
-		expect(source("DataPanel.vue").match(/<PaneFoldButton \/>/g)).toHaveLength(1)
+		// one per header: the Build pane's, the Run pane's, and the right pane's tab row in each mode
+		expect(source("BuildPane.vue").match(/<PaneFoldButton \/>/g)).toHaveLength(1)
+		expect(source("RunPane.vue").match(/<PaneFoldButton \/>/g)).toHaveLength(1)
+		expect(source("DataPanel.vue").match(/<PaneFoldButton \/>/g)).toHaveLength(2)
+		// a block's settings sit under the right pane's tab row: no fold control of their own
+		expect(source("BlockConfig.vue")).not.toContain("PaneFoldButton")
 	})
 })
 
@@ -489,22 +599,23 @@ describe("resizablePane: focus follows a fold and an unfold (DE-1)", () => {
 })
 
 describe("the real panes inside a ResizablePane (DE-1)", () => {
-	it("the Build pane's header reads Hide Build and folds the left pane", async () => {
-		const { w, ws } = livePane("left", "docked", () => h(BuildPane), { [BuilderKey]: buildCtx("add") })
-		const head = w.find(".rb-build-head")
+	it.each(LEFT_PANES)("the $name pane's header reads Hide Build and folds the left pane", async ({ pane: Pane, head: sel }) => {
+		const { w, ws } = livePane("left", "docked", () => h(Pane), { [BuilderKey]: buildCtx() })
+		const head = w.find(sel)
 		const fold = head.element.lastElementChild
 		expect(fold?.classList.contains("rb-pane-fold")).toBe(true)
 		expect(fold?.getAttribute("aria-label")).toBe("Hide Build")
+		expect(w.findAll(".rb-pane-fold")).toHaveLength(1)
 		await head.find(".rb-pane-fold").trigger("click")
 		expect(ws.collapse).toHaveBeenCalledWith("left")
 		w.unmount()
 	})
 
-	it("the Data pane's header reads Hide Data and folds the right pane", async () => {
-		const { ctx } = dataCtx()
+	it.each(["build", "run"] as const)("the Data pane's tab row reads Hide Data and folds the right pane (%s)", async mode => {
+		const { ctx } = dataCtx({}, mode)
 		const { w, ws } = livePane("right", "docked", () => h(DataPanel), { [BuilderKey]: ctx })
-		const head = w.find(".rb-data-head")
-		const fold = head.element.firstElementChild
+		const head = w.find(".rb-data-modehead")
+		const fold = head.element.lastElementChild
 		expect(fold?.classList.contains("rb-pane-fold")).toBe(true)
 		expect(fold?.getAttribute("aria-label")).toBe("Hide Data")
 		expect(w.findAll(".rb-pane-fold")).toHaveLength(1)
@@ -514,57 +625,79 @@ describe("the real panes inside a ResizablePane (DE-1)", () => {
 	})
 })
 
-describe("buildPane: Configure keeps Hide Build and Close in reach (DE-1)", () => {
+describe("dataPanel (Build): Configure keeps Hide Settings and Close in reach (DE-1)", () => {
 	function configurePane() {
 		const { ctx, selectedId, node } = configCtx()
 		const selectedNode = computed(() => (selectedId.value === "s1" ? node : null))
 		const merged = {
-			...buildCtx("add"),
+			...dataCtx({}, "build").ctx,
 			...ctx,
 			selectedId,
 			selectedNode,
-			nodes: computed(() => (selectedNode.value ? [selectedNode.value] : [])),
-			leftView: computed(() => leftViewFor(selectedId.value, !!selectedNode.value))
+			nodes: computed(() => (selectedNode.value ? [selectedNode.value] : []))
 		}
-		const { fold, collapse } = provided("Build")
-		const Host = defineComponent({ setup: () => () => h(NMessageProvider, null, { default: () => h(BuildPane) }) })
+		const { fold, collapse } = provided("Settings")
+		const Host = defineComponent({ setup: () => () => h(NMessageProvider, null, { default: () => h(DataPanel) }) })
 		const w = mount(Host, { attachTo: document.body, global: { provide: { [BuilderKey]: merged, [PANE_FOLD_KEY]: fold } } })
 		return { w, selectedId, collapse }
 	}
 
-	it("the header is the first row inside the scroller, with Hide Build last", async () => {
+	it("the block's header is the first row inside the scroller, under the tab row that ends with Hide Settings", async () => {
 		const { w } = configurePane()
 		await flushPromises()
 		const head = w.find(".rb-build-config .rb-cfg-head")
 		expect(head.exists()).toBe(true)
-		expect(head.element.lastElementChild?.getAttribute("aria-label")).toBe("Hide Build")
+		expect(w.find(".rb-build-config .rb-config").element.firstElementChild).toBe(head.element)
+		const tabs = w.find(".rb-data-modehead")
+		expect(tabs.element.lastElementChild?.getAttribute("aria-label")).toBe("Hide Settings")
+		expect(tabs.find("[data-test=\"inspector-tab-block\"]").attributes("aria-selected")).toBe("true")
+		// the tab row is outside the scroller, so Hide never scrolls away with the block's settings
+		expect(tabs.element.closest(".rb-build-config")).toBeNull()
 		expect(w.findAll(".rb-pane-fold")).toHaveLength(1)
 		w.unmount()
 	})
 
-	it("close returns the pane to Add block, with Hide Build last in its header", async () => {
+	it("close returns the pane to the Playbook tab, with Hide Settings still last in the tab row", async () => {
 		const { w, selectedId, collapse } = configurePane()
 		await flushPromises()
-		await w.find(".rb-cfg-head button[aria-label=Close]").trigger("click")
+		;(await closeCommand(w)).click()
 		await flushPromises()
 		expect(selectedId.value).toBeNull()
 		expect(collapse).not.toHaveBeenCalled()
 		expect(w.find(".rb-cfg-head").exists()).toBe(false)
-		const head = w.find(".rb-build-head")
-		expect(head.text()).toContain("Add block")
-		expect(head.element.lastElementChild?.getAttribute("aria-label")).toBe("Hide Build")
+		const tabs = w.find(".rb-data-modehead")
+		expect(tabs.find("[data-test=\"inspector-tab-playbook\"]").attributes("aria-selected")).toBe("true")
+		expect(tabs.element.lastElementChild?.getAttribute("aria-label")).toBe("Hide Settings")
+		expect(w.findAll(".rb-pane-fold")).toHaveLength(1)
 		w.unmount()
 	})
 })
 
-describe("class contract: Configure's header stays in reach and wraps (DE-1)", () => {
-	it("sticky (in flow) and wrapping, never absolute", () => {
-		const rule = ruleBlock(styleOf("BlockConfig.vue"), ".rb-cfg-head")
-		expect(rule).toMatch(/position\s*:\s*sticky/)
+describe("class contract: the block's header stays in reach and wraps (DE-1)", () => {
+	it("outside the scroller (the body scrolls, the header never does) and wrapping, never absolute", () => {
+		const style = styleOf("BlockConfig.vue")
+		const rule = ruleBlock(style, ".rb-cfg-head")
 		expect(rule).toMatch(/flex-wrap\s*:\s*wrap/)
-		expect(rule).not.toMatch(/position\s*:\s*(absolute|fixed)/)
-		expect(ruleBlock(styleOf("BlockConfig.vue"), ".rb-cfg-actions")).toMatch(/flex-wrap\s*:\s*wrap/)
-		expect(ruleBlock(styleOf("BlockConfig.vue"), ".rb-cfg-id")).toMatch(/flex\s*:\s*1 1 10em/)
+		expect(rule).not.toMatch(/position\s*:\s*(absolute|fixed|sticky)/)
+		// the panel is a column that fills the pane: only the body between the header and the footer scrolls
+		expect(ruleBlock(style, ".rb-config")).toMatch(/flex-direction\s*:\s*column/)
+		expect(ruleBlock(style, ".rb-cfg-body")).toMatch(/overflow-y\s*:\s*auto/)
+		expect(ruleBlock(style, ".rb-cfg-actions")).toMatch(/flex-wrap\s*:\s*wrap/)
+		expect(ruleBlock(style, ".rb-cfg-id")).toMatch(/flex\s*:\s*1 1 10em/)
+	})
+
+	it("the header is the panel's first row, the scrolling body next, the footer (Duplicate, Delete) last", async () => {
+		const { ctx } = configCtx()
+		const { fold } = provided("Settings")
+		const w = mount(BlockConfig, { global: { provide: { [BuilderKey]: ctx, [PANE_FOLD_KEY]: fold } }, attachTo: document.body })
+		await flushPromises()
+		const rows = Array.from(w.find(".rb-config").element.children).map(el => el.className)
+		expect(rows[0]).toContain("rb-cfg-head")
+		expect(rows[1]).toContain("rb-cfg-body")
+		expect(rows[2]).toContain("rb-cfg-foot")
+		const foot = w.find(".rb-cfg-foot")
+		expect(foot.findAll("button").map(b => b.attributes("aria-label"))).toEqual(["Duplicate block", "Delete block"])
+		w.unmount()
 	})
 })
 
@@ -616,41 +749,54 @@ const PAGE_STYLE = (() => {
 	const at = s.indexOf("<style")
 	return at < 0 ? "" : s.slice(at)
 })()
-function expectNoneAbsolute(head: Element, styles: string[]) {
+function expectNoneAbsolute(head: Element, styles: string[], opts: { fold?: boolean; generated?: boolean } = {}) {
 	const classes = headerChildClasses(head)
-	expect(classes).toContain("rb-pane-fold")
+	if (opts.fold ?? true) expect(classes).toContain("rb-pane-fold")
+	else expect(classes).not.toContain("rb-pane-fold")
 	for (const cls of classes) {
-		for (const css of styles) {
+		for (const raw of styles) {
+			// generated: the header draws generated content (a tab's underline), which is no child of the header
+			const css = opts.generated ? withoutGenerated(raw) : raw
 			for (const decl of rulesNaming(css, cls)) expect(decl, `.${cls}`).not.toMatch(/position\s*:\s*(absolute|fixed)/)
 		}
 	}
 }
 
 describe("class contract: no rule positions a header's children absolutely (DE-1)", () => {
-	it.each(["add", "start", "end"])("buildPane %s header", view => {
-		const { fold } = provided("Build")
-		const Host = defineComponent({ setup: () => () => h(NMessageProvider, null, { default: () => h(BuildPane) }) })
-		const w = mount(Host, { global: { provide: { [BuilderKey]: buildCtx(view), [PANE_FOLD_KEY]: fold } } })
-		expectNoneAbsolute(w.find(".rb-build-head").element, [styleOf("BuildPane.vue"), styleOf("PaneFoldButton.vue"), PAGE_STYLE])
+	it.each(LEFT_PANES)("the $name pane's header", ({ name, pane: Pane, head: sel, file }) => {
+		const { fold } = provided(name)
+		const Host = defineComponent({ setup: () => () => h(NMessageProvider, null, { default: () => h(Pane) }) })
+		const w = mount(Host, { global: { provide: { [BuilderKey]: buildCtx(), [PANE_FOLD_KEY]: fold } } })
+		expectNoneAbsolute(w.find(sel).element, [styleOf(file), styleOf("PaneFoldButton.vue"), PAGE_STYLE])
 		w.unmount()
 	})
 
 	it("blockConfig header", async () => {
 		const { ctx } = configCtx()
-		const { fold } = provided("Build")
+		const { fold } = provided("Settings")
 		const w = mount(BlockConfig, { global: { provide: { [BuilderKey]: ctx, [PANE_FOLD_KEY]: fold } }, attachTo: document.body })
 		await flushPromises()
-		expectNoneAbsolute(w.find(".rb-cfg-head").element, [styleOf("BlockConfig.vue"), styleOf("PaneFoldButton.vue"), PAGE_STYLE])
+		expectNoneAbsolute(w.find(".rb-cfg-head").element, [styleOf("BlockConfig.vue"), styleOf("DataPanel.vue"), PAGE_STYLE], { fold: false })
 		w.unmount()
 	})
 
-	it("dataPanel header", async () => {
+	it.each(["build", "run"] as const)("dataPanel tab row (%s)", async mode => {
+		const { ctx, selectedId } = dataCtx({}, mode)
+		const { fold } = provided(mode === "build" ? "Settings" : "Data")
+		const w = mount(DataPanel, { global: { provide: { [BuilderKey]: ctx, [PANE_FOLD_KEY]: fold } } })
+		if (mode === "run") selectedId.value = "decision_1"
+		await flushPromises()
+		expectNoneAbsolute(w.find(".rb-data-modehead").element, [styleOf("DataPanel.vue"), styleOf("PaneFoldButton.vue"), PAGE_STYLE], { generated: true })
+		w.unmount()
+	})
+
+	it("dataPanel block header (Run)", async () => {
 		const { ctx, selectedId } = dataCtx()
 		const { fold } = provided("Data")
 		const w = mount(DataPanel, { global: { provide: { [BuilderKey]: ctx, [PANE_FOLD_KEY]: fold } } })
 		selectedId.value = "decision_1"
 		await flushPromises()
-		expectNoneAbsolute(w.find(".rb-data-head").element, [styleOf("DataPanel.vue"), styleOf("PaneFoldButton.vue"), PAGE_STYLE])
+		expectNoneAbsolute(w.find(".rb-data-head").element, [styleOf("DataPanel.vue"), PAGE_STYLE], { fold: false })
 		w.unmount()
 	})
 })

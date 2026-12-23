@@ -37,6 +37,13 @@ export const NOTICE_TITLE: Readonly<Record<Banner["kind"], string>> = {
 	"simulated-run-live": "Simulated run: a change may have run"
 }
 
+/**
+ * Notices that only inform: the bar's status, the block's card and the Run pane's tags already say what they say, and the
+ * boards keep the space over the canvas free. They take one line together (named, opened by Show); a run that couldn't
+ * be read is urgent and shown in full (collectNotices).
+ */
+export const QUIET_NOTICES: ReadonlySet<NoticeKind> = new Set<NoticeKind>(["waiting", "simulated-run", "simulate"])
+
 /** The tone a notice is drawn in (its banner's colour), so the folded line takes its most severe folded notice's. */
 export const NOTICE_TONE: Readonly<Record<NoticeKind, "error" | "warning">> = {
 	"simulated-run-live": "error",
@@ -134,17 +141,18 @@ export function collectNotices(o: {
 
 /**
  * The first `budget` notices shown expanded, the rest folded behind the disclosure. An urgent notice is always shown and
- * takes none of the budget, so it never pushes the most severe notice into the fold (collectNotices puts it first, so
- * the split stays a prefix of the list).
+ * takes none of the budget, so it never pushes the most severe notice into the fold. A quiet one always folds, unless it
+ * is the only notice and a plain banner: that is one line already.
  */
 export function planNotices(list: readonly Notice[], budget: number): { shown: Notice[]; folded: Notice[] } {
 	const shown: Notice[] = []
 	const folded: Notice[] = []
 	let used = 0
+	const oneLine = list.length === 1 && !!list[0].banner
 	for (const n of list) {
 		if (n.urgent) {
 			shown.push(n)
-		} else if (used < Math.max(0, budget)) {
+		} else if (used < Math.max(0, budget) && (oneLine || !QUIET_NOTICES.has(n.kind))) {
 			shown.push(n)
 			used++
 		} else {
@@ -174,11 +182,11 @@ export function newlyFolded(before: readonly string[], after: readonly string[])
 	return after.filter(k => !before.includes(k))
 }
 
-/** The disclosure's line: how many notices are folded and every one's name in full; "" when none are. */
-export function foldedSummary(folded: readonly Pick<Notice, "title">[]): string {
+/** The disclosure's line: how many notices are folded ("more" when others are shown above it) and every one's name in full; "" when none are. */
+export function foldedSummary(folded: readonly Pick<Notice, "title">[], others = true): string {
 	const n = folded.length
 	if (!n) return ""
-	return `${n} more notice${n === 1 ? "" : "s"}: ${folded.map(f => f.title).join(" · ")}`
+	return `${n}${others ? " more" : ""} notice${n === 1 ? "" : "s"}: ${folded.map(f => f.title).join(" · ")}`
 }
 
 /**

@@ -17,10 +17,16 @@ vi.mock("../PaneResizeHandle.vue", () => ({
 	default: defineComponent({ name: "PaneResizeHandle", props: { pane: Object, label: String }, setup: () => () => h("div", { class: "resize-stub" }) })
 }))
 
+// the right pane's content (DataPanel) carries its own Close while it floats, after Maximize
 const Content = defineComponent({
 	name: "Content",
-	setup: () => () =>
-		h("div", { class: "content" }, [h("button", { class: "maximize", "data-rb-cover-focus": "" }, "Maximize"), h("button", { class: "other" }, "Other")])
+	props: { close: Boolean },
+	setup: p => () =>
+		h("div", { class: "content" }, [
+			h("button", { class: "maximize", "data-rb-cover-focus": "" }, "Maximize"),
+			h("button", { class: "other" }, "Other"),
+			p.close ? h("button", { class: "rb-float-close" }, "Close") : null
+		])
 })
 
 const mounted: { unmount: () => void }[] = []
@@ -39,7 +45,7 @@ function pane(initial: PaneState, opts: { side?: "left" | "right"; covered?: boo
 			h(
 				ResizablePane as Component,
 				{ side, state: state.value, covered: covered.value, label: side === "left" ? "Build" : "Data", icon: "carbon:add-alt", ws, pane: { effectiveWidth: ref(380) } },
-				{ default: () => h(Content) }
+				{ default: () => h(Content, { close: side === "right" && (state.value === "sheet" || state.value === "overlay") }) }
 			)
 	})
 	const w = mount(Host, { attachTo: document.body })
@@ -104,7 +110,6 @@ describe("resizablePane: focus a cover strands (RB-41)", () => {
 		blurAll()
 		state.value = "sheet"
 		await settle()
-		// the float bar's Close comes first in the sheet
 		expect(document.activeElement).toBe(w.find(".rb-pane-float .rb-float-close").element)
 	})
 

@@ -1,0 +1,242 @@
+// A run's decision card (boards "Variante A · Console": approval_card, and the strip of a step in the expanded run):
+// what a block waits a person for. The approval gate (ApprovalCard), the prompt (NodeCards) and the recovery card
+// (RecoveryCard) are drawn with these mixins, each in its own scoped style, so they read as one card.
+// 10px padding, 8px radius, a 38% border over an 8% tint of the tone; a first line (icon, name, what is left of its
+// time), one 12px line of what is waited for, then the small actions. The card is its own size container: from
+// 520px wide (a step of the expanded run) the text sits at the left and the actions at the right, on one line.
+// Built on tokens.scss only; nothing is cut (text wraps) and no font is under 11px (no-truncation.spec.ts).
+
+/// The width from which a card lays out as the strip.
+$strip: 520px;
+
+/// The card itself. The tone is `--rb-dc-k` (border and tint) with `--rb-dc-ki` (its ink): warning unless set.
+@mixin card {
+	--rb-dc-k: var(--warning-color);
+	--rb-dc-ki: var(--rb-ink-warning);
+	container-type: inline-size;
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	min-width: 0;
+	margin: 0;
+	padding: 10px;
+	border: 1px solid color-mix(in srgb, var(--rb-dc-k) 38%, transparent);
+	border-radius: var(--rb-r);
+	background: color-mix(in srgb, var(--rb-dc-k) 8%, transparent);
+	color: var(--rb-fg);
+	font-size: 13px;
+	line-height: 1.35;
+	overflow-wrap: anywhere;
+}
+
+/// What the card holds, in reading order: the text, its warnings, the actions, then what comes after them.
+/// Stacked in a pane; in a strip the text and the actions share the first line and the rest follows below.
+@mixin main {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	min-width: 0;
+	@container (min-width: #{$strip}) {
+		flex-flow: row wrap;
+		align-items: center;
+		gap: 8px 10px;
+	}
+}
+
+/// The text column of `main`.
+@mixin text {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	flex: 1 1 0;
+	min-width: 0;
+	order: 1;
+}
+
+/// Warnings and refusals: before the actions in a pane, under the strip's line.
+@mixin warn {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	min-width: 0;
+	order: 2;
+	@container (min-width: #{$strip}) {
+		flex: 0 0 100%;
+		order: 3;
+	}
+}
+
+/// The actions row.
+@mixin actions {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+	min-width: 0;
+	order: 3;
+	@container (min-width: #{$strip}) {
+		flex: 0 1 auto;
+		max-width: 60%;
+		justify-content: flex-end;
+		order: 2;
+	}
+}
+
+/// What follows the actions: who decides, and the details.
+@mixin after {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	min-width: 0;
+	order: 4;
+	@container (min-width: #{$strip}) {
+		flex: 0 0 100%;
+	}
+}
+
+/// The first line: icon, name, and at the right what is left of its time.
+@mixin head {
+	display: flex;
+	align-items: flex-start;
+	flex-wrap: wrap;
+	gap: 4px 8px;
+	min-width: 0;
+	font-weight: 600;
+	line-height: 1.3;
+}
+
+/// The icon of the first line, in the tone's ink.
+@mixin glyph {
+	display: inline-flex;
+	flex: none;
+	margin-top: 1px;
+	color: var(--rb-dc-ki);
+}
+
+/// The name in the first line.
+@mixin title {
+	flex: 1 1 0;
+	min-width: 0;
+	font-weight: 600;
+	color: var(--rb-fg);
+}
+
+/// "expires in 54 min", at the right of the first line.
+@mixin meta {
+	flex: none;
+	margin-left: auto;
+	font-size: 11px;
+	font-weight: 500;
+	line-height: 1.5;
+	font-variant-numeric: tabular-nums;
+	color: var(--rb-dc-ki);
+}
+
+/// One 12px line of text.
+@mixin line {
+	margin: 0;
+	min-width: 0;
+	font-size: 12px;
+	line-height: 1.4;
+	color: var(--rb-fg);
+}
+
+/// A secondary 11px line (who decides, what a choice does).
+@mixin note {
+	margin: 0;
+	min-width: 0;
+	font-size: 11px;
+	line-height: 1.45;
+	color: var(--rb-fg-2);
+}
+
+/// A notice inside a card (a refusal, a changed mode, fetched data): its own tone through `--rb-dc-nk` / `--rb-dc-nki`.
+@mixin notice {
+	--rb-dc-nk: var(--warning-color);
+	--rb-dc-nki: var(--rb-ink-warning);
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	min-width: 0;
+	margin: 0;
+	padding: 8px 9px;
+	border: 1px solid color-mix(in srgb, var(--rb-dc-nk) 32%, transparent);
+	border-radius: var(--rb-r);
+	background: color-mix(in srgb, var(--rb-dc-nk) 9%, transparent);
+	font-size: 11px;
+	line-height: 1.45;
+	color: var(--rb-fg);
+}
+
+/// A notice's first line: an icon and a few words, in the notice's ink.
+@mixin notice-title {
+	display: flex;
+	align-items: flex-start;
+	gap: 5px;
+	margin: 0;
+	font-weight: 600;
+	color: var(--rb-dc-nki);
+	> :first-child {
+		flex: none;
+		margin-top: 2px;
+	}
+}
+
+/// The "Details" disclosure under the actions: closed until opened in a narrow card, always open in a strip
+/// (where its button goes away). `$open` is the class the root carries while open.
+@mixin details($toggle, $body, $open: "is-open") {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	min-width: 0;
+	#{$toggle} {
+		align-self: flex-start;
+		display: inline-flex;
+		align-items: center;
+		gap: 4px;
+	}
+	#{$body} {
+		display: none;
+		flex-direction: column;
+		gap: 8px;
+		min-width: 0;
+	}
+	&.#{$open} #{$body} {
+		display: flex;
+	}
+	@container (min-width: #{$strip}) {
+		#{$toggle} {
+			display: none;
+		}
+		#{$body} {
+			display: flex;
+		}
+	}
+}
+
+/// Recorded values as label / value rows on a filled surface ("Inputs as launched").
+@mixin record {
+	display: grid;
+	grid-template-columns: minmax(0, max-content) minmax(0, 1fr);
+	gap: 3px 10px;
+	margin: 0;
+	padding: 6px 10px;
+	border-radius: var(--rb-r);
+	background: var(--rb-fill);
+	font-size: 12px;
+	line-height: 1.4;
+	dt {
+		min-width: 0;
+		font-weight: 400;
+		color: var(--rb-fg-2);
+		overflow-wrap: anywhere;
+	}
+	dd {
+		margin: 0;
+		min-width: 0;
+		font-family: var(--rb-mono);
+		color: var(--rb-fg);
+		white-space: pre-wrap;
+		overflow-wrap: anywhere;
+	}
+}

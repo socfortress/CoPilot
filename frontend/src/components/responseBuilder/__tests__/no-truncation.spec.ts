@@ -238,7 +238,8 @@ describe("no-truncation guard: self-test", () => {
 
 // Acceptance 1 (opaque cards, chips, palette items and library rows in both themes) is checked on the
 // rendered page by the main loop's light and dark screenshots; this pins the source half of it: each
-// of those elements declares the opaque surface token, which tokens.scss defines for both themes.
+// of those elements declares an opaque surface token, which tokens.scss defines for both themes: the
+// surface itself, or one of the Console look's three planes (body, pane, raise) it is drawn on.
 describe("no-truncation guard: opaque surfaces", () => {
 	function ownDeclarations(text: string, selector: string): string {
 		const esc = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
@@ -254,8 +255,9 @@ describe("no-truncation guard: opaque surfaces", () => {
 		["components/responseBuilder/LibraryPanel.vue", ".rb-lib-item"],
 		["components/responseBuilder/ActionDoc.vue", ".rb-doc"],
 		["components/responseBuilder/AppsPage.vue", ".rb-ap-card"]
-	])("%s %s sets background: var(--rb-surface)", (path, selector) => {
-		expect(ownDeclarations(file(path), selector)).toMatch(/background\s*:\s*var\(--rb-surface\)/)
+	])("%s %s sets an opaque background: var(--rb-surface) or a plane", (path, selector) => {
+		expect(ownDeclarations(file(path), selector)).toMatch(/background\s*:\s*var\(--rb-(?:surface|body|pane|raise)\)/)
+		for (const plane of ["--rb-surface", "--rb-body", "--rb-pane", "--rb-raise"]) expect(TOKENS.has(plane), plane).toBe(true)
 	})
 })
 

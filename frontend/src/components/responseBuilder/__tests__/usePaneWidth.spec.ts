@@ -41,12 +41,12 @@ describe("usePaneWidth", () => {
 		expect(other.prevented()).toBe(false)
 	})
 
-	it("follows a drag within 300 to 640px and saves it when the drag ends", () => {
+	it("follows a drag within its minimum and 640px and saves it when the drag ends", () => {
 		const pane = usePaneWidth(() => "ana", ref(0))
 		pane.onResizeDown(pointer(100))
 		expect(pane.resizing.value).toBe(true)
 		pane.onResizeMove(pointer(320))
-		expect(pane.effectiveWidth.value).toBe(600)
+		expect(pane.effectiveWidth.value).toBe(PANE_WIDTH.def + 220)
 		expect(localStorage.getItem(layoutKey("ana"))).toBeNull()
 		pane.onResizeMove(pointer(2000))
 		expect(pane.effectiveWidth.value).toBe(PANE_WIDTH.max)
@@ -55,7 +55,7 @@ describe("usePaneWidth", () => {
 		pane.onResizeMove(pointer(320))
 		pane.onResizeUp()
 		expect(pane.resizing.value).toBe(false)
-		expect(stored("ana").leftWidth).toBe(600)
+		expect(stored("ana").leftWidth).toBe(PANE_WIDTH.def + 220)
 		pane.onResizeReset()
 		expect(stored("ana").leftWidth).toBe(PANE_WIDTH.def)
 	})

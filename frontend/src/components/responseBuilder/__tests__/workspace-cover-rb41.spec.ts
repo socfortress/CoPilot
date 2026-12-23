@@ -103,7 +103,8 @@ describe("the builder makes the canvas inert under a cover (RB-41)", () => {
 	it("the canvas section is inert while covered, with a scrim that closes the sheet", () => {
 		const tag = /<section\s+class="rb-canvas"[^>]*>/.exec(SRC)?.[0] ?? ""
 		expect(tag).not.toBe("")
-		expect(tag).toContain(":inert=\"cover.canvas || undefined\"")
+		// also under the expanded run, a page over the whole editor body
+		expect(tag).toContain(":inert=\"cover.canvas || runExpandedOn || undefined\"")
 		expect(SRC).toContain("const cover = computed(() => floatCover(ws.leftState.value, ws.rightState.value))")
 		expect(SRC).toMatch(/class="rb-scrim"[\s\S]*?@click="closeCoveringSheet"/)
 		expect(SRC).toContain(":covered=\"cover.coveredRail === 'left'\"")

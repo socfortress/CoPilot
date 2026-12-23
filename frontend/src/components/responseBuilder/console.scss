@@ -1,0 +1,192 @@
+// The Console look of Playbooks (design: "Playbooks — modello A e varianti dark", row "Variante A · Console").
+// Shared primitives every pane, page and overlay of the builder is drawn with, so they read as one system:
+// bars and footers, buttons, tags, tabs, rows, tiles, fields, cards, notices. Built on tokens.scss only.
+// Rules the guard (no-truncation.spec.ts) holds: nothing is cut (text wraps), no font under 11px.
+// Global on purpose (like tokens.scss): drawers and popovers are teleported out of the builder root.
+.rb-scope {
+	// ---- structure
+	.rbc-pane { display: flex; flex-direction: column; min-height: 0; background: var(--rb-pane); color: var(--rb-fg); font-size: 13px; line-height: 1.35; }
+	// a pane's title row
+	.rbc-hd {
+		min-height: 44px; flex: none; display: flex; align-items: center; gap: 8px; padding: 6px 12px;
+		border-bottom: 1px solid var(--rb-hair); font: 600 13px/1.3 var(--rb-disp); color: var(--rb-fg);
+	}
+	// the selected thing's header: a large tile, its name and type, a state tag
+	.rbc-ph { flex: none; display: flex; align-items: center; gap: 10px; padding: 12px; border-bottom: 1px solid var(--rb-hair); }
+	.rbc-ph-name { font-size: 14px; font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; }
+	.rbc-ph-sub { font-size: 11px; line-height: 1.35; color: var(--rb-fg-3); overflow-wrap: anywhere; }
+	// a pane's body: stacked groups
+	.rbc-pb { display: flex; flex-direction: column; gap: 14px; padding: 12px; min-height: 0; }
+	// a pane's footer
+	.rbc-pf { min-height: 48px; flex: none; display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 8px 12px; border-top: 1px solid var(--rb-hair); }
+	.rbc-x { flex: 1 1 0; min-width: 0; }
+	.rbc-sep { height: 1px; flex: none; background: var(--rb-hair); }
+	.rbc-vs { width: 1px; height: 18px; flex: none; background: var(--rb-line); }
+
+	// ---- text
+	.rbc-mu { color: var(--rb-fg-2); }
+	.rbc-mu3 { color: var(--rb-fg-3); }
+	.rbc-mono { font-family: var(--rb-mono); }
+	.rbc-t11 { font-size: 11px; }
+	.rbc-t12 { font-size: 12px; }
+	.rbc-b6 { font-weight: 600; }
+	// a group's label
+	.rbc-lb { font-size: 11px; font-weight: 600; line-height: 1.3; letter-spacing: 0.01em; color: var(--rb-fg-2); }
+	// a log or duration stamp
+	.rbc-time { font: 400 11px/1.3 var(--rb-mono); color: var(--rb-fg-3); white-space: nowrap; /* rb-nowrap: a short time or duration */ }
+
+	// ---- buttons (native <button>; 28px, small 22px)
+	.rbc-btn {
+		min-height: 28px; padding: 2px 10px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; flex: none;
+		border: 1px solid var(--rb-line); border-radius: var(--rb-r); background: transparent; color: var(--rb-fg);
+		font: 500 13px/1.2 var(--font-family); cursor: pointer; text-align: center;
+		transition: background-color 0.15s, border-color 0.15s, color 0.15s;
+		&:hover:not(:disabled) { background: var(--rb-fill); }
+		&:focus-visible { outline: 2px solid var(--primary-color); outline-offset: 2px; }
+		&:disabled, &[aria-disabled="true"] { opacity: 0.42; cursor: not-allowed; }
+	}
+	.rbc-btn--pri {
+		background: var(--primary-color); border-color: var(--primary-color); color: var(--rb-on-primary); font-weight: 600;
+		&:hover:not(:disabled) { background: color-mix(in srgb, var(--primary-color) 88%, #fff); }
+	}
+	.rbc-btn--ter { border-color: transparent; background: var(--rb-fill); &:hover:not(:disabled) { background: color-mix(in srgb, var(--rb-fg) 14%, transparent); } }
+	.rbc-btn--q { border-color: transparent; color: var(--rb-fg-2); &:hover:not(:disabled) { color: var(--rb-fg); } }
+	.rbc-btn--err { border-color: color-mix(in srgb, var(--error-color) 55%, transparent); color: var(--rb-ink-error); }
+	.rbc-btn--errf {
+		background: var(--error-color); border-color: var(--error-color); color: #fff; font-weight: 600;
+		&:hover:not(:disabled) { background: color-mix(in srgb, var(--error-color) 88%, #fff); }
+	}
+	.rbc-btn--s { min-height: 22px; padding: 1px 8px; font-size: 12px; border-radius: var(--rb-rs); gap: 4px; }
+	.rbc-btn--i { width: 28px; padding: 0; }
+	.rbc-btn--s.rbc-btn--i { width: 22px; }
+	.rbc-btn--on { color: var(--rb-ink-primary); background: color-mix(in srgb, var(--primary-color) 14%, transparent); }
+	.rbc-btn--wide { flex: 1 1 0; }
+	// a text command inside a row ("Go to block", "Show all 14 actions")
+	.rbc-link {
+		padding: 0; border: 0; background: none; color: var(--rb-ink-primary); font: 500 12px/1.3 var(--font-family); cursor: pointer; text-align: left;
+		&:hover { text-decoration: underline; }
+		&:focus-visible { outline: 2px solid var(--primary-color); outline-offset: 2px; border-radius: 2px; }
+	}
+
+	// ---- small marks
+	.rbc-tag {
+		min-height: 20px; padding: 1px 7px; display: inline-flex; align-items: center; gap: 4px; flex: none; border-radius: var(--rb-rs);
+		background: var(--rb-fill); color: var(--rb-fg-2); font-size: 11px; font-weight: 500; line-height: 1.3;
+	}
+	.rbc-tag--ok { background: color-mix(in srgb, var(--success-color) 14%, transparent); color: var(--rb-ink-success); }
+	.rbc-tag--warn { background: color-mix(in srgb, var(--warning-color) 14%, transparent); color: var(--rb-ink-warning); }
+	.rbc-tag--err { background: color-mix(in srgb, var(--error-color) 16%, transparent); color: var(--rb-ink-error); }
+	.rbc-tag--info { background: color-mix(in srgb, var(--info-color) 20%, transparent); color: var(--rb-ink-info); }
+	.rbc-tag--pri { background: color-mix(in srgb, var(--primary-color) 14%, transparent); color: var(--rb-ink-primary); }
+	.rbc-cnt {
+		min-width: 18px; height: 18px; padding: 0 5px; display: inline-flex; align-items: center; justify-content: center; flex: none;
+		border-radius: 9px; background: var(--primary-color); color: var(--rb-on-primary); font: 600 11px/1 var(--font-family); font-variant-numeric: tabular-nums;
+	}
+	.rbc-cnt--n { background: var(--rb-fill); color: var(--rb-fg-2); }
+	.rbc-kbd {
+		height: 18px; min-width: 18px; padding: 0 5px; display: inline-flex; align-items: center; justify-content: center; flex: none;
+		border: 1px solid var(--rb-line); border-radius: var(--rb-rs); font: 500 11px/1 var(--rb-mono); color: var(--rb-fg-3);
+	}
+	.rbc-dot { width: 8px; height: 8px; flex: none; border-radius: 50%; background: var(--rb-fg-3); }
+	.rbc-dot--ok { background: var(--success-color); }
+	.rbc-dot--warn { background: var(--warning-color); }
+	.rbc-dot--err { background: var(--error-color); }
+	.rbc-dot--pri { background: var(--primary-color); }
+	.rbc-dot--off { background: transparent; box-shadow: inset 0 0 0 1.5px var(--rb-fg-3); }
+	// a category tile: the icon on a tint of its category hue (set --rbc-c; the icon takes --rbc-ci)
+	.rbc-tile {
+		width: 24px; height: 24px; display: inline-flex; align-items: center; justify-content: center; flex: none; border-radius: var(--rb-rs);
+		background: color-mix(in srgb, var(--rbc-c, var(--rb-fg-3)) 16%, transparent); color: var(--rbc-ci, var(--rb-fg-2));
+	}
+	.rbc-tile--lg { width: 32px; height: 32px; border-radius: var(--rb-r); }
+	.rbc-tile--sm { width: 20px; height: 20px; }
+	.rbc-cat-start { --rbc-c: var(--rb-cat-start); --rbc-ci: var(--rb-ink-success); }
+	.rbc-cat-end { --rbc-c: var(--rb-cat-end); --rbc-ci: var(--rb-fg-2); }
+	.rbc-cat-investigate { --rbc-c: var(--rb-cat-investigate); --rbc-ci: var(--rb-ink-info); }
+	.rbc-cat-write { --rbc-c: var(--rb-cat-write); --rbc-ci: var(--rb-ink-primary); }
+	.rbc-cat-change { --rbc-c: var(--rb-cat-change); --rbc-ci: var(--rb-ink-error); }
+	.rbc-cat-logic { --rbc-c: var(--rb-cat-logic); --rbc-ci: var(--rb-ink-extra2); }
+	.rbc-cat-prompt { --rbc-c: var(--rb-cat-prompt); --rbc-ci: var(--rb-ink-warning); }
+	.rbc-cat-playbook { --rbc-c: var(--rb-cat-playbook); --rbc-ci: var(--rb-fg-2); }
+
+	// ---- tabs (underlined) and the segmented switch
+	.rbc-tabs { display: flex; align-items: center; flex-wrap: wrap; column-gap: 18px; padding: 0 12px; flex: none; border-bottom: 1px solid var(--rb-hair); }
+	.rbc-tab {
+		min-height: 38px; padding: 0; display: inline-flex; align-items: center; gap: 6px; margin-bottom: -1px; border: 0; border-bottom: 2px solid transparent;
+		background: none; color: var(--rb-fg-2); font: 500 13px/1.3 var(--font-family); cursor: pointer;
+		&:hover { color: var(--rb-fg); }
+		&:focus-visible { outline: 2px solid var(--primary-color); outline-offset: -2px; }
+		&[aria-selected="true"], &.on { color: var(--rb-ink-primary); border-bottom-color: var(--primary-color); }
+		&:disabled { opacity: 0.45; cursor: not-allowed; }
+	}
+	.rbc-tabs--sm { column-gap: 14px; .rbc-tab { min-height: 34px; font-size: 12px; } }
+	.rbc-seg { display: inline-flex; padding: 2px; gap: 2px; border: 1px solid var(--rb-hair); border-radius: var(--rb-r); background: var(--rb-body); }
+	.rbc-seg-opt {
+		min-height: 26px; padding: 0 14px; display: inline-flex; align-items: center; gap: 6px; border: 0; border-radius: calc(var(--rb-r) - 2px);
+		background: none; color: var(--rb-fg-2); font: 500 13px/1.2 var(--font-family); cursor: pointer;
+		&:hover { color: var(--rb-fg); }
+		&:focus-visible { outline: 2px solid var(--primary-color); outline-offset: 1px; }
+		&[aria-pressed="true"], &[aria-checked="true"], &.on { background: var(--rb-raise); color: var(--rb-fg); box-shadow: inset 0 0 0 1px var(--rb-line); }
+	}
+	.rbc-seg--sm .rbc-seg-opt { min-height: 18px; padding: 0 8px; font: 500 11px/1.2 var(--rb-mono); letter-spacing: 0.06em; text-transform: uppercase; }
+
+	// ---- rows, tables, fields
+	.rbc-row { min-height: 34px; padding: 6px 12px; display: flex; align-items: center; gap: 8px; border-bottom: 1px solid var(--rb-hair); }
+	.rbc-row--on { background: color-mix(in srgb, var(--primary-color) 9%, transparent); }
+	.rbc-row--head { min-height: 30px; background: color-mix(in srgb, var(--rb-fg) 2.5%, transparent); }
+	button.rbc-row, a.rbc-row { width: 100%; border-width: 0 0 1px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer;
+		&:hover { background: var(--rb-fill); }
+		&:focus-visible { outline: 2px solid var(--primary-color); outline-offset: -2px; }
+	}
+	// a table or list section header
+	.rbc-th {
+		min-height: 30px; padding: 4px 12px; display: flex; align-items: center; gap: 8px; border-bottom: 1px solid var(--rb-hair);
+		background: color-mix(in srgb, var(--rb-fg) 2.5%, transparent); font-size: 11px; font-weight: 600; color: var(--rb-fg-2);
+	}
+	.rbc-fld { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+	.rbc-kv { min-height: 26px; display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+	// a filled input surface (also the look of a read-only value)
+	.rbc-inp {
+		min-height: 28px; display: flex; align-items: center; gap: 6px; padding: 4px 10px; border: 1px solid transparent; border-radius: var(--rb-r);
+		background: var(--rb-fill); color: var(--rb-fg-3); font-size: 13px;
+		&:focus-within { border-color: var(--primary-color); }
+		input { flex: 1 1 0; min-width: 0; border: 0; outline: 0; background: none; color: var(--rb-fg); font: inherit; &::placeholder { color: var(--rb-fg-3); opacity: 1; } }
+	}
+	.rbc-inp--v { color: var(--rb-fg); }
+
+	// ---- surfaces
+	.rbc-card { border: 1px solid var(--rb-hair); border-radius: var(--rb-r); background: var(--rb-raise); }
+	// a notice: set the tone with --warn / --err / --info
+	.rbc-al {
+		--rbc-k: var(--info-color); --rbc-ki: var(--rb-ink-info);
+		display: flex; gap: 8px; padding: 9px 10px; border-radius: var(--rb-r); line-height: 1.4;
+		border: 1px solid color-mix(in srgb, var(--rbc-k) 32%, transparent); background: color-mix(in srgb, var(--rbc-k) 9%, transparent);
+		> .rbc-al-icon { flex: none; margin-top: 1px; color: var(--rbc-ki); }
+	}
+	.rbc-al--warn { --rbc-k: var(--warning-color); --rbc-ki: var(--rb-ink-warning); }
+	.rbc-al--err { --rbc-k: var(--error-color); --rbc-ki: var(--rb-ink-error); }
+	// a figure with its unit ("11 blocks")
+	.rbc-stat {
+		display: flex; flex-direction: column; gap: 2px; flex: 1 1 0; min-width: 0; padding: 8px 10px; border: 1px solid var(--rb-hair); border-radius: var(--rb-r); background: var(--rb-raise);
+		b { font: 600 16px/1.2 var(--rb-disp); font-variant-numeric: tabular-nums; }
+		span { font-size: 11px; color: var(--rb-fg-2); }
+	}
+	// a side navigation entry (the library's left column)
+	.rbc-navi {
+		width: 100%; min-height: 32px; display: flex; align-items: center; gap: 8px; padding: 4px 10px; border: 0; border-radius: var(--rb-r);
+		background: none; color: var(--rb-fg-2); font: 500 13px/1.3 var(--font-family); text-align: left; cursor: pointer;
+		&:hover { background: var(--rb-fill); color: var(--rb-fg); }
+		&:focus-visible { outline: 2px solid var(--primary-color); outline-offset: -2px; }
+		&[aria-current="true"], &.on { background: color-mix(in srgb, var(--primary-color) 12%, transparent); color: var(--rb-ink-primary); }
+	}
+	// a numbered step
+	.rbc-stepn {
+		width: 22px; height: 22px; display: flex; align-items: center; justify-content: center; flex: none; border-radius: 50%;
+		background: var(--rb-fill); font: 600 11px/1 var(--rb-mono); color: var(--rb-fg-2);
+	}
+	// a floating surface over the editor: a popover or a drawer
+	.rbc-ov {
+		display: flex; flex-direction: column; border: 1px solid var(--rb-line); border-radius: var(--rb-r); background: var(--rb-raise);
+		box-shadow: var(--rb-ov-shadow);
+	}
+}

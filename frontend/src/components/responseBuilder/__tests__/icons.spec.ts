@@ -44,6 +44,8 @@ const VERIFIED_CARBON = new Set([
 	"document-add",
 	"edit",
 	"enterprise",
+	// The run timeline's failed-block glyph (design board A5); in @iconify-json/carbon, and CoPilot already renders carbon:error-filled in 5 places.
+	"error-filled",
 	"filter",
 	"fingerprint-recognition",
 	"flag",
@@ -122,7 +124,18 @@ const VERIFIED_CARBON = new Set([
 	"recently-viewed",
 	// SB-10D: the "Value hidden" tag of a Shuffle datastore value the server hid; CoPilot already renders carbon:view-off
 	// in 4 places (MemoryDrawers.vue, IncidentReportCard.vue, AlertCorrelation.vue twice).
-	"view-off"
+	"view-off",
+	// the canvas toolbar's Undo and Redo (in @iconify-json/carbon 1.2.29, read on 2026-12-21)
+	"undo",
+	"redo",
+	// the library page's navigation (General and Other, Windows); both in @iconify-json/carbon 1.2.29, read on 2026-12-22
+	"folder",
+	"laptop",
+	// the Console look's canvas toolbar: layout direction, zoom out and fit (each in @iconify-json/carbon 1.2.29, read on 2026-12-22)
+	"arrows-vertical",
+	"arrows-horizontal",
+	"subtract",
+	"fit-to-screen"
 ])
 const NOT_IN_CARBON = ["carbon:virus-scan", "carbon:bug", "carbon:compliance", "carbon:dry-weather"]
 
