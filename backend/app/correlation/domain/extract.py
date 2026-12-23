@@ -49,10 +49,10 @@ _TECHNIQUE = re.compile(r"^T\d{4}(\.\d{3})?$")
 _SYSTEM_LOGONS = frozenset({0x0, 0x3E4, 0x3E5, 0x3E7})
 
 
-#: Graylog event definitions that are a threshold over many rules rather than one
-#: detection. "WAZUH SYSLOG LEVEL ALERT" was 76% of the measured alerts and covered 12
-#: different Wazuh rules.
-CATCH_ALL_TITLE = re.compile(r"\bLEVEL ALERT\b", re.IGNORECASE)
+#: Graylog event definitions that cover many detections rather than one. "WAZUH SYSLOG LEVEL
+#: ALERT" was 76% of the measured alerts and covered 12 different Wazuh rules; Acronis's two raise
+#: every incident, and every kind of protection failure, under one title each.
+CATCH_ALL_TITLE = re.compile(r"\bLEVEL ALERT\b|^ACRONIS (EDR INCIDENT NEW|PROTECTION COMPROMISED)$", re.IGNORECASE)
 
 
 def is_catch_all(title: str) -> bool:

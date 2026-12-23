@@ -19,6 +19,7 @@ import pytest
 
 os.environ.setdefault("JWT_SECRET", "test-only-secret-not-the-compromised-default")
 
+from app.correlation.domain.extract import is_catch_all  # noqa: E402
 from app.integrations.acronis.services import alert_source  # noqa: E402
 from app.integrations.acronis.services import provision  # noqa: E402
 from app.integrations.monitoring_alert.routes import provision as alert_route  # noqa: E402
@@ -157,6 +158,8 @@ def test_each_alert_is_a_per_event_definition_titled_as_the_route_checks(monkeyp
 
     (definition,) = created
     assert definition.title == name.replace("_", " ")
+    # The correlation engine gets this title, the same for every incident: it must look beneath it.
+    assert is_catch_all(definition.title)
     assert definition.config.query == ALERTS[name]
     assert definition.config.search_within_ms == 60_000
     assert definition.config.execute_every_ms == 60_000

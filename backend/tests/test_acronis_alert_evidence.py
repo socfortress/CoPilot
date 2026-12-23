@@ -52,7 +52,7 @@ EVIDENCE = {
     "acronis_trigger_file_name": "invoice.exe",
     "acronis_trigger_file_path": "C:\\Users\\jdoe\\Downloads\\invoice.exe",
     "acronis_trigger_file_sha256": FILE_SHA,
-    "acronis_sha256s": f"{FILE_SHA}, {PROCESS_SHA}",
+    "acronis_sha256s": FILE_SHA,
     "acronis_file_names": "invoice.exe",
     "acronis_process_names": "powershell.exe",
     "acronis_mitre_ids": "T1059.001",
@@ -109,7 +109,6 @@ def test_a_blocked_url_alert_has_its_domain_as_ioc(monkeypatch):
         "acronis_trigger_dest_url": "malicious.example",
         "acronis_trigger_is_blocked": "true",
         "acronis_trigger_process_sha256": PROCESS_SHA,
-        "acronis_sha256s": PROCESS_SHA,
         "acronis_ioc": "malicious.example",
         "message": BASE_EVENT["message"] + ": URL blocked: malicious.example",
     }

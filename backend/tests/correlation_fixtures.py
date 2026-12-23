@@ -218,8 +218,10 @@ def auditd_execve_event(**overrides: Any) -> Dict[str, Any]:
     return event
 
 
-#: Sysmon's SHA-256 above, as Acronis reports the same binary: shared-file links key on it.
+#: The SHA-256 of the PowerShell above, as Acronis reports the process.
 POWERSHELL_SHA256 = "de96a6e69944335375dc1ac238336066889d9ffc7d73628ef4fe1b1b160ab32c"
+#: The file the incident is about.
+INVOICE_SHA256 = "5cb24772ae70a2640fc5af178dbb49f6917300ec057b38db88083f09eb8dedc5"
 
 
 def acronis_incident_event(**overrides: Any) -> Dict[str, Any]:
@@ -244,9 +246,10 @@ def acronis_incident_event(**overrides: Any) -> Dict[str, Any]:
         "acronis_trigger_process_sha256": POWERSHELL_SHA256,
         "acronis_trigger_parent_process_path": "C:\\Program Files\\Microsoft Office\\root\\Office16\\WINWORD.EXE",
         "acronis_trigger_file_path": "C:\\Users\\jdoe\\Downloads\\invoice.exe",
-        "acronis_trigger_file_sha256": "5cb24772ae70a2640fc5af178dbb49f6917300ec057b38db88083f09eb8dedc5",
+        "acronis_trigger_file_sha256": INVOICE_SHA256,
         "acronis_trigger_dest_url": "malicious.example",
-        "acronis_sha256s": f"5cb24772ae70a2640fc5af178dbb49f6917300ec057b38db88083f09eb8dedc5, {POWERSHELL_SHA256}",
+        # Not PowerShell's: the module lists no legitimate program's hash.
+        "acronis_sha256s": INVOICE_SHA256,
         "acronis_md5s": "097ce5761c89434367598b34fe32893b",
         "acronis_mitre_ids": "T1059.001, T1105",
         "acronis_ioc": "malicious.example",

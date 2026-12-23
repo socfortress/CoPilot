@@ -13,7 +13,7 @@ from app.correlation.domain.linking import assemble
 from app.correlation.domain.linking import campaign_links
 from app.correlation.domain.linking import co_occurrence_links
 from app.correlation.domain.linking import strong_links
-from tests.correlation_fixtures import POWERSHELL_SHA256
+from tests.correlation_fixtures import INVOICE_SHA256
 from tests.correlation_fixtures import acronis_incident_event
 from tests.correlation_support import alert
 from tests.correlation_support import at
@@ -131,11 +131,11 @@ def test_an_edr_and_wazuh_on_one_asset_are_cross_source():
 
 
 def test_acronis_and_sysmon_seeing_one_file_on_one_asset_are_linked_and_cross_source():
-    sysmon = alert(wazuh_event(data_win_eventdata_hashes=f"SHA256={POWERSHELL_SHA256.upper()}"), title="A")
+    sysmon = alert(wazuh_event(data_win_eventdata_hashes=f"SHA256={INVOICE_SHA256.upper()}"), title="A")
     acronis = AlertFacts(
         99,
         "acme",
-        "Acronis EDR: new incident #103 [HIGH] MALICIOUS on WS-01",
+        "ACRONIS EDR INCIDENT NEW",
         at(minutes=20),
         acronis_incident_event(),
         asset_name="WS-01",

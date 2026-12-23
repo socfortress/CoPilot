@@ -7,6 +7,9 @@ Each add_* is a no-op when its row exists, so registering again is harmless.
 An incident's event also carries what its detections say: the trigger detection's evidence
 (`acronis_trigger_*`), the incident's hashes, files, processes and MITRE ids, and the one indicator
 that stands for it (`acronis_ioc`), which is the alert's IoC. A field an event lacks is skipped.
+
+A source registered by v0.2.08, before those fields, got them from migration a1464b0c1d2e. A field
+added here later needs a migration of its own to reach a source that already exists.
 """
 from loguru import logger
 
@@ -79,7 +82,8 @@ ALERT_FIELDS = (
 ASSET_FIELD = "acronis_host_name"
 TIMEFIELD = "timestamp"
 TITLE_FIELD = "message"
-# One value per incident event, so CoPilot can type it: a blocked URL's domain, IP or URL, else a SHA-256.
+# One value per incident event, so CoPilot can type it: a blocked URL's domain, IP or URL, else a SHA-256,
+# never the hash of a legitimate program that ran.
 # Never a list such as `acronis_sha256s`, which CoPilot can't type.
 IOC_FIELD = "acronis_ioc"
 

@@ -396,8 +396,9 @@ TRELLIX_EPO = SourceProfile(
 #: Acronis Cyber Protect's EDR incidents and alerts, as copilot-acronis-module ships them: the
 #: incident's endpoint, and the evidence of the detection that triggered it (``acronis_trigger_*``)
 #: with the hashes of all its detections. The endpoint's address is the one Acronis's agent reports.
-#: Each incident's alert title carries its number, so the title names the detection: campaign links
-#: (one detection on several assets) don't reach Acronis, but shared hashes, users and assets do.
+#: The engine gets the event definition's title, the same for every incident, so the incident's number
+#: (an alert's type) tells detections apart (``extract.CATCH_ALL_TITLE``): two incidents are never one
+#: detection repeated or a campaign, and join through what they share (a file, an asset, a user).
 ACRONIS = SourceProfile(
     name="acronis",
     family=Family.EDR,
@@ -414,7 +415,7 @@ ACRONIS = SourceProfile(
         FieldRule("acronis_trigger_dest_url", EntityType.DOMAIN, Role.DESTINATION),
         FieldRule("acronis_trigger_dest_url", EntityType.IP, Role.DESTINATION),
     ),
-    detection_fields=("acronis_trigger_threat_name",),
+    detection_fields=("acronis_incident_short_id", "acronis_alert_type"),
     technique_fields=("acronis_mitre_ids",),
     actor_fields=("acronis_trigger_process_path",),
     # An EDR incident is a detection, and so is a quarantine that failed (the malware is still there,
