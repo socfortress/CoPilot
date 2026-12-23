@@ -68,6 +68,11 @@
 					</span>
 				</span>
 				<span v-if="row.durLabel" class="rb-tl-dur">{{ row.durLabel }}</span>
+				<!-- when the block ran within the run, on one axis for every row (a tick for one that ended without running);
+					the words above say the same, so it is left out of the accessible name -->
+				<span v-if="row.bar" class="rb-tl-track" :class="`tone-${row.tone}`" :title="row.bar.title" aria-hidden="true" data-test="timeline-bar">
+					<span class="rb-tl-bar" :class="{ 'is-tick': row.bar.tick }" :style="{ left: `${row.bar.left}%`, width: row.bar.tick ? undefined : `${row.bar.width}%` }" />
+				</span>
 			</div>
 			<!-- DE-7: a logic block's sentence, as the card reads it (operands whole, each in its own bdi); a click on it
 				selects the block as the row does (the keyboard uses the row) -->
@@ -156,7 +161,7 @@ function isSelected(id: string): boolean {
 	return id === props.selectedId || (!!props.focusId && id === props.focusId && outerBlockId(id) === props.selectedId)
 }
 
-// The run's wall-clock span, from the earliest start/finish to the latest.
+// The run's wall-clock span, from the earliest start/finish to the latest: the axis every bar is placed on.
 const span = computed(() => {
 	const times: number[] = []
 	for (const n of props.nodes || []) {
@@ -164,11 +169,33 @@ const span = computed(() => {
 			if (Number.isFinite(t)) times.push(t)
 		}
 	}
-	return { raw: times.length ? Math.max(...times) - Math.min(...times) : 0 }
+	const t0 = times.length ? Math.min(...times) : 0
+	return { t0, raw: times.length ? Math.max(...times) - t0 : 0 }
 })
 
 // RB-19: the whole run's span is only as precise as the times it is read from (whole seconds on MySQL).
 const spanPrecision = computed(() => isoPrecision(...(props.nodes || []).flatMap(n => [n.started_at, n.finished_at])))
+
+// The shortest bar drawn, in % of the axis: a block that took next to nothing still shows
+const MIN_BAR = 1.5
+
+/**
+ * A row's bar: from its start to its finish, or to the end of the axis while it is under way; a tick at its finish for a
+ * block that ended without running (skipped, not taken). None for a block with no time of its own, nor when every time
+ * of the run is the same (all within one second, where only whole seconds are kept): there is no axis to place it on.
+ */
+function barOf(s: number, f: number, durLabel: string): { left: number; width: number; tick: boolean; title: string } | null {
+	const { t0, raw } = span.value
+	const started = Number.isFinite(s)
+	if (raw <= 0 || (!started && !Number.isFinite(f))) return null
+	const pct = (t: number) => Math.min(100, Math.max(0, ((t - t0) / raw) * 100))
+	const after = (t: number) => (t > t0 ? `${durationText(t - t0, spanPrecision.value)} into the run` : "at the start of the run")
+	if (!started) return { left: pct(f), width: 0, tick: true, title: `Ended ${after(f)}, without running` }
+	const width = Math.max(MIN_BAR, (Number.isFinite(f) ? pct(f) : 100) - pct(s))
+	// a short block at the very end keeps its whole bar inside the axis
+	return { left: Math.min(pct(s), 100 - width), width, tick: false, title: `Started ${after(s)}${durLabel ? ` · took ${durLabel}` : " · not finished"}` }
+}
+
 // A block that both started and finished: the run has a measured span, even one inside a single second.
 const anyFinished = computed(() => (props.nodes || []).some(n => Number.isFinite(isoMs(n.started_at)) && Number.isFinite(isoMs(n.finished_at))))
 // The total: a measured span; at whole-second precision a run that ended within its first second reads "under 1 s"
@@ -237,7 +264,7 @@ const rows = computed(() => {
 		// not started: neither a start nor a finish, and no state of its own to show
 		const idle = n.status === "pending" && !Number.isFinite(s) && !Number.isFinite(f)
 		const glyph = glyphOf(view.tone, n.status, view.icon, idle)
-		return { node_id: n.node_id, status: n.status, label, ns, outer, sim: isSimulatedNode(n), tone: view.tone, glyph, idle, note, hint: view.hint ?? "", stop, sentence, runs, durLabel, order, i }
+		return { node_id: n.node_id, status: n.status, label, ns, outer, sim: isSimulatedNode(n), tone: view.tone, glyph, idle, note, hint: view.hint ?? "", stop, sentence, runs, durLabel, bar: barOf(s, f, durLabel), order, i }
 	})
 	built.sort((a, b) => a.order - b.order || a.i - b.i)
 	return built
@@ -263,7 +290,7 @@ const rows = computed(() => {
 	&.is-idle .rb-tl-name { color: var(--rb-fg-2); }
 }
 .rb-tl-row {
-	min-height: 34px; padding: 6px 12px; display: flex; align-items: flex-start; gap: 8px; cursor: pointer;
+	min-height: 34px; padding: 6px 12px; display: flex; flex-wrap: wrap; align-items: flex-start; gap: 4px 8px; cursor: pointer;
 	&:hover { background: var(--rb-fill); }
 	&:focus-visible { outline: 2px solid var(--primary-color); outline-offset: -2px; }
 	&.is-selected .rb-tl-name { font-weight: 600; }
@@ -319,6 +346,19 @@ const rows = computed(() => {
 .rb-tl-dur {
 	flex: none; max-width: 45%; font: 400 11px/18px var(--rb-mono); font-variant-numeric: tabular-nums; color: var(--rb-fg-3); text-align: right;
 	white-space: nowrap; /* rb-nowrap: a short duration */
+}
+/* when the block ran within the run: a line of its own under the row's text, as wide on every row (aligned with the name:
+   glyph + gap), so the bars read against each other */
+.rb-tl-track {
+	position: relative; flex: 0 0 calc(100% - 23px); height: 3px; margin: 2px 0 2px 23px; border-radius: 2px; background: var(--rb-hair); color: var(--rb-fg-3);
+	&.tone-success { color: var(--success-color); }
+	&.tone-info, &.tone-primary { color: var(--rb-ink-info); }
+	&.tone-warning { color: var(--rb-ink-warning); }
+	&.tone-error { color: var(--error-color); }
+}
+.rb-tl-bar {
+	position: absolute; top: 0; bottom: 0; border-radius: 2px; background: currentColor;
+	&.is-tick { top: -2px; bottom: -2px; width: 2px; margin-left: -1px; }
 }
 /* DE-7: a logic block's sentence, on its own line under the row, aligned with the name (padding + glyph + gap) */
 .rb-tl-sentence { min-width: 0; padding: 0 12px 6px 35px; cursor: pointer; font-size: 11px; color: var(--rb-fg-2); overflow-wrap: anywhere; }

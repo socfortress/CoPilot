@@ -66,6 +66,8 @@ Altre scelte:
 - La libreria è la pagina di partenza quando l'editor è vuoto. Ogni riga ha **Run** (apre in Run) ed **Edit** (apre in
   Build). Il trascinamento di una riga sul canvas non c'è più: un sub-playbook si aggiunge dal catalogo (riquadro Playbook).
 - **History** è un pulsante nell'intestazione del pannello Run che apre l'elenco delle run in un popover (`RunHistory.vue`); una riga riapre la run.
+- Le **barre di durata** (8.8) sono nella timeline del pannello Run, sotto il testo di ogni riga e sullo stesso asse dei
+  tempi: una tacca per un blocco finito senza partire, nessuna barra se la run non ha una durata misurabile.
 - La **run espansa** (pulsante nell'intestazione del pannello Run) mostra i passi a tutta larghezza, ognuno con il suo
   risultato e, se attende qualcuno, la sua decisione, accanto alla mappa del flusso (A5b, `RunFlowMap.vue`).
 - **Approvals** è un pannello a destra sopra l'editor (resta `?view=approvals`): si chiude con Esc, con il suo pulsante

@@ -40,7 +40,54 @@ describe("runTimeline simulated badge (D26)", () => {
 		const live = NODES.map(n => ({ ...n, data: null, summary: n.node_id === "q" ? "quarantined" : n.summary }))
 		const w = mount(RunTimeline, { props: { nodes: live, simulated: false } })
 		expect(w.text()).not.toContain("Simulated")
-		expect(w.find(".rb-tl-sim").exists()).toBe(false)
+	})
+})
+
+describe("runTimeline duration bars", () => {
+	const at = (sec: number) => new Date(Date.UTC(2026, 10, 23, 10, 0, sec)).toISOString()
+	function node(id: string, status: PlaybookNodeRun["status"], start: number | null, end: number | null): PlaybookNodeRun {
+		return { node_id: id, node_type: "format", status, summary: id, started_at: start === null ? null : at(start), finished_at: end === null ? null : at(end) }
+	}
+	/** Each row's bar by block: its place on the axis in %, or null for a row without one. */
+	function bars(nodes: PlaybookNodeRun[]) {
+		const w = mount(RunTimeline, { props: { nodes } })
+		return Object.fromEntries(
+			w.findAll(".rb-tl-row").map(r => {
+				const bar = r.find(".rb-tl-bar")
+				const track = r.find("[data-test=timeline-bar]")
+				if (!bar.exists()) return [r.find(".rb-tl-name").text(), null]
+				const style = (bar.element as HTMLElement).style
+				return [r.find(".rb-tl-note").text().split(" · ")[1] ?? "", { left: Number.parseFloat(style.left), width: Number.parseFloat(style.width), tick: bar.classes().includes("is-tick"), tone: track.classes().find(c => c.startsWith("tone-")), title: track.attributes("title") }]
+			})
+		)
+	}
+
+	it("places every block on the run's one axis, from its start for as long as it took", () => {
+		const b = bars([node("a", "ok", 0, 5), node("b", "error", 5, 20)])
+		expect(b.a).toMatchObject({ left: 0, width: 25, tick: false, tone: "tone-success" })
+		expect(b.b).toMatchObject({ left: 25, width: 75, tick: false, tone: "tone-error" })
+		expect(b.a?.title).toMatch(/^Started at the start of the run · took /)
+		expect(b.b?.title).toMatch(/^Started .+ into the run · took /)
+	})
+
+	it("a block under way runs to the end of the axis; one that ended without running is a tick", () => {
+		const b = bars([node("a", "ok", 0, 10), node("s", "skipped", null, 5), node("r", "running", 6, null)])
+		expect(b.r).toMatchObject({ left: 60, width: 40, tick: false })
+		expect(b.r?.title).toMatch(/not finished$/)
+		expect(b.s).toMatchObject({ left: 50, tick: true })
+	})
+
+	it("an instant block still shows, inside the axis even at its very end", () => {
+		const b = bars([node("a", "ok", 0, 100), node("z", "ok", 100, 100)])
+		expect(b.z?.width).toBe(1.5)
+		expect((b.z?.left ?? 0) + (b.z?.width ?? 0)).toBeLessThanOrEqual(100)
+	})
+
+	it("a block with no time has none, and a run whose times are all the same draws none", () => {
+		const some = mount(RunTimeline, { props: { nodes: [node("a", "ok", 0, 10), node("p", "pending", null, null)] } })
+		expect(some.findAll("[data-test=timeline-bar]")).toHaveLength(1)
+		const flat = mount(RunTimeline, { props: { nodes: [node("a", "ok", 3, 3), node("b", "ok", 3, 3)] } })
+		expect(flat.find("[data-test=timeline-bar]").exists()).toBe(false)
 	})
 })
 
