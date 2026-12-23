@@ -16,10 +16,10 @@ vi.mock("@vue-flow/core", () => ({
 	BaseEdge: defineComponent({
 		name: "BaseEdge",
 		props: { id: String, path: String, markerEnd: String, style: Object },
-		setup: props => () => h("path", { class: "base-edge", "data-style": JSON.stringify(props.style ?? {}) })
+		setup: props => () => h("path", { "class": "base-edge", "data-style": JSON.stringify(props.style ?? {}), "data-path": props.path, "data-marker": props.markerEnd ?? "" })
 	}),
 	EdgeLabelRenderer: defineComponent({ name: "EdgeLabelRenderer", setup: (_p, { slots }) => () => h("div", { class: "elr" }, slots.default?.()) }),
-	getSmoothStepPath: () => ["M0 0", 10, 20],
+	getSmoothStepPath: (o: { borderRadius?: number }) => [`M0 0 r${o.borderRadius}`, 10, 20],
 	Position: { Top: "top", Bottom: "bottom", Left: "left", Right: "right" }
 }))
 vi.mock("@/components/common/Icon.vue", () => ({
@@ -48,7 +48,9 @@ describe("playbookEdge: the failure edge (CF-7)", () => {
 		expect(pill(taken).classes()).toContain("is-taken")
 		expect(styleOf(taken).strokeWidth).toBe("3")
 		expect(pill(edge("failure", "not-taken")).text()).toBe("On failure · not taken")
-		expect(styleOf(edge("failure", "not-taken")).opacity).toBe("0.35")
+		expect(styleOf(edge("failure", "not-taken")).opacity).toBe("0.55")
+		// a failure path the run didn't take keeps its dots (its own mark), stepped back
+		expect(styleOf(edge("failure", "not-taken")).strokeDasharray).toBe("2 4")
 		expect(pill(edge("failure", "unknown")).text()).toBe("On failure · may have run — neither path ran")
 	})
 
@@ -57,17 +59,27 @@ describe("playbookEdge: the failure edge (CF-7)", () => {
 		expect(pill(edge(undefined, "not-taken")).text()).toBe("Not taken: the failure path ran")
 		expect(pill(edge(undefined, "unknown")).text()).toBe("May have run — neither path ran")
 		expect(pill(edge(undefined, "not-taken")).classes()).toContain("pe-plain")
-		expect(styleOf(edge(undefined))).toEqual({ stroke: "var(--rb-fg-3)", strokeWidth: "1.75" })
+		expect(styleOf(edge(undefined))).toEqual({ stroke: "var(--rb-edge)", strokeWidth: "1.5" })
 	})
 
-	it("leaves the True / False pills and strokes as they were", () => {
+	it("draws a True and a False branch like every connection (1.5px, solid, the edge ink): the chip says which", () => {
 		expect(pill(edge("true")).text()).toBe("True")
-		expect(styleOf(edge("true"))).toEqual({ stroke: "var(--rb-branch-true)", strokeWidth: "1.75" })
+		expect(pill(edge("true")).classes()).toContain("pe-true")
+		expect(styleOf(edge("true"))).toEqual({ stroke: "var(--rb-edge)", strokeWidth: "1.5" })
 		expect(pill(edge("false")).text()).toBe("False")
-		expect(styleOf(edge("false"))).toEqual({ stroke: "var(--rb-branch-false)", strokeWidth: "1.75", strokeDasharray: "6 3" })
+		expect(pill(edge("false")).classes()).toContain("pe-false")
+		expect(styleOf(edge("false"))).toEqual({ stroke: "var(--rb-edge)", strokeWidth: "1.5" })
 		// an unknown label is drawn neutral, with no pill
 		expect(pill(edge("maybe")).exists()).toBe(false)
-		expect(styleOf(edge("maybe")).stroke).toBe("var(--rb-fg-3)")
+		expect(styleOf(edge("maybe")).stroke).toBe("var(--rb-edge)")
+	})
+
+	it("is an orthogonal line with 8px corners and no arrowhead (the ports say where it starts and ends)", () => {
+		const w = mount(PlaybookEdge, {
+			props: { id: "e1", source: "a", target: "b", sourceX: 0, sourceY: 0, targetX: 10, targetY: 40, data: {}, markerEnd: "url(#arrow)" }
+		})
+		expect(w.find(".base-edge").attributes("data-path")).toBe("M0 0 r8")
+		expect(w.find(".base-edge").attributes("data-marker")).toBe("")
 	})
 })
 
@@ -77,11 +89,11 @@ const pills = (w: ReturnType<typeof edge>) => w.findAll(".pe-pill").map(p => p.t
 const line = (w: ReturnType<typeof edge>) => w.find(".pe-line")
 
 describe("playbookEdge: the run's path (DE-4)", () => {
-	it("an edge the run went through is solid in the success tint, 2px (2.5 selected), whatever its branch", () => {
+	it("an edge the run went through is solid in the success tint, 1.5px (2.5 selected), whatever its branch", () => {
 		for (const br of [undefined, "true", "false"]) {
 			const st = styleOf(edge(br, "taken"))
 			expect(st.stroke).toBe(TAKEN_STROKE)
-			expect(st.strokeWidth).toBe("2")
+			expect(st.strokeWidth).toBe("1.5")
 			expect(st.strokeDasharray).toBeUndefined()
 			expect(st.opacity).toBeUndefined()
 		}
@@ -90,12 +102,15 @@ describe("playbookEdge: the run's path (DE-4)", () => {
 		})
 		expect(styleOf(selected).strokeWidth).toBe("2.5")
 		expect(line(edge(undefined, "taken")).classes()).toContain("is-taken")
+		// the chip of the branch the run took says so too (green, by its is-taken class)
+		expect(pill(edge("true", "taken")).classes()).toEqual(expect.arrayContaining(["pe-true", "is-taken"]))
 	})
 
-	it("a True / False branch the run didn't go through fades to 35% and says 'Not taken' beside its branch pill", () => {
+	it("a True / False branch the run didn't go through is dashed at 55% and says 'Not taken' beside its branch pill", () => {
 		for (const rs of ["not-taken", "closed"] as const) {
 			const t = edge("true", rs)
-			expect(styleOf(t).opacity).toBe("0.35")
+			expect(styleOf(t).opacity).toBe("0.55")
+			expect(styleOf(t).strokeDasharray).toBe("4 4")
 			expect(pills(t)).toEqual(["True", "Not taken"])
 			expect(pills(edge("false", rs))).toEqual(["False", "Not taken"])
 			expect(line(t).classes()).toContain("is-faded")
@@ -108,16 +123,17 @@ describe("playbookEdge: the run's path (DE-4)", () => {
 		const plain = edge(undefined, "closed")
 		expect(pills(plain)).toEqual(["Not taken"])
 		expect(plain.find(".pe-pill").classes()).toContain("pe-plain")
-		expect(styleOf(plain).opacity).toBe("0.35")
+		expect(styleOf(plain).opacity).toBe("0.55")
+		expect(styleOf(plain).strokeDasharray).toBe("4 4")
 		const failure = edge("failure", "closed")
 		expect(pills(failure)).toEqual(["On failure · not taken"])
-		expect(styleOf(failure).opacity).toBe("0.35")
+		expect(styleOf(failure).opacity).toBe("0.55")
 	})
 
 	it("an edge its source took into a block skipped anyway fades and says 'Next block skipped', never 'Not taken'", () => {
 		const t = edge("true", "held")
 		expect(pills(t)).toEqual(["True", "Next block skipped"])
-		expect(styleOf(t).opacity).toBe("0.35")
+		expect(styleOf(t).opacity).toBe("0.55")
 		expect(line(t).classes()).toContain("is-faded")
 		expect(pills(edge(undefined, "held"))).toEqual(["Next block skipped"])
 		expect(pills(edge("false", "held"))).toEqual(["False", "Next block skipped"])
@@ -141,6 +157,39 @@ describe("playbookEdge: the run's path (DE-4)", () => {
 	it("an idle edge has no run class", () => {
 		expect(line(edge("true")).classes()).toEqual(["pe-line"])
 		expect(pills(edge("true"))).toEqual(["True"])
+	})
+
+	it("an edge a live run has not reached steps back to 60% (line and chip); one the run decided keeps its own look", () => {
+		const idle = (branch: string | undefined, runState: EdgeRunState | null) =>
+			mount(PlaybookEdge, {
+				props: { id: "e1", source: "a", target: "b", sourceX: 0, sourceY: 0, targetX: 10, targetY: 40, data: branch ? { branch } : {}, runState, idle: true }
+			})
+		const waiting = idle("true", null)
+		expect(styleOf(waiting)).toEqual({ stroke: "var(--rb-edge)", strokeWidth: "1.5", opacity: "0.6" })
+		expect(line(waiting).classes()).toContain("is-idle")
+		expect(waiting.find(".pe-mid").classes()).toContain("is-idle")
+		const taken = idle(undefined, "taken")
+		expect(styleOf(taken).opacity).toBeUndefined()
+		expect(line(taken).classes()).not.toContain("is-idle")
+		// the chip of a branch the live run took stands out: it is never stepped back with the edges still to come
+		expect(idle("true", "taken").find(".pe-mid").classes()).not.toContain("is-idle")
+		// with no run, nothing steps back
+		expect(styleOf(edge("true")).opacity).toBeUndefined()
+	})
+
+	it("below the Detail zoom the line, its corners, its dashes and its chips grow with the canvas", () => {
+		const at = (zoom: number, runState: EdgeRunState | null = null, branch?: string) =>
+			mount(PlaybookEdge, {
+				props: { id: "e1", source: "a", target: "b", sourceX: 0, sourceY: 0, targetX: 10, targetY: 40, data: branch ? { branch } : {}, runState, zoom }
+			})
+		expect(styleOf(at(1)).strokeWidth).toBe("1.5")
+		expect(styleOf(at(0.9)).strokeWidth).toBe("1.5")
+		expect(styleOf(at(0.5)).strokeWidth).toBe("3")
+		expect(styleOf(at(0.5, "closed")).strokeDasharray).toBe("8 8")
+		expect(styleOf(at(0.5, null, "failure")).strokeDasharray).toBe("4 8")
+		expect(at(0.5).find(".base-edge").attributes("data-path")).toBe("M0 0 r16")
+		expect(at(0.5, null, "true").find(".pe-mid").attributes("style")).toContain("--rb-cz: 2")
+		expect(at(1, null, "true").find(".pe-mid").attributes("style")).toContain("--rb-cz: 1")
 	})
 
 	it("honours reduced motion and never truncates (the component's own source)", () => {

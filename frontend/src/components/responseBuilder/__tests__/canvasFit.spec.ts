@@ -5,7 +5,8 @@
  * readable zoom when asked, and shows a graph too large from its start rather than centred off both edges.
  */
 import { describe, expect, it } from "vitest"
-import { boundsOf, FIT_EDGE, fitViewport, visibleInsets } from "../canvasFit"
+import { boundsOf, FIT_EDGE, fitNodes, fitViewport, grownTerminal, visibleInsets } from "../canvasFit"
+import { canvasScale } from "../overlap"
 import { CANVAS_MIN, OVERLAY_GAP, RAIL_WIDTH } from "../workspace"
 
 describe("visibleInsets", () => {
@@ -105,5 +106,52 @@ describe("fitViewport", () => {
 		expect(fitViewport({ ...base, width: 0, bounds: { x: 0, y: 0, w: 10, h: 10 }, insets: { left: 0, right: 0 } })).toBeNull()
 		expect(fitViewport({ ...base, height: 0, bounds: { x: 0, y: 0, w: 10, h: 10 }, insets: { left: 0, right: 0 } })).toBeNull()
 		expect(fitViewport({ ...base, bounds: null, insets: { left: 0, right: 0 } })).toBeNull()
+	})
+})
+
+describe("the Start and End pills in a fit", () => {
+	const pill = { x: 100, y: 50, w: 100, h: 30 }
+
+	it("grow from the edge their port sits on, away from the blocks, centred across the flow", () => {
+		expect(grownTerminal(pill, "start", "TB", 2)).toEqual({ x: 50, y: 20, w: 200, h: 60 })
+		expect(grownTerminal(pill, "end", "TB", 2)).toEqual({ x: 50, y: 50, w: 200, h: 60 })
+		expect(grownTerminal(pill, "start", "LR", 2)).toEqual({ x: 0, y: 35, w: 200, h: 60 })
+		expect(grownTerminal(pill, "end", "LR", 2)).toEqual({ x: 100, y: 35, w: 200, h: 60 })
+		expect(grownTerminal(pill, "start", "LR", 1)).toEqual(pill)
+	})
+
+	const base = { width: 1000, height: 700, insets: { left: 0, right: 0 }, padding: 0.15, minZoom: 0.3, maxZoom: 1, direction: "LR" as const }
+	const wide = [
+		{ x: 0, y: 0, w: 150, h: 30, terminal: "start" as const },
+		{ x: 270, y: -50, w: 3000, h: 130 },
+		{ x: 3390, y: 0, w: 70, h: 30, terminal: "end" as const }
+	]
+
+	it("a graph shown from its start keeps the whole grown Start pill FIT_EDGE inside the canvas", () => {
+		const vp = fitNodes({ ...base, nodes: wide, readableZoom: 0.67 })
+		expect(vp?.zoom).toBe(0.67)
+		if (!vp) return
+		const start = grownTerminal(wide[0], "start", "LR", canvasScale(vp.zoom))
+		expect(start.x).toBeLessThan(0)
+		expect(vp.x + start.x * vp.zoom).toBeCloseTo(FIT_EDGE)
+	})
+
+	it("a whole-graph fit holds both grown pills", () => {
+		const nodes = wide.map((n, i) => (i === 1 ? { ...n, w: 1500 } : i === 2 ? { ...n, x: 1890 } : n))
+		const vp = fitNodes({ ...base, nodes })
+		expect(vp).not.toBeNull()
+		if (!vp) return
+		const k = canvasScale(vp.zoom)
+		expect(k).toBeGreaterThan(1)
+		const start = grownTerminal(nodes[0], "start", "LR", k)
+		const end = grownTerminal(nodes[2], "end", "LR", k)
+		expect(vp.x + start.x * vp.zoom).toBeGreaterThan(0)
+		expect(vp.x + (end.x + end.w) * vp.zoom).toBeLessThan(1000)
+	})
+
+	it("at the Detail zoom is the plain fit, and null with nothing measured", () => {
+		const small = [{ x: 0, y: 0, w: 100, h: 30, terminal: "start" as const }, { x: 200, y: 0, w: 248, h: 100 }]
+		expect(fitNodes({ ...base, nodes: small })).toEqual(fitViewport({ ...base, bounds: boundsOf(small) }))
+		expect(fitNodes({ ...base, nodes: [] })).toBeNull()
 	})
 })

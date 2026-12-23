@@ -25,8 +25,20 @@ export const END_ID = "__end__"
 export const DERIVED_PREFIX = "derived:"
 /** DE-6: a spine edge's id prefix (Start → a root block, a leaf block → End). */
 export const SPINE_PREFIX = "spine:"
+/**
+ * How far a line runs straight out of a port before it turns: 20px, or half the gap to the next card when the two are
+ * closer than that (the overlap resolver leaves 24px), since past the middle the two straight ends would cross in a loop.
+ * A line that goes back up the flow, or leaves from a card's side (a failure path), keeps the 20px.
+ */
+export function portOffset(e: { sourceX: number; sourceY: number; targetX: number; targetY: number; sourcePosition?: string; targetPosition?: string }): number {
+	const down = (e.sourcePosition ?? "bottom") === "bottom" && (e.targetPosition ?? "top") === "top"
+	const across = e.sourcePosition === "right" && e.targetPosition === "left"
+	const gap = down ? e.targetY - e.sourceY : across ? e.targetX - e.sourceX : 0
+	return gap > 0 ? Math.min(20, gap / 2) : 20
+}
+
 /** The gap the terminals keep above the top-most block and below the bottom-most. */
-export const TERMINAL_GAP = 120
+export const TERMINAL_GAP = 48
 
 /**
  * The canvas flow direction (D12): top-to-bottom or left-to-right. Owned here (not in layout.ts) so layout.ts
@@ -132,35 +144,48 @@ export function derivedEdges(nodes: readonly DerivedNodeLike[], edges: readonly 
 }
 
 /**
- * DE-6: a spine edge, Start → a root block or a leaf block → End. Vue Flow's default edge type (never
+ * DE-6: a spine edge, Start → a root block or a leaf block → End. An edge type of its own (SpineEdge, never
  * PlaybookEdge, so it has no delete or insert control), not selectable, deletable, focusable or updatable.
  */
 export interface SpineEdge {
 	id: string
 	source: string
 	target: string
+	type: "spine"
 	selectable: false
 	deletable: false
 	focusable: false
 	updatable: false
 	data: { spine: true }
-	style: Record<string, string | number>
 }
 
-/** SOAR_BUILDER_DESIGN.md §3.3: a 1px dashed line in `--rb-line`, neutral whatever a run did. */
-const SPINE_STYLE: Record<string, string | number> = { stroke: "var(--rb-line)", strokeWidth: 1, strokeDasharray: "5 4" }
+/** How a run went through a spine edge: through it, not through it, or not there yet. */
+export type SpineRunState = "taken" | "not-taken" | "idle"
+
+const NOT_YET: ReadonlySet<string> = new Set(["pending", "running", "awaiting_approval", "awaiting_prompt", "interrupted"])
+
+/**
+ * A spine edge's state from the status of the block it joins. From Start: taken once the block began, not taken when it
+ * was skipped. To End: taken once the block succeeded, not taken when it ended any other way. `idle` before that.
+ */
+export function spineRunState(end: "start" | "end", status: string | null | undefined): SpineRunState {
+	if (!status || status === "pending") return "idle"
+	if (end === "start") return status === "skipped" || status === "cancelled" ? "not-taken" : "taken"
+	if (NOT_YET.has(status)) return "idle"
+	return status === "ok" || status === "empty" ? "taken" : "not-taken"
+}
 
 function spineEdge(source: string, target: string): SpineEdge {
 	return {
 		id: `${SPINE_PREFIX}${source}->${target}`,
 		source,
 		target,
+		type: "spine",
 		selectable: false,
 		deletable: false,
 		focusable: false,
 		updatable: false,
-		data: { spine: true },
-		style: SPINE_STYLE
+		data: { spine: true }
 	}
 }
 
@@ -241,7 +266,7 @@ export function spineEnds(nodes: readonly DerivedNodeLike[], edges: readonly Edg
 /**
  * DE-6: the Start → roots and leaves → End spine the canvas draws (none on an empty graph). Canvas only: the
  * builder puts these first in `flowEdges` (so they are drawn under the real edges), its setter and `stripVirtual`
- * drop them, and they never get a run state, so they stay neutral during a run.
+ * drop them. They are no part of the run's own edge states: `spineRunState` says how a run went through one.
  */
 export function spineEdges(nodes: readonly DerivedNodeLike[], edges: readonly EdgeLike[]): SpineEdge[] {
 	if (!nodes.length) return []
@@ -305,7 +330,7 @@ export interface MeasuredTerminalSizes {
  * With `measured` (DE-2), the blocks' extent is read from each block's painted size (else `box`) and each
  * terminal is placed by its own size (else `box`): Start ends TERMINAL_GAP before the blocks begin (anchored by
  * its bottom edge in TB, its right edge in LR, so a Start that grows with run inputs grows away from the blocks)
- * and End begins TERMINAL_GAP after they end, both centred on the extent's cross axis. TERMINAL_GAP (120) is
+ * and End begins TERMINAL_GAP after they end, both centred on the extent's cross axis. TERMINAL_GAP (48) is
  * more than the 24px card margin, so a terminal sits wholly outside the blocks' bounding box along the flow and
  * never overlaps a block. Without `measured` the output is exactly what it always was.
  */

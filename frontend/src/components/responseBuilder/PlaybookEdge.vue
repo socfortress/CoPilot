@@ -1,8 +1,9 @@
 <template>
-	<!-- the drawn edge: solid in the branch hue (true), dashed (false), dotted in the error hue (failure), else neutral;
-	     DE-4: in a run, solid in the success tint where the run went, faded where it didn't, moving where it is now -->
-	<g class="pe-line" :class="lineClass">
-		<BaseEdge :id :path :marker-end :style="edgeStyle" />
+	<!-- the drawn edge: a 1.5px orthogonal line in the edge ink (a failure path dotted in the error hue);
+	     DE-4: in a run, the success tint where the run went, dashed and stepped back where it didn't, moving where it is
+	     now, stepped back where it has not been yet -->
+	<g class="pe-line" :class="lineClass" :style="lineStyle">
+		<BaseEdge :id :path :style="edgeStyle" />
 	</g>
 
 	<EdgeLabelRenderer>
@@ -13,7 +14,7 @@
 			@mouseenter="hovered = true"
 			@mouseleave="hovered = false"
 		/>
-		<div class="pe-mid nodrag nopan" :style="midStyle" @mouseenter="hovered = true" @mouseleave="hovered = false">
+		<div class="pe-mid nodrag nopan" :class="{ 'is-idle': notReached }" :style="midStyle" @mouseenter="hovered = true" @mouseleave="hovered = false">
 			<!-- the True / False / On failure pill, and how a run took the edge (always in words) -->
 			<span v-if="branchLabel" class="pe-pill" :class="pillClass">{{ branchLabel }}</span>
 			<!-- DE-4: a True / False branch the run didn't go through (or whose next block was skipped anyway) says so in
@@ -34,8 +35,9 @@
 
 <script setup lang="ts">
 import type { EdgeRunState } from "./failurePaths"
-// A real playbook edge (D11, SOAR_BUILDER_DESIGN.md section 3.6): a smoothstep line with an arrow, a
-// "True"/"False" pill for a Decision branch (CF-7: an "On failure" pill, dotted in the error hue, for a block's
+// A real playbook edge (D11, SOAR_BUILDER_DESIGN.md section 3.6), in the Console look: an orthogonal line with 8px
+// corners between two ports (no arrowhead: the ports and the flow's direction say which way it goes), a
+// "True"/"False" chip for a Decision branch (CF-7: an "On failure" chip, dotted in the error hue, for a block's
 // failure path, and the run's outcome in words: taken, not taken, or neither path), and — on hover or selection —
 // a "×" that deletes it and a
 // midpoint "+" that inserts a block between its ends. The delete/insert handlers arrive as plain props from
@@ -43,12 +45,20 @@ import type { EdgeRunState } from "./failurePaths"
 // Derived (data-dependency) edges and the empty Start→End placeholder are the separate default edge type
 // and never reach this component.
 // DE-4 (section 3.6 / 8.6): the run's path on the edges. An edge the run went through is solid in a success tint
-// (a failure path keeps its error hue, never success), one it didn't go through drops to 35% with "Not taken" in
-// words, and one into a block running now moves (static under prefers-reduced-motion). Idle edges draw as before.
+// (a failure path keeps its error hue, never success) and its chip turns green, one it didn't go through is dashed at
+// 55% with "Not taken" in words, one into a block running now moves (static under prefers-reduced-motion), and one a
+// live run has not reached yet (`idle`) steps back to 60%. With no run, edges draw as built.
+// Below the Detail zoom the line, its chips and its buttons grow (`zoom`, overlap.canvasScale), so they read on screen
+// as they do at 100%.
 import { BaseEdge, EdgeLabelRenderer, getSmoothStepPath, Position } from "@vue-flow/core"
 import { computed, ref } from "vue"
 import Icon from "@/components/common/Icon.vue"
 import { EDGE_RUN_LABEL, edgeRunPill } from "./failurePaths"
+import { portOffset } from "./graphView"
+import { canvasScale } from "./overlap"
+
+// Vue Flow hands every edge slot its nodes, handlers and styles too; with a fragment for a root none of them could land.
+defineOptions({ inheritAttrs: false })
 
 const props = defineProps<{
 	id: string
@@ -67,9 +77,22 @@ const props = defineProps<{
 	onInsert?: (id: string, x: number, y: number) => void
 	/** CF-7 / DE-4: how the run on the canvas took this edge (`failurePaths.edgeOutcomes`); null = drawn as before. */
 	runState?: EdgeRunState | null
+	/** A live run is on the canvas and has not reached this edge (it has no run state): drawn stepped back. */
+	idle?: boolean
+	/** The canvas zoom: below the Detail level the line and its chips grow with it. */
+	zoom?: number
 }>()
 
 const hovered = ref(false)
+
+/** How much the line, its chips and its buttons grow at this zoom (1 at the Detail level). */
+const k = computed(() => canvasScale(props.zoom))
+/** A length in canvas px at this zoom, as SVG takes it: at most 2 decimals. */
+function px(n: number): string {
+	return String(Math.round(n * k.value * 100) / 100)
+}
+/** The corners' radius, in px at 100%. */
+const CORNER = 8
 
 const geometry = computed(() =>
 	getSmoothStepPath({
@@ -78,18 +101,18 @@ const geometry = computed(() =>
 		sourcePosition: props.sourcePosition ?? Position.Bottom,
 		targetX: props.targetX,
 		targetY: props.targetY,
-		targetPosition: props.targetPosition ?? Position.Top
+		targetPosition: props.targetPosition ?? Position.Top,
+		borderRadius: CORNER * k.value,
+		offset: portOffset(props)
 	})
 )
 const path = computed(() => geometry.value[0])
 const labelX = computed(() => geometry.value[1])
 const labelY = computed(() => geometry.value[2])
 
-const BRANCH_STROKE: Record<string, string> = {
-	true: "var(--rb-branch-true)",
-	false: "var(--rb-branch-false)",
-	failure: "var(--rb-branch-failure)"
-}
+/** The edge ink every connection is drawn in; only a failure path has a hue of its own. */
+const EDGE_STROKE = "var(--rb-edge)"
+const FAILURE_STROKE = "var(--rb-branch-failure)"
 const BRANCH_LABEL: Record<string, string> = { true: "True", false: "False" }
 /** DE-4: the stroke of an edge the run went through (a success tint, toned toward the neutral edge ink). */
 const TAKEN_STROKE = "color-mix(in srgb, var(--success-color) 70%, var(--rb-fg-3))"
@@ -102,11 +125,14 @@ const branchLabel = computed(() => {
 	return rs === "not-taken" || rs === "unknown" || rs === "closed" || rs === "held" ? EDGE_RUN_LABEL.plain[rs] : ""
 })
 const runPill = computed(() => edgeRunPill(branch.value, props.runState ?? null))
+/** A live run is on the canvas and has said nothing of this edge yet: its line and its chip step back. */
+const notReached = computed(() => props.idle === true && !props.runState)
 const faded = computed(() => props.runState === "not-taken" || props.runState === "closed" || props.runState === "held")
 const lineClass = computed(() => ({
 	"is-active": props.runState === "active",
 	"is-taken": props.runState === "taken",
-	"is-faded": faded.value
+	"is-faded": faded.value,
+	"is-idle": notReached.value
 }))
 const pillClass = computed(() => {
 	const known = branch.value === "true" || branch.value === "false" || isFailure.value
@@ -114,29 +140,36 @@ const pillClass = computed(() => {
 	return [`pe-${known ? branch.value : "plain"}`, rs ? `is-${rs}` : ""]
 })
 const edgeStyle = computed(() => {
-	const br = branch.value
-	const stroke = Object.hasOwn(BRANCH_STROKE, br) ? BRANCH_STROKE[br] : "var(--rb-fg-3)"
-	const base: Record<string, string> = { stroke, strokeWidth: props.selected ? "2.5" : "1.75" }
-	if (br === "false") base.strokeDasharray = "6 3"
-	if (br === "failure") base.strokeDasharray = "2 4"
+	const failure = isFailure.value
+	const base: Record<string, string> = { stroke: failure ? FAILURE_STROKE : EDGE_STROKE, strokeWidth: px(props.selected ? 2.5 : 1.5) }
+	if (failure) base.strokeDasharray = `${px(2)} ${px(4)}`
 	const rs = props.runState ?? null
 	if (rs === "taken" || rs === "active") {
 		// the run went (or is going) this way: solid; a failure path keeps its error hue, the rest take the success tint
 		delete base.strokeDasharray
-		base.stroke = br === "failure" ? stroke : TAKEN_STROKE
-		base.strokeWidth = br === "failure" ? "3" : props.selected ? "2.5" : "2"
-		if (rs === "active") base.strokeDasharray = "6 4"
+		base.stroke = failure ? FAILURE_STROKE : TAKEN_STROKE
+		if (failure) base.strokeWidth = px(3)
+		if (rs === "active") base.strokeDasharray = `${px(6)} ${px(4)}`
 	}
-	if (faded.value) base.opacity = "0.35"
+	if (faded.value) {
+		// the run did not go this way: dashed and stepped back (a failure path keeps its dots)
+		if (!failure) base.strokeDasharray = `${px(4)} ${px(4)}`
+		base.opacity = "0.55"
+	}
 	if (rs === "unknown") base.opacity = "0.55"
+	// a live run has not reached it yet
+	if (notReached.value) base.opacity = "0.6"
 	return base
 })
 
+const lineStyle = computed(() => ({ "--rb-cz": String(k.value) }))
 const midStyle = computed(() => ({
-	transform: `translate(-50%, -50%) translate(${labelX.value}px, ${labelY.value}px)`
+	"--rb-cz": String(k.value),
+	"transform": `translate(-50%, -50%) translate(${labelX.value}px, ${labelY.value}px)`
 }))
 const hitStyle = computed(() => ({
-	transform: `translate(-50%, -50%) translate(${labelX.value}px, ${labelY.value}px)`
+	"--rb-cz": String(k.value),
+	"transform": `translate(-50%, -50%) translate(${labelX.value}px, ${labelY.value}px)`
 }))
 
 function insertHere(evt: MouseEvent) {
@@ -155,9 +188,10 @@ function insertHere(evt: MouseEvent) {
 .pe-line.is-active :deep(.vue-flow__edge-path) {
 	animation: pe-flow 1s linear infinite;
 }
+/* two dash periods (6 + 4, grown with the line), so the loop has no seam */
 @keyframes pe-flow {
 	to {
-		stroke-dashoffset: -20;
+		stroke-dashoffset: calc(-20px * var(--rb-cz, 1));
 	}
 }
 @media (prefers-reduced-motion: reduce) {
@@ -171,9 +205,9 @@ function insertHere(evt: MouseEvent) {
 /* the controls live in the EdgeLabelRenderer overlay; only the interactive bits take pointer events */
 .pe-hit {
 	position: absolute;
-	width: 40px;
-	height: 40px;
-	border-radius: 999px;
+	width: calc(40px * var(--rb-cz, 1));
+	height: calc(40px * var(--rb-cz, 1));
+	border-radius: 50%;
 	pointer-events: all;
 	background: transparent;
 }
@@ -181,47 +215,50 @@ function insertHere(evt: MouseEvent) {
 	position: absolute;
 	display: flex;
 	align-items: center;
-	gap: 5px;
+	gap: calc(5px * var(--rb-cz, 1));
 	pointer-events: all;
+	/* a live run has not reached this edge: its chip steps back with its line (its ground stays solid, or the line would
+	   show through its words) */
+	&.is-idle .pe-pill {
+		color: color-mix(in srgb, var(--rb-fg-2) 60%, var(--rb-body));
+		border-color: color-mix(in srgb, var(--rb-line) 60%, var(--rb-body));
+	}
 }
+/* a branch's label: a chip on the canvas ground, in the edge's words (grown with the line below the Detail zoom) */
 .pe-pill {
 	display: inline-flex;
 	align-items: center;
-	padding: 1px 8px;
-	border-radius: 999px;
-	font-size: 11px;
-	font-weight: 600;
-	line-height: 1.4;
-	color: var(--rb-fg);
-	border: 1px solid var(--rb-fg-3);
-	background: var(--rb-surface);
-	&.pe-true {
-		color: var(--rb-ink-success);
-		border-color: var(--rb-branch-true);
-		background: color-mix(in srgb, var(--rb-branch-true) var(--rb-tint), var(--rb-surface));
-	}
+	min-height: calc(20px * var(--rb-cz, 1));
+	padding: 0 calc(8px * var(--rb-cz, 1));
+	border-radius: calc(10px * var(--rb-cz, 1));
+	font-size: calc(11px * var(--rb-cz, 1));
+	font-weight: 500;
+	line-height: 1.3;
+	color: var(--rb-fg-2);
+	border: calc(1px * var(--rb-cz, 1)) solid var(--rb-line);
+	background: var(--rb-body);
+	/* DE-4: the branch the run took: green line and words (the line's own colour says it too) */
+	&.pe-true,
 	&.pe-false {
-		color: var(--rb-ink-extra1);
-		border-color: var(--rb-branch-false);
-		background: color-mix(in srgb, var(--rb-branch-false) var(--rb-tint), var(--rb-surface));
+		&.is-taken,
+		&.is-active {
+			color: var(--rb-ink-success);
+			border-color: color-mix(in srgb, var(--success-color) 55%, transparent);
+		}
 	}
-	/* CF-7: an "On failure" pill, stronger once the run took it; a plain edge's pill only says what a failure did */
+	/* CF-7: an "On failure" chip, stronger once the run took it; a plain edge's chip only says what a failure did */
 	&.pe-failure {
 		color: var(--rb-ink-error);
-		border-color: var(--rb-branch-failure);
+		border-color: color-mix(in srgb, var(--rb-branch-failure) 55%, transparent);
 		border-style: dashed;
-		background: color-mix(in srgb, var(--rb-branch-failure) var(--rb-tint), var(--rb-surface));
 		&.is-taken,
 		&.is-active {
 			border-style: solid;
-			background: color-mix(in srgb, var(--rb-branch-failure) 28%, var(--rb-surface));
+			border-color: var(--rb-branch-failure);
+			background: color-mix(in srgb, var(--rb-branch-failure) 16%, var(--rb-body));
 		}
 	}
-	&.pe-plain {
-		color: var(--rb-fg-2);
-		border-color: var(--rb-line);
-	}
-	/* DE-4: "Not taken" / "Next block skipped" beside a True / False pill: muted, dashed, never colour alone */
+	/* DE-4: "Not taken" / "Next block skipped" beside a True / False chip: muted, dashed, never colour alone */
 	&.pe-run {
 		border-style: dashed;
 	}
@@ -230,17 +267,21 @@ function insertHere(evt: MouseEvent) {
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
-	width: 22px;
-	height: 22px;
+	width: calc(20px * var(--rb-cz, 1));
+	height: calc(20px * var(--rb-cz, 1));
 	padding: 0;
-	border-radius: 999px;
-	border: 1px solid var(--rb-line);
-	background: var(--rb-surface);
+	border-radius: 50%;
+	border: calc(1px * var(--rb-cz, 1)) solid var(--rb-line);
+	background: var(--rb-raise);
 	color: var(--rb-fg-2);
 	cursor: pointer;
-	box-shadow: var(--rb-card-shadow);
+	/* the icon is sized in px: it grows with its button */
+	:deep(svg) {
+		width: calc(14px * var(--rb-cz, 1));
+		height: calc(14px * var(--rb-cz, 1));
+	}
 	&:hover {
-		color: var(--primary-color);
+		color: var(--rb-ink-primary);
 		border-color: var(--primary-color);
 	}
 	&:focus-visible {
@@ -248,7 +289,7 @@ function insertHere(evt: MouseEvent) {
 		outline-offset: 1px;
 	}
 	&.pe-del:hover {
-		color: var(--error-color);
+		color: var(--rb-ink-error);
 		border-color: var(--error-color);
 	}
 }

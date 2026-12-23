@@ -1,38 +1,56 @@
 <template>
 	<div ref="rootEl" class="rb-ct" role="toolbar" aria-label="Canvas controls">
-		<button
-			type="button"
-			class="rb-ct-btn"
-			:disabled="!nodes.length"
-			title="Auto-arrange (Ctrl+Shift+F)"
-			aria-label="Auto-arrange the blocks"
-			@click="autoArrange"
-		>
-			<Icon name="carbon:network-3" :size="16" />
-		</button>
-		<button type="button" class="rb-ct-btn" :title="dirLabel" :aria-label="dirLabel" @click="toggleDirection">
-			<Icon :name="layoutDirection === 'TB' ? 'carbon:chevron-down' : 'carbon:chevron-right'" :size="16" />
-		</button>
+		<!-- the editing controls are Build's: in Run the graph is read, never changed -->
+		<template v-if="!readOnly">
+			<button type="button" class="rbc-btn rbc-btn--q rbc-btn--i rb-ct-btn" title="Undo (Ctrl+Z)" aria-label="Undo" data-test="ct-undo" @click="undo?.()">
+				<Icon name="carbon:undo" :size="16" />
+			</button>
+			<button type="button" class="rbc-btn rbc-btn--q rbc-btn--i rb-ct-btn" title="Redo (Ctrl+Shift+Z)" aria-label="Redo" data-test="ct-redo" @click="redo?.()">
+				<Icon name="carbon:redo" :size="16" />
+			</button>
 
-		<span class="rb-ct-sep" aria-hidden="true" />
+			<span class="rbc-vs rb-ct-sep" aria-hidden="true" />
 
-		<button type="button" class="rb-ct-btn" title="Zoom out (−)" aria-label="Zoom out" @click="zoomOut({ duration: 150 })">
-			<Icon name="carbon:subtract-alt" :size="16" />
+			<button
+				type="button"
+				class="rbc-btn rbc-btn--q rbc-btn--i rb-ct-btn"
+				:disabled="!nodes.length"
+				title="Auto-arrange (Ctrl+Shift+F)"
+				aria-label="Auto-arrange the blocks"
+				@click="autoArrange"
+			>
+				<Icon name="carbon:network-3" :size="16" />
+			</button>
+			<button type="button" class="rbc-btn rbc-btn--q rbc-btn--i rb-ct-btn" :title="dirLabel" :aria-label="dirLabel" data-test="ct-direction" @click="toggleDirection">
+				<Icon :name="layoutDirection === 'TB' ? 'carbon:arrows-vertical' : 'carbon:arrows-horizontal'" :size="16" />
+			</button>
+
+			<span class="rbc-vs rb-ct-sep" aria-hidden="true" />
+		</template>
+
+		<button type="button" class="rbc-btn rbc-btn--q rbc-btn--i rb-ct-btn" title="Zoom out (−)" aria-label="Zoom out" @click="zoomOut({ duration: 150 })">
+			<Icon name="carbon:subtract" :size="16" />
 		</button>
 		<span class="rb-ct-zoom" role="status" aria-live="polite" :aria-label="`Zoom ${zoomPct} percent`">{{ zoomPct }}%</span>
-		<button type="button" class="rb-ct-btn" title="Zoom in (+)" aria-label="Zoom in" @click="zoomIn({ duration: 150 })">
-			<Icon name="carbon:add-alt" :size="16" />
+		<button type="button" class="rbc-btn rbc-btn--q rbc-btn--i rb-ct-btn" title="Zoom in (+)" aria-label="Zoom in" @click="zoomIn({ duration: 150 })">
+			<Icon name="carbon:add" :size="16" />
 		</button>
-		<button type="button" class="rb-ct-btn" title="Fit to view (Shift+1)" aria-label="Fit the response to view" @click="fitCanvas()">
-			<Icon name="carbon:maximize" :size="16" />
+		<button
+			type="button"
+			class="rbc-btn rbc-btn--q rbc-btn--i rb-ct-btn"
+			title="Fit to view (Shift+1)"
+			aria-label="Fit the response to view"
+			@click="fitCanvas()"
+		>
+			<Icon name="carbon:fit-to-screen" :size="16" />
 		</button>
 
-		<span class="rb-ct-sep" aria-hidden="true" />
+		<span class="rbc-vs rb-ct-sep" aria-hidden="true" />
 
 		<button
 			type="button"
-			class="rb-ct-btn"
-			:class="{ 'is-on': dataLinksVisible }"
+			class="rbc-btn rbc-btn--q rbc-btn--i rb-ct-btn"
+			:class="{ 'rbc-btn--on': dataLinksVisible, 'is-on': dataLinksVisible }"
 			:aria-pressed="dataLinksVisible"
 			:title="dataLinksVisible ? 'Hide data links' : 'Show data links'"
 			:aria-label="dataLinksVisible ? 'Hide data links' : 'Show data links'"
@@ -42,7 +60,8 @@
 		</button>
 		<button
 			type="button"
-			class="rb-ct-btn"
+			class="rbc-btn rbc-btn--q rbc-btn--i rb-ct-btn"
+			:class="{ 'rbc-btn--on': goOpen }"
 			:disabled="!nodes.length"
 			:aria-expanded="goOpen"
 			aria-haspopup="listbox"
@@ -54,21 +73,24 @@
 		</button>
 
 		<!-- Go to block: a small search over the blocks by name; Enter / click centres and pulses the chosen one. -->
-		<div v-if="goOpen" class="rb-ct-go" role="dialog" aria-label="Go to block">
-			<input
-				ref="goInput"
-				v-model="goQuery"
-				class="rb-ct-go-input"
-				type="text"
-				role="combobox"
-				placeholder="Go to block"
-				aria-label="Search blocks by name"
-				aria-autocomplete="list"
-				:aria-expanded="goOpen"
-				aria-controls="rb-ct-go-list"
-				:aria-activedescendant="goResults.length ? optionId(goActive) : undefined"
-				@keydown="onGoKeydown"
-			/>
+		<div v-if="goOpen" class="rb-ct-go rbc-ov" role="dialog" aria-label="Go to block">
+			<label class="rbc-inp rb-ct-go-field">
+				<Icon name="carbon:search" :size="14" />
+				<input
+					ref="goInput"
+					v-model="goQuery"
+					class="rb-ct-go-input"
+					type="text"
+					role="combobox"
+					placeholder="Go to block"
+					aria-label="Search blocks by name"
+					aria-autocomplete="list"
+					:aria-expanded="goOpen"
+					aria-controls="rb-ct-go-list"
+					:aria-activedescendant="goResults.length ? optionId(goActive) : undefined"
+					@keydown="onGoKeydown"
+				/>
+			</label>
 			<div id="rb-ct-go-list" ref="goListEl" class="rb-ct-go-list" role="listbox">
 				<button
 					v-for="(b, i) in goResults"
@@ -104,8 +126,10 @@ import { visibleText } from "./untrustedText"
 
 const { zoomIn, zoomOut, viewport } = useVueFlow()
 // PB-4: Fit is the builder's, so it fits into the canvas an open overlay pane leaves visible.
-const { nodes, autoArrange, layoutDirection, setDirection, dataLinksVisible, toggleDataLinks, blockList, goToBlock, editorCovered, fitCanvas } =
-	useBuilderContext()
+const ctx = useBuilderContext()
+const { nodes, autoArrange, layoutDirection, setDirection, dataLinksVisible, toggleDataLinks, blockList, goToBlock, editorCovered, fitCanvas, undo, redo } = ctx
+// Run reads the graph (canvasReadOnly): Undo, Redo, Auto-arrange and the layout direction are then not offered
+const readOnly = computed(() => ctx.canvasReadOnly?.value === true)
 
 const rootEl = ref<HTMLElement | null>(null)
 const goInput = ref<HTMLInputElement | null>(null)
@@ -199,6 +223,8 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped lang="scss">
+/* The Console look's canvas toolbar: one small bar at the canvas's foot, on the pane plane with a hairline, its
+   controls console's quiet icon buttons at 26px, its groups split by short rules. */
 .rb-ct {
 	position: absolute;
 	left: 12px;
@@ -207,52 +233,30 @@ onBeforeUnmount(() => {
 	display: flex;
 	align-items: center;
 	gap: 2px;
-	padding: 4px;
-	border-radius: 10px;
-	border: 1px solid var(--rb-line);
-	background: var(--rb-surface);
-	box-shadow: var(--rb-menu-shadow);
+	padding: 3px;
+	border-radius: var(--rb-r);
+	border: 1px solid var(--rb-hair);
+	background: var(--rb-pane);
 }
 .rb-ct-sep {
-	width: 1px;
-	align-self: stretch;
-	margin: 2px 3px;
-	background: var(--rb-line);
+	height: 16px;
+	margin: 0 3px;
 }
-.rb-ct-btn {
-	display: flex;
-	align-items: center;
-	justify-content: center;
-	width: 28px;
-	height: 28px;
-	padding: 0;
-	border: none;
-	border-radius: 7px;
-	background: transparent;
-	color: var(--rb-fg-2);
-	cursor: pointer;
+.rb-ct .rb-ct-btn {
+	width: 26px;
+	min-height: 26px;
+	border-radius: calc(var(--rb-r) - 2px);
 	&:hover:not(:disabled):not(.is-on) {
-		background: var(--rb-hover);
-		color: var(--primary-color);
+		color: var(--rb-fg);
 	}
 	&:focus-visible {
-		outline: 2px solid var(--primary-color);
 		outline-offset: 1px;
-	}
-	&:disabled {
-		opacity: 0.4;
-		cursor: default;
-	}
-	&.is-on {
-		color: var(--rb-ink-primary);
-		background: color-mix(in srgb, var(--primary-color) var(--rb-tint), transparent);
 	}
 }
 .rb-ct-zoom {
-	min-width: 42px;
-	padding: 0 2px;
+	min-width: 40px;
 	text-align: center;
-	font-size: 12px;
+	font: 500 11px/1 var(--rb-mono);
 	font-variant-numeric: tabular-nums;
 	color: var(--rb-fg-2);
 }
@@ -261,27 +265,14 @@ onBeforeUnmount(() => {
 	left: 0;
 	bottom: calc(100% + 8px);
 	width: 260px;
-	display: flex;
-	flex-direction: column;
 	gap: 6px;
 	padding: 8px;
-	border-radius: 10px;
-	border: 1px solid var(--rb-line);
-	background: var(--rb-surface);
-	box-shadow: var(--rb-menu-shadow);
+}
+.rb-ct-go-field {
+	color: var(--rb-fg-3);
 }
 .rb-ct-go-input {
-	width: 100%;
-	padding: 6px 8px;
-	border: 1px solid var(--rb-line);
-	border-radius: 7px;
-	background: var(--rb-sunken);
-	color: var(--rb-fg);
-	font-size: 12.5px;
-	&:focus-visible {
-		outline: 2px solid var(--primary-color);
-		outline-offset: -1px;
-	}
+	font-size: 12px;
 }
 .rb-ct-go-list {
 	display: flex;
@@ -295,16 +286,16 @@ onBeforeUnmount(() => {
 	width: 100%;
 	padding: 6px 8px;
 	border: none;
-	border-radius: 6px;
+	border-radius: var(--rb-rs);
 	background: transparent;
 	color: var(--rb-fg);
 	cursor: pointer;
 	text-align: left;
-	font-size: 12.5px;
+	font-size: 12px;
 	min-width: 0;
 	overflow-wrap: anywhere;
 	&.active {
-		background: var(--rb-hover);
+		background: var(--rb-fill);
 	}
 	&:focus-visible {
 		outline: 2px solid var(--primary-color);

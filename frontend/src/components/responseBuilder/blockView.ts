@@ -979,7 +979,7 @@ export function sameRecord(a: Record<string, unknown>, b: Record<string, unknown
 // --- interim placement (until D12 layout.ts measures cards) ---------------------------------------
 
 /** The nominal box a card takes on the canvas, with room around it. */
-export const CARD_BOX = { w: 400, h: 260 }
+export const CARD_BOX = { w: 336, h: 164 }
 const COLUMN_SNAP = 40
 
 /**
@@ -1072,6 +1072,15 @@ export function isoMs(iso?: string | null): number {
 	const zoned = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(s) || !s.includes("T") ? s : `${s}Z`
 	const t = Date.parse(zoned)
 	return Number.isNaN(t) ? Number.NaN : t
+}
+
+/** A time as a line says it: "today 10:31", else its date and time ("2026-12-20 10:31"); empty when unreadable. */
+export function dayText(iso?: string | null, now = Date.now()): string {
+	const at = clockText(iso)
+	if (!at) return ""
+	const [day, time = ""] = at.local.split(" ")
+	const hm = time.split(":").slice(0, 2).join(":") // rb-allow-slice: hours and minutes of a time
+	return clockText(new Date(now).toISOString())?.local.startsWith(day) ? `today ${hm}` : `${day} ${hm}`
 }
 
 /** How precise a stored duration is: whole seconds (MySQL DATETIME) or milliseconds. */

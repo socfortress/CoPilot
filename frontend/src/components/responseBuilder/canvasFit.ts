@@ -8,7 +8,7 @@
  * Fit and Shift+1 still show every block).
  */
 import type { PaneState } from "./workspace"
-import { OVERVIEW_ZOOM } from "./overlap"
+import { canvasScale, COMPACT_MAX_SCALE } from "./overlap"
 import { CANVAS_MIN, OVERLAY_GAP, RAIL_WIDTH } from "./workspace"
 
 /** The margin around the graph, as a share of its size (Vue Flow's fitView padding). */
@@ -19,8 +19,11 @@ export const FIT_MAX_ZOOM = 1
 export const FIT_EDGE = 24
 /** The longest a load waits for its cards to be measured before it fits anyway. */
 export const FIT_DEADLINE_MS = 2500
-/** The lowest zoom a fit after a load uses when it can: the zoom at which a card shows its full layout. */
-export const READABLE_FIT_ZOOM = OVERVIEW_ZOOM
+/**
+ * The lowest zoom a fit after a load uses when it can: the lowest at which a card's Compact row is still drawn at its
+ * full size on screen (its type stops growing past COMPACT_MAX_SCALE, so below this zoom it shrinks with the canvas).
+ */
+export const READABLE_FIT_ZOOM = Math.ceil(100 / COMPACT_MAX_SCALE) / 100
 
 export interface Insets {
 	left: number
@@ -102,4 +105,37 @@ export function fitViewport(o: {
 	const x = bounds.w * zoom <= availW ? insets.left + (availW - bounds.w * zoom) / 2 - bounds.x * zoom : insets.left + FIT_EDGE - bounds.x * zoom
 	const y = bounds.h * zoom <= height ? (height - bounds.h * zoom) / 2 - bounds.y * zoom : FIT_EDGE - bounds.y * zoom
 	return { x, y, zoom }
+}
+
+/**
+ * The box a Start or End pill is drawn in at canvas scale `k` (overlap.canvasScale): below the Detail zoom it grows
+ * from the edge its port sits on, away from the blocks (TerminalNode), so its measured box is smaller than what is seen.
+ */
+export function grownTerminal(r: Rect, kind: "start" | "end", direction: "TB" | "LR", k: number): Rect {
+	const dw = r.w * (k - 1)
+	const dh = r.h * (k - 1)
+	const back = kind === "start" ? 1 : 0
+	return direction === "LR"
+		? { x: r.x - dw * back, y: r.y - dh / 2, w: r.w + dw, h: r.h + dh }
+		: { x: r.x - dw / 2, y: r.y - dh * back, w: r.w + dw, h: r.h + dh }
+}
+
+/**
+ * fitViewport over the canvas's measured nodes, the terminals counted as they are drawn at the zoom the fit ends on
+ * (a lower zoom draws them larger, which can lower it again: a few rounds settle it).
+ */
+export function fitNodes(
+	o: Omit<Parameters<typeof fitViewport>[0], "bounds" | "direction"> & {
+		nodes: readonly (Rect & { terminal?: "start" | "end" })[]
+		direction: "TB" | "LR"
+	}
+): Viewport | null {
+	const { nodes, ...rest } = o
+	let vp = fitViewport({ ...rest, bounds: boundsOf(nodes) })
+	for (let i = 0; i < 3 && vp; i++) {
+		const k = canvasScale(vp.zoom)
+		if (k <= 1) break
+		vp = fitViewport({ ...rest, bounds: boundsOf(nodes.map(n => (n.terminal && n.w > 0 && n.h > 0 ? grownTerminal(n, n.terminal, o.direction, k) : n))) })
+	}
+	return vp
 }

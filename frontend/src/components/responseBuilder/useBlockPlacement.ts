@@ -43,7 +43,7 @@ export interface Point {
 }
 
 /** Where a dropped card's top-left sits relative to the pointer: its title lands under it. */
-export const DROP_OFFSET: Readonly<Point> = { x: 140, y: 20 }
+export const DROP_OFFSET: Readonly<Point> = { x: 152, y: 20 }
 /** Where a drop lands when the canvas hasn't reported its viewport yet. */
 export const FALLBACK_DROP: Readonly<Point> = { x: 80, y: 60 }
 
@@ -95,8 +95,10 @@ export interface RevealInsets {
 export function paneCover(o: { mode: WorkspaceMode; side: PaneSide; state: PaneState; paneWidth: number; canvasWidth: number }): Partial<RevealInsets> | null {
 	if (o.mode === "sheet" || o.state === "sheet" || o.state === "maximized") return null
 	const width = Number.isFinite(o.paneWidth) ? Math.max(0, o.paneWidth) : 0
-	if (o.mode === "docked") return o.state === "rail" ? { right: Math.max(0, width - RAIL_WIDTH) } : {}
-	const covered = Math.min(width, Math.max(0, o.canvasWidth))
+	if (o.mode === "docked" || (o.mode === "split" && o.side === "left")) return o.state === "rail" ? { right: Math.max(0, width - RAIL_WIDTH) } : {}
+	// split: the right pane opens from the workspace's edge, over its own rail, so it covers that much less of the canvas
+	const over = o.mode === "split" ? Math.max(0, width - RAIL_WIDTH) : width
+	const covered = Math.min(over, Math.max(0, o.canvasWidth))
 	return o.side === "left" ? { left: covered } : { right: covered }
 }
 

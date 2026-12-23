@@ -8,8 +8,42 @@ export const OVERLAP_MARGIN = 24
 export const BAND_SNAP = 40
 /** The most moving resolver passes in one burst of size changes: a pass that changes sizes must converge. */
 export const MAX_RESOLVE_PASSES = 4
-/** Below this zoom a card collapses to its overview (PlaybookNode's `overview`): its size is not its real size. */
-export const OVERVIEW_ZOOM = 0.6
+
+/**
+ * The canvas shows a block card at three levels of detail, by zoom (PlaybookNode): Detail at COMPACT_ZOOM and above
+ * (the full card: what it does, its inputs, its result and action), Compact from OVERVIEW_ZOOM up to it (one row: the
+ * name, one line, the status), Overview below (the name and the status only). Positions belong to the Detail card, the
+ * box the layout and this resolver space cards by: a size measured below COMPACT_ZOOM is not the card's real size.
+ */
+export const COMPACT_ZOOM = 0.9
+/** Below this zoom a card collapses to its overview (PlaybookNode's `overview`). */
+export const OVERVIEW_ZOOM = 0.5
+
+export type CardLevel = "detail" | "compact" | "overview"
+
+/** A zoom that is a positive, finite number; anything else reads as 1 (the Detail level). */
+function zoomOf(zoom: number | null | undefined): number {
+	return typeof zoom === "number" && Number.isFinite(zoom) && zoom > 0 ? zoom : 1
+}
+
+/** The level of detail a card shows at `zoom`. */
+export function cardLevel(zoom: number | null | undefined): CardLevel {
+	const z = zoomOf(zoom)
+	if (z >= COMPACT_ZOOM) return "detail"
+	return z >= OVERVIEW_ZOOM ? "compact" : "overview"
+}
+
+/**
+ * How much what sits on the canvas between the cards (connections, branch labels, the Start and End pills, ports)
+ * grows below the Detail level, so it reads on screen as it does at 100%: 1 at COMPACT_ZOOM and above, else 1 / zoom,
+ * at most CANVAS_SCALE_MAX.
+ */
+export const CANVAS_SCALE_MAX = 2
+export function canvasScale(zoom: number | null | undefined): number {
+	const z = zoomOf(zoom)
+	if (z >= COMPACT_ZOOM) return 1
+	return Math.floor(Math.min(CANVAS_SCALE_MAX, 1 / z) * 1000) / 1000
+}
 
 // DE-8: a zoomed-out card's name grows with a layout-affecting font size (never a CSS transform, which painted it
 // over the neighbouring cards), so it wraps inside the card. Its scale is capped, and further limited so the name
@@ -18,12 +52,31 @@ export const OVERVIEW_ZOOM = 0.6
 export const OVERVIEW_NAME_MAX_SCALE = 2.2
 /** A grown overview name stays within this many lines of the narrowest title column. */
 export const OVERVIEW_NAME_MAX_LINES = 3
-/** The narrowest title column, in px: card min-width 264 − 2 × 12 padding − 30 tile − 8 gap. */
-export const OVERVIEW_NAME_COLUMN = 202
+/** The Overview's title column, in px: the card's 304px less its two 1px lines and its 2 × 12px overview padding. */
+export const OVERVIEW_NAME_COLUMN = 278
 /** The card name's font size at full zoom, in px. */
 export const NAME_FONT_PX = 13
-/** The width of one character of the (mono) name, in em: the estimate the line limit is built on. */
+/** The width of one character of the name, in em: the estimate the line limits are built on (the widest font it had). */
 export const MONO_ADVANCE_EM = 0.62
+
+// The Compact level: the card is one row (tile, name with one line under it, status), every size multiplied by one
+// scale for the whole canvas, so the rows read alike and, on screen, as the board's 54px row: 1 / zoom, at most
+// COMPACT_MAX_SCALE (past it the row would leave a card at its narrowest too little room for its name, so the type
+// shrinks with the canvas instead, down to the Overview). A long name wraps; PlaybookNode fits the scale down only
+// where the row would outgrow its Detail card (fitOverviewScale).
+/** A card's width, in px, at every level. */
+export const CARD_WIDTH = 304
+/** The largest Compact scale: reached at about 67% zoom, where a 13px name still reads at 13px on screen. */
+export const COMPACT_MAX_SCALE = 1.5
+
+/**
+ * The Compact row's scale at `zoom`: 1 outside the Compact range (and for a zoom that isn't a positive number), else
+ * 1 / zoom, at most COMPACT_MAX_SCALE. Rounded down to 3 decimals.
+ */
+export function compactScale(zoom: number | null | undefined): number {
+	if (cardLevel(zoom) !== "compact") return 1
+	return Math.max(1, Math.floor(Math.min(COMPACT_MAX_SCALE, 1 / zoomOf(zoom)) * 1000) / 1000)
+}
 
 /**
  * The overview name's font scale at `zoom` for a name of `nameLength` characters: 1 at or above OVERVIEW_ZOOM (and
@@ -32,7 +85,7 @@ export const MONO_ADVANCE_EM = 0.62
  * does on the full card. Rounded down to 3 decimals, so the line limit holds after rounding.
  */
 export function overviewNameScale(zoom: number | null | undefined, nameLength = 0): number {
-	const z = typeof zoom === "number" && Number.isFinite(zoom) && zoom > 0 ? zoom : 1
+	const z = zoomOf(zoom)
 	if (z >= OVERVIEW_ZOOM) return 1
 	let s = Math.min(OVERVIEW_NAME_MAX_SCALE, 1 / z)
 	if (Number.isFinite(nameLength) && nameLength > 0) {

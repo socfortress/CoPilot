@@ -421,9 +421,9 @@ describe("statuses, collapse, labels, placement and icons", () => {
 
 	it("finds the first free spot below the start", () => {
 		expect(freeSpot({ x: 0, y: 0 }, [], CARD_BOX)).toEqual({ x: 0, y: 0 })
-		expect(freeSpot({ x: 0, y: 0 }, [{ x: 10, y: 0 }], CARD_BOX)).toEqual({ x: 0, y: 260 })
-		expect(freeSpot({ x: 0, y: 0 }, [{ x: 10, y: 10 }], CARD_BOX)).toEqual({ x: 0, y: 520 })
-		expect(freeSpot({ x: 0, y: 0 }, [{ x: 0, y: 0 }, { x: 0, y: 260 }], CARD_BOX)).toEqual({ x: 0, y: 520 })
+		expect(freeSpot({ x: 0, y: 0 }, [{ x: 10, y: 0 }], CARD_BOX)).toEqual({ x: 0, y: CARD_BOX.h })
+		expect(freeSpot({ x: 0, y: 0 }, [{ x: 10, y: 10 }], CARD_BOX)).toEqual({ x: 0, y: 2 * CARD_BOX.h })
+		expect(freeSpot({ x: 0, y: 0 }, [{ x: 0, y: 0 }, { x: 0, y: CARD_BOX.h }], CARD_BOX)).toEqual({ x: 0, y: 2 * CARD_BOX.h })
 	})
 
 	it("maps the broken icon names and passes good ones through", () => {

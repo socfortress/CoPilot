@@ -16,10 +16,12 @@ import {
 	isVirtualEdge,
 	leftViewFor,
 	placeTerminals,
+	portOffset,
 	runOutcomeText,
 	START_ID,
 	startInputRows,
-	stripVirtual
+	stripVirtual,
+	TERMINAL_GAP
 } from "../graphView"
 
 interface N {
@@ -329,6 +331,21 @@ describe("placeTerminals with measured sizes", () => {
 	})
 	it("an unknown size falls back to the box", () => {
 		const { start } = placeTerminals([{ id: "x", position: { x: 0, y: 0 } }], { w: 400, h: 260 }, "TB", { sizeOf: () => undefined })
-		expect(start).toEqual({ x: 0, y: -120 - 260 })
+		expect(start).toEqual({ x: 0, y: -TERMINAL_GAP - 260 })
+	})
+})
+
+describe("portOffset: how far a line runs straight out of a port", () => {
+	const line = { sourceX: 0, sourceY: 0, targetX: 100, targetY: 200, sourcePosition: "bottom", targetPosition: "top" }
+
+	it("is 20px, or half the gap between two cards closer than that, so its ends never cross", () => {
+		expect(portOffset(line)).toBe(20)
+		expect(portOffset({ ...line, targetY: 24 })).toBe(12)
+		expect(portOffset({ ...line, targetX: 30, targetY: 500, sourcePosition: "right", targetPosition: "left" })).toBe(15)
+	})
+
+	it("stays 20px for a line back up the flow and for a failure path, which leaves from the side", () => {
+		expect(portOffset({ ...line, targetY: -40 })).toBe(20)
+		expect(portOffset({ ...line, targetY: 24, sourcePosition: "right" })).toBe(20)
 	})
 })

@@ -6,7 +6,7 @@
  */
 import type { IdentityEdge, IdentityNode } from "../playbookIdentity"
 import { describe, expect, it } from "vitest"
-import { emptyFlowEdge, END_ID, flowEdgesFor, isVirtualEdge, SPINE_PREFIX, spineEdges, spineEnds, START_ID, stripVirtual } from "../graphView"
+import { emptyFlowEdge, END_ID, flowEdgesFor, isVirtualEdge, SPINE_PREFIX, spineEdges, spineEnds, spineRunState, START_ID, stripVirtual } from "../graphView"
 import { savedGraphOf } from "../playbookIdentity"
 import nodeSrc from "../PlaybookNode.vue?raw"
 
@@ -179,19 +179,30 @@ describe("spine edges are inert, neutral canvas overlays", () => {
 	const nodes = [n("a"), n("b")]
 	const spine = spineEdges(nodes, [e("a", "b")])
 
-	it("not selectable, deletable, focusable or updatable, Vue Flow's default edge (never PlaybookEdge)", () => {
+	it("not selectable, deletable, focusable or updatable, an edge type of its own (never PlaybookEdge)", () => {
 		expect(spine.length).toBe(2)
 		for (const s of spine) {
 			expect(s.selectable).toBe(false)
 			expect(s.deletable).toBe(false)
 			expect(s.focusable).toBe(false)
 			expect(s.updatable).toBe(false)
-			expect("type" in s).toBe(false)
+			expect(s.type).toBe("spine")
 			expect(s.data).toEqual({ spine: true })
-			expect(s.style.stroke).toBe("var(--rb-line)")
-			expect(s.style.strokeWidth).toBe(1)
-			expect(String(s.style.strokeDasharray)).toMatch(/\d/)
 			expect(isVirtualEdge(s)).toBe(true)
+		}
+	})
+
+	it("in a run, the line goes with the block it joins", () => {
+		// from Start: once the block began, whatever came of it
+		for (const st of ["running", "awaiting_prompt", "ok", "error"]) expect(spineRunState("start", st)).toBe("taken")
+		expect(spineRunState("start", "skipped")).toBe("not-taken")
+		// to End: only once the block succeeded
+		for (const st of ["ok", "empty"]) expect(spineRunState("end", st)).toBe("taken")
+		for (const st of ["error", "skipped", "denied", "cancelled"]) expect(spineRunState("end", st)).toBe("not-taken")
+		for (const st of ["running", "awaiting_approval", "interrupted"]) expect(spineRunState("end", st)).toBe("idle")
+		// not there yet
+		for (const end of ["start", "end"] as const) {
+			for (const st of [undefined, null, "pending"]) expect(spineRunState(end, st)).toBe("idle")
 		}
 	})
 

@@ -166,3 +166,26 @@ describe("canvasToolbar: Fit (PB-4)", () => {
 		expect(c.fitCanvas).toHaveBeenCalledTimes(1)
 	})
 })
+
+describe("canvasToolbar: the editing controls are Build's", () => {
+	it("undo and Redo call the builder's, beside Auto-arrange and the layout direction", async () => {
+		const undo = vi.fn()
+		const redo = vi.fn()
+		const w = render(ctx({ undo, redo, canvasReadOnly: ref(false) }))
+		await w.find('[data-test="ct-undo"]').trigger("click")
+		expect(undo).toHaveBeenCalledTimes(1)
+		await w.find('[data-test="ct-redo"]').trigger("click")
+		expect(redo).toHaveBeenCalledTimes(1)
+		expect(w.find('button[aria-label="Auto-arrange the blocks"]').exists()).toBe(true)
+	})
+
+	it("in Run (a read-only canvas) Undo, Redo, Auto-arrange and the direction are not offered; zoom, Fit, data links and Go to block stay", () => {
+		const w = render(ctx({ undo: vi.fn(), redo: vi.fn(), canvasReadOnly: ref(true) }))
+		expect(w.find('[data-test="ct-undo"]').exists()).toBe(false)
+		expect(w.find('[data-test="ct-redo"]').exists()).toBe(false)
+		expect(w.find('button[aria-label="Auto-arrange the blocks"]').exists()).toBe(false)
+		expect(w.find('button[aria-label="Zoom in"]').exists()).toBe(true)
+		expect(w.find('button[aria-label="Fit the response to view"]').exists()).toBe(true)
+		expect(w.find('button[aria-label="Go to block"]').exists()).toBe(true)
+	})
+})

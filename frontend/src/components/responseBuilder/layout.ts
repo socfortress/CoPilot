@@ -9,10 +9,10 @@ import type { LayoutDirection } from "./graphView"
 import { anyOverlap, CARD_BOX } from "./blockView"
 import { dependencyIds } from "./graphView"
 
-/** The box a card is assumed to take when its real size has not been measured (the spec's default). */
-export const DEFAULT_NODE_SIZE = { w: 300, h: 140 }
+/** The box a card is assumed to take when its real size has not been measured: 304px wide, its name on two lines. */
+export const DEFAULT_NODE_SIZE = { w: 304, h: 100 }
 /** Row/card gaps per direction: top-to-bottom stacks ranks as rows; left-to-right stacks them as columns. */
-export const GAPS = { TB: { row: 80, card: 56 }, LR: { col: 120, row: 40 } }
+export const GAPS = { TB: { row: 64, card: 32 }, LR: { col: 96, row: 32 } }
 
 /** A node the layout reads: its id, its input bindings and its for-each source (the dependency-bearing fields). */
 export interface LayoutNode {

@@ -3,9 +3,12 @@
  * behind a visible toggle, and never lets Vue Flow's slot props reach its DOM.
  */
 import type { PlaybookNodeRun, PlaybookNodeType } from "@/types/playbooks.d"
+import { readFileSync } from "node:fs"
+import { join } from "node:path"
 import { mount } from "@vue/test-utils"
 import { describe, expect, it, vi } from "vitest"
-import { defineComponent, h } from "vue"
+import { defineComponent, h, ref } from "vue"
+import { BuilderKey } from "@/views/responseBuilder/useBuilder"
 import Breakable from "../Breakable.vue"
 import PlaybookNode from "../PlaybookNode.vue"
 
@@ -332,21 +335,148 @@ function d12(bindings: Record<string, any>, extra: Record<string, unknown>, def:
 }
 
 describe("playbookNode: D12 (overview, direction, pulse)", () => {
-	it("below 0.6 zoom collapses to a '+N inputs' line with no input-value rows", () => {
+	it("below 50% zoom (Overview) shows the tile, the status and the name only: no line under it, no input rows", () => {
 		const w = d12({ hostname: { entity: "host" }, action_name: BLOCK, parameters: "" }, { zoom: 0.3 })
-		expect(w.find(".pb-node").classes()).toContain("overview")
-		const ov = w.find(".pb-ov-inputs")
-		expect(ov.exists()).toBe(true)
-		expect(ov.text()).toMatch(/\+\d+ input/)
-		// the detailed per-input rows are not rendered in overview
+		expect(w.find(".pb-node").classes()).toEqual(expect.arrayContaining(["overview", "lod-overview"]))
+		expect(w.find(".pb-title").text()).toBe("CoPilot Action")
+		expect(w.find(".pb-tile .icon-stub").exists()).toBe(true)
+		expect(w.find(".pb-subtitle").exists()).toBe(false)
+		// the detailed per-input rows, the description and the identifier are not rendered in overview
 		expect(w.find(".pb-in").exists()).toBe(false)
+		expect(w.find(".pb-inputs").exists()).toBe(false)
+		expect(w.find(".pb-desc").exists()).toBe(false)
+		expect(w.find(".pb-ident").exists()).toBe(false)
 	})
 
-	it("at normal zoom shows the input rows and no overview line", () => {
+	it("from 50% to 90% zoom (Compact) is one row: the tile, the name with its app under it, no input rows", () => {
+		for (const zoom of [0.5, 0.7, 0.89]) {
+			const w = d12({ hostname: { entity: "host" }, action_name: BLOCK, parameters: "" }, { zoom })
+			expect(w.find(".pb-node").classes()).toEqual(expect.arrayContaining(["compact", "lod-compact"]))
+			expect(w.find(".pb-node").classes()).not.toContain("overview")
+			expect(w.find(".pb-title").text()).toBe("CoPilot Action")
+			// "app · action" is too long for the row: the app alone, the whole of it in the title
+			expect(w.find(".pb-subtitle").text()).toBe("CoPilot Actions")
+			expect(w.find(".pb-subtitle").attributes("title")).toBe("CoPilot Actions · Firewall IP block")
+			expect(w.find(".pb-in").exists()).toBe(false)
+			expect(w.find(".pb-desc").exists()).toBe(false)
+			expect(w.find(".pb-foot").exists()).toBe(false)
+		}
+	})
+
+	it("a short app and action are both on the Compact row's line, and the Detail card always says both", () => {
+		const short = mount(PlaybookNode, { props: { id: "n1", data: { def: COMMENT, bindings: {}, result: null }, zoom: 0.7 } }).find(".pb-subtitle")
+		expect(short.text()).toContain(" · ")
+		expect(short.attributes("title")).toBeUndefined()
+		const detail = d12({ hostname: { entity: "host" }, action_name: BLOCK, parameters: "" }, { zoom: 1 }).find(".pb-subtitle")
+		expect(detail.text().replace(/\s+/g, " ")).toBe("CoPilot Actions · Firewall IP block")
+		expect(detail.attributes("title")).toBeUndefined()
+	})
+
+	it("a port is a point on the card's edge at every zoom (a line ends on the card), its ring drawn on it", () => {
+		const src = readFileSync(join(__dirname, "..", "PlaybookNode.vue"), "utf8")
+		const port = src.match(/\n\.pb-handle \{[\s\S]*?\n\}/)?.[0] ?? ""
+		// the handle's own box never follows the zoom: Vue Flow measures it once, and the line ends where it was measured
+		expect(port.split("&::after")[0]).toMatch(/width: 1px;\s*min-width: 0;\s*height: 1px;\s*min-height: 0;/)
+		expect(port.split("&::after")[0]).not.toContain("--rb-k")
+		expect(port.split("&::after")[1]).toContain("width: calc(9px * var(--rb-k, 1));")
+	})
+
+	it("a Compact row's line is the run's once the block has a result: a short result alone, the glyph saying how it ended", () => {
+		const result: PlaybookNodeRun = { node_id: "n1", node_type: "copilot_action", status: "error", summary: "", error: "Wazuh is not configured" }
+		const w = mount(PlaybookNode, {
+			props: { id: "n1", data: { def: ACTION, bindings: { hostname: { entity: "host" }, action_name: BLOCK }, result }, entities: { host: "ws-01" }, zoom: 0.7 }
+		})
+		const line = w.find("[data-test=pb-line]")
+		expect(line.text()).toBe("Wazuh is not configured")
+		expect(line.classes()).toContain("ink-error")
+		expect(w.find(".pb-subtitle").exists()).toBe(false)
+		// the status glyph keeps its icon and its word (for a screen reader, and in its title)
+		expect(w.find(".pb-status .icon-stub").attributes("data-icon")).toBe("carbon:warning-filled")
+		expect(w.find(".pb-status").text()).toBe("Error")
+		expect(w.find(".pb-status").attributes("title")).toBe("Error")
+		// a long result stays on the Detail card and in the Data pane: the row says the status alone
+		const long: PlaybookNodeRun = { ...result, error: "x".repeat(37) }
+		const l = mount(PlaybookNode, { props: { id: "n1", data: { def: ACTION, bindings: {}, result: long }, zoom: 0.7 } })
+		expect(l.find("[data-test=pb-line]").text()).toBe("Error")
+		expect(l.find("[data-test=pb-line]").attributes("title")).toBe("x".repeat(37))
+	})
+
+	it("a Compact row keeps the status's words for a block that did not simply end, and for a dry run", () => {
+		const line = (result: Partial<PlaybookNodeRun>) =>
+			mount(PlaybookNode, {
+				props: { id: "n1", data: { def: ACTION, bindings: {}, result: { node_id: "n1", node_type: "copilot_action", status: "ok", summary: "", ...result } as PlaybookNodeRun }, zoom: 0.7 }
+			})
+				.find("[data-test=pb-line]")
+				.text()
+				.replace(/\s+/g, " ")
+		expect(line({ status: "skipped", summary: "Branch not taken" })).toBe("Skipped · Branch not taken")
+		expect(line({ status: "ok", summary: "3 rows" })).toBe("3 rows")
+		// a summary that opens with the status's own words is said once, here and on the Detail card
+		expect(line({ status: "skipped", summary: "Skipped — not met" })).toBe("Skipped")
+		const detail = mount(PlaybookNode, {
+			props: { id: "n1", data: { def: ACTION, bindings: {}, result: { node_id: "n1", node_type: "copilot_action", status: "skipped", summary: "Skipped — not met" } as PlaybookNodeRun }, zoom: 1 }
+		})
+		expect(detail.find(".pb-res-text").text()).toBe("Skipped — not met")
+		// a dry run's summary repeats its status ("Dry run — would execute"): said once
+		expect(line({ status: "ok", summary: "Dry run — would execute", data: { dry_run: true } })).toBe("Would run")
+	})
+
+	it("a block that needs an approval carries a lock until a run reaches it, at every level", () => {
+		for (const zoom of [1, 0.7, 0.3]) {
+			const w = d12({ hostname: { entity: "host" }, action_name: BLOCK }, { zoom })
+			const lock = w.find("[data-test=pb-lock]")
+			expect(lock.exists(), `zoom ${zoom}`).toBe(true)
+			expect(lock.attributes("aria-label")).toBe("Needs approval")
+			expect(lock.attributes("title")).toBe("Needs approval")
+			expect(lock.find(".icon-stub").attributes("data-icon")).toBe("carbon:locked")
+		}
+		const run: PlaybookNodeRun = { node_id: "n1", node_type: "copilot_action", status: "awaiting_approval", summary: "" }
+		const w = mount(PlaybookNode, { props: { id: "n1", data: { def: ACTION, bindings: {}, result: run }, zoom: 0.7 } })
+		expect(w.find("[data-test=pb-lock]").exists()).toBe(false)
+		expect(w.find(".pb-status").text()).toBe("Awaiting approval")
+		// a block that needs none has no lock
+		expect(mount(PlaybookNode, { props: { id: "c1", data: { def: COMMENT, bindings: {}, result: null } } }).find("[data-test=pb-lock]").exists()).toBe(false)
+	})
+
+	it("in Run, a block the run on the canvas has not reached steps back and says 'Not started'; never in Build", () => {
+		const ctx = (readOnly: boolean, rows: number) => ({ canvasReadOnly: ref(readOnly), runNodes: ref(Array.from({ length: rows }, (_, i) => ({ node_id: `r${i}` }))) })
+		const card = (c: unknown, zoom: number) =>
+			mount(PlaybookNode, { props: { id: "n1", data: { def: COMMENT, bindings: {}, result: null }, zoom }, global: { provide: { [BuilderKey as symbol]: c } } })
+		const idle = card(ctx(true, 3), 0.7)
+		expect(idle.find(".pb-node").classes()).toContain("st-idle")
+		expect(idle.find("[data-test=pb-line]").text()).toBe("Not started")
+		expect(idle.find(".pb-subtitle").exists()).toBe(false)
+		// at the Detail level the card steps back too, and keeps what it shows in Build
+		expect(card(ctx(true, 3), 1).find(".pb-node").classes()).toContain("st-idle")
+		// Build (the graph is being edited), or no run on the canvas: the block is drawn as built
+		for (const c of [ctx(false, 3), ctx(true, 0)]) {
+			const w = card(c, 0.7)
+			expect(w.find(".pb-node").classes()).not.toContain("st-idle")
+			expect(w.find("[data-test=pb-line]").exists()).toBe(false)
+			expect(w.find(".pb-subtitle").exists()).toBe(true)
+		}
+		// outside the builder (no context) nothing is dimmed
+		expect(d12({}, { zoom: 0.7 }, COMMENT).find(".pb-node").classes()).not.toContain("st-idle")
+	})
+
+	it("at 90% zoom and above (Detail) shows what the block does, its input rows and no lower-level line", () => {
 		const w = d12({ hostname: { entity: "host" }, action_name: BLOCK, parameters: "" }, { zoom: 1 })
 		expect(w.find(".pb-node").classes()).not.toContain("overview")
+		expect(w.find(".pb-node").classes()).not.toContain("compact")
+		expect(w.find(".pb-node").classes()).toContain("lod-detail")
 		expect(w.find(".pb-ov-inputs").exists()).toBe(false)
 		expect(w.find(".pb-in").exists()).toBe(true)
+		expect(w.find("[data-test=pb-desc]").text()).toBe(ACTION.description)
+		expect(d12({ hostname: { entity: "host" }, action_name: BLOCK }, { zoom: 0.9 }).find(".pb-in").exists()).toBe(true)
+	})
+
+	it("the Detail result row carries the status in words, the result and the action", () => {
+		const result: PlaybookNodeRun = { node_id: "n1", node_type: "copilot_action", status: "ok", summary: "Blocked 1 address" }
+		const w = mount(PlaybookNode, { props: { id: "n1", data: { def: ACTION, bindings: {}, result }, zoom: 1 } })
+		const row = w.find(".pb-res")
+		expect(row.classes()).toContain("ink-success")
+		expect(row.find(".pb-res-text").text().replace(/\s+/g, " ")).toBe("OK · Blocked 1 address")
+		expect(row.find("[data-test=pb-act-results]").text()).toBe("View results")
 	})
 
 	it("still warns about hidden characters in overview, where input values are hidden", () => {
@@ -427,9 +557,14 @@ describe("playbookNode: issue ring (D22)", () => {
 		expect(w.find(".pb-hidden-warn").exists()).toBe(true)
 	})
 
-	it("keeps the badge in overview and alongside the pulse", () => {
-		const ov = d12(bindings, { issue: ERROR_MARK, zoom: 0.5 })
-		expect(ov.find(".pb-issue").exists()).toBe(true)
+	it("keeps the badge in the Compact row and the Overview, and alongside the pulse", () => {
+		for (const zoom of [0.5, 0.3]) {
+			const low = d12(bindings, { issue: ERROR_MARK, zoom })
+			expect(low.find(".pb-issue").exists()).toBe(true)
+			// below the Detail level the badge is its icon and count; the tooltip still names every issue
+			expect(low.find(".pb-issue").text()).toBe("1")
+			expect(low.find(".pb-issue").attributes("title")).toContain("select_must_be_literal")
+		}
 		const pulsing = d12(bindings, { issue: ERROR_MARK, pulse: true })
 		expect(pulsing.find(".pb-node").classes()).toEqual(expect.arrayContaining(["pulsing", "iss-error"]))
 	})
