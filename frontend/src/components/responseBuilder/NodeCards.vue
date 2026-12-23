@@ -18,6 +18,12 @@
 			<!-- SB-5: a queued Shuffle datastore delete: the entry it deletes, from the run's record (key, category, a
 			     preview of the stored value, its size, when it was edited, the organization's reference) -->
 			<ShuffleDatastoreTarget v-if="datastoreTarget" :view="datastoreTarget" class="rb-launched-target" />
+			<!-- why whoever built or launched it wants this quarantine: words for the approver, apart from what Approve runs -->
+			<div v-if="reason !== null" class="rb-why" role="group" aria-label="Reason" data-test="approval-reason">
+				<span class="rb-why-head">Reason</span>
+				<p v-if="reason" class="rb-why-text">{{ visibleText(reason) }}</p>
+				<p v-else class="rb-why-none">None given.</p>
+			</div>
 			<!-- what Approve runs: the inputs the run recorded for this change (never the canvas bindings, editable after
 			     launch), every key and value whole, as text -->
 			<div v-if="launched" class="rb-launched" role="group" :aria-label="launchedTitle">
@@ -264,7 +270,13 @@ onBeforeUnmount(() => {
 // The recorded `pending_inputs` of a change awaiting approval (or approved and running): the host, action, command
 // or parameters Approve runs. An inner change's card (D24) has no canvas card of its own to show them on.
 const launched = computed(() => launchedInputs(props.result))
-const launchedRows = computed(() => Object.entries(launched.value ?? {}).map(([key, value]) => ({ key, value })))
+/** A quarantine's reason as the run recorded it: "" when none was given, null for any other block. */
+const reason = computed(() => (launched.value && props.result.node_type === "velociraptor_quarantine" ? (launched.value.reason ?? "").trim() : null))
+const launchedRows = computed(() =>
+	Object.entries(launched.value ?? {})
+		.filter(([key]) => reason.value === null || key !== "reason")
+		.map(([key, value]) => ({ key, value }))
+)
 // SH4: a Shuffle change's recorded snapshot, read only on a Shuffle block (any other block, an endpoint change
 // included, never shows a Shuffle target, whatever its record carries)
 const shuffleTarget = computed(() => (isShuffleType(props.result.node_type) ? shuffleSnapshotView(props.result) : null))
@@ -278,6 +290,30 @@ const launchedTitle = computed(() =>
 <style scoped lang="scss">
 @use "./decisionCard" as dc;
 
+// a quarantine's reason, above what Approve runs
+.rb-why {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	min-width: 0;
+	margin-bottom: 4px;
+	.rb-why-head {
+		font-size: 11px;
+		font-weight: 600;
+		line-height: 1.3;
+		color: var(--rb-fg-2);
+	}
+	.rb-why-text {
+		margin: 0;
+		font-size: 12px;
+		line-height: 1.45;
+		white-space: pre-wrap;
+		overflow-wrap: anywhere;
+	}
+	.rb-why-none {
+		@include dc.note;
+	}
+}
 // what Approve runs (ApprovalCard's details): the recorded inputs, every key and value whole
 .rb-launched {
 	display: flex;

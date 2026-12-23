@@ -89,6 +89,8 @@ from typing import Tuple
 
 from app.playbooks.domain import shuffle as _shuffle
 from app.playbooks.domain.block_names import names_by_id
+from app.playbooks.domain.decision_reason import DECISION_REASON_MAX
+from app.playbooks.domain.decision_reason import clean_decision_reason
 from app.playbooks.domain.graph_limits import BOUND_TEXTS
 from app.playbooks.domain.graph_limits import MAX_BLOCKS
 from app.playbooks.domain.graph_limits import MAX_EDGES
@@ -149,7 +151,8 @@ _NODEREF_PATH = re.compile(r"^[A-Za-z0-9_.-]*$")
 #: Inputs that take a typed value or an alert entity, never another block's output (a Prompt's question
 #: and options would otherwise let fetched data write what the analyst is asked).
 LITERAL_OR_ENTITY_INPUTS: FrozenSet[Tuple[str, str]] = frozenset(
-    {("prompt", "question"), ("prompt", "options")}
+    # A quarantine's reason is the analyst's own words to whoever approves it, never text a block fetched.
+    {("prompt", "question"), ("prompt", "options"), ("velociraptor_quarantine", "reason")}
     # SB-5: the datastore category a block reads, writes or deletes in is never another block's output.
     | {(t, "category") for t in SHUFFLE_DATASTORE_TYPES},
 )
@@ -251,6 +254,9 @@ FIXED_MESSAGES: Dict[str, str] = {
     "write_in_foreach": "A write block inside a for-each may act once per item.",
     "data_cycle": "This block is part of a circular chain of block references.",
     "query_too_long": f"An event search query may be at most {EVENT_SEARCH_MAX_QUERY_CHARS:,} characters.",
+    "quarantine_reason_not_allowed": (
+        f"A reason is at most {DECISION_REASON_MAX} characters, with no control or invisible characters (tabs and new lines are fine)."
+    ),
     "invalid_graph": "The playbook graph is not valid.",
     # --- SH1: Shuffle blocks (the structural ones here; the Shuffle-side ones from ``services.shuffle_catalogue``) ---
     "shuffle_too_many_arguments": f"A Shuffle block may bind at most {SHUFFLE_MAX_ARG_INPUTS} arguments one by one.",
@@ -711,6 +717,11 @@ def validate_graph(graph: PlaybookGraph, registry=REGISTRY, *, expanded: bool = 
             if (node.type, name) in QUERY_LENGTH_INPUTS and isinstance(binding, str):
                 if len(binding.strip()) > EVENT_SEARCH_MAX_QUERY_CHARS:
                     issues.append(_issue("query_too_long", node_id=node.id, input=name))
+            if (node.type, name) == ("velociraptor_quarantine", "reason") and isinstance(binding, str):
+                try:
+                    clean_decision_reason(binding)
+                except ValueError:
+                    issues.append(_issue("quarantine_reason_not_allowed", node_id=node.id, input=name))
             if (node.type, name) in LITERAL_OR_ENTITY_INPUTS and isinstance(binding, (NodeRef, ItemRef)):
                 issues.append(_issue("literal_or_entity_only", node_id=node.id, input=name))
             if is_change and name in CHANGE_TARGET_INPUTS and isinstance(binding, (NodeRef, ItemRef)):

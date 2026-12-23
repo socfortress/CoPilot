@@ -85,6 +85,7 @@ from app.playbooks.domain.budgets import max_indicator_lookups
 from app.playbooks.domain.budgets import max_parallel_blocks
 from app.playbooks.domain.budgets import process_parallel_limit
 from app.playbooks.domain.budgets import user_parallel_limit
+from app.playbooks.domain.decision_reason import DECISION_REASON_MAX
 from app.playbooks.domain.decision_reason import clean_decision_reason
 from app.playbooks.domain.errors import INTERNAL_FAILURE
 from app.playbooks.domain.errors import exception_chain_names
@@ -4770,6 +4771,9 @@ def _approve_audit_value(plan: _ApprovalPlan, node_id: str, result: str) -> Dict
         "self_approved": plan.self_approval,
         "critical_asset": plan.on_critical_asset,
     }
+    reason = plan.pending_inputs.get("reason") if plan.node_type_name == "velociraptor_quarantine" else None
+    if isinstance(reason, str) and reason.strip():
+        value["reason"] = reason.strip()[:DECISION_REASON_MAX]
     if plan.drift:
         value["drift_acknowledged"] = plan.drift
     return value

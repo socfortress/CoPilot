@@ -3034,6 +3034,15 @@ _register(
         inputs=[
             NodeInput("hostname", "Host", "entity", entity_type="host"),
             NodeInput("action", "Action", "select", options=["quarantine", "remove_quarantine"]),
+            # Never sent to the endpoint: the approver reads it on the card, and the approval's audit row keeps it.
+            NodeInput(
+                "reason",
+                "Reason",
+                "literal",
+                required=False,
+                placeholder="why this host is quarantined or released",
+                help="Whoever approves reads it, and the audit log keeps it. It is not sent to the host.",
+            ),
         ],
     ),
 )

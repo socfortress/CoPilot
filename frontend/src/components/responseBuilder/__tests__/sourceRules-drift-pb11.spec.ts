@@ -23,7 +23,7 @@ function literalOrEntitySource(): string {
 }
 
 describe("the closed-source rules match validate.py (PB-11)", () => {
-	it("the literal-or-entity set (LITERAL_OR_ENTITY_INPUTS): a Prompt's question and options, and every datastore block's category", () => {
+	it("the literal-or-entity set (LITERAL_OR_ENTITY_INPUTS): a Prompt's question and options, a quarantine's reason, and every datastore block's category", () => {
 		const src = literalOrEntitySource()
 		const prompt = [...src.matchAll(/\("prompt", "(\w+)"\)/g)].map(m => m[1])
 		expect(prompt.sort()).toEqual([...PROMPT_LITERAL_INPUTS].sort())
@@ -34,7 +34,9 @@ describe("the closed-source rules match validate.py (PB-11)", () => {
 			expect(closedSourceHint(t, "write", "category"), t).not.toBeNull()
 		// and only those: nothing else in the set
 		const pairs = [...src.matchAll(/\("(\w+)", "(\w+)"\)/g)].map(m => m[1])
-		expect(new Set(pairs)).toEqual(new Set(["prompt"]))
+		expect(new Set(pairs)).toEqual(new Set(["prompt", "velociraptor_quarantine"]))
+		expect(src).toContain('("velociraptor_quarantine", "reason")')
+		expect(closedSourceHint("velociraptor_quarantine", "change", "reason")).not.toBeNull()
 	})
 
 	it("the change targets (CHANGE_TARGET_INPUTS): a change action's host and IP", () => {

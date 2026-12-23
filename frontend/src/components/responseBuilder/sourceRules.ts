@@ -18,6 +18,9 @@ export const CHANGE_TARGET_INPUTS: readonly string[] = ["hostname", "ip"]
 /** Why a Prompt's question or options take no block's output or current item. */
 export const PROMPT_SOURCE_HINT =
 	"Only a typed value or an alert entity: a Prompt's question and options never take a block's output or the current item, so fetched data never writes what the analyst is asked"
+/** Why a quarantine's reason takes no block's output or current item. */
+export const REASON_SOURCE_HINT =
+	"Only a typed value or an alert entity: the reason is an analyst's own words to whoever approves, never text a block fetched"
 /** Why a change action's host or IP take no block's output or current item. */
 export const CHANGE_TARGET_HINT =
 	"Only a typed value or an alert entity: the host or IP a change action acts on never takes a block's output or the current item, so fetched data never chooses the target"
@@ -33,6 +36,7 @@ export function closedSourceHint(nodeType: unknown, risk: unknown, inputName: un
 	if (literalOrEntityOnly(nodeType, inputName)) return LITERAL_OR_ENTITY_HINT
 	if (typeof inputName !== "string") return null
 	if (nodeType === "prompt" && PROMPT_LITERAL_INPUTS.includes(inputName)) return PROMPT_SOURCE_HINT
+	if (nodeType === "velociraptor_quarantine" && inputName === "reason") return REASON_SOURCE_HINT
 	if (risk === "change" && CHANGE_TARGET_INPUTS.includes(inputName)) return CHANGE_TARGET_HINT
 	return null
 }

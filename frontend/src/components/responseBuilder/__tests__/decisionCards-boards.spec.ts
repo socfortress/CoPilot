@@ -107,6 +107,19 @@ describe("a block's approval card (board A5)", () => {
 		expect(w.findAll(".rb-approval-actions button").map(b => b.text())).toEqual(["Approve & run", "Deny"])
 	})
 
+	it("says a quarantine's reason apart from what Approve runs, as text, and says so when none was given", () => {
+		const card = (data: Record<string, unknown>, node_type = "velociraptor_quarantine") =>
+			mount(NodeCards, {
+				props: { nodeId: "q1", result: awaiting({ node_type, data: { pending_inputs: data } }), risk: "change", untrusted: [], prompt: null },
+				global: { provide: { [BuilderKey]: ctx() } }
+			})
+		const w = card({ hostname: "dc01", action: "quarantine", reason: "Confirmed <b>by hand</b>\u202E" })
+		expect(w.find("[data-test=approval-reason]").text()).toBe("ReasonConfirmed <b>by hand</b>⟨U+202E⟩")
+		expect(w.findAll(".rb-launched-list dt").map(d => d.text())).toEqual(["hostname", "action"])
+		expect(card({ hostname: "dc01", action: "quarantine" }).find("[data-test=approval-reason]").text()).toBe("ReasonNone given.")
+		expect(card({ hostname: "dc01", command: "whoami" }, "velociraptor_command").find("[data-test=approval-reason]").exists()).toBe(false)
+	})
+
 	it("offers no Details when the run recorded nothing to show", () => {
 		const w = mount(NodeCards, {
 			props: { nodeId: "q1", result: awaiting({ data: {} }), risk: "change", untrusted: [], prompt: null },
