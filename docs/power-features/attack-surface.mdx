@@ -30,7 +30,7 @@ Attack surface scanning is part of CoPilot: no licence or add-on is needed.
 - **It scans only what the customer declares**, and what its names lead to. Anything else a scan comes across, such as a name outside the declared domains or an address outside the declared ranges, is listed as a *candidate* and never scanned until you add it as a seed.
 - **It never port-scans a CDN, a web application firewall or a vendor's platform.** A name on Cloudflare, Azure App Service, GitHub Pages, Shopify, Microsoft 365 or Amazon S3, for example, is looked at over HTTP and TLS only, by name, as a browser would: those addresses answer for many customers, and none of them can approve a scan of the vendor's hosts.
 - **It never scans a private address**, whatever a name resolves to.
-- **It doesn't exploit anything or guess passwords.** Nmap runs only version detection and a fixed list of safe scripts: nothing from Nmap's intrusive, brute-force, denial-of-service, exploit or fuzzing categories. Some scripts read what a service tells anyone without a password: the FTP check signs in as `anonymous` and lists the top folder when the server allows it, and SMB, LDAP, Redis and MongoDB are asked what they answer to anyone. It isn't a penetration test or a web application scan.
+- **It doesn't exploit anything or guess passwords.** Nmap runs only version detection and a fixed list of safe scripts: nothing from Nmap's intrusive, brute-force, denial-of-service, exploit or fuzzing categories, unless an admin asks for a customer's list of TLS ciphers ([below](#windows-and-options)). Some scripts read what a service tells anyone without a password: the FTP check signs in as `anonymous` and lists the top folder when the server allows it, and SMB, LDAP, Redis and MongoDB are asked what they answer to anyone. It isn't a penetration test or a web application scan.
 
 ---
 
@@ -209,7 +209,7 @@ Times are in the customer's time zone: the one in its business profile in Custom
 
 - **Extra ports**: added to the daily scan, for services the customer runs on ports of its own.
 - **Rate**: at most this many packets a second for this customer. Empty: its share of the scanner's budget.
-- **List each TLS server's ciphers**: Nmap's `ssl-enum-ciphers`, which finds weak ciphers, at the cost of a connection for each cipher it tries. Off by default.
+- **List each TLS server's ciphers**: Nmap's `ssl-enum-ciphers`, at the cost of a connection for each cipher it tries. Off by default, since Nmap also counts it among its intrusive scripts. While it is off, a server that still offers TLS 1.0 or 1.1 beside newer versions isn't flagged.
 
 ### Switching it on
 
@@ -267,8 +267,8 @@ An admin can **dismiss** an asset that isn't the customer's: it is never scanned
 | The certificate has expired | Medium | |
 | The certificate is about to expire | Low | Less than 30 days left, or less than a quarter of its lifetime if that's shorter |
 | The certificate is self-signed | Low | |
-| The certificate is weak | Medium | An RSA or DSA key under 2,048 bits, a short elliptic-curve key, or a signature with MD5 or SHA-1 |
-| The service offers outdated encryption | Medium | SSL 2.0 or 3.0, TLS 1.0 or 1.1, or a key exchange of 1,024 bits or less. The cipher list needs **List each TLS server's ciphers** |
+| The certificate is weak | Medium | An RSA or DSA key under 2,048 bits, a short elliptic-curve key or, unless it is self-signed, a signature with MD5 or SHA-1 |
+| The service offers outdated encryption | Medium | SSL 2.0, a weak key exchange (1,024 bits or less, export-grade or anonymous), or a website with nothing newer than TLS 1.1. With **List each TLS server's ciphers** on, also SSL 3.0, TLS 1.0 and TLS 1.1 offered beside newer versions |
 
 A service *open to the internet* is told by what Nmap recognises, whatever its port. When Nmap can't tell what answers on a port such a service usually has, the port's number decides: the finding is Medium, and its evidence says the service is named only by its port's number.
 
@@ -323,7 +323,7 @@ Port scans are loud. Expect the customer's firewall, IDS and EDR to see the scan
 - **Web servers** log the scanner's user agent on most requests, and Nmap's own probes without one. Beside `GET` and `HEAD`, expect `OPTIONS`, a request with a made-up method of four capital letters and, where the server doesn't list `POST` as allowed, a `POST` to `/` with no body: that is how the check of allowed methods works. A TLS handshake sent to a plain HTTP port is logged as a garbled request line.
 - **SSH servers** log `no matching key exchange method found` for the scanner's address, since it offers old algorithms to list the server's, and connections that close before signing in.
 - **FTP servers** log every connection and, when anonymous login is allowed, an anonymous login (with the password `IEUser@`) and a listing of the top folder.
-- **Windows** logs Schannel errors (event 36874) for the old TLS versions Nmap offers Remote Desktop: 28 a scan on a test host, none with the scanner's address. A rule that counts repeated System errors may fire on them. **xrdp** logs failed connections: hundreds over the eleven scans.
+- **Windows** logs Schannel errors (event 36874) for the old TLS versions Nmap offers Remote Desktop: 28 a scan on a test host with the list of ciphers switched on, none with the scanner's address. A rule that counts repeated System errors may fire on them. **xrdp** logs failed connections: hundreds over the eleven scans.
 - **Samba** opens a log file named after the scanner's address.
 - **Databases** log the connections: MongoDB with the scanner's address, PostgreSQL with `invalid length of startup packet` and `unsupported frontend protocol`, without it.
 
