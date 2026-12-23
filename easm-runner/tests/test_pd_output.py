@@ -40,7 +40,7 @@ def test_cdncheck_edges_name_the_cdn_waf_or_cloud():
 def test_httpx_records():
     records = list(pd_output.httpx_records(TOOLS / "httpx.jsonl"))
     by_key = {(record["name"], record["port"]): record for record in records}
-    assert len(records) == 6
+    assert len(records) == 8
     refused = by_key[("www.example.com", 8443)]
     assert (refused["status"], refused["status_code"], refused["scheme"], refused["address"]) == ("refused", None, "https", None)
     ok = by_key[("www.example.com", 443)]
@@ -66,6 +66,16 @@ def test_httpx_records():
     assert by_key[("moved.example.com", 80)]["status"] == "not_allowed"
     assert by_key[("gone.example.com", 8443)]["status"] == "no_address"
     assert by_key[("slow.example.com", 443)]["status"] == "timeout"
+    # A name given with its address: httpx repeats the whole line.
+    told = by_key[("files.example.com", 443)]
+    assert (told["status"], told["address"], told["title"], told["certificate"]["subject_cn"]) == (
+        "ok",
+        "198.51.100.30",
+        "Files",
+        "files.example.com",
+    )
+    shut = by_key[("files.example.com", 8443)]
+    assert (shut["status"], shut["address"], shut["content_length"]) == ("refused", None, None)
     # No error text is kept.
     assert not [record for record in records if "error" in record]
 

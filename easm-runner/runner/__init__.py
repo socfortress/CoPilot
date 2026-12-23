@@ -9,7 +9,7 @@ The image carries Nmap, built from nmap.org's source (README, "Nmap"), and the r
 refuses to start without it.
 """
 
-__version__ = "0.2.0"
+__version__ = "0.2.1"
 
 KINDS = ("scan", "discover", "probe")
 PROFILES = ("daily", "weekly", "udp")

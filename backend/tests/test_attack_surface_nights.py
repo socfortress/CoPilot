@@ -6,6 +6,7 @@ from datetime import datetime
 from datetime import timedelta
 
 from tests.attack_surface_runner import SCANNER
+from tests.attack_surface_runner import VERSION
 from tests.attack_surface_runner import Cert
 from tests.attack_surface_runner import Net
 from tests.attack_surface_runner import https
@@ -87,7 +88,7 @@ def test_a_night_stores_what_it_saw(monkeypatch):
         assert discover.request["domains"] == ["example.com"]
         assert scan.request["targets"] == ["192.0.2.0/28", "198.51.100.20/32"]
         assert names.request["names"] == ["vpn.example.com"]  # a certificate named it
-        assert (scan.runner_version, scan.nmap_version, scan.error_code) == ("0.2.0", "7.993", None)
+        assert (scan.runner_version, scan.nmap_version, scan.error_code) == (VERSION, "7.993", None)
         assert (scan.started_at, scan.finished_at) == (datetime(2026, 12, 21, 3, 10), datetime(2026, 12, 21, 3, 20))
         assert scan.summary["source"] == {"ipv4": SCANNER, "ipv6": None}
         assert [warning["code"] for job in (discover, scan, names, probe) for warning in job.summary["warnings"]] == []
@@ -327,5 +328,26 @@ def test_nothing_on_somebody_elses_platform_is_scanned(monkeypatch):
         assert not {"203.0.113.40", "203.0.113.50"} & sky.runner.addresses_scanned()
         # The website is looked at by its name.
         assert (await sky.ports("shop.example.com"))[443].state == "open"
+
+    run_scans(scenario, monkeypatch, company())
+
+
+def test_a_website_whose_name_leads_elsewhere_at_every_lookup_is_found_and_stays(monkeypatch):
+    """As S3's do: by the time the probe asks, the name leads to none of the addresses the discovery saw."""
+
+    async def scenario(sky):
+        sky.net.site("files.example.com", "203.0.113.99", CERT, anywhere=True, title="Files")
+        await sky.customer(*SEEDS)
+        for night in range(4):
+            seen = f"198.51.100.{100 + night}"
+            sky.net.name("files.example.com", seen, cname=["files.example-hosting.net"], listed=["crtsh"])
+            sky.net.edges[seen] = {"cdn": "cloudfront"}
+            jobs = await sky.night()
+            assert kinds(jobs)[-1] == ("probe", "completed")
+            web = await sky.ports("files.example.com")
+            assert {number: (service.state, service.misses) for number, service in web.items()} == {80: ("open", 0), 443: ("open", 0)}
+            assert web[443].last_seen_at == jobs[-1].started_at
+        assert web[443].http["title"] == "Files"
+        assert await sky.events("service_found", "service_gone", "service_changed") == []
 
     run_scans(scenario, monkeypatch, company())

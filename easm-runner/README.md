@@ -212,10 +212,12 @@ the CDN, cloud or WAF in front of each address.
 ```
 
 Most web services answer only when asked by name, so web and TLS detail comes from
-names. The probes connect only to the addresses the backend vetted: httpx resolves each
-name itself but may connect only to those (`-allow`), so a name that now resolves
-elsewhere is reported `not_allowed` and never probed. httpx follows no redirect. tlsx
-connects to the vetted addresses with each name as SNI.
+names. The probes connect only to the addresses the backend vetted, whatever a name
+resolves to by then: httpx resolves each name itself but may connect only to those
+(`-allow`). S3, a CDN or a load balancer can answer with other addresses at every lookup,
+so a name that leads httpx to none it may connect to is asked a second time at the first
+of its `addresses`, still by name. httpx follows no redirect. tlsx connects to the vetted
+addresses with each name as SNI.
 
 ## The result
 
@@ -236,7 +238,7 @@ The summary: `schema` (`copilot-easm.result.v1`), `type: "summary"`, `job_id`, `
 
 A `partial` job stopped early (its time limit, or a later step failing) after some of
 it finished: the result holds exactly the finished units (a scan's chunks; a probe's
-HTTP step and each TLS group), and the summary says why it stopped.
+first HTTP look, its second and each TLS group), and the summary says why it stopped.
 
 | Record | Fields |
 | - | - |

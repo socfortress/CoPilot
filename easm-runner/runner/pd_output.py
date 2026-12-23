@@ -261,8 +261,19 @@ def httpx_status(error) -> str:
     return "failed"
 
 
+def _asked(value) -> str | None:
+    """The name httpx was asked for, from the input line it repeats: the name, or an object
+    that also gives the address to connect to (runner/probe.py)."""
+    if isinstance(value, str) and value.startswith("{"):
+        try:
+            value = json.loads(value).get("target")
+        except ValueError:
+            return None
+    return names.normalize(value)
+
+
 def httpx_record(item: dict) -> dict | None:
-    name = names.normalize(item.get("input"))
+    name = _asked(item.get("input"))
     if not name:
         return None
     url = item.get("url") if isinstance(item.get("url"), str) else ""
@@ -306,9 +317,8 @@ def httpx_record(item: dict) -> dict | None:
         "certificate": certificate(item.get("tls")) if not failed else None,
     }
     if failed:
-        for key in ("title", "server", "content_type", "location"):
+        for key in ("address", "title", "server", "content_type", "content_length", "location"):
             record[key] = None
-        record["content_length"] = None
     return record
 
 

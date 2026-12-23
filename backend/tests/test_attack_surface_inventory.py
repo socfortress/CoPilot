@@ -30,6 +30,7 @@ from app.attack_surface.services.exposure import RULES
 from app.attack_surface.services.findings import dedupe_key
 from app.attack_surface.services.inventory import UNKNOWN_RULE
 from tests.attack_surface_runner import SCANNER
+from tests.attack_surface_runner import VERSION
 from tests.attack_surface_scan_support import DAY
 from tests.attack_surface_scan_support import HOUR
 from tests.attack_surface_scan_support import NOW
@@ -685,7 +686,7 @@ def test_the_runner_says_whether_it_can_take_scans(monkeypatch):
         answer = await sky.world.ok("GET", "/runner", who="ana")
         assert (answer["message"], answer["problem"]) == ("copilot-easm can take scans", None)
         assert answer["runner"] == {
-            "runner_version": "0.2.0",
+            "runner_version": VERSION,
             "nmap_version": "7.993",
             "running": 0,
             "max_concurrent": 2,

@@ -1020,10 +1020,11 @@ def _internet() -> fake.Net:
     net.host("2001:db8::11", {443: fake.https(cert)}, no_route=True)
     recursion = {"dns-recursion": {"output": "Recursion appears to be enabled"}, "ntp-info": {"outcome": "failed", "reason": "stopped"}}
     net.hosts["192.0.2.10"].udp = {53: fake.port("domain", product="dnsmasq", version="2.90", scripts=recursion), 123: fake.guessed("ntp")}
-    # Websites: with TLS, without, too slow, on an address nobody vetted.
+    # Websites: with TLS, without, too slow, moved since its name was looked up, on a platform that moves all the time.
     net.site("www.example.com", "192.0.2.10", cert, technologies=["Nginx:1.24.0"], content_type="text/html", content_length=612)
     net.site("example.com", "192.0.2.10", title="It works")
     net.site("shop.example.com", "203.0.113.99", cert)
+    net.site("files.example.com", "203.0.113.98", cert, anywhere=True, status_code=403)
     net.sites[("slow.example.com", 443)] = {"status": "timeout"}
     net.tls[("198.51.100.20", 443, "slow.example.com")] = {"status": "timeout"}
     return net
@@ -1036,7 +1037,7 @@ HOSTS = [f"192.0.2.{last}/32" for last in (10, 11, 12, 13, 14, 15, 16, 17, 40)] 
 ]
 MANY = ["192.0.2.0/24", "198.51.100.0/28", "198.51.100.20/32", "2001:db8::10/128"]
 LEADING_TO = [("www.example.com", ["192.0.2.10", "2001:db8::10"]), ("example.com", ["192.0.2.10"]), ("shop.example.com", ["192.0.2.10"])]
-LEADING_TO += [("slow.example.com", ["198.51.100.20"])]
+LEADING_TO += [("slow.example.com", ["198.51.100.20"]), ("files.example.com", ["198.51.100.31", "198.51.100.30"])]
 #: A job, what breaks while it runs, and how it ends then.
 SCANS = {
     "discovery": (
@@ -1058,7 +1059,8 @@ SCANS = {
     "in groups, stopped": (jobs.scan_job("daily", MANY), "top_ports", fake.Ending("partial", "nmap_failed", 1)),
     "probe": (jobs.probe_job(LEADING_TO),),
     "probe of TLS": (jobs.probe_job(LEADING_TO, http_ports=[], tls_ports=[443, 8443]),),
-    "probe, stopped": (jobs.probe_job(LEADING_TO), "tlsx", fake.Ending("partial", "tool_failed", 1)),
+    "probe of names that stay": (jobs.probe_job(LEADING_TO[:2]),),
+    "probe, stopped": (jobs.probe_job(LEADING_TO), "tlsx", fake.Ending("partial", "tool_failed", 2)),
 }
 
 
