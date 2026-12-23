@@ -185,7 +185,9 @@
 					/>
 					<div class="flex flex-col gap-0.5">
 						<span class="text-default text-sm">List each TLS server's ciphers</span>
-						<span class="text-tertiary text-xs">Finds weak ciphers. Slower: a connection for each cipher it tries.</span>
+						<span class="text-tertiary text-xs">
+							Finds servers that still offer TLS 1.0 or 1.1. Slower: a connection for each cipher it tries.
+						</span>
 					</div>
 				</div>
 			</div>
