@@ -49,7 +49,8 @@ DAILY_WORLD = {
                 },
                 "3389": {
                     "service": {"name": "ms-wbt-server"},
-                    "scripts": {"rdp-enum-encryption": {"output": "attempt to call a table value"}},
+                    # Neither gets past the server's first answer on 7.993, and only one of them says so.
+                    "scripts": {"rdp-enum-encryption": {"output": "attempt to call a table value"}, "rdp-ntlm-info": {}},
                 },
             },
             "host_scripts": {
@@ -283,7 +284,9 @@ def test_a_daily_scan_end_to_end(client, settings):
     assert tls["ssl-cert"]["data"]["sha256"] == "428faa06cae80e15f57f063eca1726970e6d14ad06f4fcee35dbeebc77ed6105"
     assert tls["ssl-cert"]["data"]["san"]["dns"] == ["www.example.com", "example.com"]
     assert tls["ssl-date"] == {"id": "ssl-date", "outcome": "failed", "reason": "error"}
-    assert scripts(ports[3389])["rdp-enum-encryption"]["reason"] == "nmap_bug"
+    rdp = scripts(ports[3389])
+    assert rdp["rdp-enum-encryption"]["reason"] == "nmap_bug"
+    assert rdp["rdp-ntlm-info"] == {"id": "rdp-ntlm-info", "outcome": "failed", "reason": "nmap_bug"}
     (smb,) = main["host_scripts"]
     assert (smb["id"], smb["outcome"], smb["reason"]) == ("smb-os-discovery", "failed", "smb1_refused")
 

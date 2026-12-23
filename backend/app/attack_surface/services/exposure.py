@@ -4,7 +4,7 @@ Pure: a stored service and what the scripts said this time go in, and what each 
 **A rule has three answers.** ``Found``, with its severity and evidence; ``CLEAR``, when what was read
 says it doesn't hold; and ``UNKNOWN``, when nothing was read that could tell. A script that failed, ran
 out of time or never ran is unknown, never a safe answer, and leaves the stored finding as it was: on
-Nmap 7.992 and 7.993 ``rdp-enum-encryption`` always fails.
+Nmap 7.992 and 7.993 ``rdp-enum-encryption`` and ``rdp-ntlm-info`` always fail.
 
 **A port Nmap names only by its number is a guess** (``method`` ``table``: RDP because it's 3389). It
 still gives a finding, one severity lower and with ``identified`` false. A service Nmap recognised as

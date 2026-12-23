@@ -161,7 +161,8 @@ def test_internal_names_ntlm_gives_away():
     exposed = found(service(443, "http"), said("http-ntlm-info", "", names))["internal_names_exposed"]
     assert exposed == Found("low", {"port": 443, "computer": "web1.corp.example.com", "domain": "corp.example.com"})
     assert outcomes(service(443, "http"), ended("http-ntlm-info", "empty"))["internal_names_exposed"] == CLEAR
-    assert outcomes(service(3389, "ms-wbt-server"), ended("rdp-ntlm-info", "timeout"))["internal_names_exposed"] == UNKNOWN
+    for how in ("failed", "timeout"):
+        assert outcomes(service(3389, "ms-wbt-server"), ended("rdp-ntlm-info", how))["internal_names_exposed"] == UNKNOWN
     assert outcomes(service(22, "ssh"))["internal_names_exposed"] == CLEAR
 
 

@@ -13,6 +13,7 @@ from runner.scripts import structured
 from tests.support import FIXTURES
 
 NMAP = FIXTURES / "nmap"
+FINISHED = ScriptEvents(started=True, finished=True)
 CERT_SHA256 = "428faa06cae80e15f57f063eca1726970e6d14ad06f4fcee35dbeebc77ed6105"
 
 
@@ -30,7 +31,7 @@ def scripts_of(name, port):
 
 
 def test_a_script_that_never_started_is_not_listed():
-    assert outcome(None, None, "7.993") is None
+    assert outcome("ftp-anon", None, None, "7.993") is None
     assert script_record("ftp-anon", None, None, "7.993") is None
 
 
@@ -54,44 +55,59 @@ def test_a_script_that_never_started_is_not_listed():
     ],
 )
 def test_outcomes(events, found, expected):
-    assert outcome(events, found, "7.993") == expected
+    assert outcome("http-title" if found is None else found.id, events, found, "7.993") == expected
 
 
 def test_a_failure_wins_over_a_timeout_and_a_timeout_over_nothing():
-    assert outcome(ScriptEvents(started=True, threw=True, timed_out=True), None, "7.993") == ("failed", "error")
-    assert outcome(ScriptEvents(started=True, timed_out=True, finished=True), None, "7.993") == ("timeout", None)
+    # On the version where this script's silence is a failure, too.
+    for script in ("ftp-anon", "rdp-ntlm-info"):
+        assert outcome(script, ScriptEvents(started=True, threw=True, timed_out=True), None, "7.993") == ("failed", "error")
+        assert outcome(script, ScriptEvents(started=True, timed_out=True, finished=True), None, "7.993") == ("timeout", None)
 
 
 def test_known_failure_texts_are_read_per_nmap_version():
     bug = result("rdp-enum-encryption", "attempt to call a table value")
-    assert outcome(ScriptEvents(started=True, finished=True), bug, "7.993") == ("failed", "nmap_bug")
+    assert outcome(bug.id, FINISHED, bug, "7.993") == ("failed", "nmap_bug")
     # On another version the same text is still a Lua error, never a finding.
-    assert outcome(ScriptEvents(started=True, finished=True), bug, "7.95") == ("failed", "script_error")
+    assert outcome(bug.id, FINISHED, bug, "7.95") == ("failed", "script_error")
     smb = result("smb-os-discovery", "\n  ERROR: Could not negotiate a connection:SMB: Failed to receive bytes: ERROR\n")
-    assert outcome(None, smb, "7.95") == ("failed", "smb1_refused")
+    assert outcome(smb.id, None, smb, "7.95") == ("failed", "smb1_refused")
     other = result("mysql-info", "ERROR: Script execution failed (use -d to debug)")
-    assert outcome(None, other, "7.993") == ("failed", "error_output")
+    assert outcome(other.id, None, other, "7.993") == ("failed", "error_output")
+
+
+def test_a_script_nmap_stops_without_a_word_failed_and_did_not_find_nothing():
+    names = result("rdp-ntlm-info", "\n  Target_Name: EXAMPLE", '<elem key="Target_Name">EXAMPLE</elem>')
+    for version in ("7.992", "7.993"):
+        for silent in (None, result("rdp-ntlm-info", "")):
+            assert outcome("rdp-ntlm-info", FINISHED, silent, version) == ("failed", "nmap_bug")
+        # Every other script's silence is still an answer there.
+        assert outcome("ftp-anon", FINISHED, None, version) == ("empty", None)
+    for version in ("7.95", "7.991", None):
+        assert outcome("rdp-ntlm-info", FINISHED, None, version) == ("empty", None)
+        assert script_record("rdp-ntlm-info", FINISHED, names, version)["data"] == {"Target_Name": "EXAMPLE"}
 
 
 def test_the_recorded_service_scan_reads_as_the_lab_did():
-    ports = scripts_of("services-7.993.xml", 3389)
-    finished = ScriptEvents(started=True, finished=True)
-    assert script_record("rdp-enum-encryption", finished, ports["rdp-enum-encryption"], "7.993") == {
+    rdp = scripts_of("services-7.993.xml", 3389)
+    assert script_record("rdp-enum-encryption", FINISHED, rdp["rdp-enum-encryption"], "7.993") == {
         "id": "rdp-enum-encryption",
         "outcome": "failed",
         "reason": "nmap_bug",
         "output": "attempt to call a table value",
     }
-    ntlm = script_record("rdp-ntlm-info", finished, ports["rdp-ntlm-info"], "7.993")
-    assert ntlm["outcome"] == "output"
-    assert ntlm["data"]["DNS_Computer_Name"] == "win01.corp.example.com"
+    assert script_record("rdp-ntlm-info", FINISHED, rdp.get("rdp-ntlm-info"), "7.993") == {
+        "id": "rdp-ntlm-info",
+        "outcome": "failed",
+        "reason": "nmap_bug",
+    }
     host = scripts_of("services-7.993.xml", None)
-    smb = script_record("smb-os-discovery", finished, host["smb-os-discovery"], "7.993")
+    smb = script_record("smb-os-discovery", FINISHED, host["smb-os-discovery"], "7.993")
     assert (smb["outcome"], smb["reason"]) == ("failed", "smb1_refused")
     assert "data" not in smb
-    assert script_record("smb-protocols", finished, host["smb-protocols"], "7.993")["data"] == {"dialects": ["2.1", "3.0", "3.1.1"]}
+    assert script_record("smb-protocols", FINISHED, host["smb-protocols"], "7.993")["data"] == {"dialects": ["2.1", "3.0", "3.1.1"]}
     headers = scripts_of("services-7.993.xml", 80)
-    assert script_record("http-security-headers", finished, headers["http-security-headers"], "7.993") == {
+    assert script_record("http-security-headers", FINISHED, headers["http-security-headers"], "7.993") == {
         "id": "http-security-headers",
         "outcome": "empty",
     }
@@ -99,7 +115,7 @@ def test_the_recorded_service_scan_reads_as_the_lab_did():
 
 def test_ssh_host_keys_become_fingerprints_without_the_keys():
     ssh = scripts_of("services-7.993.xml", 22)["ssh-hostkey"]
-    record = script_record("ssh-hostkey", ScriptEvents(started=True, finished=True), ssh, "7.993")
+    record = script_record("ssh-hostkey", FINISHED, ssh, "7.993")
     # The SHA-256 fingerprints are those ssh-keygen -l prints for these keys.
     assert record["data"] == {
         "keys": [
@@ -124,7 +140,7 @@ def test_ssh_host_keys_become_fingerprints_without_the_keys():
 @pytest.mark.parametrize("version", ["7.993", "7.95"])
 def test_a_certificate_becomes_its_names_dates_and_fingerprints(version):
     cert = scripts_of(f"tls-{version}.xml", 443)["ssl-cert"]
-    record = script_record("ssl-cert", ScriptEvents(started=True, finished=True), cert, version)
+    record = script_record("ssl-cert", FINISHED, cert, version)
     data = record["data"]
     # 7.95 reports no SHA-256: it is computed from the certificate, and must be the same.
     assert data["sha256"] == CERT_SHA256
@@ -141,9 +157,8 @@ def test_a_certificate_becomes_its_names_dates_and_fingerprints(version):
 
 def test_tls_alpn_and_a_failed_ssl_date_on_the_recorded_tls_scan():
     scripts = scripts_of("tls-7.993.xml", 443)
-    finished = ScriptEvents(started=True, finished=True)
-    assert script_record("tls-alpn", finished, scripts["tls-alpn"], "7.993")["data"] == ["h2", "http/1.1"]
-    assert script_record("ssl-date", finished, scripts["ssl-date"], "7.993")["reason"] == "no_data"
+    assert script_record("tls-alpn", FINISHED, scripts["tls-alpn"], "7.993")["data"] == ["h2", "http/1.1"]
+    assert script_record("ssl-date", FINISHED, scripts["ssl-date"], "7.993")["reason"] == "no_data"
 
 
 def test_structured_output_is_bounded():
@@ -163,7 +178,7 @@ def test_structured_output_is_bounded():
 def test_script_output_loses_control_characters_and_is_cut():
     record = script_record(
         "banner",
-        ScriptEvents(started=True, finished=True),
+        FINISHED,
         result("banner", "SSH\x00-2.0\x1b[2J" + "z" * 9000),
         "7.993",
     )
