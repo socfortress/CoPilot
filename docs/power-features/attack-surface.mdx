@@ -1,0 +1,340 @@
+---
+title: External attack surface scanning
+description: Find what of each customer can be reached from the internet. CoPilot searches public sources for the customer's names, port-scans its addresses with Nmap from a scanner of your own, looks at its web servers and certificates, flags exposed services and tells you what changed.
+---
+
+CoPilot finds what of each customer can be reached from the internet. From the domains, names and address ranges the customer declares, it searches public sources for more names, resolves them, scans the addresses with [Nmap](https://nmap.org), looks at the web servers and certificates it finds, and flags what shouldn't be exposed: Remote Desktop, databases, Docker's API, anonymous FTP, expired certificates and more. Scans run in each customer's own windows, every night and every week, and CoPilot tells you what changed since the night before.
+
+The scans run in their own container, **copilot-easm**, on a host of your own, away from the SOC server. CoPilot keeps each customer's setup, the scans, and what they found.
+
+Attack surface scanning is part of CoPilot: no licence or add-on is needed.
+
+<Warning>
+  Scanning sends probes to every address and name a customer declares, on a schedule, and can take a fragile service down. Always have the end customer's approval before you switch scanning on for them. CoPilot asks you to confirm it, and records who did and when.
+</Warning>
+
+---
+
+## What you get
+
+- **Every customer's attack surface in one list**: its state, its last scan, its exposures by severity, and when it is scanned next. The list follows the sidebar's customer filter.
+- **Assets**: each address and name CoPilot found, why it counts as the customer's (a declared range, a declared name or domain, or a name that leads there), what it answers on, and when it was first and last seen. Assets you mark as not the customer's are dismissed, and never scanned again.
+- **Services**: every open port, with the product and version Nmap recognised, what its scripts saw, the web server's title and headers, and the certificate it shows.
+- **Exposures**: 16 rules on what the scans saw ([below](#the-exposures)). Each one opens a finding with its evidence and what to do, and resolves it by itself once a later scan sees it fixed.
+- **Changes**: a new address, name or port, a changed version, a port that closed, a certificate that changed, and every finding that opened or resolved.
+- **Scans**: every job of every run, what it was asked to scan and what it came to.
+- **A scan window fact** in the customer's Customer Knowledge (**Customers**, the customer, **Knowledge**): the scanner's addresses and the window open now or next, so an analyst, or Talon, can tell an alert a scan set off from an attack.
+
+## What it doesn't do
+
+- **It scans only what the customer declares**, and what its names lead to. Anything else a scan comes across, such as a name outside the declared domains or an address outside the declared ranges, is listed as a *candidate* and never scanned until you add it as a seed.
+- **It never port-scans a CDN, a web application firewall or a vendor's platform.** A name on Cloudflare, Azure App Service, GitHub Pages, Shopify, Microsoft 365 or Amazon S3, for example, is looked at over HTTP and TLS only, by name, as a browser would: those addresses answer for many customers, and none of them can approve a scan of the vendor's hosts.
+- **It never scans a private address**, whatever a name resolves to.
+- **It doesn't exploit anything or guess passwords.** Nmap runs only version detection and a fixed list of safe scripts: nothing from Nmap's intrusive, brute-force, denial-of-service, exploit or fuzzing categories. Some scripts read what a service tells anyone without a password: the FTP check signs in as `anonymous` and lists the top folder when the server allows it, and SMB, LDAP, Redis and MongoDB are asked what they answer to anyone. It isn't a penetration test or a web application scan.
+
+---
+
+## Before you start (operator)
+
+### Where to run the scanner
+
+Run copilot-easm on a host of its own, never on the SOC server: abuse complaints and blocklists land on the address that scans.
+
+- **At a provider whose terms allow authorised scanning.** AWS publishes [network scanning guidelines](https://aws.amazon.com/blogs/security/introducing-guidelines-for-network-scanning/); some providers, such as Hetzner, forbid scanning from their network.
+- **From static addresses you publish to your customers**, so their SOC can recognise the scanner, and so can yours.
+- **With reverse DNS that names the scanner**, a web page on its address explaining what it is, and an abuse contact.
+- **With a user agent that names you** and links an opt-out page, for the web requests (`EASM_HTTP_USER_AGENT`, below).
+
+EC2 blocks outbound TCP port 25 over IPv4 unless AWS lifts the limit for the account, so a scanner there doesn't see mail servers over IPv4.
+
+The host needs Docker Engine 28 or later with Compose 2.33 or later. Two vCPUs and 4 GiB of memory scan at the default rate.
+
+### Deploy the scanner
+
+<Steps>
+  <Step title="Make a token">
+    The scanner and CoPilot share a token of at least 32 characters:
+
+    ```bash
+    openssl rand -hex 32
+    ```
+  </Step>
+  <Step title="Write the compose file">
+    On the scan host, in a folder of its own, a `docker-compose.yml`:
+
+    ```yaml
+    services:
+        copilot-easm:
+            image: ghcr.io/socfortress/copilot-easm:latest
+            environment:
+                EASM_RUNNER_TOKEN: ${EASM_RUNNER_TOKEN:?EASM_RUNNER_TOKEN is required}
+                EASM_PACKET_BUDGET: ${EASM_PACKET_BUDGET:-300}
+                EASM_MAX_CONCURRENT: ${EASM_MAX_CONCURRENT:-2}
+                EASM_HTTP_USER_AGENT: ${EASM_HTTP_USER_AGENT:-}
+                EASM_PUBLIC_ADDRESSES: ${EASM_PUBLIC_ADDRESSES:-}
+            cap_drop:
+                - ALL
+            cap_add:
+                - NET_RAW
+            ports:
+                - "${EASM_LISTEN:-127.0.0.1}:8080:8080"
+            networks:
+                - easm-egress
+            restart: always
+
+    networks:
+        easm-egress:
+            enable_ipv6: true
+    ```
+
+    The container keeps only `NET_RAW`, which the SYN scan needs; Nmap's scripts and version detection run without it. Don't add `no-new-privileges`: it cancels that capability, and the scanner then refuses to start. The `easm-egress` network lets scans leave over IPv6 as well as IPv4.
+  </Step>
+  <Step title="Write its settings">
+    Beside it, an `.env`:
+
+    ```bash
+    EASM_RUNNER_TOKEN=<the token>
+    # The address CoPilot reaches the scanner on: a private one
+    EASM_LISTEN=10.0.0.20
+    EASM_HTTP_USER_AGENT=ExampleSOC-EASM/1.0 (+https://www.example.com/scanning)
+    # The scan host's public addresses, as your customers will see them
+    EASM_PUBLIC_ADDRESSES=203.0.113.20,2001:db8::20
+    ```
+
+    `EASM_PUBLIC_ADDRESSES` goes into every scan's record and into each customer's scan window fact. Leave it out, and CoPilot keeps no scan window fact.
+  </Step>
+  <Step title="Start it">
+    ```bash
+    docker compose pull && docker compose up -d
+    curl -s http://10.0.0.20:8080/healthz
+    ```
+  </Step>
+</Steps>
+
+### Connect CoPilot to it
+
+In CoPilot's `.env`:
+
+```bash
+EASM_RUNNER_URL=http://10.0.0.20:8080
+EASM_RUNNER_TOKEN=<the same token>
+```
+
+Then recreate the backend: `docker compose up -d copilot-backend`. **Exposure → Attack Surface** shows the scanner's version and Nmap's at the top, and any problem above the list, such as a token the scanner refuses. Until the scanner answers, no scan starts.
+
+The scanner serves plain HTTP. Keep its port on a private network, or on a VPN between the two hosts, and let only CoPilot's address reach it. To reach it over the internet instead, put it behind a reverse proxy with a certificate from a public certificate authority: CoPilot checks the certificate, and has no setting for a private one.
+
+<Note>
+  For a lab, CoPilot's own `docker-compose.yml` carries the service commented out, to run on the same host as CoPilot. Don't scan customers from the SOC server.
+</Note>
+
+### The packet budget
+
+One budget, `EASM_PACKET_BUDGET` packets a second (300 by default), covers every scan the scanner runs. Each of its at most `EASM_MAX_CONCURRENT` jobs (2) gets an equal share, and a customer can ask for less.
+
+The scan host's connection tracking sets the budget, not Nmap. Every probe to a port that doesn't answer holds an entry in Linux's connection-tracking table and, on EC2, in the instance's own tracking allowance, for about two minutes. Above the smaller of the two, a scan silently loses open ports, and the host's own connections start failing. On a 2-vCPU, 4 GiB EC2 instance, 300 a second lost nothing; 500 lost open ports. On an m7i.xlarge, 2,000 a second lost nothing.
+
+Raise it from the host's tables, at about 0.7 × the smaller table ÷ 120:
+
+```bash
+sysctl net.netfilter.nf_conntrack_max            # Linux: 65,536 up to 4 GiB of memory, 262,144 above
+ethtool -S eth0 | grep conntrack_allowance       # EC2: the instance's allowance and how much is left
+```
+
+With the defaults, a scan gets 150 a second, and a weekly pass of every port of 256 hosts takes about 62 hours: more than one weekly window, so it goes on in the next. At 300 a second it takes 31.
+
+### Settings
+
+CoPilot's `.env`:
+
+| Setting | Default | What it does |
+|---|---|---|
+| `EASM_RUNNER_URL` | `http://copilot-easm:8080` | Where the backend reaches the scanner. |
+| `EASM_RUNNER_TOKEN` | none | The scanner's token. Without it, nothing is scanned. |
+| `ATTACK_SURFACE_LOOKUPS_ENABLED` | `true` | `false`: CoPilot asks ARIN and Microsoft nothing about seeds ([below](#seeds)). |
+
+The scanner's `.env`:
+
+| Setting | Default | What it does |
+|---|---|---|
+| `EASM_RUNNER_TOKEN` | none | Required, at least 32 characters. |
+| `EASM_PACKET_BUDGET` | `300` | Packets a second for all of the scanner's Nmap processes together. |
+| `EASM_MAX_CONCURRENT` | `2` | Jobs at once, which share the budget. |
+| `EASM_HTTP_USER_AGENT` | `CoPilot-EASM/<version> (authorised external attack surface scan)` | The user agent of the web requests and of Nmap's HTTP scripts. Name yourself and your opt-out page. |
+| `EASM_PUBLIC_ADDRESSES` | none | The scan host's public addresses, comma-separated. |
+| `EASM_RESOLVERS` | the host's | DNS resolvers, comma-separated addresses. |
+| `HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY` | none | For the name searches only. Scans and web requests never go through a proxy: they would come from the proxy's address. |
+
+The scanner keeps its jobs in memory: a restart forgets them. CoPilot marks those jobs failed, and tries a failed scan again an hour later, in the same window.
+
+---
+
+## Setting a customer up (admin)
+
+Open **Customers**, the customer, then **Attack Surface** under *Data sources*.
+
+### Seeds
+
+Seeds are what the customer declares as its own. Scans start from them, and only what they lead to is scanned.
+
+| Seed | Example | What it covers |
+|---|---|---|
+| Domain | `example.com` | The name and every name under it. Public sources are searched for those names. |
+| Host name | `vpn.example.com` | That one name, nothing under it. |
+| Address or range | `203.0.113.0/24` | Public addresses only, at most a /16. An IPv6 range (at most a /48) is too large to sweep: it only says which of the addresses the customer's names resolve to are the customer's. |
+
+Beside each seed, CoPilot shows what outside services say about it:
+
+- **A range's registration**, from ARIN's RDAP and the regional registries it points to: who the range is registered to.
+- **A domain's Microsoft Entra tenant**, from Microsoft's sign-in service, against the one in the customer's Customer Knowledge.
+- **Another customer's claim**, when another customer's seeds overlap (shown to those who see every customer; never which customer).
+
+They inform and never block. CoPilot asks when a seed is added and on **Check again**. `ATTACK_SURFACE_LOOKUPS_ENABLED=false` asks nobody.
+
+**Import…** offers what the customer's Customer Knowledge (its domains and public ranges) and WAFs (their sites) already say is the customer's.
+
+### Exclusions
+
+An exclusion is never sent anything, whatever the seeds lead to: a fragile device, a supplier's server, a range the customer is moving out of. Exclude an address, a range or a name, with a reason and, optionally, an end date. An address inside a declared range is excluded by its address: excluding its name alone doesn't stop the range's scan.
+
+### Windows and options
+
+| | Default | |
+|---|---|---|
+| **Daily** | Every day from 01:00, for 6 hours | The top 1,000 TCP ports and CoPilot's own list of ports never to miss, on everything in scope. |
+| **Weekly** | Friday from 22:00, for 48 hours | Every TCP port. It takes hours, so it goes on over several weeks for a large customer. |
+| **UDP** | Off, in the weekly window | DNS, NTP, SNMP, IKE, SSDP, mDNS and memcached. |
+
+Times are in the customer's time zone: the one in its business profile in Customer Knowledge, else UTC, until you choose another. The pages tell a customer's next window by those clocks too, with your own time on hover. A scan that hasn't finished when its window ends stops, and goes on in the next one.
+
+- **Extra ports**: added to the daily scan, for services the customer runs on ports of its own.
+- **Rate**: at most this many packets a second for this customer. Empty: its share of the scanner's budget.
+- **List each TLS server's ciphers**: Nmap's `ssl-enum-ciphers`, which finds weak ciphers, at the cost of a connection for each cipher it tries. Off by default.
+
+### Switching it on
+
+**Switch on…** opens the approval: CoPilot's text, the schedule in words, and a box to tick for the end customer's approval. CoPilot keeps who confirmed it, when, and which version of the text, and writes them to the audit log. Switching off clears them.
+
+A customer's first run is a small sample, 32 addresses and 32 names at 50 packets a second, to catch a problem before a full night's scan does.
+
+---
+
+## What a run does
+
+Each run is a chain of jobs, each shown under **Scans**:
+
+1. **Discover**: searches public sources (crt.sh, ScanMalware and Common Crawl) for names under the customer's domains, resolves every name in scope, looks up the reverse DNS of its addresses, and marks the addresses of CDNs, web application firewalls and clouds.
+2. **Scan**: Nmap finds the open ports with a SYN scan, then recognises the services on them and runs its safe scripts: TLS certificates and protocols, web titles and headers, SSH, RDP, SMB, databases, FTP, DNS and more.
+3. **Names**: the certificates the scan found can name more of the customer's names. Those are resolved, and their new addresses scanned.
+4. **Probe**: each web server is asked for its page by name, over HTTP and HTTPS, and its certificate read, the way a browser would.
+
+A UDP run is a discovery and a UDP scan. **Scan now** (admin) starts a daily, weekly or UDP run at once. **Check again now** on an asset (admins, analysts and responders) looks at it at once, to confirm a fix: at an address's daily ports and those known to be open, or at a name's addresses and websites.
+
+When a public source listed a name, the asset's page says which one, with a link.
+
+## What you see
+
+**Exposure → Attack Surface** lists every customer you see, with its state:
+
+| State | Meaning |
+|---|---|
+| **On** | Scanned in its windows. |
+| **Scanning now** | A job is running. |
+| **Off** | Its switch is off. |
+| **Not set up** | Nothing saved yet. |
+| **Needs approval** | Switched on, but nobody has confirmed that the end customer approved scanning. |
+| **Paused** | The deployment's switch is off. |
+
+Open a customer for its **Assets**, **Services**, **Exposures**, **Changes** and **Scans**. Everything a scanned host sent (titles, banners, certificate names, script output) is shown as text, never as a link or markup, and hidden characters are shown, not applied.
+
+An admin can **dismiss** an asset that isn't the customer's: it is never scanned again, and its findings resolve. **Restore** brings it back. Admins, analysts and responders can **triage** a finding (status, assignee, note) and set an asset's **criticality**.
+
+### The exposures
+
+| Exposure | Severity | What trips it |
+|---|---|---|
+| Remote Desktop is open to the internet | High | RDP answers |
+| Remote Desktop accepts connections without Network Level Authentication | High | RDP offers its older sign-in. Not seen for now: Nmap 7.993's check fails, and the service's page says so |
+| VNC is open to the internet | High | VNC answers |
+| Windows file sharing (SMB) is open to the internet | High | SMB answers |
+| SMB accepts messages that aren't signed | Medium | SMB doesn't require signing |
+| Telnet is open to the internet | High | Telnet answers |
+| The FTP server lets anyone in | Medium | Anonymous FTP login works |
+| A database is open to the internet | High | MySQL, PostgreSQL, Microsoft SQL Server, Oracle, Redis, MongoDB, Memcached, Elasticsearch, OpenSearch, Cassandra, CouchDB or InfluxDB answers |
+| Docker's API is open to the internet | High | Docker's API answers |
+| The DNS server answers anyone's questions | Medium | The DNS server resolves names for anyone (seen by the UDP run) |
+| The service gives away internal computer and domain names | Low | Windows sign-in over HTTP or RDP gives away the computer's and domain's names. Over HTTP only for now: Nmap 7.993's RDP check fails too |
+| The certificate has expired | Medium | |
+| The certificate is about to expire | Low | Less than 30 days left, or less than a quarter of its lifetime if that's shorter |
+| The certificate is self-signed | Low | |
+| The certificate is weak | Medium | An RSA or DSA key under 2,048 bits, a short elliptic-curve key, or a signature with MD5 or SHA-1 |
+| The service offers outdated encryption | Medium | SSL 2.0 or 3.0, TLS 1.0 or 1.1, or a key exchange of 1,024 bits or less. The cipher list needs **List each TLS server's ciphers** |
+
+A service *open to the internet* is told by what Nmap recognises, whatever its port. When Nmap can't tell what answers on a port such a service usually has, the port's number decides: the finding is Medium, and its evidence says the service is named only by its port's number.
+
+Each finding carries its evidence and what to do. It resolves by itself when a later scan sees the service fixed, or once its port is gone (below), and opens again if it comes back. A check that fails neither opens nor resolves anything.
+
+### Changes
+
+- **New**: an address, name or open port seen for the first time.
+- **Changed**: a service's product or version, or a certificate.
+- **Gone**: an asset or a port missed by 2 scans in a row and unseen for 36 hours, or by 2 **Check again now** in a row. A single missed night doesn't count, and when most of a customer's ports go silent at once (a firewall that started blocking the scanner, say), misses don't count until the third night in a row.
+
+To confirm a fix quickly, use **Check again now** on the address twice: a port closed since is gone after the second, and its findings resolve.
+
+### Switches
+
+- **The deployment's switch**, at the top of **Exposure → Attack Surface** (admin): off, nothing is scanned for any customer.
+- **The customer's switch** and its approval.
+
+Switching either off stops what is running: within a minute, the jobs are cancelled at the scanner. So does taking something out of scope while it is scanned: removing a seed, adding an exclusion or dismissing an asset. Either way the run doesn't count: while a window is open, CoPilot starts its scan again as soon as it may, with what is in scope then.
+
+**Cancel** on a job under **Scans** stops its run too, and CoPilot starts no other run of that kind in the same window.
+
+---
+
+## Who can do what
+
+| | Admin | Analyst, responder |
+|---|---|---|
+| Read the setup, the scans and what they found | ✓ | ✓, their customers |
+| Triage findings, set criticality, check an asset again, cancel a job | ✓ | ✓ |
+| Change the setup (seeds, exclusions, windows, switches), Scan now, dismiss and restore | ✓ | |
+
+Talon's service account reads, and changes nothing. Customer portal users see none of it.
+
+## How long things are kept
+
+- **Scans, changes, resolved findings, and ports and assets that are gone**: 400 days.
+- **Candidates** no scan has seen for 400 days are deleted.
+- **A dismissed asset** is kept, since it is what keeps CoPilot from scanning it again.
+- **The scanner's raw results**, in CoPilot's object storage: 30 days.
+
+Deleting a customer stops its running jobs and deletes their results.
+
+---
+
+## What your customers' sensors will see
+
+Port scans are loud. Expect the customer's firewall, IDS and EDR to see the scanner's addresses. What eleven scans, a weekly one among them, left on test hosts:
+
+- **Suricata** recorded every connection with the scanner's address, and raised no alert on it. Other rule sets may flag the port scan itself. Nmap's SSH checks give their own names as the client (`Nmap-SSH2-Hostkey`, `Nmap_SSH2_Enum_Algos`, `Nmap-SSH1-Hostkey`), so a rule on those finds the scanner.
+- **A port open on a host that otherwise stays silent**, such as SSH behind a firewall, gets a connection about every 1.25 seconds for as long as the weekly scan works on that host: Nmap keeps time by it. One test host logged about 2,500 in an hour.
+- **Web servers** log the scanner's user agent on most requests, and Nmap's own probes without one. Beside `GET` and `HEAD`, expect `OPTIONS`, a request with a made-up method of four capital letters and, where the server doesn't list `POST` as allowed, a `POST` to `/` with no body: that is how the check of allowed methods works. A TLS handshake sent to a plain HTTP port is logged as a garbled request line.
+- **SSH servers** log `no matching key exchange method found` for the scanner's address, since it offers old algorithms to list the server's, and connections that close before signing in.
+- **FTP servers** log every connection and, when anonymous login is allowed, an anonymous login (with the password `IEUser@`) and a listing of the top folder.
+- **Windows** logs Schannel errors (event 36874) for the old TLS versions Nmap offers Remote Desktop: 28 a scan on a test host, none with the scanner's address. A rule that counts repeated System errors may fire on them. **xrdp** logs failed connections: hundreds over the eleven scans.
+- **Samba** opens a log file named after the scanner's address.
+- **Databases** log the connections: MongoDB with the scanner's address, PostgreSQL with `invalid length of startup packet` and `unsupported frontend protocol`, without it.
+
+Tell your customers which addresses scan them and when. CoPilot writes both into each customer's Customer Knowledge as a scan window fact, kept up to date, so an alert inside a window from those addresses can be told apart from an attack.
+
+### Should they let the scanner through?
+
+By default, no. With the customer's firewall, IPS and web application firewall as they are, a scan sees what an attacker sees.
+
+The exception is an IPS or a web application firewall that blocks the scanner after its first probes: the scan then misses services that an attacker would still find from another address. The scan's page says when most of the open ports didn't answer and something may be blocking the scanner. If that keeps happening, ask the customer to exempt the scanner's addresses from that automatic blocking, and from nothing else: a firewall rule that lets the scanner in would list services the internet can't reach.
+
+<Note>
+  Port scanning by the Nmap Security Scanner, [https://nmap.org](https://nmap.org).
+</Note>

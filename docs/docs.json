@@ -215,6 +215,7 @@
               "power-features/mitre-attack",
               "power-features/patch-tuesday",
               "power-features/cloud-security-assessment",
+              "power-features/attack-surface",
               "power-features/web-vulnerability-assessment",
               "power-features/github-audit",
               "power-features/ai-analyst",
