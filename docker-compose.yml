@@ -84,7 +84,7 @@ services:
             PROWLER_SCAN_TIMEOUT: ${PROWLER_SCAN_TIMEOUT:-14400}
         restart: always
 
-    # ! Optional: external attack surface scanning (#1468), for labs until CoPilot uses it ! #
+    # ! Optional: external attack surface scanning (#1468), here for labs only ! #
     # Nmap is in the image, built from nmap.org's source (easm-runner/README.md, "Nmap").
     # Scans belong on a host of their own, never on the SOC server. Needs
     # EASM_RUNNER_TOKEN in .env, Docker Engine 28+ and Compose 2.33+ (gw_priority).
