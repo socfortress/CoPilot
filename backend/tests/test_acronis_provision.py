@@ -19,6 +19,7 @@ import pytest
 
 os.environ.setdefault("JWT_SECRET", "test-only-secret-not-the-compromised-default")
 
+from app.correlation.domain.extract import is_catch_all  # noqa: E402
 from app.integrations.acronis.services import alert_source  # noqa: E402
 from app.integrations.acronis.services import provision  # noqa: E402
 from app.integrations.monitoring_alert.routes import provision as alert_route  # noqa: E402
@@ -94,7 +95,7 @@ def test_the_alert_source_names_the_fields_the_module_ships(monkeypatch):
 
         return _add
 
-    for kind in ("field", "asset", "timefield", "alert_title"):
+    for kind in ("field", "asset", "timefield", "alert_title", "ioc"):
         monkeypatch.setattr(alert_source, f"add_{kind}_name", rec(kind))
 
     class _Session:
@@ -114,6 +115,17 @@ def test_the_alert_source_names_the_fields_the_module_ships(monkeypatch):
     assert [n for k, _, n in added if k == "alert_title"] == ["message"]
     fields = {n for k, _, n in added if k == "field"}
     assert {"acronis_event_type", "acronis_severity", "acronis_verdict", "acronis_incident_link", "acronis_alert_type"} <= fields
+    # The incident's evidence from its detections, and the hash CoPilot takes as its IoC.
+    assert {
+        "acronis_trigger_process_command_line",
+        "acronis_trigger_file_sha256",
+        "acronis_trigger_process_signer",
+        "acronis_trigger_parent_process_sha256",
+        "acronis_sha256s",
+        "acronis_md5s",
+        "acronis_ioc",
+    } <= fields
+    assert [n for k, _, n in added if k == "ioc"] == ["acronis_ioc"]
     # Never GELF's `source`: it is the module's container, not the endpoint.
     assert "source" not in fields
 
@@ -146,6 +158,8 @@ def test_each_alert_is_a_per_event_definition_titled_as_the_route_checks(monkeyp
 
     (definition,) = created
     assert definition.title == name.replace("_", " ")
+    # The correlation engine gets this title, the same for every incident: it must look beneath it.
+    assert is_catch_all(definition.title)
     assert definition.config.query == ALERTS[name]
     assert definition.config.search_within_ms == 60_000
     assert definition.config.execute_every_ms == 60_000

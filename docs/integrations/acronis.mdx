@@ -19,11 +19,34 @@ Acronis Cyber Protect Cloud protects endpoints with antimalware and, with the Ad
 
 | `acronis_event_type` | What it is |
 | --- | --- |
-| `edr_incident` | An EDR incident: severity, verdict, state, mitigation, host, categories, threat names, its latest activity, the link to it in Acronis. Sent when new (`acronis_change=new`) and again when it changes (`acronis_change=updated`). |
+| `edr_incident` | An EDR incident: severity, verdict, state, mitigation, host, categories, threat names, its latest activity, the link to it in Acronis, and what its detections say (below). Sent when new (`acronis_change=new`) and again when it changes (`acronis_change=updated`). |
 | `edr_detection` | One detection of an incident: engine, threat name, verdict, time. Sent once. |
 | `alert` | A warning, error or critical alert of the alert manager (for example `ProtectionServiceNotWorking`, `QuarantineFailed`), except the `Detection and response` (the EDR incidents again), `System` and `Backup` categories. Sent when new and when it changes. |
 
 Every event has `acronis_host_name` (the endpoint), `acronis_event_time` (when it happened in Acronis) and a readable `message`. Graylog's `timestamp` is when the event was received.
+
+A value longer than 16,000 bytes (a long command line, for example) is cut there, well short of the 32,766 bytes over which OpenSearch refuses the whole event.
+
+### What an incident's detections add
+
+The detection that triggered the incident (the one Acronis marks as the trigger, else the first that names a process or a file) gives the `acronis_trigger_*` fields:
+
+| Part | Fields |
+| --- | --- |
+| The detection | `threat_name`, `description`, `confidence`, `verdict`, `engine`, `is_blocked`, `dest_url` (the destination, for a blocked URL), `mitre_id` |
+| Its process | `process_name`, `process_path`, `process_command_line`, `process_account`, `process_pid`, `process_is_elevated`, `process_start_time`, `process_sha256`, `process_md5`, `process_signer` and `process_signature_valid` (whether a signature of its image is valid) |
+| The parent process | `parent_process_name`, `parent_process_path`, `parent_process_command_line`, `parent_process_account`, `parent_process_pid`, `parent_process_sha256`, `parent_process_md5` |
+| Its file | `file_name`, `file_path`, `file_sha256`, `file_sha1`, `file_md5` |
+
+Acronis sends a path as the folder alone, with the name apart. The `acronis_trigger_*_path` fields hold the two together; the `edr_detection` events keep them as Acronis sends them.
+
+All of the incident's detections give `acronis_sha256s`, `acronis_md5s`, `acronis_file_names`, `acronis_process_names` and `acronis_mitre_ids`: each value once, at most 20 of each, joined with `, `. They are for reading: to search for one hash, search the `edr_detection` events, which carry each detection's own. A hash field holds only a hash of its kind; anything else Acronis sends there, or a hash of nothing (of an empty file, or all zeros), is left out.
+
+A legitimate program's hash is left out of `acronis_sha256s`, `acronis_md5s` and `acronis_ioc`, since it says nothing about the incident: a process whose signature is valid, or one that Acronis names a signer for and that runs from a folder only an administrator can write by default (`C:\Windows\System32`, `C:\Program Files` and the like). Acronis names the signer of Windows's own programs without calling their signature valid. Since a signature can be copied onto any file, a program in a user's own folder, such as a browser installed under `AppData`, is left out only when its signature is valid. The hash is still in `acronis_trigger_process_sha256` and `acronis_trigger_process_md5`, and a file's hash is always kept.
+
+`acronis_ioc` is the one indicator the incident's alert takes as its IoC: the trigger's destination when CoPilot can tell it is an IP address, a domain or a URL and it fits in 250 characters; else the destination's domain or IP address (`malicious.example` for `malicious.example/path`); else the triggering file's SHA-256, else its process's unless it is a legitimate program, else the first in `acronis_sha256s`. An incident with none of them raises its alert without an IoC.
+
+When the trigger has a destination, the incident's `message` names its domain or IP address, never the rest of it, which the endpoint chooses: `Acronis EDR: new incident #103 [HIGH] MALICIOUS on WS-ACME-01: URL blocked: malicious.example` (`URL:` when Acronis didn't block it). A destination without a readable domain or IP address leaves `URL blocked` alone; `acronis_trigger_dest_url` always holds it whole.
 
 ## Setup
 
@@ -70,6 +93,16 @@ A customer can also be collected on demand with `POST /api/integrations/modules/
 
 **ACRONIS - SUMMARY**: new EDR incidents and alerts, incidents by host, severity and verdict, detections by threat, alerts by type and category, and the latest events.
 
+## Event Search
+
+CoPilot doesn't add the customer's Acronis events to **Event Search** by itself: an event source's index pattern decides what the customer's analysts and portal users can read, so only an admin adds one. Under **Customers → the customer → Data sources → Event Sources**, add a source with:
+
+| Setting | Value |
+| --- | --- |
+| Index pattern | `acronis-<customer_code>_*`, the code in lowercase (Graylog names the indices `acronis-<customer_code>_0`, `_1`, …) |
+| Event type | EDR |
+| Time field | `timestamp` |
+
 ## Alerts
 
 Under **Monitoring Alerts**, both on the default Graylog, where the Event Shipper input is:
@@ -79,8 +112,20 @@ Under **Monitoring Alerts**, both on the default Graylog, where the Event Shippe
 
 Set *search within* equal to *execute every*.
 
+An incident's alert carries what its detections say (above), takes `acronis_ioc` as its IoC (an IP address, a domain, a URL or a hash) and is titled by the incident's `message`.
+
+## Correlation
+
+When the [correlation engine](/power-features/correlation-engine) runs, it reads an Acronis alert as an EDR's: the endpoint (`acronis_host_name`, `acronis_host_address`, `acronis_resource_id`), the triggering process's account, the incident's hashes, the triggering process and its parent, the destination when it is a domain or an IP address, and the MITRE ids. So:
+
+- An Acronis incident and a Sysmon alert from Wazuh about the same file on the same endpoint are linked (a shared file), unless the file is a legitimate program (above), and count as seen by two kinds of sensor. Without a shared file, they are still linked when they are within an hour of each other.
+- An EDR incident counts as an endpoint security product reporting a threat, and so does an **ACRONIS PROTECTION COMPROMISED** alert for a quarantine that failed; one for protection that stopped running doesn't.
+- Each incident is a detection of its own, told apart by its number: two incidents are never read as one detection that repeats, nor joined as a campaign for being the same kind of alert. They are linked by what they share, such as one malicious file on several endpoints.
+- **ACRONIS PROTECTION COMPROMISED** alerts are told apart by their type, so protection that keeps stopping across the fleet, which the engine takes for background, doesn't hide a quarantine that failed.
+
 ## Troubleshooting
 
+- **An Acronis alert lacks the process, file or IoC an incident's event has**: upgrading CoPilot adds the new fields to an `acronis` alert source that already exists, once, so a field removed afterwards stays removed. Check them under **Incidents → Alert Sources & Exclusions** (with `acronis_ioc` as the IoC field). Alerts raised before the upgrade keep what they had.
 - **The job fails with "Could not reach the Acronis module"**: the container isn't running on the backend's network, or not under the name `copilot-acronis-module`.
 - **"Acronis refused the API client credentials (HTTP 401)"**: the client id or secret is wrong, or the secret was reset in Acronis.
 - **"Acronis answered HTTP 403 on …"**: the API client can't read that part (for example EDR incidents without the Advanced Security + EDR pack).

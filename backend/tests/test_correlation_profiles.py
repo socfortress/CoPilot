@@ -1,11 +1,19 @@
 """Profiles read the entities out of realistic, true-shape source documents (no I/O)."""
 
+from dataclasses import replace
+from datetime import timedelta
+
 from app.correlation.domain.engine import correlate
 from app.correlation.domain.entities import EntityType
 from app.correlation.domain.entities import Role
 from app.correlation.domain.extract import extract
 from app.correlation.domain.linking import LinkType
+from app.correlation.domain.pivot import ENTITY_FIELDS
 from app.correlation.domain.profiles import Family
+from app.correlation.domain.profiles import SeedKind
+from app.correlation.services.ingest import build_alert_facts
+from tests.correlation_fixtures import INVOICE_SHA256
+from tests.correlation_fixtures import acronis_incident_event
 from tests.correlation_fixtures import auditd_execve_event
 from tests.correlation_fixtures import facts
 from tests.correlation_fixtures import office365_audit_event
@@ -164,3 +172,174 @@ def test_the_four_realistic_sources_flow_through_the_whole_pipeline():
     assert len(result.alerts) == 4
     assert all(a.entities for a in result.alerts)  # every realistic event extracted at least one entity
     assert result.incidents  # they group into incidents (distinct subjects -> several)
+
+
+#: What the engine gets: the Graylog event definition's title, not the one CoPilot gives the alert.
+ACRONIS_TITLE = "ACRONIS EDR INCIDENT NEW"
+
+
+def test_an_acronis_incident_yields_its_endpoint_user_hashes_processes_destination_and_attack():
+    a = extract(facts(acronis_incident_event(), title=ACRONIS_TITLE, asset="WS-01", search_id=""))
+
+    assert a.family is Family.EDR
+    assert "acronis" in a.profiles
+    assert a.values(EntityType.HOST, Role.SUBJECT) == ["ws-01"]
+    assert a.values(EntityType.IP) == ["10.0.0.5"]
+    assert a.values(EntityType.EDR_ID) == ["acronis:3f2b6a10-0000-4000-8000-0000000000c1"]
+    assert a.values(EntityType.USER) == ["jdoe"]  # CORP\jdoe -> jdoe
+    assert set(a.values(EntityType.HASH)) == {
+        f"sha256:{INVOICE_SHA256}",
+        "md5:097ce5761c89434367598b34fe32893b",
+    }
+    assert any("powershell.exe" in image for image in a.values(EntityType.IMAGE, Role.SUBJECT))
+    assert any("winword.exe" in image for image in a.values(EntityType.IMAGE, Role.PARENT))
+    assert a.values(EntityType.DOMAIN, Role.DESTINATION) == ["malicious.example"]
+    assert a.techniques == frozenset({"T1059.001", "T1105"})
+    assert a.actor and a.actor.endswith("powershell.exe")
+    # The definition's title is every incident's, so the incident's number tells them apart.
+    assert a.detection.rule == "103"
+    assert a.detection.key == f"{ACRONIS_TITLE}|103"
+
+
+def test_an_acronis_event_from_a_module_without_evidence_still_yields_its_endpoint():
+    event = {
+        k: v
+        for k, v in acronis_incident_event().items()
+        if not k.startswith(("acronis_trigger_", "acronis_sha256s", "acronis_md5s", "acronis_mitre_ids", "acronis_ioc"))
+    }
+    a = extract(facts(event, title=ACRONIS_TITLE, asset="WS-01", search_id=""))
+
+    assert a.family is Family.EDR
+    assert a.values(EntityType.HOST, Role.SUBJECT) == ["ws-01"]
+    assert a.values(EntityType.EDR_ID) == ["acronis:3f2b6a10-0000-4000-8000-0000000000c1"]
+    assert a.values(EntityType.HASH) == a.values(EntityType.USER) == a.values(EntityType.IMAGE) == []
+    assert a.actor is None
+
+
+def test_an_acronis_incident_or_failed_quarantine_is_a_threat_a_stopped_service_is_not():
+    incident = extract(facts(acronis_incident_event(), title=ACRONIS_TITLE, asset="WS-01", search_id=""))
+
+    def alert(kind):
+        event = acronis_incident_event(acronis_event_type="alert", acronis_alert_type=kind, message="Acronis alert [CRITICAL]")
+        return extract(facts(event, title="ACRONIS PROTECTION COMPROMISED", asset="WS-01", search_id=""))
+
+    assert incident.seed is SeedKind.THREAT
+    assert alert("QuarantineFailed").seed is SeedKind.THREAT  # the malware is still there
+    assert alert("ProtectionServiceNotWorking").seed is SeedKind.OPS
+    result = correlate([facts(acronis_incident_event(), title=ACRONIS_TITLE, asset="WS-01", search_id="", alert_id=1)], {})
+    assert "edr_threat" in {f.name for f in result.scores[result.incidents[0].id].factors}
+
+
+def test_an_acronis_destination_is_a_domain_or_an_ip_address():
+    by_ip = extract(
+        facts(acronis_incident_event(acronis_trigger_dest_url="198.51.100.7"), title=ACRONIS_TITLE, asset="WS-01", search_id=""),
+    )
+
+    assert by_ip.values(EntityType.IP, Role.DESTINATION) == ["198.51.100.7"]
+    assert by_ip.values(EntityType.DOMAIN, Role.DESTINATION) == []
+
+
+def test_follow_up_searches_match_acronis_host_address_and_user_fields():
+    assert "acronis_host_name" in ENTITY_FIELDS[EntityType.HOST]
+    assert "acronis_host_address" in ENTITY_FIELDS[EntityType.IP]
+    assert "acronis_trigger_process_account" in ENTITY_FIELDS[EntityType.USER]
+
+
+def test_an_acronis_system_account_is_no_user():
+    event = acronis_incident_event(acronis_trigger_process_account="NT AUTHORITY\\SYSTEM")
+    a = extract(facts(event, title=ACRONIS_TITLE, asset="WS-01", search_id=""))
+
+    assert a.values(EntityType.USER) == []
+
+
+# --- Acronis alerts as the engine gets them: Graylog's event definition names the alert, not CoPilot ---
+
+
+def acronis_from_graylog(number, host, when, definition="ACRONIS EDR INCIDENT NEW", **overrides):
+    """An Acronis alert's facts from its `gl-events` document, whose `message` is the definition's title,
+    and the module's event beneath it."""
+    wrapper = {"message": definition, "fields": {"CUSTOMER_CODE": "acme", "COPILOT_ALERT_ID": str(number)}}
+    event = acronis_incident_event(
+        **{
+            "timestamp": when,
+            "acronis_incident_short_id": number,
+            "acronis_host_name": host,
+            "acronis_host_address": f"10.0.0.{number % 250}",
+            "acronis_resource_id": f"resource-{host}",
+            "acronis_trigger_dest_url": f"site{number}.example",
+            "acronis_sha256s": f"{number:064x}",
+            "acronis_md5s": f"{number:032x}",
+            **overrides,
+        },
+    )
+    return build_alert_facts(wrapper, event, event_id=f"gl-{number}")
+
+
+def acronis_protection_from_graylog(number, host, when, kind):
+    """A protection alert's event: no incident number, no trigger evidence."""
+    event = {
+        "timestamp": when,
+        "integration": "acronis",
+        "customer_code": "acme",
+        "acronis_event_type": "alert",
+        "acronis_alert_type": kind,
+        "acronis_host_name": host,
+        "message": f"Acronis alert [critical] protection: {kind} on {host}",
+    }
+    wrapper = {"message": "ACRONIS PROTECTION COMPROMISED", "fields": {"CUSTOMER_CODE": "acme", "COPILOT_ALERT_ID": str(number)}}
+    return build_alert_facts(wrapper, event, event_id=f"gl-{number}")
+
+
+def score_of(result, event_id):
+    incident = next(i for i in result.incidents if any(a.facts.alert_id == event_id for g in i.groups for a in g.alerts))
+    return incident, result.scores[incident.id]
+
+
+def test_unrelated_acronis_incidents_are_not_one_campaign():
+    facts_ = [
+        acronis_from_graylog(101, "WS-01", "2026-12-14 09:00:00.000"),
+        acronis_from_graylog(102, "SRV-DB", "2026-12-14 15:00:00.000"),
+        acronis_from_graylog(103, "LAPTOP-77", "2026-12-14 22:00:00.000"),
+    ]
+
+    assert len(correlate(facts_, {}).incidents) == 3
+
+
+def test_one_malware_file_on_three_endpoints_is_still_one_acronis_campaign():
+    facts_ = [
+        acronis_from_graylog(n, host, f"2026-12-14 {hour}:00:00.000", acronis_sha256s=f"{7:064x}")
+        for n, host, hour in ((101, "WS-01", "09"), (102, "SRV-DB", "12"), (103, "LAPTOP-77", "15"))
+    ]
+
+    assert len(correlate(facts_, {}).incidents) == 1
+
+
+def test_an_acronis_incident_a_day_is_no_background_and_still_links_to_sysmon():
+    facts_ = [acronis_from_graylog(100 + day, f"WS-0{day}", f"2026-12-{10 + day} 09:00:00.000") for day in range(1, 6)]
+    sysmon = facts(sysmon_eid1_event(), title="SUSPICIOUS POWERSHELL", asset="WS-05", search_id="susp-ps-001", alert_id="sysmon")
+    sysmon = replace(sysmon, seen_at=facts_[-1].seen_at + timedelta(minutes=10))
+    result = correlate([*facts_, sysmon], {})
+
+    assert all(score_of(result, f.alert_id)[1].score > 0 for f in facts_)
+    assert score_of(result, "gl-105")[0].id == score_of(result, "sysmon")[0].id
+
+
+def test_a_failed_quarantine_is_not_hidden_by_a_week_of_stopped_protection():
+    stopped = [
+        acronis_protection_from_graylog(200 + day, f"WS-0{day}", f"2026-12-{10 + day} 09:00:00.000", "ProtectionServiceNotWorking")
+        for day in range(1, 6)
+    ]
+    failed = acronis_protection_from_graylog(299, "WS-05", "2026-12-15 13:00:00.000", "QuarantineFailed")
+    result = correlate([*stopped, failed], {})
+
+    assert score_of(result, "gl-299")[1].score > 0
+
+
+def test_two_acronis_incidents_on_one_endpoint_are_two_detections():
+    facts_ = [
+        acronis_from_graylog(101, "WS-01", "2026-12-14 09:00:00.000"),
+        acronis_from_graylog(102, "WS-01", "2026-12-14 11:00:00.000"),
+    ]
+    result = correlate(facts_, {})
+
+    assert len({g.detection.key for i in result.incidents for g in i.groups}) == 2

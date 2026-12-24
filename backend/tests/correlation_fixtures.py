@@ -216,3 +216,44 @@ def auditd_execve_event(**overrides: Any) -> Dict[str, Any]:
     }
     event.update(overrides)
     return event
+
+
+#: The SHA-256 of the PowerShell above, as Acronis reports the process.
+POWERSHELL_SHA256 = "de96a6e69944335375dc1ac238336066889d9ffc7d73628ef4fe1b1b160ab32c"
+#: The file the incident is about.
+INVOICE_SHA256 = "5cb24772ae70a2640fc5af178dbb49f6917300ec057b38db88083f09eb8dedc5"
+
+
+def acronis_incident_event(**overrides: Any) -> Dict[str, Any]:
+    """An Acronis EDR incident as copilot-acronis-module ships it: flat ``acronis_*`` keys, the trigger
+    detection's evidence in ``acronis_trigger_*``, lists joined with ``", "``."""
+    event = {
+        "integration": "acronis",
+        "customer_code": "acme",
+        "acronis_event_type": "edr_incident",
+        "acronis_change": "new",
+        "acronis_incident_short_id": 103,
+        "acronis_severity": "HIGH",
+        "acronis_verdict": "MALICIOUS",
+        "acronis_incident_categories": "MALWARE_DETECTED, PROCESS_DETECTED",
+        "acronis_host_name": "WS-01",
+        "acronis_host_address": "10.0.0.5",
+        "acronis_resource_id": "3F2B6A10-0000-4000-8000-0000000000C1",
+        "acronis_trigger_threat_name": "Trojan.Generic",
+        "acronis_trigger_process_name": "powershell.exe",
+        "acronis_trigger_process_path": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "acronis_trigger_process_account": "CORP\\jdoe",
+        "acronis_trigger_process_sha256": POWERSHELL_SHA256,
+        "acronis_trigger_parent_process_path": "C:\\Program Files\\Microsoft Office\\root\\Office16\\WINWORD.EXE",
+        "acronis_trigger_file_path": "C:\\Users\\jdoe\\Downloads\\invoice.exe",
+        "acronis_trigger_file_sha256": INVOICE_SHA256,
+        "acronis_trigger_dest_url": "malicious.example",
+        # Not PowerShell's: the module lists no legitimate program's hash.
+        "acronis_sha256s": INVOICE_SHA256,
+        "acronis_md5s": "097ce5761c89434367598b34fe32893b",
+        "acronis_mitre_ids": "T1059.001, T1105",
+        "acronis_ioc": "malicious.example",
+        "message": "Acronis EDR: new incident #103 [HIGH] MALICIOUS on WS-01",
+    }
+    event.update(overrides)
+    return event

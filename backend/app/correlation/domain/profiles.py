@@ -13,8 +13,8 @@ comma-separated strings (``rule_mitre_tactic: "Defense Evasion, Privilege Escala
 so multi-valued fields are split.
 
 The profiles below cover the sources measured on production: Wazuh (Windows/Sysmon,
-syslog, Office 365 through the manager), Suricata, Cisco ASA/FTD, pfSense, Sophos Central
-and Trellix ePO. Adding a source is one more ``SourceProfile``.
+syslog, Office 365 through the manager), Suricata, Cisco ASA/FTD, pfSense, Sophos Central,
+Trellix ePO and Acronis Cyber Protect. Adding a source is one more ``SourceProfile``.
 """
 
 from __future__ import annotations
@@ -393,6 +393,37 @@ TRELLIX_EPO = SourceProfile(
     priority=20,
 )
 
+#: Acronis Cyber Protect's EDR incidents and alerts, as copilot-acronis-module ships them: the
+#: incident's endpoint, and the evidence of the detection that triggered it (``acronis_trigger_*``)
+#: with the hashes of all its detections. The endpoint's address is the one Acronis's agent reports.
+#: The engine gets the event definition's title, the same for every incident, so the incident's number
+#: (an alert's type) tells detections apart (``extract.CATCH_ALL_TITLE``): two incidents are never one
+#: detection repeated or a campaign, and join through what they share (a file, an asset, a user).
+ACRONIS = SourceProfile(
+    name="acronis",
+    family=Family.EDR,
+    requires_any=("acronis_resource_id", "acronis_host_name"),
+    fields=(
+        FieldRule("acronis_host_name", EntityType.HOST),
+        FieldRule("acronis_host_address", EntityType.IP, split=True),
+        FieldRule("acronis_resource_id", EntityType.EDR_ID, namespace="acronis"),
+        FieldRule("acronis_trigger_process_account", EntityType.USER),
+        FieldRule("acronis_sha256s", EntityType.HASH, split=True),
+        FieldRule("acronis_md5s", EntityType.HASH, split=True),
+        FieldRule("acronis_trigger_process_path", EntityType.IMAGE),
+        FieldRule("acronis_trigger_parent_process_path", EntityType.IMAGE, Role.PARENT),
+        FieldRule("acronis_trigger_dest_url", EntityType.DOMAIN, Role.DESTINATION),
+        FieldRule("acronis_trigger_dest_url", EntityType.IP, Role.DESTINATION),
+    ),
+    detection_fields=("acronis_incident_short_id", "acronis_alert_type"),
+    technique_fields=("acronis_mitre_ids",),
+    actor_fields=("acronis_trigger_process_path",),
+    # An EDR incident is a detection, and so is a quarantine that failed (the malware is still there,
+    # as Sophos's failed cleanups); protection that stopped running is the agent's health.
+    seed=SeedRule(fields=("acronis_alert_type", "acronis_event_type"), threat=r"^(edr_incident|QuarantineFailed)$"),
+    priority=20,
+)
+
 BUILTIN_PROFILES: Tuple[SourceProfile, ...] = (
     WAZUH_RULE,
     WAZUH_AGENT,
@@ -406,4 +437,5 @@ BUILTIN_PROFILES: Tuple[SourceProfile, ...] = (
     PFSENSE,
     SOPHOS_CENTRAL,
     TRELLIX_EPO,
+    ACRONIS,
 )
