@@ -113,6 +113,9 @@ describe("the words for a match", () => {
 		expect(doubt({ evidence: { address: "192.0.2.10", listening: false, other_name: "TS01" } })).toBe(
 			"The port gave another computer's name, «TS01», so this one may only pass the port on."
 		)
+		expect(doubt({ method: "host_name", evidence: { name: "ACME-FILESERVER", source: "ntlm", cut: true } })).toBe(
+			"Only the first 15 characters of the two names are the same. Windows cuts a name off there, so it could be another computer."
+		)
 		expect(doubt({ method: "manual", evidence: { by: "ana", listening: false } })).toBeNull()
 	})
 

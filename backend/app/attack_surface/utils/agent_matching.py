@@ -11,8 +11,9 @@ agents come out.
 
 **Everything else is suggested, and waits for a person**: a wrong match tags the wrong server. That is an agent
 that connects from the address and is the only one there to listen on the port, one that is matched to another
-port of the address and listens on this one too, and one that a greeting names. So is every one of several that
-fit: nothing says which. Only one that counted before goes on counting.
+port of the address and listens on this one too, and one that a greeting names. So is one whose name shares only its
+first 15 characters with the port's (``CUT``), and every one of several that fit: nothing says which. Only one that
+counted before goes on counting.
 
 **An agent has to be alive**: it reported to Wazuh in the two days before the port was last seen open. For the
 computer the port names, three weeks do. It is there, whatever has become of its agent, and one with the same name
@@ -51,6 +52,7 @@ from app.attack_surface.utils.host_names import HostName
 from app.attack_surface.utils.host_names import any_same
 from app.attack_surface.utils.host_names import parse
 from app.attack_surface.utils.host_names import same_computer
+from app.attack_surface.utils.host_names import same_name
 
 MATCHED = "matched"
 SUGGESTED = "suggested"
@@ -67,6 +69,8 @@ BANNER = "banner"
 VIA = "via"
 #: In that of an agent with the address: the computer that the port gave the name of.
 OTHER_NAME = "other_name"
+#: In that of an agent found by name: only the first 15 characters are the same, where Windows cuts a name off.
+CUT = "cut"
 
 #: Who says where an agent connects from.
 VELOCIRAPTOR = "velociraptor"
@@ -99,6 +103,10 @@ class Agent:
     def is_called(self, name: HostName) -> bool:
         """Whether this is the computer with that name. What Wazuh calls it counts only until its own name is known."""
         return same_computer(name, self.machine) if self.machine else any_same(name, [self.label])
+
+    def has_all_of(self, name: HostName) -> bool:
+        """Whether one of its names is that one to the end. The beginning can be another computer's whole name."""
+        return any(own is not None and same_name(name, own) for own in (self.machine, self.label))
 
 
 class Agents:
@@ -305,7 +313,8 @@ class _Look:
         called = self._possible((agent for agent in self.agents.with_host(self.stated) if agent.is_called(self.stated)), KEPT)
         if called:
             both = [agent for agent in called if self.address in (agent.cards or ())]
-            return self._one_of(both if len(both) == 1 else called, HOST_NAME, self._by_name)
+            whole = both if len(both) == 1 else [agent for agent in called if agent.has_all_of(self.stated)]
+            return self._one_of(whole or called, HOST_NAME, self._by_name, enough=bool(whole))
         return [self._passing_on(agent, self.port.name) for agent in here]
 
     def _passing_on(self, agent: Agent, name: Optional[str], confirmed_at: Optional[datetime] = None) -> Match:
@@ -328,10 +337,17 @@ class _Look:
                 return self._passing_on(agent, name, row.confirmed_at)
         return None
 
-    def _one_of(self, agents: List[Agent], method: str, evidence: Callable[[Agent], Dict[str, Any]]) -> List[Match]:
-        """The one agent there is counts. Of several, only one that counted before."""
+    def _one_of(
+        self,
+        agents: List[Agent],
+        method: str,
+        evidence: Callable[[Agent], Dict[str, Any]],
+        enough: bool = True,
+    ) -> List[Match]:
+        """The one agent there is counts, when what speaks for it is ``enough``. Of several, and when it isn't, only
+        one that counted before."""
         before = {row.agent_row_id for row in self.held if row.state == MATCHED and row.method != MANUAL}
-        sure = agents if len(agents) == 1 else [agent for agent in agents if agent.row_id in before]
+        sure = agents if enough and len(agents) == 1 else [agent for agent in agents if agent.row_id in before]
         counting = sure[0] if len(sure) == 1 else None
         return [Match(agent.row_id, MATCHED if agent is counting else SUGGESTED, method, evidence(agent)) for agent in agents]
 
@@ -350,8 +366,10 @@ class _Look:
     def _by_name(self, agent: Agent) -> Dict[str, Any]:
         # Wazuh may call the agent something else, and then nobody would see why it fits.
         inventory = agent.machine if agent.label is None or not same_computer(self.stated, agent.label) else None
-        on_card = self._on_card(agent) if self.address in (agent.cards or ()) else {}
-        return _known(name=self.port.name, source=self.port.source, inventory_name=str(inventory or ""), **on_card)
+        more = {} if agent.has_all_of(self.stated) else {CUT: True}
+        if self.address in (agent.cards or ()):
+            more = self._on_card(agent)
+        return _known(name=self.port.name, source=self.port.source, inventory_name=str(inventory or ""), **more)
 
     # --- what was found before --------------------------------------------------------------------
 

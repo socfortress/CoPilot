@@ -4,7 +4,8 @@ A port's name is a scanned host's text, so it counts only in a host name's shape
 computer's when their hosts are the same and neither's domain says otherwise: ``WEB01`` is
 ``web01.corp.example``, and ``web01.corp.example`` isn't ``web01.lab.example``.
 
-A NetBIOS name ends after 15 characters, so one of exactly that length may be the beginning of a longer one.
+A NetBIOS name ends after 15 characters, so one of exactly that length may be the beginning of a longer one. It may
+as well be the whole name of another computer: ``same_name`` tells the two apart.
 """
 
 import re
@@ -62,6 +63,11 @@ def same_computer(one: HostName, other: HostName) -> bool:
     if one.domain and other.domain and one.domain != other.domain:
         return False
     return one.host == other.host or _begins(one, other) or _begins(other, one)
+
+
+def same_name(one: HostName, other: HostName) -> bool:
+    """The same computer, and nothing was left out of either name."""
+    return one.host == other.host and same_computer(one, other)
 
 
 def _begins(cut: HostName, whole: HostName) -> bool:

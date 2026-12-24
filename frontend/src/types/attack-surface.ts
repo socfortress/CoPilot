@@ -413,6 +413,8 @@ export interface AgentMatchEvidence {
 	/** Whether Wazuh lists something of the agent's listening on the port. Left out when it can't tell. */
 	listening?: boolean
 	process?: string
+	/** Only the first 15 characters of the two names are the same: Windows cuts a name off there. */
+	cut?: boolean
 	/** The port calls itself this, and no agent is called that. */
 	other_name?: string
 	/** The other port of the address that the agent answers on. */

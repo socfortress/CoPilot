@@ -121,6 +121,34 @@ def test_a_name_and_an_address_tell_more_together():
     }
 
 
+def test_a_name_that_may_have_lost_its_end_isn_t_enough():
+    cut, longer = port(RDP, "ACME-FILESERVER"), agent(1, "acme-fileserver-02")
+    # That is all Windows shows of the agent's name, and it can be another computer's whole one.
+    assert one(cut, [longer]) == [(1, SUGGESTED, HOST_NAME)]
+    assert evidence(cut, [longer]) == {"name": "ACME-FILESERVER", "source": "ntlm", "cut": True}
+    # Wazuh's inventory doesn't have more of a Windows computer's name either.
+    whole, listed = port(RDP, "acme-fileserver-02.corp.example"), agent(1, "frontdesk", "ACME-FILESERVER")
+    assert one(whole, [listed]) == [(1, SUGGESTED, HOST_NAME)]
+    assert evidence(whole, [listed]) == {"name": whole.name, "source": "ntlm", "inventory_name": "acme-fileserver", "cut": True}
+
+
+def test_what_makes_up_for_the_end_of_a_name():
+    cut, whole = port(RDP, "ACME-FILESERVER"), port(RDP, "acme-fileserver-02.corp.example")
+    # What Wazuh calls the agent has all of it.
+    called = agent(1, "ACME-FILESERVER-02", "ACME-FILESERVER")
+    assert one(whole, [called]) == one(cut, [called]) == [(1, MATCHED, HOST_NAME)]
+    assert evidence(whole, [called]) == {"name": whole.name, "source": "ntlm"}
+    # So does the address, and that the agent counted before.
+    here = agent(1, "acme-fileserver-02", card=HERE)
+    assert one(cut, [here]) == [(1, MATCHED, HOST_NAME)]
+    assert evidence(cut, [here]) == {"name": cut.name, "source": "ntlm", "address": HERE}
+    longer = agent(1, "acme-fileserver-02")
+    assert one(cut, [longer], before=[held(1, HOST_NAME)]) == [(1, MATCHED, HOST_NAME)]
+    # An agent with the whole name is the one, whatever another's begins with.
+    assert one(cut, [longer, agent(2, "acme-fileserver")]) == [(2, MATCHED, HOST_NAME)]
+    assert one(whole, [longer, agent(2, "acme-fileserver")]) == [(1, MATCHED, HOST_NAME)]
+
+
 def test_several_that_fit_are_all_suggested():
     both = [agent(1, "lb01", card=HERE), agent(2, "lb02", card=HERE)]
     assert one(port(), both) == [(1, SUGGESTED, ADDRESS), (2, SUGGESTED, ADDRESS)]

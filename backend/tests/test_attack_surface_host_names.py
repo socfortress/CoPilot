@@ -11,6 +11,7 @@ from app.attack_surface.utils import host_names
 from app.attack_surface.utils.host_names import HostName
 from app.attack_surface.utils.host_names import parse
 from app.attack_surface.utils.host_names import same_computer
+from app.attack_surface.utils.host_names import same_name
 
 NOW = datetime(2026, 12, 21, 3)
 
@@ -86,6 +87,12 @@ def test_what_can_t_be_a_computer_s_name(given):
 def test_two_names_of_one_computer(one, other, same):
     assert same_computer(parse(one), parse(other)) is same
     assert same_computer(parse(other), parse(one)) is same
+
+
+def test_two_names_of_which_neither_was_cut_off():
+    assert same_name(parse("WEB01"), parse("web01.corp.example"))
+    assert not same_name(parse("web01.corp.example"), parse("web01.lab.example"))
+    assert not same_name(parse("ACME-FILESERVER"), parse("acme-fileserver-02.corp.example"))
 
 
 def test_a_name_is_written_whole():

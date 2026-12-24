@@ -159,6 +159,11 @@ export function doubtSegments(match: AgentMatch): Segment[] | null {
 			", so this one may only pass the port on."
 		)
 	}
+	if (evidence.cut) {
+		return sentence(
+			"Only the first 15 characters of the two names are the same. Windows cuts a name off there, so it could be another computer."
+		)
+	}
 	if (evidence.listening === false) {
 		return sentence(
 			"Wazuh doesn't list it as listening on the port, so it may only pass the port on to another computer."
