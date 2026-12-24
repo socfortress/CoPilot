@@ -54,6 +54,7 @@ When the trigger has a destination, the incident's `message` names its domain or
 
 - The **Event Shipper** connector is verified, and its GELF TCP input in Graylog has a **JSON extractor on `message`** (not flattened, key separator `_`, list separator `, `, no key prefix).
 - The **copilot-acronis-module** container (`ghcr.io/socfortress/copilot-acronis-module:latest`) runs on the same Docker network as `copilot-backend`, as `copilot-acronis-module`. It is not part of the default docker-compose stack.
+- **When you upgrade CoPilot, pull the module's image too** and recreate its container (a restart keeps the old image). [Upgrading CoPilot](/getting-started/install-upgrade#upgrade) does this for you only when the module is a service in CoPilot's own Compose file. An older module keeps collecting, but its events lack newer fields, such as `acronis_trigger_*` and `acronis_ioc`.
 
 ### Credentials
 
