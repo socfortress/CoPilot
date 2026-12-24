@@ -54,6 +54,9 @@ class EntityType:
     TALON_CARD = "talon_card"
     # A SOCFortress Wazuh rules release (#1447): `entity_id` is the release's number (its sequence).
     WAZUH_RULES_RELEASE = "wazuh_rules_release"
+    # A scan of a customer's external attack surface (#1468): `entity_id` is the run's last job, the
+    # dedupe key names the run.
+    ATTACK_SURFACE_SCAN = "attack_surface_scan"
 
 
 class NotificationEvent(BaseModel):

@@ -51,6 +51,15 @@ Each fires **once per clock** (response and resolution separately), checked ever
 
 With [Talon's ops jobs](/power-features/talon-ops) on, the internal trigger **Talon flags something in the stack** delivers each ops finding (an endpoint gone quiet, a log source gone silent) when it is new, and again when it comes back after resolving, its severity rises or a mute on it expires. A finding nobody's route took (none, disabled, or a severity floor above it) is not sent later. It is internal only, like the SLA triggers: customers never receive ops findings. The route's severity floor applies to the finding's severity (Informational, Low, Medium or High). The default message holds only what Talon's code wrote; a template can add Talon's explanation and recommendation through `context.ops_finding`. Every string from Talon is escaped in HTML and Markdown templates and everywhere on Teams.
 
+## An external scan finds something new
+
+With [external attack surface scanning](/power-features/attack-surface) on, two internal triggers tell your SOC what a customer's scan found new, once the scan is over:
+
+- **An external scan finds new services**: ports that answer now and didn't when a scan last looked. Severity Medium.
+- **An external scan finds new exposures**: Remote Desktop open to the internet, an expired certificate and so on. As severe as the worst of them.
+
+Each is one message per scan, however much it found. What a customer's first scans find isn't sent, and neither is what no route took at the time. Customers never receive them.
+
 ## Sending one item on demand
 
 Open any alert or case and choose **Send to channel…** to push it to a configured route immediately, bypassing the trigger and severity filters. Alerts can carry their AI investigation report. Customer-facing targets are admin-only.

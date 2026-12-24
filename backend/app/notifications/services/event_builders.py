@@ -21,12 +21,15 @@ from datetime import datetime
 from datetime import timedelta
 from typing import Any
 from typing import Dict
+from typing import List
 from typing import Optional
 from urllib.parse import quote
 
+from app.attack_surface.services.exposure import RULES
 from app.incidents.services.alert_severity import default_severity
 from app.notifications.schema.events import EntityType
 from app.notifications.schema.events import NotificationEvent
+from app.notifications.schema.notifications import SEVERITY_ORDER
 from app.notifications.schema.notifications import NotificationSeverity
 from app.notifications.schema.notifications import NotificationTrigger
 from app.time_utils import to_naive_utc
@@ -735,4 +738,139 @@ def wazuh_rules_sample_event() -> NotificationEvent:
         commit="6c283d4cc55d99db30b2c060baad71c8866a0b79",
         created_at="2026-12-14T04:43:18Z",
         packs=[("windows-sysmon", "Windows Sysmon"), ("office365", "Microsoft 365")],
+    )
+
+
+#: Services or exposures named in one notification (#1468); the block says how many there are in all
+MAX_LISTED_NEWS = 20
+
+_SCAN_WORDS = {"sample": "first sample", "daily": "daily scan", "weekly": "weekly scan", "udp": "UDP scan"}
+
+
+def _found_by(scan: Dict[str, Any]) -> str:
+    """The scan in words: "the daily scan", "the weekly scan ana started", "the check ana asked for"."""
+    who = scan["started_by"] or "someone"
+    if scan["started"] == "recheck":
+        return f"the check {who} asked for"
+    what = f"the {_SCAN_WORDS.get(scan['profile'], 'scan')}"
+    return what if scan["started"] == "schedule" else f"{what} {who} started"
+
+
+def _on_assets(listed: List[Dict[str, Any]], asset_count: int) -> str:
+    return f"on {listed[0]['asset']}" if asset_count == 1 else f"on {asset_count} assets"
+
+
+def _port(entry: Dict[str, Any]) -> str:
+    return f"port {entry['port']}/{entry['transport']}"
+
+
+def attack_surface_services_event(
+    scan: Dict[str, Any],
+    services: List[Dict[str, Any]],
+    *,
+    count: int,
+    asset_count: int,
+) -> NotificationEvent:
+    """Ports of a customer's external attack surface that answer now and didn't before (#1468,
+    ``app/attack_surface/services/news.py``, which says what may be in here). ``services``: the first
+    ``MAX_LISTED_NEWS`` of ``count``, on ``asset_count`` addresses and names. Medium, whatever answers: what is
+    wrong with it is an exposure's to say."""
+    first, where = services[0], _on_assets(services, asset_count)
+    if count == 1:
+        headline = f"{_port(first)} is {'open again' if first['returned'] else 'now open'} {where}"
+        found = f"{_port(first)} open {where}"
+    else:
+        headline, found = f"{count} new services {where}", f"{count} newly open ports {where}"
+    block = {"count": count, "asset_count": asset_count, "severities": {}, "services": services, "exposures": []}
+    trigger = NotificationTrigger.ATTACK_SURFACE_NEW_SERVICES
+    return _attack_surface_event(trigger, NotificationSeverity.MEDIUM, scan, headline, found, "services", "changes", block)
+
+
+def attack_surface_exposures_event(
+    scan: Dict[str, Any],
+    exposures: List[Dict[str, Any]],
+    *,
+    severities: Dict[str, int],
+    asset_count: int,
+) -> NotificationEvent:
+    """Exposures a scan of a customer's external attack surface opened (#1468), as severe as the worst of them.
+    ``exposures``: the ``MAX_LISTED_NEWS`` most severe. ``severities``: how many there are of each, in all."""
+    first, where, count = exposures[0], _on_assets(exposures, asset_count), sum(severities.values())
+    counted = [(severity, severities[severity]) for severity in reversed(SEVERITY_ORDER) if severities.get(severity)]
+    if count == 1:
+        headline, found = f"{first['title']} {where}", f"a new exposure {where}, {_port(first)}: {first['title']}"
+    else:
+        headline = f"{count} new exposures {where}"
+        found = f"{headline}: " + ", ".join(f"{number} {severity}" for severity, number in counted)
+    block = {"count": count, "asset_count": asset_count, "severities": dict(counted), "services": [], "exposures": exposures}
+    trigger = NotificationTrigger.ATTACK_SURFACE_NEW_EXPOSURES
+    return _attack_surface_event(trigger, NotificationSeverity(counted[0][0]), scan, headline, found, "exposures", "exposures", block)
+
+
+def attack_surface_sample_event(trigger: NotificationTrigger) -> NotificationEvent:
+    """The template preview's and the test send's scan, built by the same code as a real one."""
+    scan = {
+        "customer_code": "ACME",
+        "run_id": "5f0c2ab91d3e4c7f8a6b1e2d3c4f5a60",
+        "scan_id": 318,
+        "profile": "daily",
+        "started": "schedule",
+        "started_by": None,
+    }
+    address = {"asset": "203.0.113.10", "asset_kind": "ip", "asset_id": 41, "service_id": 97, "port": 3389, "transport": "tcp"}
+    website = {"asset": "shop.example.com", "asset_kind": "dns_domain", "asset_id": 52, "service_id": 104, "port": 443, "transport": "tcp"}
+    if trigger == NotificationTrigger.ATTACK_SURFACE_NEW_SERVICES:
+        services = [
+            {**address, "name": "ms-wbt-server", "returned": False, "seen_at": "2026-12-24T01:32:10Z"},
+            {**website, "name": "https", "returned": True, "seen_at": "2026-12-24T02:05:41Z"},
+        ]
+        return attack_surface_services_event(scan, services, count=2, asset_count=2)
+    exposures = [
+        {
+            **place,
+            "rule": rule,
+            "title": RULES[rule].title,
+            "severity": severity,
+            "remediation": RULES[rule].remediation,
+            "identified": True,
+            "returned": False,
+            "seen_at": seen_at,
+        }
+        for place, rule, severity, seen_at in (
+            (address, "exposed_rdp", "High", "2026-12-24T01:32:10Z"),
+            (website, "certificate_expired", "Medium", "2026-12-24T02:05:41Z"),
+        )
+    ]
+    return attack_surface_exposures_event(scan, exposures, severities={"High": 1, "Medium": 1}, asset_count=2)
+
+
+def _attack_surface_event(
+    trigger: NotificationTrigger,
+    severity: NotificationSeverity,
+    scan: Dict[str, Any],
+    headline: str,
+    found: str,
+    about: str,
+    tab: str,
+    block: Dict[str, Any],
+) -> NotificationEvent:
+    """``scan`` is the run, whose id is in the dedupe key: a run tells each kind once. The link opens the
+    customer's Attack Surface page on ``tab``, over it the asset when it is all about one."""
+    code, found_by = scan["customer_code"], _found_by(scan)
+    link = _copilot_link(f"/attack-surface?customer={quote(code, safe='')}&tab={tab}")
+    if link and block["asset_count"] == 1:
+        link += f"&asset={block[about][0]['asset_id']}"
+    title = f"Attack surface: {headline} ({code})"
+    return NotificationEvent(
+        customer_code=code,
+        trigger=trigger,
+        severity=severity,
+        subject=title,
+        summary=f"{found_by[0].upper()}{found_by[1:]} found {found}.",
+        entity_type=EntityType.ATTACK_SURFACE_SCAN,
+        entity_id=scan["scan_id"],
+        dedupe_key=f"attack_surface:{about}:{scan['run_id']}",
+        link_url=link,
+        actor_username=scan["started_by"],
+        context={"title": title, "attack_surface": {**scan, "found_by": found_by, **block, "page_url": link}},
     )

@@ -26,7 +26,7 @@
 					v-else-if="entries.length"
 					:columns
 					:data="entries"
-					:scroll-x="1000"
+					:scroll-x="1060"
 					size="small"
 					:row-key="(r: DispatchLogEntry) => r.id"
 				/>
@@ -37,13 +37,18 @@
 
 <script setup lang="ts">
 import type { DataTableColumns } from "naive-ui"
-import type { NotificationDispatchLogEntry as DispatchLogEntry } from "@/types/notifications"
+import type {
+	NotificationDispatchLogEntry as DispatchLogEntry,
+	NotificationEntityType,
+	NotificationTrigger
+} from "@/types/notifications"
 import { NButton, NDataTable, NSpin, useMessage } from "naive-ui"
 import { computed, h, onBeforeMount, ref } from "vue"
 import Api from "@/api"
 import Badge from "@/components/common/Badge.vue"
 import Icon from "@/components/common/Icon.vue"
 import { useSettingsStore } from "@/stores/settings"
+import { NOTIFICATION_TRIGGER_LABELS } from "@/types/notifications"
 import { getApiErrorMessage } from "@/utils"
 import { formatDate } from "@/utils/format"
 import CustomerTabEmpty from "../CustomerTabEmpty.vue"
@@ -60,10 +65,26 @@ const entries = ref<DispatchLogEntry[]>([])
 
 const dFormats = useSettingsStore().dateFormat
 
-function entityLabel(entityType: string): string {
-	if (entityType === "case") return "Case"
-	if (entityType === "case_task") return "Task"
-	return "Alert"
+// An alert is its number alone. A Talon card is logged under its alert's number.
+const ENTITY_LABELS: Record<NotificationEntityType, string> = {
+	alert: "",
+	case: "Case",
+	case_task: "Task",
+	ops_finding: "Talon finding",
+	automation_policy: "Talon automation",
+	talon_card: "Talon card, alert",
+	wazuh_rules_release: "Wazuh rules release",
+	attack_surface_scan: "External scan"
+}
+
+function entityLabel({ entity_type, entity_id }: DispatchLogEntry): string {
+	return `${ENTITY_LABELS[entity_type] ?? entity_type} #${entity_id}`.trim()
+}
+
+function triggerLabel(trigger: string): string {
+	// What routes saved before the severity filter had a field of its own fired on.
+	if (trigger === "severity_critical_or_high") return "Critical / High only"
+	return NOTIFICATION_TRIGGER_LABELS[trigger as NotificationTrigger] ?? trigger
 }
 
 function statusColor(status: string): "success" | "warning" | "danger" | undefined {
@@ -86,7 +107,7 @@ const columns = computed<DataTableColumns<DispatchLogEntry>>(() => [
 		// answerable from this table rather than inferred from the trigger.
 		title: "Source",
 		key: "trigger_source",
-		width: 130,
+		width: 120,
 		render: row =>
 			row.trigger_source === "automatic"
 				? "automatic"
@@ -97,20 +118,19 @@ const columns = computed<DataTableColumns<DispatchLogEntry>>(() => [
 		// events too, which carry no alert_id.
 		title: "Entity",
 		key: "entity_id",
-		width: 130,
-		render: row =>
-			row.entity_type === "alert" ? `#${row.entity_id}` : `${entityLabel(row.entity_type)} #${row.entity_id}`
+		width: 150,
+		render: entityLabel
 	},
 	{
 		title: "Trigger",
 		key: "trigger",
-		width: 220,
-		render: row => (row.trigger === "investigation_complete" ? "Every investigation" : "Critical / High only")
+		width: 210,
+		render: row => triggerLabel(row.trigger)
 	},
 	{
 		title: "Status",
 		key: "status",
-		minWidth: 130,
+		width: 146,
 		render: row =>
 			h(
 				Badge,

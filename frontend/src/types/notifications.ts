@@ -38,6 +38,8 @@ export type NotificationTrigger =
 	| "talon_card_waiting"
 	| "talon_card_expiring"
 	| "wazuh_rule_pack_released"
+	| "attack_surface_new_services"
+	| "attack_surface_new_exposures"
 	| "temp_password_issued"
 	| PortalTrigger
 
@@ -83,6 +85,13 @@ export const CARD_TRIGGERS: NotificationTrigger[] = ["talon_card_waiting", "talo
 // A stored SOCFortress Wazuh rules release that changed packs (#1447). The backend refuses a customer route with it.
 export const WAZUH_RULES_TRIGGER: NotificationTrigger = "wazuh_rule_pack_released"
 
+// What a scan of a customer's external attack surface found new (#1468), told to the SOC once the run is
+// over. The backend refuses a customer route with either.
+export const ATTACK_SURFACE_TRIGGERS: NotificationTrigger[] = [
+	"attack_surface_new_services",
+	"attack_surface_new_exposures"
+]
+
 export const INTERNAL_TRIGGERS: NotificationTrigger[] = [
 	"alert_assigned",
 	"case_assigned",
@@ -95,7 +104,8 @@ export const INTERNAL_TRIGGERS: NotificationTrigger[] = [
 	...AUTOMATION_TRIGGERS,
 	...CARD_TRIGGERS,
 	// A SOCFortress Wazuh rules release that changed packs (#1447): about the deployment, no customer.
-	WAZUH_RULES_TRIGGER
+	WAZUH_RULES_TRIGGER,
+	...ATTACK_SURFACE_TRIGGERS
 ]
 
 /** Display names, shared by every list, badge and filter that names a trigger. */
@@ -114,9 +124,11 @@ export const NOTIFICATION_TRIGGER_LABELS: Record<NotificationTrigger, string> = 
 	talon_automation_demoted: "Talon automation demoted",
 	talon_card_waiting: "Talon card waiting",
 	talon_card_expiring: "Talon card expiring",
+	wazuh_rule_pack_released: "SOCFortress Wazuh rules changed",
+	attack_surface_new_services: "External scan: new services",
+	attack_surface_new_exposures: "External scan: new exposures",
 	// Never reachable on a route — the backend rejects it as a route trigger —
 	// but the map is exhaustive over NotificationTrigger, so it needs a label.
-	wazuh_rule_pack_released: "SOCFortress Wazuh rules changed",
 	temp_password_issued: "Temporary password email",
 	portal_alert_created: "Portal email — new alert",
 	portal_waiting_on_you: "Portal email — waiting on you",
@@ -278,7 +290,16 @@ export interface NotificationRoutePayload {
 
 export type NotificationRouteUpdatePayload = Partial<NotificationRoutePayload>
 
-export type NotificationEntityType = "alert" | "case" | "case_task"
+/** What a notification is about: `EntityType` in app/notifications/schema/events.py. */
+export type NotificationEntityType =
+	| "alert"
+	| "case"
+	| "case_task"
+	| "ops_finding"
+	| "automation_policy"
+	| "talon_card"
+	| "wazuh_rules_release"
+	| "attack_surface_scan"
 
 export interface NotificationDispatchLogEntry {
 	id: number

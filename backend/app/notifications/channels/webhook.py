@@ -24,6 +24,7 @@ from app.notifications.channels.base import RenderedMessage
 from app.notifications.channels.base import SendResult
 from app.notifications.schema.events import EntityType
 from app.notifications.schema.events import NotificationEvent
+from app.notifications.schema.notifications import ATTACK_SURFACE_TRIGGERS
 from app.notifications.schema.notifications import AUTOMATION_TRIGGERS
 from app.notifications.schema.notifications import CARD_TRIGGERS
 from app.notifications.schema.notifications import NotificationTrigger
@@ -226,6 +227,13 @@ class WebhookChannel(ChannelProvider):
             # alert). Internal routes only; `{{report}}` is null.
             structured_payload["ai_report"] = None
             structured_payload["wazuh_rules"] = (event.context or {}).get("wazuh_rules")
+            if has_template:
+                rendered_template = message.body.replace("{{report}}", "null")
+        elif event.trigger.value in ATTACK_SURFACE_TRIGGERS:
+            # What an external scan found new (#1468): its own block, never an AI report (it names no
+            # alert). Internal routes only; `{{report}}` is null.
+            structured_payload["ai_report"] = None
+            structured_payload["attack_surface"] = (event.context or {}).get("attack_surface")
             if has_template:
                 rendered_template = message.body.replace("{{report}}", "null")
         elif include_full_report:

@@ -79,6 +79,7 @@ TABLES = (
     "customers",
     "talon_connector_settings",
     "audit_log",
+    "notification_outbox",
     "customer_knowledge_item",
     "customer_waf_instances",
     "attack_surface_settings",

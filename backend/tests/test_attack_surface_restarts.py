@@ -1,6 +1,6 @@
 """CoPilot can stop at any moment (#1468): while it hands a job over, follows it, or is halfway through storing
 its results. Here it does, after every single commit of a night on which a lot happens, and what is stored in
-the end has to be what an undisturbed night stores.
+the end has to be what an undisturbed night stores, and what the SOC is told of it what that one tells.
 """
 
 from collections import Counter
@@ -59,8 +59,8 @@ def tonight(net: Net) -> None:
 
 
 async def _stored(sky, jobs) -> tuple:
-    """What a night left: the inventory, with the stage of the job that saw it for each of its times, and the
-    journal."""
+    """What a night left: the inventory, with the stage of the job that saw it for each of its times, the
+    journal, and the notifications."""
     stages = {job.started_at: job.request["plan"]["stage"] for job in jobs}
 
     def plain(value):
@@ -68,7 +68,8 @@ async def _stored(sky, jobs) -> tuple:
             return {key: plain(entry) for key, entry in value.items()}
         return stages.get(value, value) if isinstance(value, datetime) else value
 
-    return plain(await sky.inventory()), Counter(event[:3] for event in await sky.events(news=False))
+    told = [(event.trigger.value, event.summary) for event in await sky.told()]
+    return plain(await sky.inventory()), Counter(event[:3] for event in await sky.events(news=False)), told
 
 
 @pytest.mark.parametrize("part", range(PARTS))
@@ -83,21 +84,23 @@ def test_a_night_ends_the_same_wherever_copilot_stops(monkeypatch, part):
         evening = await sky.saved()
         with sky.stopping() as stops:
             jobs = await sky.night()
-        inventory, journal = await _stored(sky, jobs)
+        inventory, journal, news = await _stored(sky, jobs)
         assert [job.request["plan"]["stage"] for job in jobs] == ["discover", "scan", "names", "probe"]
         assert {job.status for job in jobs} == {"completed"} and len(journal) > 30
+        assert [trigger for trigger, _ in news] == ["attack_surface_new_services", "attack_surface_new_exposures"]
 
         for stop in stops[part::PARTS]:
             await sky.back_to(evening)
             with sky.stopping(stop):
                 jobs = await sky.night()
             assert not [job for job in await sky.jobs() if job.status in runs.ACTIVE], stop
-            stored, written = await _stored(sky, jobs)
+            stored, written, told = await _stored(sky, jobs)
             failed = [job.error_code for job in jobs if job.status != "completed"]
             if not failed:
-                assert (stored, written) == (inventory, journal), stop
+                assert (stored, written, told) == (inventory, journal, news), stop
             else:
                 # It stopped while it handed a job over. The others go on, and nothing is taken for gone.
                 assert failed == ["dispatch_lost"] and len(jobs) == 4 and not written - journal, stop
+                assert len({trigger for trigger, _ in told}) == len(told), stop
 
     run_scans(scenario, monkeypatch, before())

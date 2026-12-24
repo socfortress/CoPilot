@@ -40,6 +40,7 @@ from app.attack_surface.models.attack_surface import AttackSurfaceSettings
 from app.attack_surface.services import clues
 from app.attack_surface.services import common
 from app.attack_surface.services import ingestion
+from app.attack_surface.services import news
 from app.attack_surface.services import planning
 from app.attack_surface.services import results
 from app.attack_surface.services import retention
@@ -48,6 +49,9 @@ from app.attack_surface.services import scans
 from app.attack_surface.services import scheduler
 from app.attack_surface.services import scope as scopes
 from app.attack_surface.utils import runs
+from app.db.universal_models import NotificationOutbox
+from app.notifications.schema.events import NotificationEvent
+from app.notifications.services import outbox
 from tests.attack_surface_runner import TOKEN
 from tests.attack_surface_runner import FakeRunner
 from tests.attack_surface_runner import Net
@@ -160,6 +164,9 @@ class Sky:
         self.clock = clock
         self.minio = minio
         self._spawned = spawned
+        #: The notifications whose delivery was started: from the outbox, and without it.
+        self.kicked: List[NotificationEvent] = []
+        self.emitted: List[NotificationEvent] = []
 
     async def customer(self, *seeds: str, code: str = "ACME", **overrides: Any) -> None:
         """Switched on and confirmed, with daily runs only, and what it declares: a range, or a domain."""
@@ -297,6 +304,10 @@ class Sky:
     async def last_event(self) -> int:
         return await self.db.value(select(func.max(AttackSurfaceEvent.id))) or 0
 
+    async def told(self, since: int = 0) -> List[NotificationEvent]:
+        """The notifications in the outbox, but for its first ``since``."""
+        return [NotificationEvent.model_validate_json(row.event_json) for row in (await self.db.rows(NotificationOutbox))[since:]]
+
     async def inventory(self, code: str = "ACME") -> Dict[str, Any]:
         """Everything stored about a customer that a person would see, but for ids and when it was last looked at."""
         found: Dict[str, Any] = {}
@@ -333,8 +344,11 @@ def run_scans(scenario: Callable[[Sky], Awaitable[Any]], monkeypatch: Any, net: 
         monkeypatch.setattr(retention, "_last", None)
         for module in (clues, ingestion, planning):
             monkeypatch.setattr(module, "is_public", documentation_is_public)
+        sky = Sky(world, internet, runner, clock, minio, spawned)
+        monkeypatch.setattr(outbox, "kick", lambda event: (runner.check(), sky.kicked.append(event)))
+        monkeypatch.setattr(news, "emit", lambda event: (runner.check(), sky.emitted.append(event)))
         try:
-            return await scenario(Sky(world, internet, runner, clock, minio, spawned))
+            return await scenario(sky)
         finally:
             for left in spawned:
                 left.close()
