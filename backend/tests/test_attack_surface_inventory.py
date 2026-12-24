@@ -55,6 +55,7 @@ ACTIONS: Dict[Any, Any] = {
     ("POST", "/{customer_code}/assets/{asset_id}/recheck"): None,
     ("PUT", "/{customer_code}/assets/{asset_id}/triage"): {**DECISION, "status": "investigating", "assignee": None, "note": None},
     ("PUT", "/{customer_code}/assets/{asset_id}/criticality"): {**DECISION, "criticality": "High"},
+    ("PUT", "/{customer_code}/assets/{asset_id}/agents"): {**DECISION, "transport": None, "port": None, "agents": []},
 }
 #: What only an admin does.
 ADMIN: Dict[Any, Any] = {
@@ -651,6 +652,9 @@ def test_the_overview_has_every_customer_in_a_line(monkeypatch):
             "addresses": 3,
             "names": 1,
             "open_ports": 5,
+            "ports_matched": 0,
+            "ports_suggested": 0,
+            "exposed_agents": 0,
             "open_findings": {"critical": 0, "high": 1, "medium": 1, "low": 0, "informational": 0},
             "candidates": 1,
             "changes": 1,

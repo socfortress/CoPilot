@@ -85,6 +85,10 @@
 							v-if="finding.asset.criticality"
 							:criticality="normalizeCriticality(finding.asset.criticality)"
 						/>
+						<template v-if="finding.agents.length">
+							<span class="text-tertiary">on</span>
+							<AttackSurfaceAgentNames :matches="finding.agents" linked />
+						</template>
 					</div>
 					<p class="text-secondary m-0 text-sm">{{ finding.remediation }}</p>
 					<AttackSurfaceEvidence v-if="finding.evidence" :evidence="finding.evidence" />
@@ -112,6 +116,7 @@ import { useSettingsStore } from "@/stores/settings"
 import { getApiErrorMessage } from "@/utils"
 import dayjs from "@/utils/dayjs"
 import { portText, SEVERITIES, SEVERITY_LABELS, SEVERITY_TAGS } from "./attackSurface"
+import AttackSurfaceAgentNames from "./AttackSurfaceAgentNames.vue"
 import AttackSurfaceEvidence from "./AttackSurfaceEvidence.vue"
 import AttackSurfaceText from "./AttackSurfaceText.vue"
 import { dateText } from "./format"

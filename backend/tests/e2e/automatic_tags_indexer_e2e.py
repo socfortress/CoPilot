@@ -44,14 +44,14 @@ KEYWORD, IP, LONG = {"type": "keyword"}, {"type": "ip"}, {"type": "long"}
 MAPPINGS = {
     "dynamic": "strict",
     "properties": {
-        "agent": {"properties": {"id": KEYWORD, "name": KEYWORD, "version": KEYWORD}},
+        "agent": {"properties": {"id": KEYWORD, "name": KEYWORD, "version": KEYWORD, "host": {"properties": {"ip": IP}}}},
         "wazuh": {
             "properties": {
                 "cluster": {"properties": {"name": KEYWORD, "node": KEYWORD}},
                 "schema": {"properties": {"version": KEYWORD}},
             },
         },
-        "host": {"properties": {"os": {"properties": {"platform": KEYWORD}}}},
+        "host": {"properties": {"hostname": KEYWORD, "os": {"properties": {"platform": KEYWORD}}}},
         "service": {"properties": {"id": KEYWORD, "name": KEYWORD, "state": KEYWORD, "sub_state": KEYWORD}},
         "interface": {"properties": {"state": KEYWORD}},
         "network": {"properties": {"ip": IP, "type": KEYWORD, "transport": KEYWORD}},

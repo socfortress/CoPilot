@@ -44,6 +44,11 @@
 
 					<AttackSurfaceFacts v-if="identity.length" :facts="identity" />
 
+					<AttackSurfaceAgents v-if="hasAgents" :service :asset :saving :say />
+					<n-button v-if="hasAgents && assetFailed" text size="tiny" type="primary" class="self-start" @click="loadAsset(service.asset.id)">
+						What people said about its agents couldn't be read. Try again
+					</n-button>
+
 					<section v-if="findings.length" class="flex flex-col gap-2" data-testid="attack-surface-service-findings">
 						<span :class="SECTION_LABEL">Open exposures on this port</span>
 						<div class="flex flex-wrap gap-1.5">
@@ -123,10 +128,11 @@
 </template>
 
 <script setup lang="ts">
+import type { AgentScope } from "./agents"
 import type { Fact } from "./serviceFacts"
-import type { AttackSurfaceFinding, AttackSurfaceServiceDetail } from "@/types/attack-surface"
+import type { AgentSaid, AttackSurfaceAssetDetail, AttackSurfaceServiceDetail } from "@/types/attack-surface"
 import type { ApiError } from "@/types/common"
-import { NAlert, NButton, NDrawer, NDrawerContent, NSpin, NTag } from "naive-ui"
+import { NAlert, NButton, NDrawer, NDrawerContent, NSpin, NTag, useMessage } from "naive-ui"
 import { computed, ref, watch } from "vue"
 import Api from "@/api"
 import Icon from "@/components/common/Icon.vue"
@@ -134,7 +140,9 @@ import { SECTION_LABEL } from "@/components/common/section-label"
 import { useSettingsStore } from "@/stores/settings"
 import { getApiErrorMessage } from "@/utils"
 import dayjs from "@/utils/dayjs"
+import { agentsUpdate } from "./agents"
 import { isGuess, KIND_ICONS, portText, serviceText, SEVERITY_LABELS, SEVERITY_TAGS } from "./attackSurface"
+import AttackSurfaceAgents from "./AttackSurfaceAgents.vue"
 import AttackSurfaceFacts from "./AttackSurfaceFacts.vue"
 import AttackSurfaceSegments from "./AttackSurfaceSegments.vue"
 import AttackSurfaceText from "./AttackSurfaceText.vue"
@@ -158,18 +166,28 @@ const emit = defineEmits<{
 	(e: "close"): void
 	(e: "open-asset", assetId: number): void
 	(e: "show-certificate", sha256: string): void
+	(e: "changed"): void
 }>()
 
 const WIDTH = "min(720px, 100vw)"
 const CertificateIcon = "carbon:certificate"
 
+const message = useMessage()
 const dFormats = useSettingsStore().dateFormat
 
 const loading = ref(false)
 const error = ref<string | null>(null)
 const service = ref<AttackSurfaceServiceDetail | null>(null)
-const findings = ref<AttackSurfaceFinding[]>([])
+/** The service's asset: its open exposures, and what people said about its agents. */
+const asset = ref<AttackSurfaceAssetDetail | null>(null)
+const assetFailed = ref(false)
+const saving = ref(false)
 
+/** Only the open ports of what is the customer's have agents. */
+const hasAgents = computed(() => service.value?.state === "open" && service.value.asset.scope === "in_scope")
+const findings = computed(
+	() => asset.value?.findings.filter(finding => finding.service_id === serviceId && finding.status === "open") ?? []
+)
 const identity = computed<Fact[]>(() => (service.value ? identityFacts(service.value) : []))
 const certificate = computed<Fact[]>(() => (service.value ? certificateFacts(service.value) : []))
 const web = computed<Fact[]>(() => (service.value ? webFacts(service.value) : []))
@@ -207,7 +225,7 @@ async function load() {
 		const res = await Api.attackSurface.getService(customerCode, wanted)
 		if (wanted !== serviceId) return
 		service.value = res.data.service
-		void loadFindings(res.data.service)
+		void loadAsset(res.data.service.asset.id)
 	} catch (err) {
 		if (wanted === serviceId) error.value = getApiErrorMessage(err as ApiError) || "The port couldn't be read."
 	} finally {
@@ -215,18 +233,33 @@ async function load() {
 	}
 }
 
-/** The asset's open exposures that are about this port. A nicety: none read is none shown. */
-async function loadFindings(found: AttackSurfaceServiceDetail) {
+async function loadAsset(assetId: number) {
+	assetFailed.value = false
 	try {
-		const res = await Api.attackSurface.getFindings({
-			customer_codes: [customerCode],
-			asset_id: found.asset.id,
-			status: "open",
-			limit: 200
-		})
-		if (found.id === serviceId) findings.value = res.data.findings.filter(finding => finding.service_id === found.id)
+		const res = await Api.attackSurface.getAsset(customerCode, assetId)
+		if (service.value?.asset.id === assetId) asset.value = res.data.asset
 	} catch {
-		findings.value = []
+		if (service.value?.asset.id === assetId) assetFailed.value = true
+	}
+}
+
+/** Save what a person said about the agents. A stale version reads the asset again. */
+async function say(scope: AgentScope, agents: AgentSaid[]): Promise<boolean> {
+	const current = asset.value
+	if (!current) return false
+	saving.value = true
+	try {
+		const res = await Api.attackSurface.setAgents(customerCode, current.id, agentsUpdate(current, scope, agents))
+		if (asset.value?.id === current.id) asset.value = res.data.asset
+		message.success(res.data.message)
+		emit("changed")
+		return true
+	} catch (err) {
+		message.error(getApiErrorMessage(err as ApiError) || "The agent couldn't be saved.")
+		if ((err as ApiError).response?.status === 409) void loadAsset(current.id)
+		return false
+	} finally {
+		saving.value = false
 	}
 }
 
@@ -234,7 +267,8 @@ watch(
 	() => serviceId,
 	id => {
 		service.value = null
-		findings.value = []
+		asset.value = null
+		assetFailed.value = false
 		if (id !== null) void load()
 	},
 	{ immediate: true }

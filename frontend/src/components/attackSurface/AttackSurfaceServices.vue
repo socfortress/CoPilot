@@ -6,12 +6,20 @@
 				<n-radio-button value="gone">Closed</n-radio-button>
 			</n-radio-group>
 			<n-select v-model:value="transport" :options="TRANSPORT_OPTIONS" size="small" class="w-36!" aria-label="Transport" />
+			<n-select
+				v-model:value="agent"
+				:options="AGENT_FILTER_OPTIONS"
+				size="small"
+				class="w-42!"
+				aria-label="Agent"
+				data-testid="attack-surface-services-agent"
+			/>
 			<n-input
 				v-model:value="portsInput"
 				clearable
 				size="small"
-				placeholder="Ports, such as 22 3389"
-				class="w-48!"
+				placeholder="Ports, like 22 3389"
+				class="w-42!"
 				aria-label="Ports"
 				:status="portsProblem ? 'error' : undefined"
 				data-testid="attack-surface-services-ports"
@@ -20,9 +28,9 @@
 				v-model:value="search"
 				clearable
 				size="small"
-				placeholder="Search services and products"
-				class="w-60!"
-				aria-label="Search services"
+				placeholder="Product or agent"
+				class="max-w-60! grow basis-44"
+				aria-label="Search by service, product, address or agent"
 			>
 				<template #prefix><Icon :name="SearchIcon" :size="14" /></template>
 			</n-input>
@@ -45,10 +53,11 @@
 					{{ total.toLocaleString() }} {{ total === 1 ? "port" : "ports" }}
 				</span>
 			</header>
-			<div class="text-tertiary hidden items-center gap-4 px-4 py-2 lg:grid" :class="COLUMNS">
+			<div class="text-tertiary hidden items-center gap-4 px-4 py-2 xl:grid" :class="COLUMNS">
 				<span :class="HEAD">Asset</span>
 				<span :class="HEAD">Port</span>
 				<span :class="HEAD">What answers</span>
+				<span :class="HEAD">Agent</span>
 				<span :class="HEAD">Certificate</span>
 				<span :class="HEAD">{{ state === "open" ? "Open since" : "Closed since" }}</span>
 			</div>
@@ -61,7 +70,7 @@
 					v-for="service of services"
 					:key="service.id"
 					type="button"
-					class="hover:bg-secondary/50 flex w-full flex-wrap items-center gap-x-4 gap-y-1.5 px-4 py-2.5 text-left transition-colors lg:grid"
+					class="hover:bg-secondary/50 flex w-full flex-wrap items-center gap-x-4 gap-y-1.5 px-4 py-2.5 text-left transition-colors xl:grid"
 					:class="COLUMNS_ROW"
 					:data-testid="`attack-surface-service-${service.id}`"
 					@click="emit('open-service', service.id)"
@@ -77,9 +86,16 @@
 							guess
 						</n-tag>
 					</span>
+					<span class="min-w-0 items-center gap-1.5 text-sm" :class="service.agents.length ? 'flex' : 'hidden xl:flex'">
+						<template v-if="service.agents.length">
+							<span class="text-tertiary shrink-0 text-xs xl:hidden">Agent</span>
+							<AttackSurfaceAgentNames :matches="service.agents" />
+						</template>
+						<span v-else class="text-tertiary text-xs">—</span>
+					</span>
 					<span
 						class="min-w-0 flex-wrap items-center gap-1.5 text-xs"
-						:class="service.tls_not_after ? 'flex' : 'hidden lg:flex'"
+						:class="service.tls_not_after ? 'flex' : 'hidden xl:flex'"
 					>
 						<template v-if="service.tls_not_after">
 							<n-tag
@@ -92,14 +108,14 @@
 								{{ certificateState(service.tls_not_after) === "expired" ? "expired" : "expiring" }}
 							</n-tag>
 							<span class="text-secondary">
-								<span class="text-tertiary lg:hidden">Certificate until</span>
+								<span class="text-tertiary xl:hidden">Certificate until</span>
 								{{ dateText(service.tls_not_after, dFormats.date) }}
 							</span>
 						</template>
 						<span v-else class="text-tertiary">—</span>
 					</span>
 					<span class="text-tertiary text-xs" :title="dateText(since(service), dFormats.datetime)">
-						<span class="lg:hidden">{{ state === "open" ? "Opened" : "Closed" }}</span>
+						<span class="xl:hidden">{{ state === "open" ? "Opened" : "Closed" }}</span>
 						{{ dayjs(since(service)).fromNow() }}
 					</span>
 				</button>
@@ -112,7 +128,7 @@
 </template>
 
 <script setup lang="ts">
-import type { AttackSurfaceService, ServiceQuery, ServiceState, Transport } from "@/types/attack-surface"
+import type { AgentFilter, AttackSurfaceService, ServiceQuery, ServiceState, Transport } from "@/types/attack-surface"
 import type { ApiError } from "@/types/common"
 import { watchDebounced } from "@vueuse/core"
 import { NAlert, NEmpty, NInput, NPagination, NRadioButton, NRadioGroup, NSelect, NSkeleton, NTag } from "naive-ui"
@@ -123,7 +139,9 @@ import { SECTION_LABEL } from "@/components/common/section-label"
 import { useSettingsStore } from "@/stores/settings"
 import { getApiErrorMessage } from "@/utils"
 import dayjs from "@/utils/dayjs"
+import { AGENT_FILTER_OPTIONS } from "./agents"
 import { certificateState, isGuess, parsePorts, portText, serviceText } from "./attackSurface"
+import AttackSurfaceAgentNames from "./AttackSurfaceAgentNames.vue"
 import AttackSurfaceText from "./AttackSurfaceText.vue"
 import { dateText } from "./format"
 import { useLatest } from "./useLatest"
@@ -141,9 +159,9 @@ const emit = defineEmits<{
 
 const SearchIcon = "carbon:search"
 const HEAD = "text-2xs font-medium tracking-[0.12em] uppercase"
-const COLUMNS = "grid-cols-[minmax(0,1.6fr)_minmax(0,0.6fr)_minmax(0,2fr)_minmax(0,1fr)_minmax(0,0.8fr)]"
+const COLUMNS = "grid-cols-[minmax(0,1.4fr)_5rem_minmax(0,1.8fr)_minmax(0,1.5fr)_minmax(0,0.9fr)_minmax(0,0.8fr)]"
 // Below the breakpoint a row is lines of words, wrapping: the address and port share the first.
-const COLUMNS_ROW = "lg:grid-cols-[minmax(0,1.6fr)_minmax(0,0.6fr)_minmax(0,2fr)_minmax(0,1fr)_minmax(0,0.8fr)]"
+const COLUMNS_ROW = "xl:grid-cols-[minmax(0,1.4fr)_5rem_minmax(0,1.8fr)_minmax(0,1.5fr)_minmax(0,0.9fr)_minmax(0,0.8fr)]"
 const PAGE_SIZE = 50
 const TRANSPORT_OPTIONS: { label: string; value: Transport | "any" }[] = [
 	{ label: "TCP and UDP", value: "any" },
@@ -166,6 +184,7 @@ const total = ref(0)
 const page = ref(1)
 const state = ref<ServiceState>("open")
 const transport = ref<Transport | "any">("any")
+const agent = ref<AgentFilter | "any">("any")
 const portsInput = ref("")
 const search = ref("")
 const sort = ref<NonNullable<ServiceQuery["sort"]>>(certificate ? "certificate" : "port")
@@ -174,7 +193,7 @@ const ports = computed(() => parsePorts(portsInput.value))
 const portsProblem = computed(() => ports.value === null)
 
 const emptyText = computed(() => {
-	if (search.value.trim() || portsInput.value.trim() || transport.value !== "any" || certificate) {
+	if (search.value.trim() || portsInput.value.trim() || transport.value !== "any" || agent.value !== "any" || certificate) {
 		return "No port matches the filters"
 	}
 	return state.value === "open" ? "No open port found yet" : "No port has closed"
@@ -194,6 +213,7 @@ async function load() {
 			transport: transport.value === "any" ? undefined : transport.value,
 			port: ports.value ?? [],
 			certificate: certificate ?? undefined,
+			agent: agent.value === "any" ? undefined : [agent.value],
 			q: search.value.trim(),
 			sort: sort.value,
 			limit: PAGE_SIZE,
@@ -216,7 +236,7 @@ function reload() {
 	else page.value = 1
 }
 
-watch([state, transport, sort, () => certificate], reload)
+watch([state, transport, agent, sort, () => certificate], reload)
 watchDebounced([search, portsInput], reload, { debounce: 300 })
 watch(page, () => void load())
 watch(

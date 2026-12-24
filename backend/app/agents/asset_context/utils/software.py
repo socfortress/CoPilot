@@ -1,6 +1,7 @@
 """Which software an agent runs, worked out from Wazuh's inventory of it (#1434). Pure.
 
-``SOFTWARE`` is the whole list: tags only come from it, so an endpoint can't invent one.
+``SOFTWARE`` is the whole list: tags only come from it, so an endpoint can't invent one. (Two more say where an
+agent can be reached: ``PUBLIC_IP``, and ``EXPOSED``, which external scans decide.)
 
 Software counts when one of its services is running, or when its process holds a listening TCP port.
 Installed isn't enough. Agents older than Wazuh 4.14 report no services, so their ports are all there is;
@@ -9,7 +10,7 @@ never pass for the host's own.
 
 The patterns are regular expressions that the indexer's ``regexp`` query and Python (``PATTERN_FLAGS``) read
 the same way, both ignoring case: what is asked for and what counts are one definition. So no ``\\d``, no
-anchors, no lookarounds.
+anchors, no lookarounds, and in brackets a hyphen comes first (the indexer takes ``_-]`` for a range).
 """
 
 import ipaddress
@@ -22,6 +23,7 @@ from typing import Any
 from typing import Dict
 from typing import Iterable
 from typing import List
+from typing import Mapping
 from typing import Optional
 from typing import Sequence
 from typing import Tuple
@@ -153,8 +155,16 @@ SOFTWARE: Tuple[Software, ...] = (
 
 #: A public IPv4 address on a network card, and a TCP port listening on it.
 PUBLIC_IP: Tag = ("public-ip", "")
+#: A port that external scans found open, and the agent answers on it (#1468). Nothing in the inventory says so.
+EXPOSED: Tag = ("internet-exposed", "")
+#: What the evidence of ``EXPOSED`` names at most, and how many of each one's ports.
+ADDRESSES_MAX = 5
 
-_NAMES: Dict[Tag, str] = {PUBLIC_IP: "Public IP", **{software.tag: software.name or software.value for software in SOFTWARE}}
+_NAMES: Dict[Tag, str] = {
+    PUBLIC_IP: "Public IP",
+    EXPOSED: "Exposed to the internet",
+    **{software.tag: software.name or software.value for software in SOFTWARE},
+}
 
 
 @dataclass
@@ -268,7 +278,7 @@ def _reported(names: Iterable[str]) -> List[str]:
 def _evidence(listening: Iterable[Tuple[str, int]] = (), **details: Any) -> dict:
     """What the tag's row keeps. Ports that only answer on the machine itself count when there are no others."""
     listening = list(listening)
-    network = sorted({port for address, port in listening if not _is_loopback(address)})
+    network = sorted({port for address, port in listening if not is_loopback(address)})
     ports = network or sorted({port for _, port in listening})
     evidence = {
         **details,
@@ -280,12 +290,34 @@ def _evidence(listening: Iterable[Tuple[str, int]] = (), **details: Any) -> dict
 
 
 @lru_cache(maxsize=4096)
-def _is_loopback(address: str) -> bool:
+def is_loopback(address: str) -> bool:
     try:
         ip = ipaddress.ip_address(address)
     except ValueError:
         return False
     return (getattr(ip, "ipv4_mapped", None) or ip).is_loopback
+
+
+def exposed_evidence(reached: Mapping[str, Iterable[Tuple[str, int]]]) -> dict:
+    """What the ``EXPOSED`` tag's row keeps. ``reached``: the addresses and websites the agent answers on, each with
+    its ports (``tcp`` or ``udp``, and the number)."""
+
+    def in_order(place: str) -> Tuple[int, int, str]:
+        try:
+            ip = ipaddress.ip_address(place)
+        except ValueError:
+            return 7, 0, place  # after every address
+        return ip.version, int(ip), place
+
+    places = [
+        {"at": place, "ports": [f"UDP {port}" if transport == "udp" else port for transport, port in sorted(reached[place])]}
+        for place in sorted(reached, key=in_order)
+    ]
+    shown = [
+        {"at": place["at"], "ports": place["ports"][:PORTS_MAX], "more_ports": len(place["ports"][PORTS_MAX:])}
+        for place in places[:ADDRESSES_MAX]
+    ]
+    return {"reached": shown, "more_reached": len(places[ADDRESSES_MAX:])}
 
 
 def listens_on_network(evidence: dict) -> Optional[bool]:
@@ -312,6 +344,8 @@ def could_be_found(evidence: dict, inventory: Inventory) -> bool:
 def describe(key: str, value: str, evidence: dict, missing_days: int = 0) -> str:
     """A tag's evidence as a sentence, in the past tense while the software is missing: ``PostgreSQL 17.12:
     postgresql-x64-17 is running and listens on port 5432``."""
+    if (key, value) == EXPOSED:
+        return _describe_exposed(evidence)
     addresses, services = evidence.get("addresses"), evidence.get("services")
     names = addresses or services or evidence.get("processes") or []
     ports = evidence.get("ports") or []
@@ -337,6 +371,17 @@ def describe(key: str, value: str, evidence: dict, missing_days: int = 0) -> str
         return sentence
     days = "day" if missing_days == 1 else f"{missing_days} days"
     return f"{sentence}. Not found on the last {days} the agent reported; the tag goes after {MISSING_DAYS} days"
+
+
+def _describe_exposed(evidence: dict) -> str:
+    """``Exposed to the internet: external scans reach it at 203.0.113.10 on ports 80 and 443``."""
+    places = []
+    for place in evidence.get("reached") or []:
+        count = len(place["ports"]) + place["more_ports"]
+        places.append(f"at {place['at']} on port{'s' if count > 1 else ''} {_list(place['ports'], count)}")
+    if evidence.get("more_reached"):
+        places.append(f"at {evidence['more_reached']} more address{'es' if evidence['more_reached'] > 1 else ''}")
+    return f"{_NAMES[EXPOSED]}: external scans reach it {', and '.join(places)}"
 
 
 def _list(items: Sequence[Any], count: Optional[int] = None) -> str:

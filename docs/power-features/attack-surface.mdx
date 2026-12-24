@@ -20,6 +20,7 @@ Attack surface scanning is part of CoPilot: no licence or add-on is needed.
 - **Every customer's attack surface in one list**: its state, its last scan, its exposures by severity, and when it is scanned next. The list follows the sidebar's customer filter.
 - **Assets**: each address and name CoPilot found, why it counts as the customer's (a declared range, a declared name or domain, or a name that leads there), what it answers on, and when it was first and last seen. Assets you mark as not the customer's are dismissed, and never scanned again.
 - **Services**: every open port, with the product and version Nmap recognised, what its scripts saw, the web server's title and headers, and the certificate it shows.
+- **Agents behind the ports**: which of the customer's Wazuh agents answers on each open port, and which agents the internet reaches ([below](#the-agent-behind-a-port)).
 - **Exposures**: 16 rules on what the scans saw ([below](#the-exposures)). Each one opens a finding with its evidence and what to do, and resolves it by itself once a later scan sees it fixed.
 - **Changes**: a new address, name or port, a changed version, a port that closed, a certificate that changed, and every finding that opened or resolved.
 - **Notifications** to your SOC when a scan finds new services or exposures ([below](#notifications)).
@@ -275,10 +276,37 @@ A service *open to the internet* is told by what Nmap recognises, whatever its p
 
 Each finding carries its evidence and what to do. It resolves by itself when a later scan sees the service fixed, or once its port is gone (below), and opens again if it comes back. A check that fails neither opens nor resolves anything.
 
+### The agent behind a port
+
+CoPilot looks for the customer's Wazuh agent that answers on each open port. You see it in the **Services** list, on the port's page and the asset's, and on each exposure. An agent's own page lists the ports it is reached on, under **Exposed to the internet**.
+
+An address alone rarely says which machine answers: a firewall can forward each port to another server. So CoPilot goes by what the port and the agents say, and counts a match by itself only when one agent fits:
+
+| What says so | The match |
+|---|---|
+| The port gives the computer's own name, and the agent has it. Remote Desktop, Windows sign-in, file sharing and directory services can give it | counts |
+| The agent has the address on a network card, and the port hasn't given another computer's name lately | counts |
+| The agent reaches Wazuh or Velociraptor from the address, and is the only one there that listens on the port | is suggested |
+| The agent answers on another port of the address, and listens on this one too | is suggested |
+| The port's greeting names the agent | is suggested |
+| Only the first 15 characters of the port's name and the agent's are the same. Windows cuts a name off there, so it could be another computer | is suggested |
+
+When several agents fit, each is only suggested. The port's page says what each match goes by, and what speaks against it.
+
+- **A suggestion counts once someone confirms it.** The port's page has **Confirm** and **Not this agent**, and **Choose the agent…** for one CoPilot didn't find, or for all of those behind a load balancer. The asset's page has **Choose the agent for every port…**. What a person says counts over what CoPilot finds, until someone takes it back, and what is said of one port counts over what is said of every port.
+- **No agent known** is a filter of the **Services** list. Look there for servers nobody monitors. The other ports are those of devices without an agent, such as a firewall or a printer, and of servers CoPilot can't place, such as one that a firewall forwards the port to.
+- **A name** has the agents of the addresses it leads to.
+- **It is looked up every 30 minutes.** A match that can't be checked any more, as while its agent is offline, stays for 21 days, and is a suggestion after that.
+- **Behind a load balancer**, each night's scan meets one of the servers. CoPilot remembers each for 21 days, which is enough for two or three servers that give their names. For more, or for servers that give none, choose them all once with **Choose the agent…**.
+- **It needs Wazuh's inventory** (`syscollector`, kept in the indexer from Wazuh 4.13 on) for an agent's addresses, name and ports. Without it, CoPilot knows only the name and the one address in Wazuh's list of agents.
+
+An agent that counts gets the automatic tag `internet-exposed`, so the [Internet-facing servers](/user/ui/agents#set-the-criticality-by-rule) rule can make it Critical. The tag goes when its ports close, when the address hasn't been scanned for 21 days, as with scanning switched off, or when no scan has seen the port open for 90 days.
+
 ### Changes
 
 - **New**: an address, name or open port seen for the first time.
 - **Changed**: a service's product or version, or a certificate.
+- **Agents**: another agent answers on an address's port, or none is known for it any more, and what someone said about one by hand.
 - **Gone**: an asset or a port missed by 2 scans in a row and unseen for 36 hours, or by 2 **Check again now** in a row. A single missed night doesn't count, and when most of a customer's ports go silent at once (a firewall that started blocking the scanner, say), misses don't count until the third night in a row.
 
 To confirm a fix quickly, use **Check again now** on the address twice: a port closed since is gone after the second, and its findings resolve.
@@ -317,7 +345,7 @@ Switching either off stops what is running: within a minute, the jobs are cancel
 | | Admin | Analyst, responder |
 |---|---|---|
 | Read the setup, the scans and what they found | ✓ | ✓, their customers |
-| Triage an asset, set its criticality, check it again, cancel a job | ✓ | ✓ |
+| Triage an asset, set its criticality, say which agent answers on a port, check it again, cancel a job | ✓ | ✓ |
 | Change the setup (seeds, exclusions, windows, switches), Scan now, dismiss and restore | ✓ | |
 
 Talon's service account reads, and changes nothing. Customer portal users see none of it.

@@ -114,18 +114,19 @@ class Backends:
             await asyncio.gather(*done)
 
 
-def with_backends(how_many, scenario, net=None):
-    """``run_scans`` with so many backends, and what they logged that isn't just information. Answers both."""
+def with_backends(how_many, scenario, net=None, run=run_scans):
+    """``run_scans``, or what else starts from a ``Sky``, with so many backends, and what they logged that isn't just
+    information. Answers both."""
     said = []
     sink = logger.add(lambda line: said.append(line.record["message"]), level="WARNING")
     try:
         with pytest.MonkeyPatch.context() as monkeypatch:
 
-            async def crowded(sky):
-                Backends(sky, how_many, monkeypatch)
-                return await scenario(sky)
+            async def crowded(given):
+                Backends(getattr(given, "sky", given), how_many, monkeypatch)
+                return await scenario(given)
 
-            return run_scans(crowded, monkeypatch, net), said
+            return run(crowded, monkeypatch, net), said
     finally:
         logger.remove(sink)
 
@@ -675,9 +676,9 @@ def schemas(how_many):
     assert made.returncode == 0, made.stderr[-500:]
 
 
-def the_unit_tests():
+def the_unit_tests(which="test_attack_surface_*.py"):
     """Every attack surface unit test again, on this server: PROCESSES at once, each on a copy of the schema."""
-    files = sorted(str(path.relative_to(BACKEND)) for path in (BACKEND / "tests").glob("test_attack_surface_*.py"))
+    files = sorted(str(path.relative_to(BACKEND)) for path in (BACKEND / "tests").glob(which))
     # As the unit tests run: no database but their own.
     env = {**os.environ, "MYSQL_URL": "127.0.0.1:1", "MYSQL_USER": "none", "MYSQL_PASSWORD": "none", "MYSQL_ROOT_PASSWORD": "none"}
     pytest_ = [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "-o", "addopts="]

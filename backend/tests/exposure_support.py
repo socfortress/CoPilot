@@ -1,6 +1,6 @@
 """A stand-in for the Wazuh indexer and manager, for the tests of the Exposure page (#1289), of the
-vulnerability search and reports (#1424), and of the automatic tags (#1434: ``inventory_support``). Not
-collected by pytest.
+vulnerability search and reports (#1424), and of what reads Wazuh's inventory: the automatic tags (#1434) and
+the matching of scanned ports to agents (#1468), both with ``inventory_support``. Not collected by pytest.
 
 ``FakeIndexer`` evaluates exactly the query DSL ``exposure_vulnerabilities``, ``findings`` and
 ``inventory`` build — bool filters of term / terms / prefix / wildcard / regexp / exists and the agent
@@ -8,7 +8,7 @@ pair script; sorts by field and by the scripts of ``findings``; collapse; and te
 min, filter, composite, top_hits and bucket_sort aggregations — over documents shaped like Wazuh's, and
 records every body it is asked, so a test can check both what the page shows and what Wazuh was told
 (never another customer's agents). ``FakeIndexerClient`` is the same behind the Elasticsearch client's
-methods. ``FakeManager`` answers ``GET /sca/{agent}``. Three e2e scripts compare it with a real
+methods. ``FakeManager`` answers ``GET /sca/{agent}``. Four e2e scripts compare it with a real
 OpenSearch.
 """
 
@@ -62,7 +62,7 @@ def vuln(
 
 
 #: Mapped as ``ip``, so a network matches its addresses.
-IP_FIELDS = ("network.ip", "source.ip")
+IP_FIELDS = ("network.ip", "source.ip", "agent.host.ip")
 
 
 def _get(doc: dict, dotted: str) -> Any:
@@ -100,6 +100,7 @@ def _matches(doc: dict, clause: dict) -> bool:
         return actual in value
     if kind == "regexp":
         assert value["case_insensitive"] and value["flags"] == "NONE", "FakeIndexer knows only these options"
+        assert "-]" not in value["value"], "the indexer takes this for a range that ends in ']', and refuses the search"
         return isinstance(actual, str) and re.fullmatch(value["value"], actual, re.IGNORECASE | re.ASCII | re.DOTALL) is not None
     if kind == "term":
         return actual == value

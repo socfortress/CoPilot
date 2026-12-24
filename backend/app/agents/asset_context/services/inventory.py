@@ -6,6 +6,9 @@ Wazuh id and host name, which is how the job finds the agent it is about; it has
 
 All of it is read, or ``read_inventory`` raises: half an inventory would look like software that stopped.
 An index that doesn't exist (an older Wazuh) is empty, not an error.
+
+``documents``, ``agents_with`` and ``any_name`` are also what the matching of scanned ports to agents reads the
+inventory with (``attack_surface/services/agent_facts.py``).
 """
 
 from typing import Any
@@ -49,7 +52,7 @@ def _name(field: str, pattern: str) -> dict:
     return {"regexp": {field: {"value": pattern, "case_insensitive": True, "flags": "NONE"}}}
 
 
-def _any_name(field: str, patterns: Iterable[str]) -> dict:
+def any_name(field: str, patterns: Iterable[str]) -> dict:
     """A clause matching any of the patterns. One query each: a regular expression has a length limit."""
     return {"bool": {"should": [_name(field, pattern) for pattern in patterns if pattern]}}
 
@@ -78,7 +81,7 @@ async def _search(client: Any, kind: str, body: dict, **options: Any) -> dict:
     )
 
 
-async def _documents(client: Any, kind: str, clauses: List[dict], *fields: str) -> AsyncIterator[Tuple[Pair, dict]]:
+async def documents(client: Any, kind: str, clauses: List[dict], *fields: str) -> AsyncIterator[Tuple[Pair, dict]]:
     """Every document the clauses match, with its agent."""
     body = {
         "size": EXPORT_BATCH,
@@ -94,7 +97,7 @@ async def _documents(client: Any, kind: str, clauses: List[dict], *fields: str) 
             yield (str(agent.get("id")), str(agent.get("name"))), source
 
 
-async def _agents_with(client: Any, kind: str, clauses: List[dict]) -> Set[Pair]:
+async def agents_with(client: Any, kind: str, clauses: List[dict]) -> Set[Pair]:
     """The agents with any document the clauses match."""
     agents: Set[Pair] = set()
     after = None
@@ -121,26 +124,26 @@ async def read_inventory() -> Dict[Pair, Inventory]:
         return found.setdefault(agent, Inventory())
 
     async with indexer() as client:
-        async for agent, source in _documents(client, "system", [], "host.os.platform", "wazuh.cluster.name"):
+        async for agent, source in documents(client, "system", [], "host.os.platform", "wazuh.cluster.name"):
             of(agent).platform = str(((source.get("host") or {}).get("os") or {}).get("platform") or "").lower()
             of(agent).clusters.append(str(((source.get("wazuh") or {}).get("cluster") or {}).get("name") or ""))
 
-        named = _any_name("service.id", [ALWAYS_RUNNING, *(software.services for software in SOFTWARE)])
-        running = _any_name("service.state", ["running|active"])
-        async for agent, source in _documents(client, "services", [running, named], "service"):
+        named = any_name("service.id", [ALWAYS_RUNNING, *(software.services for software in SOFTWARE)])
+        running = any_name("service.state", ["running|active"])
+        async for agent, source in documents(client, "services", [running, named], "service"):
             service = source.get("service") or {}
             if _running(service):
                 of(agent).services.append(str(service.get("id")))
 
         listed = {"bool": {"should": [_held_by(software) for software in SOFTWARE if software.processes]}}
-        async for agent, source in _documents(client, "ports", [*LISTENING_TCP, listed], "process.name", "source"):
+        async for agent, source in documents(client, "ports", [*LISTENING_TCP, listed], "process.name", "source"):
             of(agent).listeners.append((str(source["process"]["name"]), *_socket(source)))
 
-        listed = _any_name("package.name", [software.packages for software in SOFTWARE])
-        async for agent, source in _documents(client, "packages", [listed], "package.name", "package.version"):
+        listed = any_name("package.name", [software.packages for software in SOFTWARE])
+        async for agent, source in documents(client, "packages", [listed], "package.name", "package.version"):
             of(agent).packages.append((str(source["package"]["name"]), str(source["package"].get("version") or "")))
 
-        async for agent, source in _documents(client, "networks", [*IPV4, _not_private("network.ip")], "network.ip"):
+        async for agent, source in documents(client, "networks", [*IPV4, _not_private("network.ip")], "network.ip"):
             address = (source.get("network") or {}).get("ip")
             if is_public_ipv4(address):
                 of(agent).public_addresses.append(address)
@@ -148,14 +151,14 @@ async def read_inventory() -> Dict[Pair, Inventory]:
         public = [agent for agent, inventory in found.items() if inventory.public_addresses]
         if public:
             clauses = [*LISTENING_TCP, *agent_pair_filters(public), _not_private("source.ip")]
-            async for agent, source in _documents(client, "ports", clauses, "source"):
+            async for agent, source in documents(client, "ports", clauses, "source"):
                 address, port = _socket(source)
                 if address in EVERY_ADDRESS or address in of(agent).public_addresses:
                     of(agent).public_ports.append(port)
 
-        for agent in await _agents_with(client, "ports", LISTENING_TCP):
+        for agent in await agents_with(client, "ports", LISTENING_TCP):
             of(agent).has_ports = True
-        for agent in await _agents_with(client, "networks", IPV4):
+        for agent in await agents_with(client, "networks", IPV4):
             of(agent).has_addresses = True
     return found
 

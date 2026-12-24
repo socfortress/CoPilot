@@ -1,6 +1,7 @@
-"""Wazuh's inventory of a few hosts (``wazuh-states-inventory-*``), for the automatic tags (#1434):
-``test_automatic_tags.py`` and, on a real OpenSearch, ``e2e/automatic_tags_indexer_e2e.py``. Not collected
-by pytest.
+"""Wazuh's inventory of a few hosts (``wazuh-states-inventory-*``), for the automatic tags (#1434) and the
+matching of scanned ports to agents (#1468): ``test_automatic_tags.py``, ``test_attack_surface_agent_*.py``
+and, on a real OpenSearch, ``e2e/automatic_tags_indexer_e2e.py`` and
+``e2e/attack_surface_agents_indexer_e2e.py``. Not collected by pytest.
 
 The documents are shaped like those of Wazuh 4.14, and every host has what a real one always has: a
 service that runs everywhere, a listening port nobody looks for, a private address.
@@ -10,6 +11,7 @@ from typing import Any
 from typing import Dict
 from typing import Iterable
 from typing import List
+from typing import Optional
 from typing import Tuple
 
 from tests.exposure_support import FakeIndexer
@@ -31,12 +33,15 @@ def host(
     addresses: Iterable[str] = (),
     reports_services: bool = True,
     cluster: str = "wazuh",
+    hostname: Optional[str] = None,
+    connects_from: Optional[str] = None,
 ) -> Documents:
     """One host's documents. ``listening``: process, address and port. ``reports_services`` is False for a
-    Wazuh agent older than 4.14."""
+    Wazuh agent older than 4.14. ``hostname``: the computer's own name, when Wazuh calls the agent something
+    else. ``connects_from``: the only address the manager takes the agent from."""
     windows = platform == "windows"
     owner = {
-        "agent": {"id": agent_id, "name": name, "version": "v4.14.1"},
+        "agent": {"id": agent_id, "name": name, "version": "v4.14.1", **({"host": {"ip": connects_from}} if connects_from else {})},
         "wazuh": {"cluster": {"name": cluster, "node": "node01"}, "schema": {"version": "1.0"}},
     }
 
@@ -62,7 +67,7 @@ def host(
         # systemd calls a one-off task that has finished active too.
         services.append({"service": {"id": "postgresql", "state": "active", "sub_state": "exited"}})
     documents = {
-        "system": [{"host": {"os": {"platform": platform}}}],
+        "system": [{"host": {"hostname": hostname or name, "os": {"platform": platform}}}],
         "services": services if reports_services else [],
         "ports": [
             port(ordinary[0], "0.0.0.0", ordinary[1]),

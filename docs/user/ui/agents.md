@@ -138,12 +138,14 @@ Every 30 minutes, CoPilot goes through Wazuh's inventory of every agent and tags
 | `dns-server`, `dhcp-server`, `certificate-authority` | Those Windows Server roles, or BIND, ISC DHCP and Kea on Linux |
 | `virtualization-host`, `container-host` | `virtualization-host=Hyper-V`, `container-host=Docker` |
 | `public-ip` | Any TCP port listening on a public IPv4 address of one of its network cards |
+| `internet-exposed` | A port that [external scans](/power-features/attack-surface#the-agent-behind-a-port) found open to the internet |
 
 They show beside the tags people add, with a radar icon: on the Agents list, the agent's page and the alert. Each says what it's based on, on the agent's page or when you point at it: `PostgreSQL 17.12: postgresql-x64-17 is running and listens on port 5432`. The **Tags** filter finds both kinds: `database` lists every database server, `database=PostgreSQL` only those.
 
 - **Installed isn't enough.** Software counts when its service is running or its process listens on a port.
-- **A tag outlasts its software by a week.** When a database stops, its tag reads **not found now**, and goes once the agent has reported on 7 different days without it. An agent that is offline keeps its tags.
-- **`public-ip` doesn't mean reachable from the internet.** Wazuh sees the address, not the firewall in front of it. It also can't see an address that isn't on the machine, such as a load balancer's or most cloud VMs'. Tag those by hand with `internet-exposed`, which the [Internet-facing servers](#set-the-criticality-by-rule) rule also goes by.
+- **A tag outlasts its software by a week.** When a database stops, its tag reads **not found now**, and goes once the agent has reported on 7 different days without it. An agent that is offline keeps its tags. `internet-exposed` goes by the scans instead: it goes when the port closes, or 21 days after the last scan of its address.
+- **`public-ip` doesn't mean reachable from the internet.** Wazuh sees the address, not the firewall in front of it. It also can't see an address that isn't on the machine, such as a load balancer's or most cloud VMs'.
+- **`internet-exposed` does mean it.** It needs [external attack surface scanning](/power-features/attack-surface), and an agent CoPilot is sure of or someone confirmed. The agent's page lists the ports, under **Exposed to the internet**. For servers you don't scan, add the tag by hand: the [Internet-facing servers](#set-the-criticality-by-rule) rule goes by either.
 - Nobody can edit automatic tags, and the Customer Portal doesn't show them. They only change the criticality if a [rule](#set-the-criticality-by-rule) goes by them. An agent without a customer gets none.
 
 **Agents that couldn't be fully checked** are counted under the filters. They may run more than their tags say. **Why?** gives the reasons, and **Show them** lists them:
@@ -172,14 +174,14 @@ Switch them on, edit or delete them, or add your own, up to 50 in all. A rule ca
 
 **Start with Internet-facing servers.** Many attacks begin on a server the internet can reach. With the rule on, those servers are Critical: their alerts rise one step in [priority](/user/ui/incident-alerts#priority-what-to-act-on-first), and their vulnerabilities come first when the [Vulnerability overview](/user/ui/agents-vulnerability-overview) is sorted by asset criticality.
 
-- **Tag the servers Wazuh can't see as public.** The automatic tag [`public-ip`](#see-what-an-agent-runs-automatic-tags) only finds a public address on the machine itself. It misses a server a firewall forwards a port to, one behind a load balancer, and most cloud VMs, whose provider maps the public address to a private one. Add `internet-exposed` to those: on the agent's page, on [many agents at once](#edit-many-agents-at-once), or in the `tags` column of an [imported list](#import-an-asset-list).
+- **Find the servers Wazuh can't see as public.** The automatic tag [`public-ip`](#see-what-an-agent-runs-automatic-tags) only finds a public address on the machine itself. It misses a server a firewall forwards a port to, one behind a load balancer, and most cloud VMs, whose provider maps the public address to a private one. [External scans](/power-features/attack-surface#the-agent-behind-a-port) find those: CoPilot tags the ones it is sure of `internet-exposed`, and suggests the others for you to confirm. Without the scans, add that tag by hand: on the agent's page, on [many agents at once](#edit-many-agents-at-once), or in the `tags` column of an [imported list](#import-an-asset-list).
 - **A public address isn't always reachable.** A firewall in front of the server can still keep everything out. When you switch the rule on, the review lists each server it makes Critical before anything is saved. For one the firewall keeps off the internet, set its level by hand, and the rule leaves it alone.
 
 **You always see the effect first.** Switching, saving or deleting a rule shows which agents change level, which keep a level set by hand, and how many open alerts get a higher or lower priority. Nothing is saved until you confirm. If an agent changes in the meantime, nothing is saved and you get a new review.
 
 - **A level set by hand always stays**, whether an analyst set it, a customer set it in the portal, or it was there before the upgrade. Rules only decide for agents that are Not set, so setting an agent to **Not set** hands it to the rules.
 - **If several rules match, the highest level counts.**
-- **Levels follow the tags.** A tag someone adds or removes counts at once. Automatic tags count when they are refreshed, every 30 minutes. An agent no rule matches any more goes back to Not set. A database that stops keeps its tag for a week, and its level with it.
+- **Levels follow the tags.** A tag someone adds or removes counts at once, and so does confirming the agent [behind an open port](/power-features/attack-surface#the-agent-behind-a-port). Automatic tags count when they are refreshed, every 30 minutes. An agent no rule matches any more goes back to Not set. A database that stops keeps its tag for a week, and its level with it.
 - **The agent's page names the rule** that set its level. To keep that level whatever the rules say, pick it again in the page's header.
 - **What counts as a server:** everything except macOS and Windows without "Server" in its name. Nothing tells a Linux desktop from a server, so it counts as one.
 - **The audit log** has every level a rule changes, with the rule's name, and every change to the rules.

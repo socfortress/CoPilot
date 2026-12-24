@@ -1,9 +1,12 @@
 """What the attack surface services share (#1468): whose setup it is, who may change it, how a row is
 locked, how a change is audited and what time it is."""
 
+import asyncio
 from datetime import datetime
 from typing import Any
+from typing import AsyncIterator
 from typing import Dict
+from typing import Iterable
 from typing import Optional
 
 from fastapi import Depends
@@ -27,11 +30,21 @@ from app.time_utils import now_utc
 ADMIN_ONLY = "Only an admin may change external scanning"
 #: Who the audit log names for what CoPilot does by itself.
 SYSTEM = "system"
+#: Rows of a long list gone through before the event loop gets a turn.
+ROWS_PER_TURN = 2000
 
 
 def naive_now() -> datetime:
     """The time as the columns hold it: naive UTC, in the whole seconds MySQL keeps."""
     return now_utc().replace(tzinfo=None, microsecond=0)
+
+
+async def in_turns(rows: Iterable[Any]) -> AsyncIterator[Any]:
+    """The rows of a long list, with a turn for the event loop every so many."""
+    for number, row in enumerate(rows, start=1):
+        yield row
+        if number % ROWS_PER_TURN == 0:
+            await asyncio.sleep(0)
 
 
 async def require_admin(current_user: User = Depends(AuthHandler().get_current_user)) -> None:

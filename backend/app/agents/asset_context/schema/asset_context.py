@@ -115,7 +115,8 @@ class AssetTagOut(AssetTag):
 
 
 class AutomaticTag(AssetTag):
-    """A tag CoPilot added for software it found on the agent (#1434). Nobody edits these."""
+    """A tag CoPilot added for software it found on the agent (#1434), or for open ports external scans reach
+    it at (#1468). Nobody edits these."""
 
     evidence: str = Field(..., description="What it's based on, as a sentence. Names in it come from the endpoint: text, never markup")
     found_at: Optional[str] = None

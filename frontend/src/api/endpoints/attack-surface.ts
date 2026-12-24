@@ -1,4 +1,5 @@
 import type {
+	AgentsUpdate,
 	AssetListResponse,
 	AssetQuery,
 	AssetResponse,
@@ -110,6 +111,10 @@ export default {
 	},
 	setCriticality(customerCode: string, assetId: number, body: { expected_version: number; criticality: string | null }) {
 		return HttpClient.put<AssetResponse>(`${own(customerCode)}/assets/${assetId}/criticality`, body)
+	},
+	/** Which agents answer on a port, or on every port. It takes the place of what was said there before. */
+	setAgents(customerCode: string, assetId: number, body: AgentsUpdate) {
+		return HttpClient.put<AssetResponse>(`${own(customerCode)}/assets/${assetId}/agents`, body)
 	},
 	/** Admin only. Its open findings are resolved. */
 	dismissAsset(customerCode: string, assetId: number, body: { expected_version: number; reason: string }) {

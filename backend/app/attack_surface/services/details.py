@@ -10,15 +10,21 @@ or the product no longer shows) is taken for the same thing for a week, and beli
 times, or a certificate that was read both times. A detail that is missing tonight isn't a change, nor is
 a guess from the port's number that turns out otherwise.
 
+**Some services give away the computer's own name** (``host_name``, and ``host_name_source`` for where it was
+read), which finds the agent behind the port (``utils/agent_matching.py``). It isn't in the journal: behind a
+load balancer it can be another one every night.
+
 Everything here is text a scanned host chose: cut to its column, and never taken for more than text.
 """
 
 import json
+import re
 from datetime import datetime
 from datetime import timedelta
 from typing import Any
 from typing import Dict
 from typing import Iterable
+from typing import Iterator
 from typing import List
 from typing import Mapping
 from typing import NamedTuple
@@ -27,7 +33,13 @@ from typing import Optional
 from app.attack_surface.models.attack_surface import AttackSurfaceService
 from app.attack_surface.services.exposure import UNRECOGNISED
 from app.attack_surface.utils import certificates
+from app.attack_surface.utils import host_names
 from app.attack_surface.utils.certificates import Certificate
+from app.attack_surface.utils.host_names import BANNER
+from app.attack_surface.utils.host_names import LDAP
+from app.attack_surface.utils.host_names import NTLM
+from app.attack_surface.utils.host_names import RDP_CERTIFICATE
+from app.attack_surface.utils.host_names import SMB
 
 #: How long what is known outweighs an answer that says less.
 KEPT = timedelta(days=7)
@@ -41,6 +53,10 @@ CERTIFICATE = "ssl-cert"
 HOST_KEYS = "ssh-hostkey"
 MAX_HOST_KEYS = 10
 
+RDP_SERVICE = "ms-wbt-server"
+_SMB_SERVICES = ("microsoft-ds", "netbios-ssn")
+_LDAP_HOST = re.compile(r"^[ \t]*dnsHostName:[ \t]*(\S+)[ \t]*\r?$", re.IGNORECASE | re.MULTILINE)
+
 #: Column -> Nmap's own name for it.
 _DETAIL = {
     "name": "name",
@@ -49,7 +65,6 @@ _DETAIL = {
     "extra_info": "extrainfo",
     "os_type": "ostype",
     "device_type": "devicetype",
-    "host_name": "hostname",
     "tunnel": "tunnel",
     "method": "method",
     "conf": "conf",
@@ -124,7 +139,39 @@ def _says_less(service: AttackSurfaceService, said: Dict[str, Any], observed: da
 
 def _speaks_tls(said: Dict[str, Any]) -> bool:
     # Remote Desktop starts TLS inside its own protocol.
-    return said.get("tunnel") == "ssl" or said.get("name") == "ms-wbt-server"
+    return said.get("tunnel") == "ssl" or said.get("name") == RDP_SERVICE
+
+
+class NameGiven(NamedTuple):
+    name: Optional[str] = None
+    source: Optional[str] = None
+
+
+def _names_stated(said: Dict[str, Any], scripts: Mapping[str, Dict[str, Any]], tls: Mapping[str, Any]) -> Iterator[NameGiven]:
+    """Every name the computer gives itself on a port, the surest first."""
+
+    def data(script: str) -> Dict[str, Any]:
+        found = scripts.get(script, {}).get("data")
+        return found if isinstance(found, dict) else {}
+
+    for script in ("rdp-ntlm-info", "http-ntlm-info"):
+        yield NameGiven(data(script).get("DNS_Computer_Name"), NTLM)
+        yield NameGiven(data(script).get("NetBIOS_Computer_Name"), NTLM)
+    service, nmap = said.get("name"), said.get("hostname")
+    yield NameGiven(data("smb-os-discovery").get("fqdn"), SMB)
+    yield NameGiven(data("smb-os-discovery").get("server"), SMB)
+    yield NameGiven(nmap if service in _SMB_SERVICES else None, SMB)
+    ldap = _LDAP_HOST.search(str(scripts.get("ldap-rootdse", {}).get("output") or ""))
+    yield NameGiven(ldap.group(1) if ldap else None, LDAP)
+    yield NameGiven(nmap if "ldap" in str(service).lower() else None, LDAP)
+    # Windows signs the certificate for Remote Desktop itself, with the computer's name on it. One from an
+    # authority carries whatever name people connect to, often a gateway's.
+    yield NameGiven(tls.get("subject") if service == RDP_SERVICE and tls.get("self_signed") else None, RDP_CERTIFICATE)
+
+
+def _name_given(said: Dict[str, Any], scripts: Mapping[str, Dict[str, Any]], tls: Mapping[str, Any]) -> NameGiven:
+    greeting = NameGiven(said["hostname"], BANNER) if said.get("hostname") else NameGiven()
+    return next((given for given in _names_stated(said, scripts, tls) if host_names.parse(given.name)), greeting)
 
 
 def from_scan(service: AttackSurfaceService, port: Dict[str, Any], scripts: Mapping[str, Dict[str, Any]], observed: datetime) -> Said:
@@ -141,6 +188,11 @@ def from_scan(service: AttackSurfaceService, port: Dict[str, Any], scripts: Mapp
     certificate = certificate_of(scripts)
     if certificate or (identified and not _speaks_tls(said) and CERTIFICATE not in scripts):
         _set_certificate(service, certificate)
+    if identified:
+        # After the certificate: one that couldn't be read tonight still stands for what it said before.
+        given = _name_given(said, scripts, service.tls or {})
+        service.host_name = _cut("host_name", host_names.clean(given.name)) or None
+        service.host_name_source = given.source if service.host_name else None
     keys = _host_keys(scripts.get(HOST_KEYS, {}).get("data"))
     if keys:
         service.ssh_hostkeys = keys

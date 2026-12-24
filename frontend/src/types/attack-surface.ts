@@ -30,6 +30,9 @@ export type EventKind =
 	| "criticality_changed"
 	| "finding_opened"
 	| "finding_resolved"
+	/** The agent CoPilot takes a port for changed, and a person said which it is. */
+	| "agents_changed"
+	| "agents_set"
 
 /** What a run scans: a customer's first run is a sample. */
 export type ScanProfile = "sample" | "daily" | "weekly" | "udp"
@@ -321,6 +324,10 @@ export interface AttackSurfaceCustomer {
 	addresses: number
 	names: number
 	open_ports: number
+	/** Of those, the ones whose agent is known, and the ones with a suggestion only. And how many agents that is. */
+	ports_matched: number
+	ports_suggested: number
+	exposed_agents: number
 	open_findings: SeverityCounts
 	candidates: number
 	/** What scans found, lost or saw change in the last `changes_days`. */
@@ -375,6 +382,69 @@ export interface DiscoveryStep {
 	sha256?: string
 }
 
+/** A Wazuh agent of the customer's. Another customer's can have the same id. */
+export interface ExposedAgent {
+	agent_id: string
+	hostname: string
+	os: string | null
+	criticality: string | null
+	/** When Wazuh last heard of it. */
+	last_seen: string
+}
+
+/** `matched` counts. `suggested` waits for a person. */
+export type AgentMatchState = "matched" | "suggested"
+/** How CoPilot knows, the surest first. */
+export type AgentMatchMethod = "manual" | "host_name" | "address" | "connects_from" | "same_address" | "banner"
+
+/** What a match goes by: which of these it has depends on the method. Names and processes are a host's text. */
+export interface AgentMatchEvidence {
+	/** Who said it by hand, when, and whether of every port. */
+	by?: string
+	at?: string
+	every_port?: boolean
+	/** The computer's name as the port gave it, where it was read, and what Wazuh's inventory has. */
+	name?: string
+	source?: string
+	inventory_name?: string
+	/** The scanned address on the agent's network card, or the one it connects from. */
+	address?: string
+	seen_by?: string
+	/** Whether Wazuh lists something of the agent's listening on the port. Left out when it can't tell. */
+	listening?: boolean
+	process?: string
+	/** Only the first 15 characters of the two names are the same: Windows cuts a name off there. */
+	cut?: boolean
+	/** The port calls itself this, and no agent is called that. */
+	other_name?: string
+	/** The other port of the address that the agent answers on. */
+	transport?: string
+	port?: number
+	/** Of a name's port: the address the agent was found at. */
+	via?: string
+}
+
+/** An agent that answers on a port, or could. */
+export interface AgentMatch {
+	agent: ExposedAgent
+	state: AgentMatchState
+	method: AgentMatchMethod
+	evidence: AgentMatchEvidence
+	matched_at: string
+	/** The last time it was seen to hold. */
+	confirmed_at: string
+}
+
+/** What a person said of an agent: about one port, or about every port when both are null. */
+export interface AgentDecision {
+	agent: ExposedAgent
+	transport: Transport | null
+	port: number | null
+	is_match: boolean
+	decided_by_username: string | null
+	decided_at: string
+}
+
 export interface AttackSurfaceService {
 	id: number
 	customer_code: string
@@ -388,7 +458,9 @@ export interface AttackSurfaceService {
 	extra_info: string | null
 	os_type: string | null
 	device_type: string | null
+	/** The computer's own name, when the port gives it away, and where it was read: `banner` is only a greeting. */
 	host_name: string | null
+	host_name_source: string | null
 	tunnel: string | null
 	/** `probed`, or `table` for a guess from the port's number. */
 	method: string | null
@@ -403,6 +475,9 @@ export interface AttackSurfaceService {
 	first_seen_at: string
 	last_seen_at: string
 	gone_at: string | null
+	/** Those that count first. */
+	agents: AgentMatch[]
+	open_findings: SeverityCounts
 }
 
 export interface ServiceScript {
@@ -434,6 +509,8 @@ export interface AttackSurfaceFinding {
 	opened_at: string
 	last_seen_at: string
 	resolved_at: string | null
+	/** Those behind its port. */
+	agents: AgentMatch[]
 }
 
 export interface AttackSurfaceAssetDetail extends AttackSurfaceAsset {
@@ -452,6 +529,8 @@ export interface AttackSurfaceAssetDetail extends AttackSurfaceAsset {
 	triage_at: string | null
 	services: AttackSurfaceService[]
 	findings: AttackSurfaceFinding[]
+	/** What people said about its agents. */
+	agent_decisions: AgentDecision[]
 	/** An address's names, or a name's addresses. */
 	related: AssetRef[]
 	last_recheck: AttackSurfaceScan | null
@@ -531,12 +610,19 @@ export interface AssetQuery extends SearchQuery {
 	sort?: "exposure" | "criticality" | "newest" | "value"
 }
 
+export type AgentFilter = AgentMatchState | "none"
+
 export interface ServiceQuery extends SearchQuery {
 	asset_id?: number
 	state?: ServiceState
 	transport?: Transport
 	port?: number[]
 	certificate?: string
+	/** Ports whose agent is known, that have a suggestion only, or that no agent is known for. */
+	agent?: AgentFilter[]
+	/** One agent's ports, suggested ones too: name both, since two customers' agents can share an id. */
+	agent_id?: string
+	hostname?: string
 	sort?: "port" | "newest" | "certificate"
 }
 
@@ -565,4 +651,18 @@ export interface TriageUpdate {
 	status: TriageStatus
 	assignee: string | null
 	note: string | null
+}
+
+export interface AgentSaid {
+	agent_id: string
+	hostname: string
+	is_match: boolean
+}
+
+/** All that is said of the agents behind one port, or behind every port when both are null: nobody leaves it to CoPilot. */
+export interface AgentsUpdate {
+	expected_version: number
+	transport: Transport | null
+	port: number | null
+	agents: AgentSaid[]
 }
