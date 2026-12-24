@@ -22,6 +22,7 @@ Attack surface scanning is part of CoPilot: no licence or add-on is needed.
 - **Services**: every open port, with the product and version Nmap recognised, what its scripts saw, the web server's title and headers, and the certificate it shows.
 - **Exposures**: 16 rules on what the scans saw ([below](#the-exposures)). Each one opens a finding with its evidence and what to do, and resolves it by itself once a later scan sees it fixed.
 - **Changes**: a new address, name or port, a changed version, a port that closed, a certificate that changed, and every finding that opened or resolved.
+- **Notifications** to your SOC when a scan finds new services or exposures ([below](#notifications)).
 - **Scans**: every job of every run, what it was asked to scan and what it came to.
 - **A scan window fact** in the customer's Customer Knowledge (**Customers**, the customer, **Knowledge**): the scanner's addresses and the window open now or next, so an analyst, or Talon, can tell an alert a scan set off from an attack.
 
@@ -247,7 +248,7 @@ When a public source listed a name, the asset's page says which one, with a link
 
 Open a customer for its **Assets**, **Services**, **Exposures**, **Changes** and **Scans**. Everything a scanned host sent (titles, banners, certificate names, script output) is shown as text, never as a link or markup, and hidden characters are shown, not applied.
 
-An admin can **dismiss** an asset that isn't the customer's: it is never scanned again, and its findings resolve. **Restore** brings it back. Admins, analysts and responders can **triage** a finding (status, assignee, note) and set an asset's **criticality**.
+An admin can **dismiss** an asset that isn't the customer's: it is never scanned again, and its findings resolve. **Restore** brings it back. Admins, analysts and responders can **triage** an asset (status, assignee, note) and set its **criticality**.
 
 ### The exposures
 
@@ -282,6 +283,24 @@ Each finding carries its evidence and what to do. It resolves by itself when a l
 
 To confirm a fix quickly, use **Check again now** on the address twice: a port closed since is gone after the second, and its findings resolve.
 
+### Notifications
+
+Two **internal** triggers tell your SOC what a scan found new. They are offered on internal routes (**Notifications → Internal Routes**, admin) only: a customer route can't be saved with them, and customers never hear about it.
+
+| Trigger | Sent when a scan found | Severity |
+|---|---|---|
+| **An external scan finds new services** (`attack_surface_new_services`) | Ports that answer now and didn't when a scan last looked | Medium |
+| **An external scan finds new exposures** (`attack_surface_new_exposures`) | [Exposures](#the-exposures) that opened | As severe as the worst of them |
+
+- **At most one message of each per run**, sent when all of the run's jobs are over, with everything new in it: 20 by name (for exposures, the most severe), and how many more there are. A new service that is also an exposure is in both, so for only what needs attention, add a route for exposures alone.
+- **What a first look finds isn't sent**: a customer's first scans, and the first scan of a range you add later, are what CoPilot compares with from then on. It is all on the pages.
+- **What came back is sent again**, a port or an exposure that was gone, and marked *open again*.
+- **A scan someone starts is told too**, with who started it: **Scan now** and **Check again now**. A run that fails or is cancelled tells what it had stored by then.
+- **Not sent**: a changed version or certificate, what is gone or resolved, and a new address or name without an open port. They are under **Changes**. Nor is anything about an asset dismissed, or a port closed, before the run was over.
+- **What no route takes isn't sent later**, so a new route doesn't start with everything found before it.
+
+The message names the customer, the scan, and each address or name with its port, and for an exposure what is wrong and what to do, with a link to the customer's page (set `COPILOT_URL` for the link). It never holds what a scanned host wrote, such as a product, a version or a page title: open the page for those. A webhook gets the same as data: see [The `attack_surface` block](/user/notifications#the-attack_surface-block).
+
 ### Switches
 
 - **The deployment's switch**, at the top of **Exposure → Attack Surface** (admin): off, nothing is scanned for any customer.
@@ -298,7 +317,7 @@ Switching either off stops what is running: within a minute, the jobs are cancel
 | | Admin | Analyst, responder |
 |---|---|---|
 | Read the setup, the scans and what they found | ✓ | ✓, their customers |
-| Triage findings, set criticality, check an asset again, cancel a job | ✓ | ✓ |
+| Triage an asset, set its criticality, check it again, cancel a job | ✓ | ✓ |
 | Change the setup (seeds, exclusions, windows, switches), Scan now, dismiss and restore | ✓ | |
 
 Talon's service account reads, and changes nothing. Customer portal users see none of it.

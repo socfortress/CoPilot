@@ -15,8 +15,8 @@ tests' fakes (``attack_surface_scan_support.py``), so no request leaves the mach
   them;
 - the unit tests hold on MySQL: all of them run again on this server, those that stop CoPilot after every commit of a
   night included;
-- three backends at once do the work of one: the same inventory, journal and jobs, no job handed over twice, and
-  never more than the scan host takes;
+- three backends at once do the work of one: the same inventory, journal and jobs, no job handed over twice, never
+  more than the scan host takes, and what is new told once;
 - people at once: of decisions on one version, or scans started together, one goes through and the others are told so;
   a decision made while a scan is stored is never lost, and neither is anything the scan saw;
 - customers deleted at any moment of a night: every deletion goes through, without a deadlock, and nothing is left in
@@ -170,7 +170,7 @@ async def move_in(sky, codes, **settings):
 
 
 def the_work_of(how_many, places):
-    """Four nights of six customers. What is stored of each, and what the scan host was asked."""
+    """Four nights of six customers. What is stored of each, what the scan host was asked, and what the SOC is told."""
     codes, net = codes_of(6), Net()
     for n in range(len(codes)):
         premises(net, n)
@@ -194,23 +194,26 @@ def the_work_of(how_many, places):
             )
             for code in codes
         }
-        return stored, Counter(map(str, await sky.events(news=False))), jobs, len(sky.runner.sent), dict(sky.minio.objects)
+        told = Counter((event.customer_code, event.trigger.value, event.summary) for event in await sky.told())
+        return stored, Counter(map(str, await sky.events(news=False))), jobs, len(sky.runner.sent), dict(sky.minio.objects), told
 
     return with_backends(how_many, scenario, net)
 
 
 def several_backends():
-    (alone, journal, _, _, _), said = the_work_of(1, places=10)
+    (alone, journal, _, _, _, news), said = the_work_of(1, places=10)
     before = deadlocks()
-    (crowd, theirs, jobs, handed_over, kept), complaints = the_work_of(3, places=10)
+    (crowd, theirs, jobs, handed_over, kept, told), complaints = the_work_of(3, places=10)
     same = crowd == alone and theirs == journal
     details = f"{len(jobs)} jobs, {sum(journal.values())} events, {deadlocks() - before} deadlocks"
     check("three backends at once store what one does, and queue and end the same jobs", same, details)
     check("...without a complaint", said == complaints == [], str((said + complaints)[:3]))
     check("...no job is handed over twice", handed_over == len(jobs) == len({job.runner_job_id for job in jobs}), f"{handed_over} sent")
-    check("...and every raw result is kept once", len(kept) == len(jobs))
+    check("...every raw result is kept once", len(kept) == len(jobs))
+    once = told == news and set(told.values()) == {1} and len(told) == 2 * len(crowd)
+    check("...and what is new is told once: every customer's services, and its exposures", once, f"{sum(told.values())} notifications")
 
-    (_, _, jobs, handed_over, _), complaints = the_work_of(3, places=2)
+    (_, _, jobs, handed_over, _, _), complaints = the_work_of(3, places=2)
     nights = Counter((job.customer_code, job.queued_at.date()) for job in jobs)
     done = {job.status for job in jobs} == {"completed"} and handed_over == len(jobs) and len(nights) == 24
     check("a scan host that takes two jobs gets everyone's done in a night", done and complaints == [], str(complaints[:3]))
@@ -404,7 +407,8 @@ def seeds_changed():
         await asyncio.gather(*people)
         stopped = Counter(job.error_code for job in jobs if job.status != "completed")
         details = f"{dict(statuses)}, {deadlocks() - before} deadlocks; jobs stopped: {dict(stopped)}"
-        fine = set(statuses) <= {200, 409} and statuses[409] < 5 and set(stopped) <= {scans.SCOPE_CHANGED}
+        # A deadlock's victim is a 409. The slower the machine, the longer the night, and the more is asked in it.
+        fine = set(statuses) <= {200, 409} and statuses[409] * 500 <= statuses[200] and set(stopped) <= {scans.SCOPE_CHANGED}
         check("seeds added and removed all through a night: they are, or once in a while a 409", fine, details)
         await sky.night()
         wrong = []
@@ -656,11 +660,13 @@ async def a_deletion(sky, server):
 
 
 def schemas(how_many):
-    """Empty copies of the schema at the head, as ``t0``, ``t1``..., for the copilot user."""
-    script = "mysqldump --no-data copilot > /tmp/schema.sql"
+    """Empty copies of the schema at the head, as ``t0``, ``t1``..., for the copilot user. Their tables have no files of
+    their own: every test empties them, and MySQL would make each file again, up to a second a table on a busy disk."""
+    script = "mysqldump --no-data copilot > /tmp/schema.sql && mysql -e 'SET GLOBAL innodb_file_per_table = OFF'"
     for n in range(how_many):
         script += f" && mysql -e 'DROP DATABASE IF EXISTS t{n}; CREATE DATABASE t{n}; GRANT ALL ON t{n}.* TO copilot'"
         script += f" && mysql --init-command='SET SESSION foreign_key_checks = 0' t{n} < /tmp/schema.sql"
+    script += " && mysql -e 'SET GLOBAL innodb_file_per_table = ON'"
     made = subprocess.run(
         ["docker", "exec", "-e", f"MYSQL_PWD={mysql.ROOT['password']}", "-e", "MYSQL_USER=root", mysql.CONTAINER, "sh", "-c", script],
         capture_output=True,

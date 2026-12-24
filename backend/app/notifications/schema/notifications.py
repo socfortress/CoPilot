@@ -75,6 +75,11 @@ class NotificationTrigger(str, Enum):
     # `app/wazuh_rule_packs/`): once per release, from the hourly check or an admin's upload. The
     # SOC's, never a customer's: nothing on the manager changes until an admin installs a pack.
     WAZUH_RULE_PACK_RELEASED = "wazuh_rule_pack_released"
+    # A scan of a customer's external attack surface ended and had found ports that answer now and didn't
+    # before, or exposures (#1468, `app/attack_surface/services/news.py`): at most one of each per run,
+    # never for what a first look finds. The SOC's, never a customer's.
+    ATTACK_SURFACE_NEW_SERVICES = "attack_surface_new_services"
+    ATTACK_SURFACE_NEW_EXPOSURES = "attack_surface_new_exposures"
 
     # Not a dispatch trigger. #999 reuses `notification_template` as a second
     # event source: the admin-issued temporary-password email is authored in the
@@ -249,6 +254,9 @@ INTERNAL_TRIGGERS: frozenset = frozenset(
         "talon_card_expiring",
         # New SOCFortress Wazuh rules (#1447): the deployment's, for the SOC to review and install.
         "wazuh_rule_pack_released",
+        # What an external scan found new (#1468): the SOC looks into it first.
+        "attack_surface_new_services",
+        "attack_surface_new_exposures",
     },
 )
 
@@ -260,12 +268,18 @@ AUTOMATION_TRIGGERS: frozenset = frozenset({"talon_automation_earned", "talon_au
 #: that carries no AI report (none of the model's text rides it).
 CARD_TRIGGERS: frozenset = frozenset({"talon_card_waiting", "talon_card_expiring"})
 
+#: What a scan of a customer's external attack surface found new (#1468): an event about a scan, which
+#: names no alert, so no AI report ever rides it.
+ATTACK_SURFACE_TRIGGERS: frozenset = frozenset({"attack_surface_new_services", "attack_surface_new_exposures"})
+
 #: Internal triggers a customer route may not be saved with: it would never fire (they resolve
 #: against internal routes only), and its content is the SOC's alone.
 #: A SOCFortress Wazuh rules release with changed packs (#1447): about the deployment, no customer.
 WAZUH_RULES_TRIGGER = "wazuh_rule_pack_released"
 
-INTERNAL_ONLY_ROUTE_TRIGGERS: frozenset = frozenset({"talon_ops_finding", WAZUH_RULES_TRIGGER} | AUTOMATION_TRIGGERS | CARD_TRIGGERS)
+INTERNAL_ONLY_ROUTE_TRIGGERS: frozenset = frozenset(
+    {"talon_ops_finding", WAZUH_RULES_TRIGGER} | AUTOMATION_TRIGGERS | CARD_TRIGGERS | ATTACK_SURFACE_TRIGGERS,
+)
 
 #: The SLA triggers, for the places that word or shape them differently from an
 #: assignment (default body, test send).

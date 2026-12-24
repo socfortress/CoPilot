@@ -18,6 +18,8 @@ import asyncio
 import json
 import re
 from datetime import datetime
+from itertools import groupby
+from operator import itemgetter
 from typing import Any
 from typing import Awaitable
 from typing import Callable
@@ -54,6 +56,7 @@ from app.notifications.schema.events import EntityType
 from app.notifications.schema.events import NotificationEvent
 from app.notifications.schema.events import event_from_dispatch_request
 from app.notifications.schema.notifications import AI_SOURCED_TRIGGERS
+from app.notifications.schema.notifications import ATTACK_SURFACE_TRIGGERS
 from app.notifications.schema.notifications import AUTOMATION_TRIGGERS
 from app.notifications.schema.notifications import CARD_TRIGGERS
 from app.notifications.schema.notifications import DUAL_SCOPE_TRIGGERS
@@ -86,6 +89,7 @@ from app.notifications.services.dispatchers import (
 from app.notifications.services.dispatchers import (
     verify_shuffle_org as verify_shuffle_org_client,
 )
+from app.notifications.services.event_builders import attack_surface_sample_event
 from app.notifications.services.event_builders import wazuh_rules_sample_event
 from app.notifications.services.payload_v1 import ai_report_v1_for_route
 from app.notifications.services.payload_v1 import ai_report_v1_json
@@ -878,6 +882,8 @@ def _format_default_body_core(event: NotificationEvent) -> str:
         return _card_body(event)
     if trig == NotificationTrigger.WAZUH_RULE_PACK_RELEASED.value:
         return _wazuh_rules_body(event)
+    if trig in ATTACK_SURFACE_TRIGGERS:
+        return _attack_surface_body(event)
 
     if trig in INTERNAL_TRIGGERS:
         what = {
@@ -1016,6 +1022,49 @@ def _wazuh_rules_body(event: NotificationEvent) -> str:
     if event.link_url:
         parts.extend(["", f"Open in CoPilot: {event.link_url}"])
     return "\n".join(parts)
+
+
+#: An exposure Nmap couldn't tell by what answers
+_BY_NUMBER = "only the port's number says so"
+
+
+def _attack_surface_body(event: NotificationEvent) -> str:
+    """The default body of what an external scan found new (#1468): CoPilot's own words. The customer, the addresses
+    and the names are code spans, so a Markdown channel never links them."""
+    block = (event.context or {}).get("attack_surface") or {}
+    services, exposures, count = block.get("services") or [], block.get("exposures") or [], block.get("count") or 0
+    if event.trigger == NotificationTrigger.ATTACK_SURFACE_NEW_SERVICES:
+        heading = f"*{'New service' if count == 1 else f'{count} new services'}* — nothing answered there when a scan last looked"
+    elif count == 1:
+        heading = f"*New exposure* — severity: *{event.severity.value}*"
+    else:
+        heading = f"*{count} new exposures* — highest severity: *{event.severity.value}*"
+    parts = [
+        heading,
+        "",
+        f"Customer: `{block.get('customer_code') or event.customer_code}`",
+        f"Found by: {block.get('found_by') or 'a scan'}",
+    ]
+    if services:
+        parts.append("")
+        for asset, found in groupby(services, key=itemgetter("asset")):
+            parts.append(f"- `{asset}`: " + ", ".join(_port_words(service, service["name"]) for service in found))
+    for (severity, title, advice), found in groupby(exposures, key=itemgetter("severity", "title", "remediation")):
+        parts.extend(["", f"*{severity}* — {title}"])
+        parts.extend(f"- `{e['asset']}`: {_port_words(e, None if e['identified'] else _BY_NUMBER)}" for e in found)
+        parts.extend(["", f"What to do: {advice}"])
+    more = count - len(services or exposures)
+    if more > 0:
+        parts.extend(["", f"And {more} more."])
+    if event.link_url:
+        parts.extend(["", f"Open in CoPilot: {event.link_url}"])
+    return "\n".join(parts)
+
+
+def _port_words(entry: Dict[str, Any], note: Optional[str]) -> str:
+    """ "443/tcp", "443/tcp (https)", "443/tcp (https, open again)"."""
+    notes = [text for text in (note, "open again" if entry["returned"] else None) if text]
+    return f"{entry['port']}/{entry['transport']}" + (f" ({', '.join(notes)})" if notes else "")
 
 
 def _card_body(event: NotificationEvent) -> str:
@@ -1434,7 +1483,8 @@ def _sample_event_for(route: CustomerNotificationRoute) -> NotificationEvent:
     is_automation = trigger.value in AUTOMATION_TRIGGERS
     is_card = trigger.value in CARD_TRIGGERS
     is_release = trigger == NotificationTrigger.WAZUH_RULE_PACK_RELEASED
-    is_assignment = trigger.value in INTERNAL_TRIGGERS and not is_ops and not is_automation and not is_card and not is_release
+    is_external_scan = trigger.value in ATTACK_SURFACE_TRIGGERS
+    is_assignment = trigger.value in INTERNAL_TRIGGERS and not (is_ops or is_automation or is_card or is_release or is_external_scan)
     entity_type = EntityType.ALERT
     # The same context the template editor previews with: a template that previews
     # cleanly must test-send cleanly too.
@@ -1451,6 +1501,9 @@ def _sample_event_for(route: CustomerNotificationRoute) -> NotificationEvent:
     elif is_release:
         entity_type = EntityType.WAZUH_RULES_RELEASE
         sla_context = dict(wazuh_rules_sample_event().context)
+    elif is_external_scan:
+        entity_type = EntityType.ATTACK_SURFACE_SCAN
+        sla_context = dict(attack_surface_sample_event(trigger).context)
     elif trigger == NotificationTrigger.CASE_ASSIGNED:
         entity_type = EntityType.CASE
     elif trigger == NotificationTrigger.CASE_TASK_ASSIGNED:

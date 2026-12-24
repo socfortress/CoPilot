@@ -47,6 +47,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.attack_surface.models.attack_surface import AttackSurfaceAsset
 from app.attack_surface.models.attack_surface import AttackSurfaceScan
 from app.attack_surface.models.attack_surface import AttackSurfaceSettings
+from app.attack_surface.services import news
 from app.attack_surface.services import results
 from app.attack_surface.services.changes import Abandoned
 from app.attack_surface.services.common import audit_event
@@ -224,11 +225,13 @@ async def end(
     error_code: Optional[str] = None,
     **values: Any,
 ) -> bool:
-    """End a job and queue what comes after it, in one transaction. Whether this call ended it."""
+    """End a job and queue what comes after it, in one transaction: the run's next job, or once the run is over,
+    the news of what it found (``news.py``). Whether this call ended it."""
     ended = {"status": status, "error_code": error_code, "status_changed_at": now, "progress": None, "request": _kept(job.request)}
     if not await _change(session, job.id, expected, **ended, **values):
         await session.rollback()
         return False
+    following = None
     if status != runs.CANCELLED:
         try:
             following = await _next_job(session, job, now)
@@ -236,10 +239,13 @@ async def end(
             raise
         except Exception as e:  # noqa: BLE001 - the run ends here rather than this job never
             logger.error(f"Attack surface: planning what follows job {job.id} failed ({type(e).__name__})")
-            following = None
-        if following is not None:
-            session.add(following)
+    told = []
+    if following is not None:
+        session.add(following)
+    else:
+        told = await news.queue(session, job)
     await session.commit()
+    news.deliver(told)
     return True
 
 

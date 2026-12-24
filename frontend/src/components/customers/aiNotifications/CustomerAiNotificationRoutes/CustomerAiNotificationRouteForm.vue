@@ -668,6 +668,10 @@ const INTERNAL_TRIGGER_OPTIONS = [
 	// A stored SOCFortress Wazuh rules release that changed packs (#1447): once per release, Low. Internal
 	// only: it is about the deployment, and nothing changes on the manager until an admin installs an update.
 	{ label: "SOCFortress Wazuh rules changed", value: "wazuh_rule_pack_released" },
+	// What a scan of a customer's external attack surface found new (#1468): at most one of each once the
+	// run is over, never what a first look finds. Medium, and as severe as the worst exposure.
+	{ label: "An external scan finds new services", value: "attack_surface_new_services" },
+	{ label: "An external scan finds new exposures", value: "attack_surface_new_exposures" },
 	REVIEW_TRIGGER_OPTION
 ]
 

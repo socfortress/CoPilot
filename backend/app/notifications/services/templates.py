@@ -442,6 +442,13 @@ def sample_event(trigger: str, customer_code: Optional[str]) -> NotificationEven
         from app.notifications.services.event_builders import wazuh_rules_sample_event
 
         return wazuh_rules_sample_event().model_copy(update={"dedupe_key": "preview"})
+    elif parsed.value in ("attack_surface_new_services", "attack_surface_new_exposures"):
+        # What an external scan found new (#1468), not an alert: built by the same code as a real one.
+        from app.notifications.services.event_builders import (
+            attack_surface_sample_event,
+        )
+
+        return attack_surface_sample_event(parsed).model_copy(update={"dedupe_key": "preview"})
 
     return NotificationEvent(
         customer_code=customer_code or "ACME",

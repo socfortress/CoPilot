@@ -90,6 +90,8 @@ If you expected an AI notification and didn't get one, that line is the first th
 | **Talon card waiting for a decision** | An automatic investigation proposed a collection for a person to approve or deny ([below](#talon-investigation-cards)) |
 | **Talon card expiring soon** | Nobody has decided a proposed collection and it is in the last quarter of its lifetime ([below](#talon-investigation-cards)) |
 | **SOCFortress Wazuh rules changed** | CoPilot stored a newer SOCFortress Wazuh rules release that changed packs: once per release, Low severity, never for the first release a CoPilot stores. The webhook carries a `wazuh_rules` block (the release's number, the one before, the commit and the changed packs' ids and titles) and `ai_report: null`. Nothing changes on the Wazuh manager until an admin installs an update |
+| **An external scan finds new services** | A scan of a customer's external attack surface is over, and ports answer that didn't when a scan last looked ([below](#external-attack-surface-scans)) |
+| **An external scan finds new exposures** | The scan opened exposures: Remote Desktop open to the internet, an expired certificate and so on ([below](#external-attack-surface-scans)) |
 
 ### Both
 
@@ -132,6 +134,17 @@ When a customer's automation level is on *Propose*, an automatic investigation t
 Both are **Medium**, or **High** when Talon proposed the card instead of running it on *Auto* because the investigation read text the injection defender flagged or couldn't fully scan (or for a reason this CoPilot doesn't know). A card proposed because the level was lowered while the investigation ran stays Medium. Nothing is sent for a card already decided or expired when CoPilot records it, for a card that is decided or expires before its reminder, or for a chat proposal.
 
 The default message names the customer, the alert, the automation level, the collection (artifact and host), the investigation model and when the card expires, with a link to the alert's page and one to the Approvals tab. It never includes the reason the model gave for the collection: every value is CoPilot's own record of the card, checked against its own job, alert, agent and artifact catalogue. A card for one file is called a single-file collection, with the artifact `Generic.Collectors.File`: the file's path is never in a message, only on the card. A host name's invisible characters (zero-width, direction overrides) are written out as `⟨U+XXXX⟩`. A template gets the card as `context.talon_card` ([below](#the-talon_card-block)).
+
+### External attack surface scans
+
+CoPilot scans each customer's [external attack surface](/power-features/attack-surface) in its windows, and two internal-only triggers tell the SOC what a scan found new (offered on internal routes, never on a customer's, and a customer route can't be saved with them):
+
+- **An external scan finds new services** (`attack_surface_new_services`, severity Medium): ports that answer now and didn't when a scan last looked, ones that were gone and came back included.
+- **An external scan finds new exposures** (`attack_surface_new_exposures`, as severe as the worst of them): [exposures](/power-features/attack-surface#the-exposures) that opened or came back, such as Remote Desktop open to the internet or an expired certificate.
+
+Each is sent at most once per run, when all of the run's jobs are over, so a night with forty new ports is one message: it names 20 of them (for exposures, the most severe) and says how many more there are. A new service that is also an exposure is in both. **What a first look finds is never sent**: a customer's first scans, and the first scan of a range added later, are what CoPilot compares with from then on. A scan someone starts by hand counts like a scheduled one, and the message says who started it. The feature's page says [what else isn't sent](/power-features/attack-surface#notifications).
+
+The default message names the customer, the scan, and each address or name with its port, and for an exposure what is wrong and what to do, with a link to the customer's Attack Surface page. Nothing a scanned host wrote about itself goes out (its products, versions, page titles or certificate names): an asset is an address or a name, a service has one of Nmap's own names, and an exposure's title and advice are CoPilot's. A template gets them as `context.attack_surface` ([below](#the-attack_surface-block)).
 
 Assignment triggers only fire on an **actual change**. Re-saving the same assignee sends nothing. By default, assigning something to *yourself* also sends nothing — there's a per-route **Notify on self-assign** option if your team wants the audit trail anyway.
 
@@ -704,9 +717,126 @@ A Talon card notification carries the card as data. On a webhook route with no t
 | `talon_card.alert_url` | string or null | Link to the alert's page. `null` when `COPILOT_URL` isn't set. |
 | `talon_card.approvals_url` | string or null | Link to the AI Analyst page's Approvals tab. `null` when `COPILOT_URL` isn't set. |
 
+### The `attack_surface` block
+
+A notification about an external scan carries what the scan found new as data. On a webhook route with no template, the structured payload has an `attack_surface` object and `"ai_report": null`, always (there is no alert or report, so **Include full AI report** adds nothing, and a template's `{{report}}` is `null`). The payload's own keys keep their v1 names: `alert_id` holds the **scan's id**, `alert_name` is `null`, and `report_url` is the link to the customer's Attack Surface page. Templates get the same block as `{{ context.attack_surface }}`.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `attack_surface.customer_code` | string | The customer |
+| `attack_surface.run_id` | string | The run: the jobs of one scan share it |
+| `attack_surface.scan_id` | integer | The run's last job, as listed under **Scans** |
+| `attack_surface.profile` | string | `sample`, `daily`, `weekly` or `udp` |
+| `attack_surface.started` | string | `schedule`, `manual` (**Scan now**) or `recheck` (**Check again now**) |
+| `attack_surface.started_by` | string or null | Who started it; `null` for a scheduled scan |
+| `attack_surface.found_by` | string | The scan in words, such as `the daily scan` or `the weekly scan ana started` |
+| `attack_surface.count` | integer | How many new services or exposures the run found in all |
+| `attack_surface.asset_count` | integer | On how many addresses and names |
+| `attack_surface.severities` | object | How many of the new exposures have each severity, the most severe first. Empty for services |
+| `attack_surface.services` | array of objects | The new services, at most 20. Empty for exposures |
+| `attack_surface.exposures` | array of objects | The new exposures, at most 20, the most severe first. Empty for services |
+| `attack_surface.page_url` | string or null | Link to the customer's Attack Surface page, with the asset open when everything is on one. `null` when `COPILOT_URL` isn't set. |
+
+Every entry of either list names a port:
+
+| Field | Type | Meaning |
+|---|---|---|
+| `asset` | string | The IP address, or the name of a website |
+| `asset_kind` | string | `ip` or `dns_domain` |
+| `asset_id`, `service_id` | integer | The asset's and the port's ids in CoPilot |
+| `port` | integer | The port's number |
+| `transport` | string | `tcp` or `udp` |
+| `returned` | boolean | It was there before, was gone, and came back |
+| `seen_at` | string | When the scan began to look at it, ISO 8601 UTC |
+
+A service has one field more, and an exposure five:
+
+| Field | Type | Meaning |
+|---|---|---|
+| `name` | string or null | What answers, by Nmap's name for it: `ssh`, `ms-wbt-server` (Remote Desktop). `null` when Nmap didn't recognise it |
+| `rule` | string | The rule that opened the exposure: `exposed_rdp`, `certificate_expired`, … |
+| `title` | string | What is wrong, in CoPilot's words |
+| `severity` | string | `High`, `Medium` or `Low` |
+| `remediation` | string | What to do about it, in CoPilot's words |
+| `identified` | boolean | `false` when only the port's number says what answers there |
+
+A template can loop over a list:
+
+```jinja
+{{ context.attack_surface.count }} new exposures for {{ context.attack_surface.customer_code }}:
+{% for found in context.attack_surface.exposures %}
+- {{ found.severity }}: {{ found.title }} ({{ found.asset }}, port {{ found.port }}/{{ found.transport }})
+{% endfor %}
+```
+
+An internal webhook route on *An external scan finds new exposures*, no template. All values are made up.
+
+```json
+{
+  "customer_code": "ACME",
+  "alert_id": 318,
+  "alert_name": null,
+  "severity": "High",
+  "summary": "The daily scan found 2 new exposures on 2 assets: 1 High, 1 Medium.",
+  "report_url": "https://copilot.example.com/attack-surface?customer=ACME&tab=exposures",
+  "text": "*2 new exposures* — highest severity: *High* …",
+  "schema": "copilot.notification.v1",
+  "ai_report": null,
+  "attack_surface": {
+    "customer_code": "ACME",
+    "run_id": "5f0c2ab91d3e4c7f8a6b1e2d3c4f5a60",
+    "scan_id": 318,
+    "profile": "daily",
+    "started": "schedule",
+    "started_by": null,
+    "found_by": "the daily scan",
+    "count": 2,
+    "asset_count": 2,
+    "severities": {
+      "High": 1,
+      "Medium": 1
+    },
+    "services": [],
+    "exposures": [
+      {
+        "asset": "203.0.113.10",
+        "asset_kind": "ip",
+        "asset_id": 41,
+        "service_id": 97,
+        "port": 3389,
+        "transport": "tcp",
+        "rule": "exposed_rdp",
+        "title": "Remote Desktop is open to the internet",
+        "severity": "High",
+        "remediation": "Put it behind a VPN or a remote access gateway with multi-factor authentication, and let only those reach the port.",
+        "identified": true,
+        "returned": false,
+        "seen_at": "2026-12-24T01:32:10Z"
+      },
+      {
+        "asset": "shop.example.com",
+        "asset_kind": "dns_domain",
+        "asset_id": 52,
+        "service_id": 104,
+        "port": 443,
+        "transport": "tcp",
+        "rule": "certificate_expired",
+        "title": "The certificate has expired",
+        "severity": "Medium",
+        "remediation": "Replace it, and have it renewed automatically.",
+        "identified": true,
+        "returned": false,
+        "seen_at": "2026-12-24T02:05:41Z"
+      }
+    ],
+    "page_url": "https://copilot.example.com/attack-surface?customer=ACME&tab=exposures"
+  }
+}
+```
+
 ### Stability
 
-`copilot.notification.v1` only ever grows. Fields may be **added** to the payload, to `ai_report`, to `ops_finding`, to `automation` or to `talon_card`; none is removed, renamed or given a different type, and a field's `null` meaning doesn't change. Ignore keys you don't know. A change that would break a v1 receiver gets a new name, `copilot.notification.v2`, and v1 keeps being sent until it is retired with notice.
+`copilot.notification.v1` only ever grows. Fields may be **added** to the payload, to `ai_report`, to `ops_finding`, to `automation`, to `talon_card` or to `attack_surface`; none is removed, renamed or given a different type, and a field's `null` meaning doesn't change. Ignore keys you don't know. A change that would break a v1 receiver gets a new name, `copilot.notification.v2`, and v1 keeps being sent until it is retired with notice.
 
 ---
 
@@ -935,7 +1065,7 @@ Both are opt-in, so this only happens if you set up both. The route form warns y
 | An alert is created | Customer |
 | An AI investigation completes | Customer |
 | An AI report is reviewed | **Customer and internal** |
-| An alert / case / case task is assigned | Internal |
+| Every other trigger | Internal |
 
 ### Channel capabilities
 

@@ -1,5 +1,6 @@
 import type { NotificationTrigger } from "@/types/notifications"
 import {
+	ATTACK_SURFACE_TRIGGERS,
 	AUTOMATION_TRIGGERS,
 	CARD_TRIGGERS,
 	isPortalTrigger,
@@ -238,6 +239,69 @@ const WAZUH_RULES_VARIABLES: TemplateVariable[] = [
 	}
 ]
 
+// Set by a scan of a customer's external attack surface (#1468). Never what a scanned host wrote about itself:
+// an asset is an address or a name, and a title and its advice are CoPilot's.
+const ATTACK_SURFACE_VARIABLES: TemplateVariable[] = [
+	{
+		name: "context.title",
+		description: "The event's title.",
+		example: "Attack surface: 2 new exposures on 2 assets (ACME)"
+	},
+	{ name: "context.attack_surface.customer_code", description: "The customer.", example: "ACME" },
+	{
+		name: "context.attack_surface.found_by",
+		description: "The scan in words, with who started it when a person did.",
+		example: "the daily scan"
+	},
+	{
+		name: "context.attack_surface.count",
+		description: "How many new services or exposures the scan found in all.",
+		example: "2"
+	},
+	{
+		name: "context.attack_surface.asset_count",
+		description: "On how many addresses and names.",
+		example: "2"
+	},
+	{
+		name: "context.attack_surface.severities",
+		description: "How many of the new exposures have each severity. Empty for services.",
+		example: '{"High": 1, "Medium": 1}'
+	},
+	{
+		name: "context.attack_surface.services",
+		description:
+			"The new services (at most 20) to loop over, each with asset, port, transport, name, returned and seen_at. Empty for exposures.",
+		example: '[{"asset": "203.0.113.10", "port": 3389, "transport": "tcp", …}]'
+	},
+	{
+		name: "context.attack_surface.exposures",
+		description:
+			"The new exposures (at most 20, the most severe first) to loop over, each with asset, port, transport, severity, title, remediation, rule, identified, returned and seen_at. Empty for services.",
+		example: '[{"severity": "High", "title": "Remote Desktop is open to the internet", …}]'
+	},
+	{
+		name: "context.attack_surface.profile",
+		description: "sample, daily, weekly or udp.",
+		example: "daily"
+	},
+	{
+		name: "context.attack_surface.started",
+		description: "schedule, manual (Scan now) or recheck (Check again now).",
+		example: "schedule"
+	},
+	{
+		name: "context.attack_surface.started_by",
+		description: "Who started it; empty for a scheduled scan.",
+		example: "ana"
+	},
+	{ name: "context.attack_surface.scan_id", description: "The run's last job.", example: "318" },
+	{
+		name: "context.attack_surface.page_url",
+		description: "Link to the customer's Attack Surface page, when COPILOT_URL is set."
+	}
+]
+
 // Set by an automatic investigation's card (talon-analyst AP-5-6). Every value is CoPilot's mirror of
 // the card, checked against its own job, alert, agent and catalogue: never the model's reason.
 const CARD_VARIABLES: TemplateVariable[] = [
@@ -457,9 +521,11 @@ export function variablesForTrigger(trigger: NotificationTrigger | null): Templa
 								? CARD_VARIABLES
 								: trigger === WAZUH_RULES_TRIGGER
 									? WAZUH_RULES_VARIABLES
-									: trigger === "ai_report_reviewed"
-										? [...REVIEW_VARIABLES, ...ALERT_VARIABLES, ...AI_REPORT_VARIABLES]
-										: [...ALERT_VARIABLES, ...AI_REPORT_VARIABLES]
+									: ATTACK_SURFACE_TRIGGERS.includes(trigger)
+										? ATTACK_SURFACE_VARIABLES
+										: trigger === "ai_report_reviewed"
+											? [...REVIEW_VARIABLES, ...ALERT_VARIABLES, ...AI_REPORT_VARIABLES]
+											: [...ALERT_VARIABLES, ...AI_REPORT_VARIABLES]
 
 	// First mention wins: with no trigger picked, the assignment and SLA groups both
 	// list `assignee` and `context.title`, and the reference must show each once.
