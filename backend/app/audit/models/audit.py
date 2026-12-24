@@ -237,6 +237,7 @@ class AuditAction(str, Enum):
     ATTACK_SURFACE_ASSET_RECHECK = "attack_surface.asset_recheck"
     ATTACK_SURFACE_ASSET_TRIAGE = "attack_surface.asset_triage"
     ATTACK_SURFACE_ASSET_CRITICALITY = "attack_surface.asset_criticality"
+    ATTACK_SURFACE_ASSET_AGENTS = "attack_surface.asset_agents"
     ATTACK_SURFACE_ASSET_DISMISS = "attack_surface.asset_dismiss"
     ATTACK_SURFACE_ASSET_RESTORE = "attack_surface.asset_restore"
 

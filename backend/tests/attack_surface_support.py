@@ -91,6 +91,14 @@ TABLES = (
     "attack_surface_service",
     "attack_surface_event",
     "attack_surface_finding",
+    "agents",
+    "agent_asset_tag",
+    "agent_automatic_tag",
+    "agent_inventory_check",
+    "criticality_rule",
+    "agent_rule_level",
+    "attack_surface_agent_match",
+    "attack_surface_agent_decision",
 )
 
 

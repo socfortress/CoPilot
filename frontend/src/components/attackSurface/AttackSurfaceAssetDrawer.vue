@@ -49,7 +49,14 @@
 								@positive-click="dismiss()"
 							>
 								<template #trigger>
-									<n-button size="small" secondary type="error" :loading="dismissing" data-testid="attack-surface-asset-dismiss">
+									<n-button
+										size="small"
+										secondary
+										type="error"
+										:loading="dismissing"
+										:disabled="deciding"
+										data-testid="attack-surface-asset-dismiss"
+									>
 										Dismiss…
 									</n-button>
 								</template>
@@ -69,7 +76,15 @@
 							</n-popconfirm>
 							<n-popconfirm v-if="isAdmin && asset.scope === 'dismissed'" positive-text="Restore" @positive-click="restore()">
 								<template #trigger>
-									<n-button size="small" secondary :loading="dismissing" data-testid="attack-surface-asset-restore">Restore</n-button>
+									<n-button
+										size="small"
+										secondary
+										:loading="dismissing"
+										:disabled="deciding"
+										data-testid="attack-surface-asset-restore"
+									>
+										Restore
+									</n-button>
 								</template>
 								The seeds decide again whether it is in scope, and the next scan looks at it.
 							</n-popconfirm>
@@ -92,6 +107,7 @@
 									:options="CRITICALITY_FILTER_OPTIONS"
 									size="small"
 									:loading="savingCriticality"
+									:disabled="deciding"
 									data-testid="attack-surface-asset-criticality"
 									@update:value="setCriticality"
 								/>
@@ -134,7 +150,7 @@
 									<n-button
 										size="small"
 										type="primary"
-										:disabled="!triageChanged"
+										:disabled="!triageChanged || deciding"
 										:loading="savingTriage"
 										data-testid="attack-surface-asset-triage-save"
 										@click="saveTriage()"
@@ -213,27 +229,47 @@
 
 					<!-- Its ports, open ones first. -->
 					<section class="flex flex-col gap-2" data-testid="attack-surface-asset-services">
-						<span :class="SECTION_LABEL">Ports</span>
+						<div class="flex min-h-6 flex-wrap items-center gap-2">
+							<span :class="SECTION_LABEL">Ports</span>
+							<AttackSurfaceAgentChooser v-if="hasAgents" :asset :saving="deciding" :say="sayAgents" />
+						</div>
 						<span v-if="!asset.services.length" class="text-tertiary text-xs">None found open</span>
 						<div v-else class="border-default divide-border flex flex-col divide-y overflow-hidden rounded-lg border">
 							<button
 								v-for="service of asset.services"
 								:key="service.id"
 								type="button"
-								class="hover:bg-secondary/50 grid grid-cols-[5.5rem_minmax(0,1fr)_auto] items-center gap-3 px-3 py-2 text-left text-sm"
+								class="hover:bg-secondary/50 flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-left text-sm sm:grid sm:grid-cols-[5.5rem_minmax(0,1fr)_auto]"
 								:class="service.state === 'gone' ? 'opacity-60' : ''"
 								:data-testid="`attack-surface-asset-service-${service.id}`"
 								@click="emit('open-service', service.id)"
 							>
-								<span class="font-mono tabular-nums">{{ portText(service) }}</span>
-								<span class="min-w-0 break-words">
+								<span class="w-22 font-mono tabular-nums">{{ portText(service) }}</span>
+								<span class="min-w-0 flex-1 break-words">
 									<AttackSurfaceText v-if="serviceText(service)" :text="serviceText(service)" />
 									<span v-else class="text-tertiary text-xs">Not recognised</span>
 									<n-tag v-if="isGuess(service)" size="tiny" round :bordered="false" class="ml-1.5">guess</n-tag>
 								</span>
-								<span class="text-tertiary text-xs">{{ service.state === "gone" ? "closed" : "" }}</span>
+								<span v-if="service.state === 'gone'" class="text-tertiary text-xs">closed</span>
+								<!-- On a phone, on a line of their own. -->
+								<span
+									v-else-if="service.agents.length"
+									class="text-secondary flex min-w-0 basis-full items-center gap-1.5 text-xs sm:max-w-60 sm:justify-end"
+								>
+									<span class="text-tertiary shrink-0 sm:hidden">Agent</span>
+									<AttackSurfaceAgentNames :matches="service.agents" />
+								</span>
 							</button>
 						</div>
+						<template v-if="asset.agent_decisions.length">
+							<span class="text-secondary text-xs">Agents set by hand</span>
+							<AttackSurfaceAgentDecisions
+								:decisions="asset.agent_decisions"
+								:all="asset.agent_decisions"
+								:saving="deciding"
+								:say="sayAgents"
+							/>
+						</template>
 					</section>
 
 					<section class="flex flex-col gap-2" data-testid="attack-surface-asset-findings">
@@ -278,9 +314,10 @@
 </template>
 
 <script setup lang="ts">
+import type { AgentScope } from "./agents"
 import type { Segment } from "./attackSurface"
 import type { Fact } from "./serviceFacts"
-import type { AttackSurfaceAssetDetail, AttackSurfaceEvent, SeedKind, TriageStatus } from "@/types/attack-surface"
+import type { AgentSaid, AttackSurfaceAssetDetail, AttackSurfaceEvent, SeedKind, TriageStatus } from "@/types/attack-surface"
 import type { ApiError } from "@/types/common"
 import { NAlert, NButton, NDrawer, NDrawerContent, NInput, NPopconfirm, NSelect, NSpin, NTag, useMessage } from "naive-ui"
 import { computed, reactive, ref, watch } from "vue"
@@ -292,6 +329,7 @@ import { useAuthStore } from "@/stores/auth"
 import { useSettingsStore } from "@/stores/settings"
 import { getApiErrorMessage } from "@/utils"
 import dayjs from "@/utils/dayjs"
+import { agentsUpdate } from "./agents"
 import {
 	checkResultText,
 	discoverySteps,
@@ -315,6 +353,9 @@ import {
 	TRIAGE_LABELS,
 	TRIAGE_STATUSES
 } from "./attackSurface"
+import AttackSurfaceAgentChooser from "./AttackSurfaceAgentChooser.vue"
+import AttackSurfaceAgentDecisions from "./AttackSurfaceAgentDecisions.vue"
+import AttackSurfaceAgentNames from "./AttackSurfaceAgentNames.vue"
 import AttackSurfaceEventRow from "./AttackSurfaceEventRow.vue"
 import AttackSurfaceEvidence from "./AttackSurfaceEvidence.vue"
 import AttackSurfaceFacts from "./AttackSurfaceFacts.vue"
@@ -353,6 +394,11 @@ const dismissing = ref(false)
 const dismissReason = ref("")
 const savingCriticality = ref(false)
 const savingTriage = ref(false)
+const savingAgents = ref(false)
+/** One decision at a time: each names the version it goes by, and the first of two would make the other stale. */
+const deciding = computed(
+	() => savingCriticality.value || savingTriage.value || savingAgents.value || dismissing.value
+)
 const triage = reactive<{ status: TriageStatus; assignee: string | null; note: string }>({
 	status: "untriaged",
 	assignee: null,
@@ -364,6 +410,10 @@ const seed = computed(() => {
 	return said && typeof said.value === "string" ? { kind: String(said.kind ?? ""), value: said.value } : null
 })
 const steps = computed(() => discoverySteps(asset.value?.discovery))
+/** Only the open ports of what is the customer's have agents. */
+const hasAgents = computed(
+	() => asset.value?.scope === "in_scope" && asset.value.services.some(service => service.state === "open")
+)
 const lastRecheck = computed(() => asset.value?.last_recheck ?? null)
 const recheckUnderWay = computed(() => isActiveScan(lastRecheck.value?.status))
 const triageChanged = computed(() => {
@@ -415,11 +465,13 @@ function fail(err: unknown, fallback: string): void {
 	message.error(getApiErrorMessage(err as ApiError) || fallback)
 }
 
+/** Show the asset as it is now. The triage form takes over only what changed there, so what someone is typing stays. */
 function take(found: AttackSurfaceAssetDetail) {
+	const before = asset.value?.id === found.id ? asset.value : null
 	asset.value = found
-	triage.status = found.triage_status
-	triage.assignee = found.triage_assignee
-	triage.note = found.triage_note ?? ""
+	if (found.triage_status !== before?.triage_status) triage.status = found.triage_status
+	if (found.triage_assignee !== before?.triage_assignee) triage.assignee = found.triage_assignee
+	if (found.triage_note !== before?.triage_note) triage.note = found.triage_note ?? ""
 }
 
 async function load() {
@@ -472,18 +524,24 @@ async function loadUsers() {
 	}
 }
 
-/** After a decision: the asset as it is now, its history, and the lists behind. A stale version reads it again. */
+/**
+ * After a decision: the asset as it is now, its history, and the lists behind. A stale version reads it again. The
+ * drawer may show another asset by then, as Wazuh is asked before agents are saved.
+ */
 async function decided(promise: Promise<{ data: { asset: AttackSurfaceAssetDetail; message: string } }>, fallback: string) {
+	const about = assetId
 	try {
 		const res = await promise
-		take(res.data.asset)
 		message.success(res.data.message)
 		emit("changed")
-		void loadEvents()
+		if (about === assetId) {
+			take(res.data.asset)
+			void loadEvents()
+		}
 		return true
 	} catch (err) {
 		fail(err, fallback)
-		if ((err as ApiError).response?.status === 409) void load()
+		if (about === assetId && (err as ApiError).response?.status === 409) void load()
 		return false
 	}
 }
@@ -515,6 +573,17 @@ async function saveTriage() {
 	savingTriage.value = false
 }
 
+async function sayAgents(scope: AgentScope, agents: AgentSaid[]): Promise<boolean> {
+	if (!asset.value) return false
+	savingAgents.value = true
+	const done = await decided(
+		Api.attackSurface.setAgents(customerCode, asset.value.id, agentsUpdate(asset.value, scope, agents)),
+		"The agent couldn't be saved."
+	)
+	savingAgents.value = false
+	return done
+}
+
 async function dismiss() {
 	if (!asset.value) return
 	dismissing.value = true
@@ -540,10 +609,11 @@ async function restore() {
 async function recheck() {
 	if (!asset.value) return
 	rechecking.value = true
+	const about = asset.value.id
 	try {
-		const res = await Api.attackSurface.recheckAsset(customerCode, asset.value.id)
+		const res = await Api.attackSurface.recheckAsset(customerCode, about)
 		message.success("Queued: the asset is checked again ahead of everything else.")
-		asset.value = { ...asset.value, last_recheck: res.data.scan }
+		if (asset.value?.id === about) asset.value = { ...asset.value, last_recheck: res.data.scan }
 		emit("changed")
 	} catch (err) {
 		fail(err, "The asset couldn't be checked again.")

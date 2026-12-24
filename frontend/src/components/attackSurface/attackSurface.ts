@@ -388,6 +388,8 @@ export const EVENT_KINDS: EventKind[] = [
 	"service_gone",
 	"finding_opened",
 	"finding_resolved",
+	"agents_changed",
+	"agents_set",
 	"scope_changed",
 	"triage_changed",
 	"criticality_changed"
@@ -402,6 +404,8 @@ export const EVENT_LABELS: Record<EventKind, string> = {
 	scope_changed: "Scope",
 	triage_changed: "Triage",
 	criticality_changed: "Criticality",
+	agents_changed: "Agent changed",
+	agents_set: "Agent set by hand",
 	finding_opened: "Exposure opened",
 	finding_resolved: "Exposure resolved"
 }
@@ -415,6 +419,8 @@ export const EVENT_TAGS: Record<EventKind, TagType> = {
 	scope_changed: "default",
 	triage_changed: "default",
 	criticality_changed: "default",
+	agents_changed: "info",
+	agents_set: "default",
 	finding_opened: "error",
 	finding_resolved: "success"
 }
@@ -462,6 +468,11 @@ const COMPARED: Record<string, string> = {
 	tls_cert_sha256: "certificate"
 }
 
+/** The strings in a list, whatever else it holds. */
+function texts(value: unknown): string[] {
+	return Array.isArray(value) ? value.map(text).filter(item => item !== null) : []
+}
+
 /** "443/tcp", or null when there is no port. */
 function portOf(port: unknown, transport: unknown): string | null {
 	return text(port) ? `${text(port)}/${text(transport) ?? "tcp"}` : null
@@ -475,6 +486,11 @@ export function eventSegments(event: AttackSurfaceEvent): Segment[] {
 	const named = portOf(detail.port, detail.transport) ?? portOf(event.port, event.transport)
 	const parts: Segment[] = []
 	const say = (words: string, untrusted = false) => parts.push({ text: words, untrusted })
+	const list = (names: string[]) =>
+		names.forEach((name, index) => {
+			if (index) say(", ")
+			say(name, true)
+		})
 
 	switch (event.kind) {
 		case "asset_found": {
@@ -554,6 +570,30 @@ export function eventSegments(event: AttackSurfaceEvent): Segment[] {
 		case "criticality_changed":
 			say(`${criticalityLabel(detail.before)} → ${criticalityLabel(detail.after)}`)
 			break
+		case "agents_changed": {
+			const was = texts(detail.before)
+			const now = texts(detail.after)
+			say(`Port ${named ?? "?"}: agent `)
+			if (was.length) {
+				list(was)
+				say(" → ")
+			}
+			if (now.length) list(now)
+			else say("none known")
+			break
+		}
+		case "agents_set": {
+			// Only a word on one port names it: the rest is of every port.
+			const names = (Array.isArray(detail.after) ? detail.after : []).map(record)
+			say(`${portOf(detail.port, detail.transport) ? `Port ${named}` : "Every port"}: `)
+			names.forEach((item, index) => {
+				if (index) say(", ")
+				say(text(item.agent) ?? "?", true)
+				say(item.is_match ? " answers" : " doesn't answer")
+			})
+			if (!names.length) say("left to CoPilot again")
+			break
+		}
 		case "finding_opened":
 		case "finding_resolved": {
 			const verb = event.kind === "finding_resolved" ? "Resolved" : detail.returned ? "Back" : "Opened"

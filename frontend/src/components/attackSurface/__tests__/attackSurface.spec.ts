@@ -210,6 +210,25 @@ describe("what an event says", () => {
 		expect(read(eventSegments(cleared))).toBe("Investigating → Expected, nobody assigned. Note removed")
 	})
 
+	it("says which agent a port has now, the names kept apart", () => {
+		const changed = (before: string[], after: string[]) =>
+			read(eventSegments(event({ kind: "agents_changed", service_id: 3, transport: "tcp", port: 443, detail: { before, after } })))
+		expect(changed([], ["web-01"])).toBe("Port 443/tcp: agent [web-01]")
+		expect(changed(["web-01"], ["web-02", "web-03"])).toBe("Port 443/tcp: agent [web-01] → [web-02], [web-03]")
+		expect(changed(["web-01"], [])).toBe("Port 443/tcp: agent [web-01] → none known")
+	})
+
+	it("says what a person said of a port's agents, or of every port's", () => {
+		const set = (detail: Record<string, unknown>) => read(eventSegments(event({ kind: "agents_set", actor_username: "ana", detail })))
+		const web01 = { agent: "web-01", is_match: true }
+		const web02 = { agent: "web-02", is_match: false }
+		expect(set({ transport: "tcp", port: 443, before: [], after: [web01, web02] })).toBe(
+			"Port 443/tcp: [web-01] answers, [web-02] doesn't answer"
+		)
+		expect(set({ before: [web02], after: [web01] })).toBe("Every port: [web-01] answers")
+		expect(set({ transport: "udp", port: 53, before: [web01], after: [] })).toBe("Port 53/udp: left to CoPilot again")
+	})
+
 	it("says a dismissal and why, and a criticality change", () => {
 		const dismissed = event({
 			kind: "scope_changed",

@@ -3,9 +3,10 @@
 The lists cover every customer the caller may see, or those of them it names. One object, and everything
 that changes one, is under its customer.
 
-Analysts and responders act for their own customers: they cancel a scan, have an asset checked again, and set
-its triage and criticality. Starting a whole scan and dismissing an asset are an admin's, as the setup is:
-they decide what CoPilot sends probes to. The Talon service account only reads. No customer portal route.
+Analysts and responders act for their own customers: they cancel a scan, have an asset checked again, set
+its triage and criticality, and say which agents answer on its ports. Starting a whole scan and dismissing
+an asset are an admin's, as the setup is: they decide what CoPilot sends probes to. The Talon service
+account only reads. No customer portal route.
 """
 
 from typing import Annotated
@@ -20,6 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.attack_surface.routes.attack_surface import CHANGE
 from app.attack_surface.routes.attack_surface import OWN
 from app.attack_surface.routes.attack_surface import READ
+from app.attack_surface.schema.inventory import AgentsUpdate
 from app.attack_surface.schema.inventory import AssetListResponse
 from app.attack_surface.schema.inventory import AssetQuery
 from app.attack_surface.schema.inventory import AssetResponse
@@ -289,6 +291,24 @@ async def put_criticality(
 ) -> AssetResponse:
     await decisions.set_criticality(session, code, asset_id, body, current_user, request)
     return await _asset(session, code, asset_id, "Criticality saved")
+
+
+@inventory_router.put(
+    "/{customer_code}/assets/{asset_id}/agents",
+    response_model=AssetResponse,
+    description="Say which agents answer on one port of an asset or on every port, and which don't. CoPilot goes by it.",
+    dependencies=ACT + OWN,
+)
+async def put_agents(
+    asset_id: int,
+    body: AgentsUpdate,
+    request: Request,
+    code: str = Depends(stored_customer_code),
+    session: AsyncSession = Depends(get_db),
+    current_user: User = Depends(AuthHandler().get_current_user),
+) -> AssetResponse:
+    await decisions.set_agents(session, code, asset_id, body, current_user, request)
+    return await _asset(session, code, asset_id, "Agents saved")
 
 
 @inventory_router.post(

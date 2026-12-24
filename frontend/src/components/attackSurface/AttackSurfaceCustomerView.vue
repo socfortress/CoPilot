@@ -158,6 +158,7 @@
 			@close="close()"
 			@open-asset="open('asset', $event)"
 			@show-certificate="showCertificate"
+			@changed="changed()"
 		/>
 		<AttackSurfaceScanDrawer
 			:customer-code
@@ -253,7 +254,7 @@ const facts = computed(() => {
 	return [
 		{ key: "addresses", label: "Addresses", value: current.addresses.toLocaleString(), hint: ["in scope"] },
 		{ key: "names", label: "Names", value: current.names.toLocaleString(), hint: ["in scope"] },
-		{ key: "ports", label: "Open ports", value: current.open_ports.toLocaleString(), hint: [] },
+		{ key: "ports", label: "Open ports", value: current.open_ports.toLocaleString(), hint: onAgents(current) },
 		{
 			key: "candidates",
 			label: "Candidates",
@@ -275,6 +276,16 @@ const facts = computed(() => {
 		}
 	]
 })
+
+/** "9 on 5 agents, 1 suggested". A customer none of whose ports has an agent says nothing. */
+function onAgents(found: AttackSurfaceCustomer): string[] {
+	const { ports_matched: known, ports_suggested: suggested, exposed_agents: agents } = found
+	const parts = [
+		known && `${known.toLocaleString()} on ${agents.toLocaleString()} ${agents === 1 ? "agent" : "agents"}`,
+		suggested && `${suggested.toLocaleString()} suggested`
+	].filter(Boolean)
+	return parts.length ? [parts.join(", ")] : []
+}
 
 function tabLabel(name: CustomerTab): string {
 	return TAB_LABELS[name]

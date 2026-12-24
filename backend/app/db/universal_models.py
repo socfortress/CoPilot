@@ -382,8 +382,9 @@ class AgentAssetTag(SQLModel, table=True):
 
 
 class AgentAutomaticTag(SQLModel, table=True):
-    """A tag CoPilot put on an agent because of the software it found there (#1434), beside the ones
-    people add (``AgentAssetTag``). Only the job writes these (``asset_context/services/automatic_tags.py``).
+    """A tag CoPilot put on an agent because of the software it found there (#1434), or because external
+    scans reach it (#1468), beside the ones people add (``AgentAssetTag``). Only
+    ``asset_context/services/automatic_tags.py`` writes these.
 
     Like people's tags, it carries the customer it was found for, is shown only while that is still the
     agent's customer, and never reaches the Customer Portal.

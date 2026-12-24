@@ -3,6 +3,7 @@ import type { AttackSurfaceSettingsResponse, AttackSurfaceSettingsUpdate } from 
 import { expect, test } from "@playwright/test"
 import {
 	asset,
+	assetDetail,
 	counts,
 	customer,
 	event,
@@ -109,6 +110,9 @@ async function installAttackSurfaceMock(context: BrowserContext): Promise<Mock> 
 			}
 			if (path === "/attack_surface/scans") return json(route, { ...ok, runs: [], more: false })
 			if (path === "/attack_surface/ACME/services/2") return json(route, { ...ok, service: SITE })
+			if (path === "/attack_surface/ACME/assets/7") {
+				return json(route, { ...ok, asset: assetDetail({ ...SITE.asset, services: [SITE], findings: [] }) })
+			}
 			if (path === "/attack_surface/ACME/settings" && method === "GET") return json(route, stored)
 			if (path === "/attack_surface/ACME/settings" && method === "PUT") {
 				const body = route.request().postDataJSON() as AttackSurfaceSettingsUpdate

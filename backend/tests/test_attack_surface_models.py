@@ -1,11 +1,13 @@
-"""The attack surface tables (#1468): the models and their two migrations must describe the same tables.
-a1468a0b1c2d creates the setup, b1468a0c1d2e the scans and the inventory.
+"""The attack surface tables (#1468): the models and their three migrations must describe the same tables.
+a1468a0b1c2d creates the setup, b1468a0c1d2e the scans and the inventory, and c1468a0d1e2f says which agent
+answers on a port.
 
 No database: each migration's ``upgrade()`` runs against a recorder standing in for Alembic's ``op``,
 and what it would create is compared with the SQLModel tables. Alembic's autogenerate reads the models,
 so a drift here would surface later as a surprise migration. The real thing runs on MySQL in
-``tests/e2e/attack_surface_setup_mysql_e2e.py`` and ``tests/e2e/attack_surface_inventory_mysql_e2e.py``.
+``tests/e2e/attack_surface_{setup,inventory,agents}_mysql_e2e.py``.
 """
+import contextlib
 import importlib.util
 from datetime import datetime
 from pathlib import Path
@@ -13,6 +15,10 @@ from pathlib import Path
 import pytest
 import sqlalchemy as sa
 
+from alembic.migration import MigrationContext
+from alembic.operations import Operations
+from app.attack_surface.models.attack_surface import AttackSurfaceAgentDecision
+from app.attack_surface.models.attack_surface import AttackSurfaceAgentMatch
 from app.attack_surface.models.attack_surface import AttackSurfaceAsset
 from app.attack_surface.models.attack_surface import AttackSurfaceEvent
 from app.attack_surface.models.attack_surface import AttackSurfaceExclusion
@@ -38,11 +44,19 @@ MIGRATIONS = {
         "a1468a0b1c2d",
         (AttackSurfaceScan, AttackSurfaceAsset, AttackSurfaceService, AttackSurfaceEvent, AttackSurfaceFinding),
     ),
+    "c1468a0d1e2f": (
+        "c1468a0d1e2f_add_attack_surface_agent_matching.py",
+        "a1464b0c1d2e",
+        (AttackSurfaceAgentMatch, AttackSurfaceAgentDecision),
+    ),
 }
+#: Columns a later migration adds, which come last in the table. (Autogenerate doesn't look at their order.)
+ADDED = {"attack_surface_service": ["host_name_source"]}
 CLASSES = [model for _, _, models in MIGRATIONS.values() for model in models]
 MODELS = {model.__tablename__: model.__table__ for model in CLASSES}
 SETUP = [model.__tablename__ for model in MIGRATIONS["a1468a0b1c2d"][2]]
 INVENTORY = [model.__tablename__ for model in MIGRATIONS["b1468a0c1d2e"][2]]
+MATCHING = [model.__tablename__ for model in MIGRATIONS["c1468a0d1e2f"][2]]
 
 
 class RecordingOp:
@@ -50,6 +64,7 @@ class RecordingOp:
         self.tables = {}
         self.indexes = {}
         self.rows = {}
+        self.added = {}
         self.dropped = []
 
     def create_table(self, name, *elements):
@@ -63,8 +78,28 @@ class RecordingOp:
     def bulk_insert(self, table, rows):
         self.rows[table] = rows
 
+    def add_column(self, table, column):
+        self.added.setdefault(table, []).append(column)
+
     def drop_table(self, name):
         self.dropped.append(name)
+
+    def drop_column(self, table, column):
+        self.dropped.append(f"{table}.{column}")
+
+    def execute(self, _statement):
+        pass
+
+    # What a migration finds when it looks: what it made so far.
+
+    def table_names(self):
+        return set(self.tables)
+
+    def column_names(self, table):
+        return {column.name for column in self.added.get(table, [])}
+
+    def index_names(self, table):
+        return {name for name, _ in self.indexes[table]}
 
 
 @pytest.fixture(scope="module")
@@ -82,7 +117,8 @@ def recorded(migrations):
     """revision -> what its upgrade creates and its downgrade drops."""
     ops = {}
     for revision, module in migrations.items():
-        module.op = ops[revision] = RecordingOp()
+        module.op = ops[revision] = op = RecordingOp()
+        module._tables, module._columns, module._indexes = op.table_names, op.column_names, op.index_names
         module.upgrade()
         module.downgrade()
     return ops
@@ -90,8 +126,12 @@ def recorded(migrations):
 
 @pytest.fixture(scope="module")
 def created(recorded):
-    """table -> the elements its migration creates it with."""
-    return {table: elements for op in recorded.values() for table, elements in op.tables.items()}
+    """table -> the elements its migrations make it of."""
+    tables = {table: list(elements) for op in recorded.values() for table, elements in op.tables.items()}
+    for op in recorded.values():
+        for table, columns in op.added.items():
+            tables[table] += columns
+    return tables
 
 
 def kind(column_type) -> tuple:
@@ -119,7 +159,81 @@ def test_each_migration_chains_off_the_head_it_was_written_on(migrations, revisi
 def test_each_creates_its_tables_and_drops_them(recorded, revision):
     op = recorded[revision]
     assert list(op.tables) == [model.__tablename__ for model in MIGRATIONS[revision][2]]
-    assert op.dropped == list(reversed(list(op.tables)))
+    added = [f"{table}.{column.name}" for table, columns in op.added.items() for column in columns]
+    assert op.dropped == [*reversed(list(op.tables)), *added]
+
+
+class Stopped(Exception):
+    pass
+
+
+class StoppedOp:
+    """Alembic's ``op`` on a real connection, which stops after so many steps."""
+
+    STEPS = ("add_column", "create_table", "create_index", "execute", "drop_table", "drop_column")
+
+    def __init__(self, connection, limit):
+        self.op, self.limit, self.taken = Operations(MigrationContext.configure(connection)), limit, 0
+
+    def __getattr__(self, name):
+        real = getattr(self.op, name)
+        if name not in self.STEPS:
+            return real
+
+        def step(*args, **kwargs):
+            if self.taken == self.limit:
+                raise Stopped
+            self.taken += 1
+            return real(*args, **kwargs)
+
+        return step
+
+
+def test_a_matching_migration_that_was_stopped_goes_on_the_next_time(migrations):
+    """MySQL keeps the steps it took, and CoPilot wouldn't start again. SQLite stands in: only the steps matter."""
+    module = importlib.util.module_from_spec(migrations["c1468a0d1e2f"].__spec__)
+    module.__spec__.loader.exec_module(module)
+    connection = sa.create_engine("sqlite://", poolclass=sa.pool.StaticPool).connect()
+    for table in ("attack_surface_service", "attack_surface_asset", "agents"):
+        connection.execute(sa.text(f"CREATE TABLE {table} (id INTEGER PRIMARY KEY)"))
+    connection.execute(sa.text("CREATE TABLE agent_automatic_tag (tag_key VARCHAR(64))"))
+    connection.execute(sa.text("INSERT INTO agent_automatic_tag VALUES ('internet-exposed'), ('database')"))
+
+    def run(direction, limit=None):
+        """How many steps it took."""
+        module.op = StoppedOp(connection, limit)
+        with contextlib.suppress(Stopped):
+            getattr(module, direction)()
+        return module.op.taken
+
+    def tables():
+        look = sa.inspect(connection)
+        return {name: (sorted(c["name"] for c in look.get_columns(name)), len(look.get_indexes(name))) for name in look.get_table_names()}
+
+    before = tables()
+    assert run("upgrade") == 6
+    after = tables()
+    assert {name for name in after if after[name] != before.get(name)} == {"attack_surface_service", *MATCHING}
+    assert run("upgrade") == 0
+    assert run("downgrade") == 4
+    assert tables() == before
+    # An earlier CoPilot can't say what the other tag goes by.
+    assert connection.execute(sa.text("SELECT tag_key FROM agent_automatic_tag")).scalars().all() == ["database"]
+    for limit in range(6):
+        assert run("upgrade", limit) == limit
+        run("upgrade")
+        assert tables() == after
+        run("downgrade", limit)
+        run("downgrade")
+        assert tables() == before
+    connection.close()
+
+
+def test_only_the_matching_adds_columns(recorded):
+    added = {table: [column.name for column in columns] for op in recorded.values() for table, columns in op.added.items()}
+    assert added == ADDED
+    # MySQL 8 adds a nullable column at the end in place, without reading the table.
+    assert all(column.nullable for op in recorded.values() for columns in op.added.values() for column in columns)
 
 
 def test_the_kill_switch_row_is_inserted_with_scanning_allowed(recorded):
@@ -135,7 +249,8 @@ def test_the_kill_switch_row_is_inserted_with_scanning_allowed(recorded):
 def test_columns_match_the_model(created, table):
     migrated = {element.name: element for element in created[table] if isinstance(element, sa.Column)}
     model = {column.name: column for column in MODELS[table].columns}
-    assert list(migrated) == list(model), "the same columns, in the same order"
+    added = ADDED.get(table, [])
+    assert list(migrated) == [*(name for name in model if name not in added), *added], "the same columns, in the same order"
     for name, column in model.items():
         assert kind(migrated[name].type) == kind(column.type), name
         assert migrated[name].nullable == column.nullable, name
@@ -191,6 +306,23 @@ def test_a_customers_rows_go_with_the_customer():
         assert not MODELS[table].columns["asset_id"].nullable
 
 
+def test_a_match_goes_with_its_port_and_with_its_agent():
+    parents = {table: {(fk.target_fullname, fk.ondelete) for fk in MODELS[table].foreign_keys} for table in MATCHING}
+    agent = ("agents.id", "CASCADE")
+    assert parents == {
+        "attack_surface_agent_match": {("attack_surface_service.id", "CASCADE"), agent},
+        # What someone said of every port outlives any one of them.
+        "attack_surface_agent_decision": {("attack_surface_asset.id", "CASCADE"), agent},
+    }
+    assert not any(MODELS[table].columns["agent_row_id"].nullable for table in MATCHING)
+
+
+def test_every_port_is_not_null():
+    """A unique key lets any number of NULLs through, and one agent would be said of every port twice."""
+    columns = MODELS["attack_surface_agent_decision"].columns
+    assert [(columns[name].nullable, default(columns[name])) for name in ("transport", "port")] == [(False, ""), (False, "0")]
+
+
 def test_no_setup_is_scanning_switched_off():
     settings = MODELS["attack_surface_settings"].columns
     assert default(settings["enabled"]) == "0"
@@ -213,11 +345,13 @@ def test_no_column_is_named_after_a_mysql_reserved_word():
 
 def test_the_tables_are_the_approved_ones():
     """A column more or less is a change to what was approved for #1468, never a side effect."""
-    assert {table: len(MODELS[table].columns) for table in INVENTORY} == {
+    assert {table: len(MODELS[table].columns) for table in INVENTORY + MATCHING} == {
         "attack_surface_scan": 24,
         "attack_surface_asset": 32,
-        "attack_surface_service": 30,
+        "attack_surface_service": 31,
         "attack_surface_event": 11,
         "attack_surface_finding": 13,
+        "attack_surface_agent_match": 9,
+        "attack_surface_agent_decision": 9,
     }
     assert not any(MODELS[table].indexes for table in SETUP)

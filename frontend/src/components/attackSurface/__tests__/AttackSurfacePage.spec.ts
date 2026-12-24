@@ -49,7 +49,8 @@ const api = vi.hoisted(() => ({
 	setCriticality: vi.fn(),
 	dismissAsset: vi.fn(),
 	restoreAsset: vi.fn(),
-	getService: vi.fn()
+	getService: vi.fn(),
+	setAgents: vi.fn()
 }))
 vi.mock("@/api", () => ({ default: { attackSurface: api } }))
 
@@ -238,9 +239,12 @@ describe("the Attack Surface page", () => {
 				})
 			}
 		})
-		api.getFindings.mockResolvedValue({
-			data: { success: true, message: "", findings: [finding({ service_id: 2, port: 443 })], total: 1, severities: counts({ high: 1 }), rules: [] }
-		})
+		const exposures = [
+			finding({ service_id: 2, port: 443 }),
+			finding({ id: 6, service_id: 2, port: 443, title: "A resolved one", status: "resolved" }),
+			finding({ id: 7, title: "Another port's" })
+		]
+		api.getAsset.mockResolvedValue({ data: { success: true, message: "", asset: assetDetail({ findings: exposures }) } })
 		await render("/attack-surface?customer=ACME&tab=services&service=2")
 		expect(api.getService).toHaveBeenCalledWith("ACME", 2)
 
@@ -253,9 +257,10 @@ describe("the Attack Surface page", () => {
 
 		const scripts = current().find("[data-testid=attack-surface-service-scripts]")
 		expect(scripts.find("pre").text()).toBe("Site: ⟨U+202E⟩fdp.exe")
-		expect(current().find("[data-testid=attack-surface-service-findings]").text()).toContain(
-			"Remote Desktop is open to the internet"
-		)
+		// Of its asset's exposures, the open ones on this port.
+		expect(current().findAll("[data-testid=attack-surface-service-findings] .n-tag").map(tag => tag.text())).toEqual([
+			"High: Remote Desktop is open to the internet"
+		])
 		expect(document.body.textContent).not.toContain("\u202E")
 	})
 
@@ -283,6 +288,22 @@ describe("the Attack Surface page", () => {
 		expect(current().find("[data-testid=attack-surface-customer-next] dd").attributes("title")).toMatch(
 			/ your time$/
 		)
+	})
+
+	it("says how many open ports have an agent, and nothing when none has", async () => {
+		const figures = [
+			[{}, ["12", "9 on 5 agents, 1 suggested"]],
+			[{ ports_matched: 1, ports_suggested: 0, exposed_agents: 1 }, ["12", "1 on 1 agent"]],
+			[{ ports_matched: 0, ports_suggested: 2, exposed_agents: 0 }, ["12", "2 suggested"]],
+			[{ ports_matched: 0, ports_suggested: 0, exposed_agents: 0 }, ["12"]]
+		] as const
+		for (const [over, words] of figures) {
+			api.getOverview.mockResolvedValue(overview(customer(over)))
+			await render("/attack-surface?customer=ACME")
+			const figure = current().findAll("[data-testid=attack-surface-customer-ports] dd > span")
+			expect(figure.map(part => part.text())).toEqual(words)
+			wrapper?.unmount()
+		}
 	})
 
 	it("tells a scan that was stopped from its end, not its start", async () => {

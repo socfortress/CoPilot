@@ -16,8 +16,10 @@ from pydantic import BaseModel
 from pydantic import BeforeValidator
 from pydantic import ConfigDict
 from pydantic import Field
+from pydantic import StrictBool
 from pydantic import StrictInt
 from pydantic import field_validator
+from pydantic import model_validator
 
 from app.agents.asset_context.schema.asset_context import CriticalityBody
 from app.agents.asset_context.utils.criticality import requested_levels
@@ -29,16 +31,21 @@ from app.attack_surface.schema.attack_surface import Body
 from app.time_utils import as_utc
 
 NO_REASON = "say why this isn't looked at any more"
+HALF_A_PORT = "name both the transport and the port, or neither for every port"
+SAME_AGENT_TWICE = "name each agent once"
 
 MAX_PAGE = 200
 #: The longest search, and the most of anything one filter names.
 SEARCH_MAX = 200
 MAX_NAMED = 100
+#: How many agents a person can name for a port.
+MAX_AGENTS = 20
 
 AssetKind = Literal["ip", "dns_domain"]
 AssetScope = Literal["in_scope", "candidate", "dismissed"]
 TriageStatus = Literal["untriaged", "investigating", "expected", "accepted_risk", "not_ours"]
 Severity = Literal["critical", "high", "medium", "low", "informational"]
+Transport = Literal["tcp", "udp"]
 Port = Annotated[int, Field(ge=0, le=65535)]
 EventKind = Literal[
     "asset_found",
@@ -51,6 +58,8 @@ EventKind = Literal[
     "criticality_changed",
     "finding_opened",
     "finding_resolved",
+    "agents_changed",
+    "agents_set",
 ]
 
 #: A stored time is naive UTC, and a response says so.
@@ -107,10 +116,16 @@ class ServiceQuery(Search):
 
     asset_id: Optional[int] = None
     state: Literal["open", "gone"] = "open"
-    transport: Optional[Literal["tcp", "udp"]] = None
+    transport: Optional[Transport] = None
     port: List[Port] = Field(default_factory=list, max_length=MAX_NAMED)
     #: A certificate's SHA-256: every port that shows it.
     certificate: Optional[str] = Field(None, pattern=r"^[0-9a-f]{64}$")
+    #: Ports whose agent is known (``matched``), that wait for a person to say (``suggested``), or that no agent
+    #: is known for at all (``none``).
+    agent: List[Literal["matched", "suggested", "none"]] = []
+    #: The ports of one agent, suggested ones too. Two customers' agents can have the same id.
+    agent_id: Optional[str] = Field(None, max_length=256)
+    hostname: Optional[str] = Field(None, max_length=256)
     sort: Literal["port", "newest", "certificate"] = "port"
 
 
@@ -258,6 +273,10 @@ class CustomerOverview(BaseModel):
     addresses: int
     names: int
     open_ports: int
+    #: Of those ports, the ones whose agent is known and the ones with a suggestion only. And how many agents that is.
+    ports_matched: int
+    ports_suggested: int
+    exposed_agents: int
     open_findings: Dict[str, int]
     #: What scans came across that no seed covers.
     candidates: int
@@ -309,6 +328,42 @@ class AssetOut(Row):
     open_findings: Dict[str, int] = {}
 
 
+class AgentRef(Row):
+    """A Wazuh agent of the customer's. Another customer's can have the same id."""
+
+    agent_id: str
+    hostname: str
+    os: Optional[str]
+    criticality: Optional[str]
+    #: When Wazuh last heard of it.
+    last_seen: Moment
+
+
+class AgentMatch(BaseModel):
+    """An agent that answers on a port, or could (``services/agent_matching.py``)."""
+
+    agent: AgentRef
+    #: ``matched`` counts. ``suggested`` waits for a person.
+    state: str
+    #: How CoPilot knows, and what it goes by. A port can give any name: it is text, never markup.
+    method: str
+    evidence: Dict[str, Any]
+    matched_at: Moment
+    #: The last time it was seen to hold.
+    confirmed_at: Moment
+
+
+class AgentDecisionOut(BaseModel):
+    """What a person said about an agent: of one port, or of every port when both are null."""
+
+    agent: AgentRef
+    transport: Optional[str]
+    port: Optional[int]
+    is_match: bool
+    decided_by_username: Optional[str]
+    decided_at: Moment
+
+
 class ServiceOut(Row):
     """A port of an asset, and what answers on it."""
 
@@ -324,7 +379,9 @@ class ServiceOut(Row):
     extra_info: Optional[str]
     os_type: Optional[str]
     device_type: Optional[str]
+    #: The computer's own name, when the port gives it away, and where that was read. A ``banner`` is only a greeting.
     host_name: Optional[str]
+    host_name_source: Optional[str]
     tunnel: Optional[str]
     #: ``probed``, or ``table`` for a guess from the port's number.
     method: Optional[str]
@@ -339,6 +396,9 @@ class ServiceOut(Row):
     first_seen_at: Moment
     last_seen_at: Moment
     gone_at: Optional[Moment]
+    #: Those that count first.
+    agents: List[AgentMatch] = []
+    open_findings: Dict[str, int] = {}
 
 
 class FindingOut(Row):
@@ -358,6 +418,8 @@ class FindingOut(Row):
     opened_at: Moment
     last_seen_at: Moment
     resolved_at: Optional[Moment]
+    #: The agents behind its port.
+    agents: List[AgentMatch] = []
 
 
 class AssetDetail(AssetOut):
@@ -376,6 +438,8 @@ class AssetDetail(AssetOut):
     triage_at: Optional[Moment]
     services: List[ServiceOut] = []
     findings: List[FindingOut] = []
+    #: What people said about its agents.
+    agent_decisions: List[AgentDecisionOut] = []
     #: An address's names, or a name's addresses.
     related: List[AssetRef] = []
     #: The last job of its last re-check.
@@ -479,3 +543,28 @@ class Dismissal(Decision):
         if reason is None:
             raise ValueError(NO_REASON)
         return reason
+
+
+class AgentSaid(Body):
+    """An agent by its Wazuh id and host name, and whether it answers."""
+
+    agent_id: str = Field(min_length=1, max_length=256)
+    hostname: str = Field(min_length=1, max_length=256)
+    is_match: StrictBool
+
+
+class AgentsUpdate(Decision):
+    """All that is said of the agents behind one port, or behind every port when both are null. Nobody named leaves it
+    to CoPilot again."""
+
+    transport: Optional[Transport]
+    port: Optional[Port]
+    agents: List[AgentSaid] = Field(max_length=MAX_AGENTS)
+
+    @model_validator(mode="after")
+    def _makes_sense(self) -> "AgentsUpdate":
+        if (self.transport is None) != (self.port is None):
+            raise ValueError(HALF_A_PORT)
+        if len({(agent.agent_id, agent.hostname) for agent in self.agents}) < len(self.agents):
+            raise ValueError(SAME_AGENT_TWICE)
+        return self

@@ -7,6 +7,8 @@ from sqlmodel import SQLModel
 from alembic import context
 
 # from app.db.all_models import *
+from app.attack_surface.models.attack_surface import AttackSurfaceAgentDecision
+from app.attack_surface.models.attack_surface import AttackSurfaceAgentMatch
 from app.attack_surface.models.attack_surface import AttackSurfaceAsset
 from app.attack_surface.models.attack_surface import AttackSurfaceEvent
 from app.attack_surface.models.attack_surface import AttackSurfaceExclusion

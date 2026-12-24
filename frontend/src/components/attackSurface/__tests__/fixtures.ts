@@ -3,6 +3,8 @@
  * names only (RFC 5737, RFC 3849, RFC 2606).
  */
 import type {
+	AgentDecision,
+	AgentMatch,
 	AssetRef,
 	AttackSurfaceAsset,
 	AttackSurfaceAssetDetail,
@@ -18,6 +20,7 @@ import type {
 	AttackSurfaceSettings,
 	AttackSurfaceSettingsResponse,
 	AttackSurfaceWindows,
+	ExposedAgent,
 	SeverityCounts
 } from "@/types/attack-surface"
 
@@ -119,6 +122,9 @@ export function customer(over: Partial<AttackSurfaceCustomer> = {}): AttackSurfa
 		addresses: 6,
 		names: 3,
 		open_ports: 12,
+		ports_matched: 9,
+		ports_suggested: 1,
+		exposed_agents: 5,
 		open_findings: counts({ high: 4, medium: 4, low: 2 }),
 		candidates: 1,
 		changes: 5,
@@ -157,6 +163,41 @@ export function asset(over: Partial<AttackSurfaceAsset> = {}): AttackSurfaceAsse
 	}
 }
 
+export function exposedAgent(over: Partial<ExposedAgent> = {}): ExposedAgent {
+	return {
+		agent_id: "014",
+		hostname: "web-01",
+		os: "Ubuntu 22.04",
+		criticality: "High",
+		last_seen: "2026-12-20T19:00:00Z",
+		...over
+	}
+}
+
+export function agentMatch(over: Partial<AgentMatch> = {}): AgentMatch {
+	return {
+		agent: exposedAgent(),
+		state: "matched",
+		method: "address",
+		evidence: { address: "192.0.2.10", listening: true, process: "nginx" },
+		matched_at: "2026-12-18T20:30:00Z",
+		confirmed_at: "2026-12-20T19:30:00Z",
+		...over
+	}
+}
+
+export function agentDecision(over: Partial<AgentDecision> = {}): AgentDecision {
+	return {
+		agent: exposedAgent(),
+		transport: "tcp",
+		port: 443,
+		is_match: true,
+		decided_by_username: "ana",
+		decided_at: "2026-12-20T20:00:00Z",
+		...over
+	}
+}
+
 export function service(over: Partial<AttackSurfaceService> = {}): AttackSurfaceService {
 	return {
 		id: 2,
@@ -172,6 +213,7 @@ export function service(over: Partial<AttackSurfaceService> = {}): AttackSurface
 		os_type: null,
 		device_type: null,
 		host_name: null,
+		host_name_source: null,
 		tunnel: "ssl",
 		method: "probed",
 		conf: 10,
@@ -195,6 +237,8 @@ export function service(over: Partial<AttackSurfaceService> = {}): AttackSurface
 		first_seen_at: "2026-12-18T20:05:00Z",
 		last_seen_at: "2026-12-20T19:10:00Z",
 		gone_at: null,
+		agents: [],
+		open_findings: counts(),
 		...over
 	}
 }
@@ -221,6 +265,7 @@ export function finding(over: Partial<AttackSurfaceFinding> = {}): AttackSurface
 		opened_at: "2026-12-18T20:05:00Z",
 		last_seen_at: "2026-12-20T19:10:00Z",
 		resolved_at: null,
+		agents: [],
 		...over
 	}
 }
@@ -242,6 +287,7 @@ export function assetDetail(over: Partial<AttackSurfaceAssetDetail> = {}): Attac
 		triage_at: null,
 		services: [service({ id: 3, port: 3389, name: "ms-wbt-server", product: null, version: null, tunnel: null, tls: null, http: null })],
 		findings: [finding()],
+		agent_decisions: [],
 		related: [],
 		last_recheck: null,
 		...over

@@ -15,9 +15,14 @@ Scans and what they found:
 - ``attack_surface_event``: the change journal.
 - ``attack_surface_finding``: exposures.
 
+Which of the customer's own machines answers on a port:
+
+- ``attack_surface_agent_match``: the agents behind it, and what says so.
+- ``attack_surface_agent_decision``: what people said about it.
+
 Tenancy: ``customer_code`` is a hard FK to ``customers.customer_code`` with ON DELETE CASCADE, so
-deleting a customer deletes everything here. On services, events and findings it is a copy, for
-scoping, and the cascade comes through their asset.
+deleting a customer deletes everything here. On services, events, findings, matches and decisions it is
+a copy, for scoping, and the cascade comes through their asset.
 
 The services check every value before it is stored (``services/``), and JSON columns hold shapes the
 schema validates, so a new option needs no migration. Datetimes are naive UTC, like every other table.
@@ -67,6 +72,10 @@ def _big_id() -> Any:
 def _parent(target: str, *, nullable: bool = False) -> Any:
     column = Column(_BIG, ForeignKey(target, ondelete="CASCADE"), nullable=nullable)
     return Field(default=None, sa_column=column) if nullable else Field(sa_column=column)
+
+
+def _agent() -> Any:
+    return Field(sa_column=Column(Integer, ForeignKey("agents.id", ondelete="CASCADE"), nullable=False))
 
 
 def _json() -> Any:
@@ -287,6 +296,9 @@ class AttackSurfaceService(SQLModel, table=True):
     scan host's public address the last time the port was checked: a miss counts only when the check
     before it came from the same one. ``scripts`` holds each script's outcome (``output``, ``empty``,
     ``failed`` or ``timeout``) and is never read by a list.
+
+    ``host_name`` is the machine's own name, when the port gives it away, and ``host_name_source`` where it
+    was read (``services/details.py``). A name without a source was stored before CoPilot kept one.
     """
 
     __tablename__ = "attack_surface_service"
@@ -309,6 +321,7 @@ class AttackSurfaceService(SQLModel, table=True):
     os_type: Optional[str] = _text(64)
     device_type: Optional[str] = _text(64)
     host_name: Optional[str] = _text(253)
+    host_name_source: Optional[str] = _text(32)
     tunnel: Optional[str] = _text(16)
     method: Optional[str] = _text(16)
     conf: Optional[int] = Field(default=None, sa_column=Column(SmallInteger, nullable=True))
@@ -385,3 +398,57 @@ class AttackSurfaceFinding(SQLModel, table=True):
     opened_at: datetime = Field(nullable=False)
     last_seen_at: datetime = Field(nullable=False)
     resolved_at: Optional[datetime] = _when()
+
+
+class AttackSurfaceAgentMatch(SQLModel, table=True):
+    """An agent that answers on an open port, or could (``services/agent_matching.py``, the only writer).
+
+    ``state`` is ``matched``, which counts everywhere, or ``suggested``, which waits for a person. ``method``
+    is the strongest reason there is, and ``evidence`` what it goes by. A port has several agents when several
+    answer at one address, as behind a load balancer.
+
+    ``confirmed_at`` is the last time it was seen to hold, brought up to date once a day at most. A match
+    that can't be checked, as while its agent is silent, stays for a while. An agent counts only while it is
+    ``customer_code``'s.
+    """
+
+    __tablename__ = "attack_surface_agent_match"
+    __table_args__ = (
+        UniqueConstraint("service_id", "agent_row_id", name="uq_attack_surface_agent_match_service_agent"),
+        Index("ix_attack_surface_agent_match_agent_state", "agent_row_id", "state"),
+        Index("ix_attack_surface_agent_match_customer_state", "customer_code", "state"),
+    )
+
+    id: Optional[int] = _big_id()
+    customer_code: str = Field(max_length=50, nullable=False)
+    service_id: int = _parent("attack_surface_service.id")
+    agent_row_id: int = _agent()
+    state: str = Field(max_length=16, nullable=False)
+    method: str = Field(max_length=32, nullable=False)
+    evidence: Optional[Dict[str, Any]] = _json()
+    matched_at: datetime = Field(nullable=False)
+    confirmed_at: datetime = Field(nullable=False)
+
+
+class AttackSurfaceAgentDecision(SQLModel, table=True):
+    """A person's word on whether an agent answers on an asset's port. It outweighs what CoPilot works out.
+
+    ``transport`` ``''`` and ``port`` 0 stand for every port of the asset, and what was said of one port
+    outweighs that. They aren't NULL: a unique key lets any number of NULLs through.
+    """
+
+    __tablename__ = "attack_surface_agent_decision"
+    __table_args__ = (
+        UniqueConstraint("asset_id", "transport", "port", "agent_row_id", name="uq_attack_surface_agent_decision_port_agent"),
+        Index("ix_attack_surface_agent_decision_agent", "agent_row_id"),
+    )
+
+    id: Optional[int] = _big_id()
+    customer_code: str = Field(max_length=50, nullable=False)
+    asset_id: int = _parent("attack_surface_asset.id")
+    transport: str = Field(default="", sa_column=Column(String(16), nullable=False, server_default=""))
+    port: int = Field(default=0, sa_column=Column(Integer, nullable=False, server_default="0"))
+    agent_row_id: int = _agent()
+    is_match: bool = Field(nullable=False)
+    decided_by_username: Optional[str] = _text(256)
+    decided_at: datetime = Field(nullable=False)

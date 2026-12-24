@@ -64,9 +64,9 @@ def test_four_rules_come_with_copilot_switched_off():
         ("Database servers", "Critical", ["database"], True, True, False),
         ("Web and application servers", "High", ["web-server", "app-server"], True, False, False),
     ]
-    automatic = {key for key, _value in [*(entry.tag for entry in software.SOFTWARE), software.PUBLIC_IP]}
-    # internet-exposed is a person's to add: behind NAT or a load balancer, nothing on the host shows it.
-    assert {tag["key"] for row in rows["criticality_rule"] for tag in row["tags"]} - automatic == {"internet-exposed"}
+    # Behind NAT or a load balancer, nothing on the host shows internet-exposed: external scans give it (#1468).
+    automatic = {key for key, _value in [*(entry.tag for entry in software.SOFTWARE), software.PUBLIC_IP, software.EXPOSED]}
+    assert {tag["key"] for row in rows["criticality_rule"] for tag in row["tags"]} <= automatic
     for row in rows["criticality_rule"]:
         saved = {name: row[name] for name in RuleBody.model_fields}
         assert RuleBody.model_validate(saved).model_dump(exclude={"tags"}) == {name: saved[name] for name in saved if name != "tags"}

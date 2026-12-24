@@ -49,6 +49,7 @@
 					<n-tab-pane name="Overview" tab="Overview" display-directive="show">
 						<div v-if="agent" class="flex flex-col gap-4">
 							<AssetContextCard :agent :rule="criticalityRule" @criticality="onCriticality" />
+							<AgentExposureCard :agent />
 							<OverviewSection :agent @updated="getAgent()" />
 						</div>
 					</n-tab-pane>
@@ -151,6 +152,7 @@ const ScaTable = defineAsyncComponent(() => import("@/components/agents/sca/ScaT
 const AlertsList = defineAsyncComponent(() => import("@/components/incidentManagement/alerts/AlertsList.vue"))
 const OverviewSection = defineAsyncComponent(() => import("@/components/agents/OverviewSection.vue"))
 const AssetContextCard = defineAsyncComponent(() => import("@/components/agents/assetContext/AssetContextCard.vue"))
+const AgentExposureCard = defineAsyncComponent(() => import("@/components/agents/AgentExposureCard.vue"))
 // const AgentCases = defineAsyncComponent(() => import("@/components/agents/AgentCases.vue"))
 const CasesList = defineAsyncComponent(() => import("@/components/incidentManagement/cases/CasesList.vue"))
 const AgentFlowList = defineAsyncComponent(() => import("@/components/agents/agentFlow/AgentFlowList.vue"))
