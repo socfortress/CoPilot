@@ -65,6 +65,14 @@ export function branchFor(
 
 /** Whether `target` can reach `source` by walking the existing real edges forward (the cycle check). */
 function reachesForward(target: string, source: string, edges: readonly RoutedEdge[]): boolean {
+	// #1473: the edges by source once, so the walk is linear. Vue Flow asks this of every edge as a playbook loads,
+	// and scanning every edge at every step made loading a 79-block playbook cost a quarter of a second here.
+	const next = new Map<string, string[]>()
+	for (const e of edges) {
+		const out = next.get(e.source)
+		if (out) out.push(e.target)
+		else next.set(e.source, [e.target])
+	}
 	const seen = new Set<string>()
 	const stack = [target]
 	while (stack.length) {
@@ -72,9 +80,7 @@ function reachesForward(target: string, source: string, edges: readonly RoutedEd
 		if (cur === source) return true
 		if (seen.has(cur)) continue
 		seen.add(cur)
-		for (const e of edges) {
-			if (e.source === cur) stack.push(e.target)
-		}
+		for (const t of next.get(cur) ?? []) stack.push(t)
 	}
 	return false
 }

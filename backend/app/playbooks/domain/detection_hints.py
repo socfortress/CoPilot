@@ -28,10 +28,16 @@ Wazuh rootcheck findings, and Office 365 OAuth consents, admin role assignments 
 from __future__ import annotations
 
 import re
+from re import _constants as _regex_constants
+from re import _parser as _regex_parser
+from typing import Any
 from typing import Dict
 from typing import FrozenSet
+from typing import Optional
 from typing import Pattern
 from typing import Tuple
+
+_MAXREPEAT = _regex_constants.MAXREPEAT
 
 #: An alert name is cut to this many characters before it is matched.
 MAX_ALERT_NAME_CHARS = 512
@@ -216,6 +222,67 @@ DETECTION_EXCLUSIONS: Dict[str, Tuple[Pattern[str], ...]] = {
 GENERIC_DETECTION_SLUGS: FrozenSet[str] = frozenset(
     {"windows-suspicious-powershell", "windows-suspicious-connection", "velociraptor-sigma-follow-up"},
 )
+
+
+#: #1473: a template file's own title rules (``detections.alert_titles``, ``services/template_files.py``): how many, how
+#: long, and how much one may repeat. They are regexes read from a GitHub repo and run on every alert's title, so a rule
+#: that could take long is refused: no unbounded repeat, no repeat inside another, no backreference, and the bounds of
+#: its repeats multiplied together at most ``MAX_TITLE_RULE_REPEAT`` (``.{0,64}?`` twice and a ``\w{0,8}``).
+MAX_TITLE_RULES = 40
+MAX_TITLE_RULE_CHARS = 400
+MAX_TITLE_RULE_REPEAT = 64 * 64 * 8
+
+
+def _repeat_cost(parsed: Any, inside: bool = False) -> int:
+    """The bounds of a parsed rule's repeats multiplied together (a choice counts its costliest branch). Raises
+    ``ValueError`` for a repeat with no bound or inside another, and for a backreference."""
+    cost = 1
+    for op, value in parsed:
+        name = str(op)
+        if name in ("MAX_REPEAT", "MIN_REPEAT", "POSSESSIVE_REPEAT"):
+            _low, high, sub = value
+            repeats = int(high) > 1
+            if high is _MAXREPEAT or (repeats and inside):
+                raise ValueError("repeat")
+            cost *= max(1, int(high)) * _repeat_cost(sub, inside or repeats)
+        elif name == "SUBPATTERN":
+            cost *= _repeat_cost(value[-1], inside)
+        elif name == "ATOMIC_GROUP":
+            cost *= _repeat_cost(value, inside)
+        elif name == "BRANCH":
+            cost *= max(_repeat_cost(branch, inside) for branch in value[1])
+        elif name in ("ASSERT", "ASSERT_NOT"):
+            cost *= _repeat_cost(value[1], inside)
+        elif name.startswith("GROUPREF"):
+            raise ValueError("backreference")
+    return cost
+
+
+def compile_title_rule(rule: object) -> Optional[Pattern[str]]:
+    """A template file's title rule, compiled ignoring case, or ``None`` when it isn't one CoPilot will run."""
+    if not isinstance(rule, str) or not rule.strip() or len(rule) > MAX_TITLE_RULE_CHARS:
+        return None
+    try:
+        if _repeat_cost(_regex_parser.parse(rule)) > MAX_TITLE_RULE_REPEAT:
+            return None
+        return re.compile(rule, re.IGNORECASE)
+    except (re.error, ValueError, OverflowError, RecursionError):
+        return None
+
+
+#: "Event 1", "event ID 4625", "EventID: 10", "EID 4104", "(4688)": the numbers a title names as event IDs. Bounded.
+_TITLE_EVENT_ID = re.compile(r"\b(?:event ?(?:id)?|eid)[\s:#-]{0,3}(\d{1,5})\b|\((\d{1,5})\)", re.IGNORECASE)
+
+
+def title_event_ids(title: Optional[str]) -> FrozenSet[str]:
+    """The event IDs an alert title names (``_TITLE_EVENT_ID``), leading zeros dropped; empty for no title."""
+    if not title:
+        return frozenset()
+    found = set()
+    for m in _TITLE_EVENT_ID.finditer(str(title)[:MAX_ALERT_NAME_CHARS]):
+        number = m.group(1) or m.group(2)
+        found.add(str(int(number)))
+    return frozenset(found)
 
 
 def detection_slugs(alert_name: object) -> FrozenSet[str]:

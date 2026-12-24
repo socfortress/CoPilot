@@ -1,0 +1,6510 @@
+{
+ "success": true,
+ "message": "Node types retrieved",
+ "node_types": [
+  {
+   "type": "virustotal_ioc",
+   "label": "VirusTotal reputation",
+   "category": "enrichment",
+   "description": "Look up an IP address, domain, or file hash in VirusTotal.",
+   "icon": "carbon:scan-alt",
+   "inputs": [
+    {
+     "name": "ioc",
+     "label": "IOC (IP / domain / hash)",
+     "kind": "entity",
+     "entity_type": null,
+     "required": true,
+     "options": null,
+     "placeholder": null,
+     "help": "A URL is not supported by VirusTotal — use OpenCTI or event search for URLs.",
+     "option_labels": null,
+     "contains": [
+      "ip",
+      "domain",
+      "hash"
+     ],
+     "accepts_type": null,
+     "picker": null,
+     "optional_allowed": true,
+     "refuses_untrusted": false,
+     "refuses_untrusted_kind": null
+    }
+   ],
+   "required_scopes": [
+    "admin",
+    "analyst"
+   ],
+   "output_kind": "table",
+   "risk": "read",
+   "output_fields": [
+    "ioc",
+    "reputation",
+    "as_owner",
+    "country",
+    "last_analysis_stats.malicious",
+    "last_analysis_stats.suspicious"
+   ],
+   "outputs": [
+    {
+     "path": "ioc",
+     "type": "string",
+     "contains": [
+      "ip",
+      "domain",
+      "hash"
+     ],
+     "description": "The indicator that was looked up.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "last_analysis_stats",
+     "type": "object",
+     "contains": [],
+     "description": "How many VirusTotal engines gave each verdict in the last analysis.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "last_analysis_stats.malicious",
+     "type": "number",
+     "contains": [],
+     "description": "Engines that flagged it malicious.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "last_analysis_stats.suspicious",
+     "type": "number",
+     "contains": [],
+     "description": "Engines that flagged it suspicious.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "last_analysis_stats.harmless",
+     "type": "number",
+     "contains": [],
+     "description": "Engines that found it harmless.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "last_analysis_stats.undetected",
+     "type": "number",
+     "contains": [],
+     "description": "Engines that detected nothing.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "last_analysis_stats.timeout",
+     "type": "number",
+     "contains": [],
+     "description": "Engines that timed out.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "last_analysis_stats.confirmed-timeout",
+     "type": "number",
+     "contains": [],
+     "description": "Engines whose timeout was confirmed (file hashes only).",
+     "item_fields": [],
+     "optional": true
+    },
+    {
+     "path": "last_analysis_stats.failure",
+     "type": "number",
+     "contains": [],
+     "description": "Engines that failed to scan (file hashes only).",
+     "item_fields": [],
+     "optional": true
+    },
+    {
+     "path": "last_analysis_stats.type-unsupported",
+     "type": "number",
+     "contains": [],
+     "description": "Engines that can't scan this file type (file hashes only).",
+     "item_fields": [],
+     "optional": true
+    },
+    {
+     "path": "reputation",
+     "type": "number",
+     "contains": [],
+     "description": "VirusTotal's community reputation score.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "as_owner",
+     "type": "string",
+     "contains": [],
+     "description": "The owner of the autonomous system (IP addresses only).",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "country",
+     "type": "string",
+     "contains": [],
+     "description": "The country code VirusTotal gives (IP addresses only).",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "tags",
+     "type": "list",
+     "contains": [],
+     "description": "VirusTotal's tags for the indicator.",
+     "item_fields": [],
+     "optional": false
+    }
+   ],
+   "app": "virustotal",
+   "taint": "untrusted",
+   "trusted_paths": [],
+   "can_fail": true,
+   "egress": "indicator",
+   "egress_to": [
+    "VirusTotal"
+   ],
+   "action_type": "investigate",
+   "available": true,
+   "unavailable_reason": null,
+   "refuses_untrusted_prefix": null,
+   "refuses_untrusted_destinations": false
+  },
+  {
+   "type": "opencti_ioc",
+   "label": "OpenCTI lookup",
+   "category": "enrichment",
+   "description": "Look up an observable (IP, domain, URL, hash) in OpenCTI.",
+   "icon": "carbon:security",
+   "inputs": [
+    {
+     "name": "ioc",
+     "label": "Observable value",
+     "kind": "entity",
+     "entity_type": null,
+     "required": true,
+     "options": null,
+     "placeholder": null,
+     "help": null,
+     "option_labels": null,
+     "contains": [
+      "ip",
+      "domain",
+      "url",
+      "hash"
+     ],
+     "accepts_type": null,
+     "picker": null,
+     "optional_allowed": true,
+     "refuses_untrusted": false,
+     "refuses_untrusted_kind": null
+    }
+   ],
+   "required_scopes": [
+    "admin",
+    "analyst"
+   ],
+   "output_kind": "table",
+   "risk": "read",
+   "output_fields": [
+    "score",
+    "indicators_count",
+    "reports_count"
+   ],
+   "outputs": [
+    {
+     "path": "id",
+     "type": "string",
+     "contains": [],
+     "description": "The observable's OpenCTI id.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "standard_id",
+     "type": "string",
+     "contains": [],
+     "description": "The observable's STIX id.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "entity_type",
+     "type": "string",
+     "contains": [],
+     "description": "The kind of observable in OpenCTI.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "created_at",
+     "type": "string",
+     "contains": [],
+     "description": "When the observable was created in OpenCTI, as text.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "updated_at",
+     "type": "string",
+     "contains": [],
+     "description": "When the observable was last updated in OpenCTI, as text.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "created_by",
+     "type": "string",
+     "contains": [],
+     "description": "The name of the identity that authored the observable.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "labels",
+     "type": "list",
+     "contains": [],
+     "description": "The observable's labels.",
+     "item_fields": [
+      "value",
+      "color"
+     ],
+     "optional": false
+    },
+    {
+     "path": "markings",
+     "type": "list",
+     "contains": [],
+     "description": "The observable's marking definitions, each as text.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "value",
+     "type": "string",
+     "contains": [
+      "ip",
+      "domain",
+      "url"
+     ],
+     "description": "The observable's value in OpenCTI (null for a file: see hashes).",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "description",
+     "type": "string",
+     "contains": [
+      "text"
+     ],
+     "description": "OpenCTI's description of the observable.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "score",
+     "type": "number",
+     "contains": [],
+     "description": "OpenCTI's score for the observable.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "file_name",
+     "type": "string",
+     "contains": [],
+     "description": "The file's name (files only).",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "hashes",
+     "type": "list",
+     "contains": [],
+     "description": "The file's hashes (files only).",
+     "item_fields": [
+      "algorithm",
+      "hash"
+     ],
+     "optional": false
+    },
+    {
+     "path": "indicators",
+     "type": "list",
+     "contains": [],
+     "description": "The indicators based on the observable, at most 10.",
+     "item_fields": [
+      "id",
+      "standard_id",
+      "entity_type",
+      "created_at",
+      "updated_at",
+      "created_by",
+      "labels",
+      "markings",
+      "name",
+      "description",
+      "pattern",
+      "pattern_type",
+      "main_observable_type",
+      "score",
+      "confidence",
+      "valid_from",
+      "valid_until",
+      "revoked"
+     ],
+     "optional": false
+    },
+    {
+     "path": "indicators_count",
+     "type": "number",
+     "contains": [],
+     "description": "How many indicators are based on the matched observables in total.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "reports",
+     "type": "list",
+     "contains": [],
+     "description": "The reports that contain the observable, at most 5.",
+     "item_fields": [
+      "id",
+      "name",
+      "published"
+     ],
+     "optional": false
+    },
+    {
+     "path": "reports_count",
+     "type": "number",
+     "contains": [],
+     "description": "How many reports contain the matched observables in total.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "total",
+     "type": "number",
+     "contains": [],
+     "description": "How many observables OpenCTI matched for the value in total.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "observables_count",
+     "type": "number",
+     "contains": [],
+     "description": "How many matched observables the counts were summed across.",
+     "item_fields": [],
+     "optional": false
+    }
+   ],
+   "app": "opencti",
+   "taint": "untrusted",
+   "trusted_paths": [],
+   "can_fail": true,
+   "egress": "indicator",
+   "egress_to": [
+    "OpenCTI"
+   ],
+   "action_type": "investigate",
+   "available": true,
+   "unavailable_reason": null,
+   "refuses_untrusted_prefix": null,
+   "refuses_untrusted_destinations": false
+  },
+  {
+   "type": "event_search",
+   "label": "Event search",
+   "category": "enrichment",
+   "description": "Run a Lucene query against a customer's event source, over a window of up to 30 days.",
+   "icon": "carbon:search",
+   "inputs": [
+    {
+     "name": "source_name",
+     "label": "Event source",
+     "kind": "literal",
+     "entity_type": null,
+     "required": true,
+     "options": null,
+     "placeholder": "e.g. Wazuh",
+     "help": null,
+     "option_labels": null,
+     "contains": [],
+     "accepts_type": null,
+     "picker": "event_source",
+     "optional_allowed": true,
+     "refuses_untrusted": false,
+     "refuses_untrusted_kind": null
+    },
+    {
+     "name": "query",
+     "label": "Lucene query",
+     "kind": "literal",
+     "entity_type": null,
+     "required": true,
+     "options": null,
+     "placeholder": "agent_name:\"host01\"",
+     "help": null,
+     "option_labels": null,
+     "contains": [],
+     "accepts_type": null,
+     "picker": null,
+     "optional_allowed": true,
+     "refuses_untrusted": false,
+     "refuses_untrusted_kind": null
+    },
+    {
+     "name": "timerange",
+     "label": "Time range",
+     "kind": "select",
+     "entity_type": null,
+     "required": false,
+     "options": [
+      "15m",
+      "1h",
+      "6h",
+      "12h",
+      "24h",
+      "3d",
+      "7d",
+      "14d",
+      "30d"
+     ],
+     "placeholder": null,
+     "help": "How far back to search (default 24h).",
+     "option_labels": {
+      "15m": "Last 15 minutes",
+      "1h": "Last hour",
+      "6h": "Last 6 hours",
+      "12h": "Last 12 hours",
+      "24h": "Last 24 hours",
+      "3d": "Last 3 days",
+      "7d": "Last 7 days",
+      "14d": "Last 14 days",
+      "30d": "Last 30 days"
+     },
+     "contains": [],
+     "accepts_type": null,
+     "picker": null,
+     "optional_allowed": false,
+     "refuses_untrusted": false,
+     "refuses_untrusted_kind": null
+    },
+    {
+     "name": "phrase",
+     "label": "Exact value",
+     "kind": "entity",
+     "entity_type": null,
+     "required": false,
+     "options": null,
+     "placeholder": null,
+     "help": "Optional: a value searched as one exact phrase and ANDed with the query (a user, a host, an IP). Its quotes, backslashes and wildcards are only text, so the value can't change the query.",
+     "option_labels": null,
+     "contains": [
+      "host",
+      "ip",
+      "user",
+      "hash",
+      "domain",
+      "url"
+     ],
+     "accepts_type": null,
+     "picker": null,
+     "optional_allowed": true,
+     "refuses_untrusted": false,
+     "refuses_untrusted_kind": null
+    }
+   ],
+   "required_scopes": [
+    "admin",
+    "analyst"
+   ],
+   "output_kind": "table",
+   "risk": "read",
+   "output_fields": [
+    "total",
+    "timerange",
+    "truncated"
+   ],
+   "outputs": [
+    {
+     "path": "total",
+     "type": "number",
+     "contains": [],
+     "description": "How many events matched in the time range.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "events",
+     "type": "list",
+     "contains": [],
+     "description": "The matching events, newest first, at most 25; each also carries its event source's own fields, which vary.",
+     "item_fields": [
+      "_id",
+      "_index"
+     ],
+     "optional": false
+    },
+    {
+     "path": "timerange",
+     "type": "string",
+     "contains": [],
+     "description": "The relative time range searched.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "truncated",
+     "type": "object",
+     "contains": [],
+     "description": "Present only when the block cut its list: which list, how many items it kept and how many there were.",
+     "item_fields": [],
+     "optional": true
+    },
+    {
+     "path": "truncated.field",
+     "type": "string",
+     "contains": [],
+     "description": "The name of the list that was cut.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "truncated.kept",
+     "type": "number",
+     "contains": [],
+     "description": "How many items the list kept.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "truncated.total",
+     "type": "number",
+     "contains": [],
+     "description": "How many items there were, as the source counted them.",
+     "item_fields": [],
+     "optional": false
+    }
+   ],
+   "app": "copilot",
+   "taint": "untrusted",
+   "trusted_paths": [],
+   "can_fail": true,
+   "egress": null,
+   "egress_to": [],
+   "action_type": "investigate",
+   "available": true,
+   "unavailable_reason": null,
+   "refuses_untrusted_prefix": null,
+   "refuses_untrusted_destinations": false
+  },
+  {
+   "type": "epss_cve",
+   "label": "EPSS score",
+   "category": "enrichment",
+   "description": "Exploit-probability (EPSS) score for a CVE.",
+   "icon": "carbon:meter",
+   "inputs": [
+    {
+     "name": "cve",
+     "label": "CVE",
+     "kind": "entity",
+     "entity_type": "cve",
+     "required": true,
+     "options": null,
+     "placeholder": null,
+     "help": null,
+     "option_labels": null,
+     "contains": [
+      "cve"
+     ],
+     "accepts_type": null,
+     "picker": null,
+     "optional_allowed": true,
+     "refuses_untrusted": false,
+     "refuses_untrusted_kind": null
+    }
+   ],
+   "required_scopes": [
+    "admin",
+    "analyst"
+   ],
+   "output_kind": "table",
+   "risk": "read",
+   "output_fields": [
+    "cve",
+    "epss"
+   ],
+   "outputs": [
+    {
+     "path": "cve",
+     "type": "string",
+     "contains": [
+      "cve"
+     ],
+     "description": "The CVE that was looked up.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "epss",
+     "type": "string",
+     "contains": [],
+     "description": "The exploit probability between 0 and 1, as text.",
+     "item_fields": [],
+     "optional": false
+    }
+   ],
+   "app": "epss",
+   "taint": "untrusted",
+   "trusted_paths": [],
+   "can_fail": true,
+   "egress": "indicator",
+   "egress_to": [
+    "FIRST.org (EPSS)"
+   ],
+   "action_type": "investigate",
+   "available": true,
+   "unavailable_reason": null,
+   "refuses_untrusted_prefix": null,
+   "refuses_untrusted_destinations": false
+  },
+  {
+   "type": "socfortress_intel",
+   "label": "SOCFortress Threat Intel",
+   "category": "enrichment",
+   "description": "Look up an IP, domain, hash or URL in SOCFortress Threat Intel.",
+   "icon": "carbon:security",
+   "inputs": [
+    {
+     "name": "ioc",
+     "label": "IOC",
+     "kind": "entity",
+     "entity_type": null,
+     "required": true,
+     "options": null,
+     "placeholder": null,
+     "help": null,
+     "option_labels": null,
+     "contains": [
+      "ip",
+      "domain",
+      "hash",
+      "url"
+     ],
+     "accepts_type": null,
+     "picker": null,
+     "optional_allowed": true,
+     "refuses_untrusted": false,
+     "refuses_untrusted_kind": null
+    }
+   ],
+   "required_scopes": [
+    "admin",
+    "analyst"
+   ],
+   "output_kind": "table",
+   "risk": "read",
+   "output_fields": [
+    "data"
+   ],
+   "outputs": [
+    {
+     "path": "data",
+     "type": "object",
+     "contains": [],
+     "description": "SOCFortress Threat Intel's record for the indicator (null when it has none).",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "data.comment",
+     "type": "string",
+     "contains": [
+      "text"
+     ],
+     "description": "SOCFortress's comment on the indicator.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "data.ioc_source",
+     "type": "string",
+     "contains": [],
+     "description": "The source of the record.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "data.report_url",
+     "type": "string",
+     "contains": [],
+     "description": "Link to SOCFortress's report on the indicator.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "data.score",
+     "type": "number",
+     "contains": [],
+     "description": "SOCFortress's severity score for the indicator.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "data.timestamp",
+     "type": "string",
+     "contains": [],
+     "description": "When SOCFortress recorded the indicator, as text.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "data.type",
+     "type": "string",
+     "contains": [],
+     "description": "The kind of indicator SOCFortress recorded.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "data.value",
+     "type": "string",
+     "contains": [
+      "ip",
+      "domain",
+      "hash",
+      "url"
+     ],
+     "description": "The indicator's value.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "data.virustotal_url",
+     "type": "string",
+     "contains": [],
+     "description": "Link to VirusTotal's page for the indicator.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "success",
+     "type": "boolean",
+     "contains": [],
+     "description": "Whether the lookup succeeded.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "message",
+     "type": "string",
+     "contains": [],
+     "description": "SOCFortress's message about the lookup.",
+     "item_fields": [],
+     "optional": false
+    }
+   ],
+   "app": "socfortress_ti",
+   "taint": "untrusted",
+   "trusted_paths": [],
+   "can_fail": true,
+   "egress": "indicator",
+   "egress_to": [
+    "SOCFortress"
+   ],
+   "action_type": "investigate",
+   "available": true,
+   "unavailable_reason": null,
+   "refuses_untrusted_prefix": null,
+   "refuses_untrusted_destinations": false
+  },
+  {
+   "type": "agent_info",
+   "label": "Host details",
+   "category": "enrichment",
+   "description": "Look up an enrolled host's details — OS, IP, versions, last seen, quarantine status.",
+   "icon": "carbon:bare-metal-server",
+   "inputs": [
+    {
+     "name": "hostname",
+     "label": "Host",
+     "kind": "entity",
+     "entity_type": "host",
+     "required": true,
+     "options": null,
+     "placeholder": null,
+     "help": null,
+     "option_labels": null,
+     "contains": [
+      "host"
+     ],
+     "accepts_type": null,
+     "picker": null,
+     "optional_allowed": true,
+     "refuses_untrusted": false,
+     "refuses_untrusted_kind": null
+    }
+   ],
+   "required_scopes": [
+    "admin",
+    "analyst"
+   ],
+   "output_kind": "table",
+   "risk": "read",
+   "output_fields": [
+    "hostname",
+    "ip_address",
+    "os",
+    "customer_code",
+    "agent_id",
+    "velociraptor_id",
+    "quarantined",
+    "critical_asset"
+   ],
+   "outputs": [
+    {
+     "path": "hostname",
+     "type": "string",
+     "contains": [
+      "host"
+     ],
+     "description": "The enrolled host's name.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "agent_id",
+     "type": "string",
+     "contains": [],
+     "description": "The host's Wazuh agent id.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "ip_address",
+     "type": "string",
+     "contains": [
+      "ip"
+     ],
+     "description": "The host's IP address as enrolled.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "os",
+     "type": "string",
+     "contains": [],
+     "description": "The host's operating system.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "customer_code",
+     "type": "string",
+     "contains": [],
+     "description": "The customer the host belongs to.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "quarantined",
+     "type": "boolean",
+     "contains": [],
+     "description": "Whether the host is quarantined.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "critical_asset",
+     "type": "boolean",
+     "contains": [],
+     "description": "Whether the host is marked a critical asset.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "wazuh_last_seen",
+     "type": "string",
+     "contains": [],
+     "description": "When Wazuh last saw the host, as text.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "velociraptor_last_seen",
+     "type": "string",
+     "contains": [],
+     "description": "When Velociraptor last saw the host, as text.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "velociraptor_id",
+     "type": "string",
+     "contains": [],
+     "description": "The host's Velociraptor client id.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "wazuh_agent_version",
+     "type": "string",
+     "contains": [],
+     "description": "The host's Wazuh agent version.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "wazuh_agent_status",
+     "type": "string",
+     "contains": [],
+     "description": "The host's Wazuh agent status.",
+     "item_fields": [],
+     "optional": false
+    }
+   ],
+   "app": "copilot",
+   "taint": "untrusted",
+   "trusted_paths": [],
+   "can_fail": true,
+   "egress": null,
+   "egress_to": [],
+   "action_type": "investigate",
+   "available": true,
+   "unavailable_reason": null,
+   "refuses_untrusted_prefix": null,
+   "refuses_untrusted_destinations": false
+  },
+  {
+   "type": "agent_vulnerabilities",
+   "label": "Host vulnerabilities",
+   "category": "enrichment",
+   "description": "List a host's vulnerabilities from Wazuh at a chosen severity.",
+   "icon": "carbon:debug",
+   "inputs": [
+    {
+     "name": "hostname",
+     "label": "Host",
+     "kind": "entity",
+     "entity_type": "host",
+     "required": true,
+     "options": null,
+     "placeholder": null,
+     "help": null,
+     "option_labels": null,
+     "contains": [
+      "host"
+     ],
+     "accepts_type": null,
+     "picker": null,
+     "optional_allowed": true,
+     "refuses_untrusted": false,
+     "refuses_untrusted_kind": null
+    },
+    {
+     "name": "severity",
+     "label": "Severity",
+     "kind": "select",
+     "entity_type": null,
+     "required": true,
+     "options": [
+      "Critical",
+      "High",
+      "Medium",
+      "Low",
+      "All"
+     ],
+     "placeholder": null,
+     "help": null,
+     "option_labels": {
+      "Critical": "Critical",
+      "High": "High",
+      "Medium": "Medium",
+      "Low": "Low",
+      "All": "All severities"
+     },
+     "contains": [],
+     "accepts_type": null,
+     "picker": null,
+     "optional_allowed": false,
+     "refuses_untrusted": false,
+     "refuses_untrusted_kind": null
+    }
+   ],
+   "required_scopes": [
+    "admin",
+    "analyst"
+   ],
+   "output_kind": "table",
+   "risk": "read",
+   "output_fields": [
+    "count",
+    "severity",
+    "truncated"
+   ],
+   "outputs": [
+    {
+     "path": "hostname",
+     "type": "string",
+     "contains": [
+      "host"
+     ],
+     "description": "The host name the block looked up.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "severity",
+     "type": "string",
+     "contains": [],
+     "description": "The severity that was listed.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "count",
+     "type": "number",
+     "contains": [],
+     "description": "How many vulnerabilities Wazuh reported at that severity.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "vulnerabilities",
+     "type": "list",
+     "contains": [],
+     "description": "The vulnerabilities, at most 50.",
+     "item_fields": [
+      "severity",
+      "version",
+      "type",
+      "name",
+      "external_references",
+      "detection_time",
+      "cvss3_score",
+      "published",
+      "architecture",
+      "cve",
+      "status",
+      "title"
+     ],
+     "optional": false
+    },
+    {
+     "path": "truncated",
+     "type": "object",
+     "contains": [],
+     "description": "Present only when the block cut its list: which list, how many items it kept and how many there were.",
+     "item_fields": [],
+     "optional": true
+    },
+    {
+     "path": "truncated.field",
+     "type": "string",
+     "contains": [],
+     "description": "The name of the list that was cut.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "truncated.kept",
+     "type": "number",
+     "contains": [],
+     "description": "How many items the list kept.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "truncated.total",
+     "type": "number",
+     "contains": [],
+     "description": "How many items there were, as the source counted them.",
+     "item_fields": [],
+     "optional": false
+    }
+   ],
+   "app": "wazuh",
+   "taint": "untrusted",
+   "trusted_paths": [],
+   "can_fail": true,
+   "egress": null,
+   "egress_to": [],
+   "action_type": "investigate",
+   "available": true,
+   "unavailable_reason": null,
+   "refuses_untrusted_prefix": null,
+   "refuses_untrusted_destinations": false
+  },
+  {
+   "type": "agent_sca",
+   "label": "Host SCA posture",
+   "category": "enrichment",
+   "description": "Security-configuration-assessment (CIS) scores for an enrolled host from Wazuh — how hardened it is.",
+   "icon": "carbon:rule",
+   "inputs": [
+    {
+     "name": "hostname",
+     "label": "Host",
+     "kind": "entity",
+     "entity_type": "host",
+     "required": true,
+     "options": null,
+     "placeholder": null,
+     "help": null,
+     "option_labels": null,
+     "contains": [
+      "host"
+     ],
+     "accepts_type": null,
+     "picker": null,
+     "optional_allowed": true,
+     "refuses_untrusted": false,
+     "refuses_untrusted_kind": null
+    }
+   ],
+   "required_scopes": [
+    "admin",
+    "analyst"
+   ],
+   "output_kind": "table",
+   "risk": "read",
+   "output_fields": [
+    "count",
+    "truncated"
+   ],
+   "outputs": [
+    {
+     "path": "hostname",
+     "type": "string",
+     "contains": [
+      "host"
+     ],
+     "description": "The host name the block looked up.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "count",
+     "type": "number",
+     "contains": [],
+     "description": "How many SCA policies Wazuh reported.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "policies",
+     "type": "list",
+     "contains": [],
+     "description": "Each policy's pass and fail counts and score, at most 50.",
+     "item_fields": [
+      "policy_id",
+      "description",
+      "fail",
+      "start_scan",
+      "references",
+      "name",
+      "pass_count",
+      "score",
+      "end_scan",
+      "total_checks",
+      "hash_file",
+      "invalid"
+     ],
+     "optional": false
+    },
+    {
+     "path": "truncated",
+     "type": "object",
+     "contains": [],
+     "description": "Present only when the block cut its list: which list, how many items it kept and how many there were.",
+     "item_fields": [],
+     "optional": true
+    },
+    {
+     "path": "truncated.field",
+     "type": "string",
+     "contains": [],
+     "description": "The name of the list that was cut.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "truncated.kept",
+     "type": "number",
+     "contains": [],
+     "description": "How many items the list kept.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "truncated.total",
+     "type": "number",
+     "contains": [],
+     "description": "How many items there were, as the source counted them.",
+     "item_fields": [],
+     "optional": false
+    }
+   ],
+   "app": "wazuh",
+   "taint": "untrusted",
+   "trusted_paths": [],
+   "can_fail": true,
+   "egress": null,
+   "egress_to": [],
+   "action_type": "investigate",
+   "available": true,
+   "unavailable_reason": null,
+   "refuses_untrusted_prefix": null,
+   "refuses_untrusted_destinations": false
+  },
+  {
+   "type": "agent_packages",
+   "label": "Host installed software",
+   "category": "enrichment",
+   "description": "List the software installed on an enrolled host (Wazuh syscollector), optionally filtered by name.",
+   "icon": "carbon:box",
+   "inputs": [
+    {
+     "name": "hostname",
+     "label": "Host",
+     "kind": "entity",
+     "entity_type": "host",
+     "required": true,
+     "options": null,
+     "placeholder": null,
+     "help": null,
+     "option_labels": null,
+     "contains": [
+      "host"
+     ],
+     "accepts_type": null,
+     "picker": null,
+     "optional_allowed": true,
+     "refuses_untrusted": false,
+     "refuses_untrusted_kind": null
+    },
+    {
+     "name": "search",
+     "label": "Filter by name (optional)",
+     "kind": "literal",
+     "entity_type": null,
+     "required": false,
+     "options": null,
+     "placeholder": "e.g. openssl",
+     "help": null,
+     "option_labels": null,
+     "contains": [],
+     "accepts_type": null,
+     "picker": null,
+     "optional_allowed": true,
+     "refuses_untrusted": false,
+     "refuses_untrusted_kind": null
+    }
+   ],
+   "required_scopes": [
+    "admin",
+    "analyst"
+   ],
+   "output_kind": "table",
+   "risk": "read",
+   "output_fields": [
+    "total",
+    "truncated"
+   ],
+   "outputs": [
+    {
+     "path": "hostname",
+     "type": "string",
+     "contains": [
+      "host"
+     ],
+     "description": "The host name the block looked up.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "search",
+     "type": "string",
+     "contains": [],
+     "description": "The name filter that was applied (empty for none).",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "total",
+     "type": "number",
+     "contains": [],
+     "description": "How many installed packages matched, counting every match.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "packages",
+     "type": "list",
+     "contains": [],
+     "description": "The matching packages, at most 100.",
+     "item_fields": [
+      "name",
+      "version",
+      "vendor"
+     ],
+     "optional": false
+    },
+    {
+     "path": "truncated",
+     "type": "object",
+     "contains": [],
+     "description": "Present only when the block cut its list: which list, how many items it kept and how many there were.",
+     "item_fields": [],
+     "optional": true
+    },
+    {
+     "path": "truncated.field",
+     "type": "string",
+     "contains": [],
+     "description": "The name of the list that was cut.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "truncated.kept",
+     "type": "number",
+     "contains": [],
+     "description": "How many items the list kept.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "truncated.total",
+     "type": "number",
+     "contains": [],
+     "description": "How many items there were, as the source counted them.",
+     "item_fields": [],
+     "optional": false
+    }
+   ],
+   "app": "wazuh",
+   "taint": "untrusted",
+   "trusted_paths": [],
+   "can_fail": true,
+   "egress": null,
+   "egress_to": [],
+   "action_type": "investigate",
+   "available": true,
+   "unavailable_reason": null,
+   "refuses_untrusted_prefix": null,
+   "refuses_untrusted_destinations": false
+  },
+  {
+   "type": "alert_details",
+   "label": "Alert details",
+   "category": "enrichment",
+   "description": "Read the launched alert's own fields (severity, source, status, assignee, counts) — branch on them with a Decision.",
+   "icon": "carbon:information",
+   "inputs": [],
+   "required_scopes": [
+    "admin",
+    "analyst"
+   ],
+   "output_kind": "table",
+   "risk": "read",
+   "output_fields": [
+    "alert_id",
+    "severity",
+    "severity_known",
+    "source",
+    "status",
+    "alert_name",
+    "assigned_to",
+    "customer_code",
+    "assets",
+    "iocs",
+    "ioc_list",
+    "asset_list"
+   ],
+   "outputs": [
+    {
+     "path": "alert_id",
+     "type": "number",
+     "contains": [],
+     "description": "The id of the alert this run was launched from.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "alert_name",
+     "type": "string",
+     "contains": [
+      "text"
+     ],
+     "description": "The alert's name.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "severity",
+     "type": "string",
+     "contains": [],
+     "description": "The alert's effective severity.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "severity_known",
+     "type": "boolean",
+     "contains": [],
+     "description": "Whether the alert's source gave a severity; false when severity is the deployment's default.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "source",
+     "type": "string",
+     "contains": [],
+     "description": "The alert's source.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "status",
+     "type": "string",
+     "contains": [],
+     "description": "The alert's status.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "customer_code",
+     "type": "string",
+     "contains": [],
+     "description": "The customer the alert belongs to.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "created",
+     "type": "string",
+     "contains": [],
+     "description": "When the alert last triggered (ingest moves it while the alert stays open), as UTC text without an offset.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "assigned_to",
+     "type": "string",
+     "contains": [],
+     "description": "The analyst the alert is assigned to.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "assets",
+     "type": "number",
+     "contains": [],
+     "description": "How many assets the alert has (a count, not a list).",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "iocs",
+     "type": "number",
+     "contains": [],
+     "description": "How many indicators the alert has (a count, not a list).",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "ioc_list",
+     "type": "list",
+     "contains": [],
+     "description": "The alert's indicators, each with its value and type.",
+     "item_fields": [
+      "value",
+      "type"
+     ],
+     "optional": false
+    },
+    {
+     "path": "asset_list",
+     "type": "list",
+     "contains": [],
+     "description": "The alert's assets, each with its name and agent id.",
+     "item_fields": [
+      "asset_name",
+      "agent_id"
+     ],
+     "optional": false
+    }
+   ],
+   "app": "copilot",
+   "taint": "untrusted",
+   "trusted_paths": [],
+   "can_fail": true,
+   "egress": null,
+   "egress_to": [],
+   "action_type": "investigate",
+   "available": true,
+   "unavailable_reason": null,
+   "refuses_untrusted_prefix": null,
+   "refuses_untrusted_destinations": false
+  },
+  {
+   "type": "alert_comments",
+   "label": "Read alert comments",
+   "category": "enrichment",
+   "description": "Read the launched alert's analyst comments (author, text, time) — branch a Decision on them, or fold prior notes into a Format.",
+   "icon": "carbon:notebook",
+   "inputs": [],
+   "required_scopes": [
+    "admin",
+    "analyst"
+   ],
+   "output_kind": "table",
+   "risk": "read",
+   "output_fields": [
+    "count",
+    "comments",
+    "truncated"
+   ],
+   "outputs": [
+    {
+     "path": "count",
+     "type": "number",
+     "contains": [],
+     "description": "How many comments the alert has.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "comments",
+     "type": "list",
+     "contains": [],
+     "description": "The newest comments first, at most 50.",
+     "item_fields": [
+      "user_name",
+      "comment",
+      "created_at"
+     ],
+     "optional": false
+    },
+    {
+     "path": "truncated",
+     "type": "object",
+     "contains": [],
+     "description": "Present only when the block cut its list: which list, how many items it kept and how many there were.",
+     "item_fields": [],
+     "optional": true
+    },
+    {
+     "path": "truncated.field",
+     "type": "string",
+     "contains": [],
+     "description": "The name of the list that was cut.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "truncated.kept",
+     "type": "number",
+     "contains": [],
+     "description": "How many items the list kept.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "truncated.total",
+     "type": "number",
+     "contains": [],
+     "description": "How many items there were, as the source counted them.",
+     "item_fields": [],
+     "optional": false
+    }
+   ],
+   "app": "copilot",
+   "taint": "untrusted",
+   "trusted_paths": [],
+   "can_fail": true,
+   "egress": null,
+   "egress_to": [],
+   "action_type": "investigate",
+   "available": true,
+   "unavailable_reason": null,
+   "refuses_untrusted_prefix": null,
+   "refuses_untrusted_destinations": false
+  },
+  {
+   "type": "host_cases",
+   "label": "Host case history",
+   "category": "enrichment",
+   "description": "Prior SOC cases involving this host (scoped to its customer) — has it been in incidents before?",
+   "icon": "carbon:folder-details",
+   "inputs": [
+    {
+     "name": "hostname",
+     "label": "Host",
+     "kind": "entity",
+     "entity_type": "host",
+     "required": true,
+     "options": null,
+     "placeholder": null,
+     "help": null,
+     "option_labels": null,
+     "contains": [
+      "host"
+     ],
+     "accepts_type": null,
+     "picker": null,
+     "optional_allowed": true,
+     "refuses_untrusted": false,
+     "refuses_untrusted_kind": null
+    }
+   ],
+   "required_scopes": [
+    "admin",
+    "analyst"
+   ],
+   "output_kind": "table",
+   "risk": "read",
+   "output_fields": [
+    "count",
+    "other_count",
+    "truncated"
+   ],
+   "outputs": [
+    {
+     "path": "hostname",
+     "type": "string",
+     "contains": [
+      "host"
+     ],
+     "description": "The host name the block looked up.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "count",
+     "type": "number",
+     "contains": [],
+     "description": "How many prior cases involve the host.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "other_count",
+     "type": "number",
+     "contains": [],
+     "description": "How many of those cases neither this run's alert nor this run is linked to (its own case is never an earlier one).",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "cases",
+     "type": "list",
+     "contains": [],
+     "description": "The prior cases, at most 50.",
+     "item_fields": [
+      "id",
+      "case",
+      "status",
+      "severity",
+      "created",
+      "assigned_to"
+     ],
+     "optional": false
+    },
+    {
+     "path": "truncated",
+     "type": "object",
+     "contains": [],
+     "description": "Present only when the block cut its list: which list, how many items it kept and how many there were.",
+     "item_fields": [],
+     "optional": true
+    },
+    {
+     "path": "truncated.field",
+     "type": "string",
+     "contains": [],
+     "description": "The name of the list that was cut.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "truncated.kept",
+     "type": "number",
+     "contains": [],
+     "description": "How many items the list kept.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "truncated.total",
+     "type": "number",
+     "contains": [],
+     "description": "How many items there were, as the source counted them.",
+     "item_fields": [],
+     "optional": false
+    }
+   ],
+   "app": "copilot",
+   "taint": "untrusted",
+   "trusted_paths": [],
+   "can_fail": true,
+   "egress": null,
+   "egress_to": [],
+   "action_type": "investigate",
+   "available": true,
+   "unavailable_reason": null,
+   "refuses_untrusted_prefix": null,
+   "refuses_untrusted_destinations": false
+  },
+  {
+   "type": "velociraptor_collect",
+   "label": "Velociraptor: collect artifact",
+   "category": "endpoint",
+   "description": "Collect a read-only forensic artifact from a host (runs as you, through the analyst collect allowlist).",
+   "icon": "carbon:data-collection",
+   "inputs": [
+    {
+     "name": "hostname",
+     "label": "Host",
+     "kind": "entity",
+     "entity_type": "host",
+     "required": true,
+     "options": null,
+     "placeholder": null,
+     "help": null,
+     "option_labels": null,
+     "contains": [
+      "host"
+     ],
+     "accepts_type": null,
+     "picker": null,
+     "optional_allowed": true,
+     "refuses_untrusted": false,
+     "refuses_untrusted_kind": null
+    },
+    {
+     "name": "artifact_name",
+     "label": "Artifact",
+     "kind": "select",
+     "entity_type": null,
+     "required": true,
+     "options": null,
+     "placeholder": null,
+     "help": "Pick a read-only artifact to collect.",
+     "option_labels": null,
+     "contains": [],
+     "accepts_type": null,
+     "picker": null,
+     "optional_allowed": false,
+     "refuses_untrusted": true,
+     "refuses_untrusted_kind": "command"
+    },
+    {
+     "name": "parameters",
+     "label": "Parameters (advanced)",
+     "kind": "literal",
+     "entity_type": null,
+     "required": false,
+     "options": null,
+     "placeholder": "{\"env\":[{\"key\":\"…\",\"value\":\"…\"}]}",
+     "help": null,
+     "option_labels": null,
+     "contains": [],
+     "accepts_type": null,
+     "picker": null,
+     "optional_allowed": true,
+     "refuses_untrusted": true,
+     "refuses_untrusted_kind": "command"
+    }
+   ],
+   "required_scopes": [
+    "admin",
+    "analyst"
+   ],
+   "output_kind": "table",
+   "risk": "read",
+   "output_fields": [
+    "flow_id",
+    "file_stored",
+    "truncated"
+   ],
+   "outputs": [
+    {
+     "path": "artifact",
+     "type": "string",
+     "contains": [],
+     "description": "The artifact that was collected.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "hostname",
+     "type": "string",
+     "contains": [
+      "host"
+     ],
+     "description": "The host it was collected from.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "flow_id",
+     "type": "string",
+     "contains": [],
+     "description": "The Velociraptor flow id; absent when simulated.",
+     "item_fields": [],
+     "optional": true
+    },
+    {
+     "path": "results",
+     "type": "list",
+     "contains": [],
+     "description": "The artifact's rows, at most 100; their columns depend on the artifact.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "file_stored",
+     "type": "boolean",
+     "contains": [],
+     "description": "Whether collected files were stored; absent when simulated.",
+     "item_fields": [],
+     "optional": true
+    },
+    {
+     "path": "truncated",
+     "type": "object",
+     "contains": [],
+     "description": "Present only when the block cut its list: which list, how many items it kept and how many there were.",
+     "item_fields": [],
+     "optional": true
+    },
+    {
+     "path": "truncated.field",
+     "type": "string",
+     "contains": [],
+     "description": "The name of the list that was cut.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "truncated.kept",
+     "type": "number",
+     "contains": [],
+     "description": "How many items the list kept.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "truncated.total",
+     "type": "number",
+     "contains": [],
+     "description": "How many items there were, as the source counted them.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "sources",
+     "type": "list",
+     "contains": [],
+     "description": "The artifact's named sources the rows were read from, each row tagged _Source; absent for an artifact with one unnamed source.",
+     "item_fields": [],
+     "optional": true
+    },
+    {
+     "path": "sources_unread",
+     "type": "list",
+     "contains": [],
+     "description": "Named sources the flow wrote that could not be read; absent when every one was.",
+     "item_fields": [],
+     "optional": true
+    },
+    {
+     "path": "flow_state",
+     "type": "string",
+     "contains": [],
+     "description": "How Velociraptor ended the flow (FINISHED or ERROR); absent when it could not be read.",
+     "item_fields": [],
+     "optional": true
+    },
+    {
+     "path": "simulated",
+     "type": "boolean",
+     "contains": [],
+     "description": "True when endpoint actions are simulated (lab switch); absent on a live run.",
+     "item_fields": [],
+     "optional": true
+    }
+   ],
+   "app": "velociraptor",
+   "taint": "untrusted",
+   "trusted_paths": [],
+   "can_fail": true,
+   "egress": null,
+   "egress_to": [],
+   "action_type": "investigate",
+   "available": true,
+   "unavailable_reason": null,
+   "refuses_untrusted_prefix": null,
+   "refuses_untrusted_destinations": false
+  },
+  {
+   "type": "decision",
+   "label": "Decision",
+   "category": "logic",
+   "description": "Evaluate a condition on a value — a safe fixed-operator comparison, never code.",
+   "icon": "carbon:branch",
+   "inputs": [
+    {
+     "name": "value",
+     "label": "Value",
+     "kind": "entity",
+     "entity_type": null,
+     "required": true,
+     "options": null,
+     "placeholder": null,
+     "help": "Bind a field, an upstream node's output, or type a value.",
+     "option_labels": null,
+     "contains": [],
+     "accepts_type": null,
+     "picker": null,
+     "optional_allowed": true,
+     "refuses_untrusted": false,
+     "refuses_untrusted_kind": null
+    },
+    {
+     "name": "operator",
+     "label": "Condition",
+     "kind": "select",
+     "entity_type": null,
+     "required": true,
+     "options": [
+      "is_present",
+      "is_empty",
+      "equals",
+      "not_equals",
+      "contains",
+      "not_contains",
+      "greater_than",
+      "less_than"
+     ],
+     "placeholder": null,
+     "help": null,
+     "option_labels": {
+      "is_present": "is present",
+      "is_empty": "is empty",
+      "equals": "equals",
+      "not_equals": "does not equal",
+      "contains": "contains",
+      "not_contains": "does not contain",
+      "greater_than": "is greater than",
+      "less_than": "is less than"
+     },
+     "contains": [],
+     "accepts_type": null,
+     "picker": null,
+     "optional_allowed": false,
+     "refuses_untrusted": false,
+     "refuses_untrusted_kind": null
+    },
+    {
+     "name": "compare",
+     "label": "Compare to",
+     "kind": "literal",
+     "entity_type": null,
+     "required": false,
+     "options": null,
+     "placeholder": "value to compare (when the condition needs one)",
+     "help": null,
+     "option_labels": null,
+     "contains": [],
+     "accepts_type": null,
+     "picker": null,
+     "optional_allowed": true,
+     "refuses_untrusted": false,
+     "refuses_untrusted_kind": null
+    }
+   ],
+   "required_scopes": [
+    "admin",
+    "analyst"
+   ],
+   "output_kind": "table",
+   "risk": "read",
+   "output_fields": [
+    "result"
+   ],
+   "outputs": [
+    {
+     "path": "result",
+     "type": "boolean",
+     "contains": [],
+     "description": "Whether the condition was met.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "value",
+     "type": "string",
+     "contains": [],
+     "description": "The value that was evaluated.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "operator",
+     "type": "string",
+     "contains": [],
+     "description": "The condition that was applied.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "compare",
+     "type": "string",
+     "contains": [],
+     "description": "The value it was compared to.",
+     "item_fields": [],
+     "optional": false
+    }
+   ],
+   "app": "utilities",
+   "taint": "propagate",
+   "trusted_paths": [
+    "result"
+   ],
+   "can_fail": true,
+   "egress": null,
+   "egress_to": [],
+   "action_type": "logic",
+   "available": true,
+   "unavailable_reason": null,
+   "refuses_untrusted_prefix": null,
+   "refuses_untrusted_destinations": false
+  },
+  {
+   "type": "extract",
+   "label": "Extract indicator",
+   "category": "logic",
+   "description": "Pull the first IP, URL, domain, hash, email or CVE out of an upstream node's output — then feed it to another node.",
+   "icon": "carbon:string-text",
+   "inputs": [
+    {
+     "name": "value",
+     "label": "Source",
+     "kind": "entity",
+     "entity_type": null,
+     "required": true,
+     "options": null,
+     "placeholder": null,
+     "help": "Bind an upstream node's output (or a field) to extract from.",
+     "option_labels": null,
+     "contains": [],
+     "accepts_type": null,
+     "picker": null,
+     "optional_allowed": true,
+     "refuses_untrusted": false,
+     "refuses_untrusted_kind": null
+    },
+    {
+     "name": "kind",
+     "label": "Extract",
+     "kind": "select",
+     "entity_type": null,
+     "required": true,
+     "options": [
+      "ipv4",
+      "external_ipv4",
+      "url",
+      "url_domain",
+      "domain",
+      "sha256",
+      "sha1",
+      "md5",
+      "email",
+      "cve"
+     ],
+     "placeholder": null,
+     "help": null,
+     "option_labels": {
+      "ipv4": "IPv4 address",
+      "external_ipv4": "External IPv4 address (not private, loopback, link-local or reserved)",
+      "url": "URL",
+      "url_domain": "Domain of a URL's host (never an IP address)",
+      "domain": "Domain",
+      "sha256": "SHA-256 hash",
+      "sha1": "SHA-1 hash",
+      "md5": "MD5 hash",
+      "email": "Email address",
+      "cve": "CVE id"
+     },
+     "contains": [],
+     "accepts_type": null,
+     "picker": null,
+     "optional_allowed": false,
+     "refuses_untrusted": false,
+     "refuses_untrusted_kind": null
+    }
+   ],
+   "required_scopes": [
+    "admin",
+    "analyst"
+   ],
+   "output_kind": "table",
+   "risk": "read",
+   "output_fields": [
+    "match",
+    "kind"
+   ],
+   "outputs": [
+    {
+     "path": "kind",
+     "type": "string",
+     "contains": [],
+     "description": "The kind of indicator that was extracted.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "match",
+     "type": "string",
+     "contains": [
+      "ip",
+      "domain",
+      "hash",
+      "url",
+      "cve"
+     ],
+     "description": "The first indicator found (null when none).",
+     "item_fields": [],
+     "optional": false
+    }
+   ],
+   "app": "utilities",
+   "taint": "propagate",
+   "trusted_paths": [],
+   "can_fail": true,
+   "egress": null,
+   "egress_to": [],
+   "action_type": "logic",
+   "available": true,
+   "unavailable_reason": null,
+   "refuses_untrusted_prefix": null,
+   "refuses_untrusted_destinations": false
+  },
+  {
+   "type": "format",
+   "label": "Format text",
+   "category": "logic",
+   "description": "Build a message from a template with {{1}}…{{6}} placeholders filled from upstream node outputs — then feed it to a comment, tag or IOC node.",
+   "icon": "carbon:string-integer",
+   "inputs": [
+    {
+     "name": "template",
+     "label": "Template",
+     "kind": "literal",
+     "entity_type": null,
+     "required": true,
+     "options": null,
+     "placeholder": "VirusTotal: {{1}} · SOCFortress: {{2}}",
+     "help": null,
+     "option_labels": null,
+     "contains": [],
+     "accepts_type": null,
+     "picker": null,
+     "optional_allowed": true,
+     "refuses_untrusted": false,
+     "refuses_untrusted_kind": null
+    },
+    {
+     "name": "mode",
+     "label": "Mode",
+     "kind": "select",
+     "entity_type": null,
+     "required": false,
+     "options": [
+      "text",
+      "json"
+     ],
+     "placeholder": null,
+     "help": "JSON: the template is JSON and each value goes inside its string as text, never changing its keys.",
+     "option_labels": {
+      "text": "Text",
+      "json": "JSON (values stay inside their strings)"
+     },
+     "contains": [],
+     "accepts_type": null,
+     "picker": null,
+     "optional_allowed": false,
+     "refuses_untrusted": false,
+     "refuses_untrusted_kind": null
+    },
+    {
+     "name": "value1",
+     "label": "{{1}}",
+     "kind": "entity",
+     "entity_type": null,
+     "required": false,
+     "options": null,
+     "placeholder": null,
+     "help": "Bind an upstream node's output, or an entity.",
+     "option_labels": null,
+     "contains": [],
+     "accepts_type": null,
+     "picker": null,
+     "optional_allowed": true,
+     "refuses_untrusted": false,
+     "refuses_untrusted_kind": null
+    },
+    {
+     "name": "value2",
+     "label": "{{2}}",
+     "kind": "entity",
+     "entity_type": null,
+     "required": false,
+     "options": null,
+     "placeholder": null,
+     "help": null,
+     "option_labels": null,
+     "contains": [],
+     "accepts_type": null,
+     "picker": null,
+     "optional_allowed": true,
+     "refuses_untrusted": false,
+     "refuses_untrusted_kind": null
+    },
+    {
+     "name": "value3",
+     "label": "{{3}}",
+     "kind": "entity",
+     "entity_type": null,
+     "required": false,
+     "options": null,
+     "placeholder": null,
+     "help": null,
+     "option_labels": null,
+     "contains": [],
+     "accepts_type": null,
+     "picker": null,
+     "optional_allowed": true,
+     "refuses_untrusted": false,
+     "refuses_untrusted_kind": null
+    },
+    {
+     "name": "value4",
+     "label": "{{4}}",
+     "kind": "entity",
+     "entity_type": null,
+     "required": false,
+     "options": null,
+     "placeholder": null,
+     "help": null,
+     "option_labels": null,
+     "contains": [],
+     "accepts_type": null,
+     "picker": null,
+     "optional_allowed": true,
+     "refuses_untrusted": false,
+     "refuses_untrusted_kind": null
+    },
+    {
+     "name": "value5",
+     "label": "{{5}}",
+     "kind": "entity",
+     "entity_type": null,
+     "required": false,
+     "options": null,
+     "placeholder": null,
+     "help": null,
+     "option_labels": null,
+     "contains": [],
+     "accepts_type": null,
+     "picker": null,
+     "optional_allowed": true,
+     "refuses_untrusted": false,
+     "refuses_untrusted_kind": null
+    },
+    {
+     "name": "value6",
+     "label": "{{6}}",
+     "kind": "entity",
+     "entity_type": null,
+     "required": false,
+     "options": null,
+     "placeholder": null,
+     "help": null,
+     "option_labels": null,
+     "contains": [],
+     "accepts_type": null,
+     "picker": null,
+     "optional_allowed": true,
+     "refuses_untrusted": false,
+     "refuses_untrusted_kind": null
+    },
+    {
+     "name": "blank",
+     "label": "Empty value text",
+     "kind": "literal",
+     "entity_type": null,
+     "required": false,
+     "options": null,
+     "placeholder": "e.g. not available",
+     "help": "Optional: written in place of a value that is empty (a lookup that found nothing or failed).",
+     "option_labels": null,
+     "contains": [],
+     "accepts_type": null,
+     "picker": null,
+     "optional_allowed": true,
+     "refuses_untrusted": false,
+     "refuses_untrusted_kind": null
+    }
+   ],
+   "required_scopes": [
+    "admin",
+    "analyst"
+   ],
+   "output_kind": "table",
+   "risk": "read",
+   "output_fields": [
+    "text"
+   ],
+   "outputs": [
+    {
+     "path": "text",
+     "type": "string",
+     "contains": [
+      "text"
+     ],
+     "description": "The formatted text.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "values",
+     "type": "object",
+     "contains": [],
+     "description": "The value bound to each placeholder.",
+     "item_fields": [],
+     "optional": false
+    }
+   ],
+   "app": "utilities",
+   "taint": "propagate",
+   "trusted_paths": [],
+   "can_fail": true,
+   "egress": null,
+   "egress_to": [],
+   "action_type": "logic",
+   "available": true,
+   "unavailable_reason": null,
+   "refuses_untrusted_prefix": null,
+   "refuses_untrusted_destinations": false
+  },
+  {
+   "type": "filter",
+   "label": "Filter list",
+   "category": "logic",
+   "description": "Keep only the items of an upstream list (events, packages, cases…) that match a field/operator/value — outputs the subset + count.",
+   "icon": "carbon:filter",
+   "inputs": [
+    {
+     "name": "source",
+     "label": "List source",
+     "kind": "entity",
+     "entity_type": null,
+     "required": true,
+     "options": null,
+     "placeholder": null,
+     "help": "Bind an upstream node's list output (e.g. Event search → events).",
+     "option_labels": null,
+     "contains": [],
+     "accepts_type": "list",
+     "picker": null,
+     "optional_allowed": true,
+     "refuses_untrusted": false,
+     "refuses_untrusted_kind": null
+    },
+    {
+     "name": "field",
+     "label": "Item field",
+     "kind": "literal",
+     "entity_type": null,
+     "required": false,
+     "options": null,
+     "placeholder": "field in each item (blank = the item itself)",
+     "help": null,
+     "option_labels": null,
+     "contains": [],
+     "accepts_type": null,
+     "picker": null,
+     "optional_allowed": true,
+     "refuses_untrusted": false,
+     "refuses_untrusted_kind": null
+    },
+    {
+     "name": "operator",
+     "label": "Keep where",
+     "kind": "select",
+     "entity_type": null,
+     "required": true,
+     "options": [
+      "is_present",
+      "is_empty",
+      "equals",
+      "not_equals",
+      "contains",
+      "not_contains",
+      "greater_than",
+      "less_than"
+     ],
+     "placeholder": null,
+     "help": null,
+     "option_labels": {
+      "is_present": "is present",
+      "is_empty": "is empty",
+      "equals": "equals",
+      "not_equals": "does not equal",
+      "contains": "contains",
+      "not_contains": "does not contain",
+      "greater_than": "is greater than",
+      "less_than": "is less than"
+     },
+     "contains": [],
+     "accepts_type": null,
+     "picker": null,
+     "optional_allowed": false,
+     "refuses_untrusted": false,
+     "refuses_untrusted_kind": null
+    },
+    {
+     "name": "compare",
+     "label": "Compare to",
+     "kind": "literal",
+     "entity_type": null,
+     "required": false,
+     "options": null,
+     "placeholder": "value",
+     "help": null,
+     "option_labels": null,
+     "contains": [],
+     "accepts_type": null,
+     "picker": null,
+     "optional_allowed": true,
+     "refuses_untrusted": false,
+     "refuses_untrusted_kind": null
+    }
+   ],
+   "required_scopes": [
+    "admin",
+    "analyst"
+   ],
+   "output_kind": "table",
+   "risk": "read",
+   "output_fields": [
+    "count",
+    "items",
+    "truncated"
+   ],
+   "outputs": [
+    {
+     "path": "items",
+     "type": "list",
+     "contains": [],
+     "description": "The items that matched, at most 200.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "count",
+     "type": "number",
+     "contains": [],
+     "description": "How many items matched.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "truncated",
+     "type": "object",
+     "contains": [],
+     "description": "Present only when the block cut its list: which list, how many items it kept and how many there were.",
+     "item_fields": [],
+     "optional": true
+    },
+    {
+     "path": "truncated.field",
+     "type": "string",
+     "contains": [],
+     "description": "The name of the list that was cut.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "truncated.kept",
+     "type": "number",
+     "contains": [],
+     "description": "How many items the list kept.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "truncated.total",
+     "type": "number",
+     "contains": [],
+     "description": "How many items there were, as the source counted them.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "source_truncated",
+     "type": "object",
+     "contains": [],
+     "description": "Present only when the list searched was cut before it reached this block: how many items were searched of how many.",
+     "item_fields": [],
+     "optional": true
+    },
+    {
+     "path": "source_truncated.searched",
+     "type": "number",
+     "contains": [],
+     "description": "How many items of the list were searched.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "source_truncated.total",
+     "type": "number",
+     "contains": [],
+     "description": "How many items the list had.",
+     "item_fields": [],
+     "optional": false
+    }
+   ],
+   "app": "utilities",
+   "taint": "propagate",
+   "trusted_paths": [],
+   "can_fail": true,
+   "egress": null,
+   "egress_to": [],
+   "action_type": "logic",
+   "available": true,
+   "unavailable_reason": null,
+   "refuses_untrusted_prefix": null,
+   "refuses_untrusted_destinations": false
+  },
+  {
+   "type": "prompt",
+   "label": "Prompt analyst",
+   "category": "prompt",
+   "description": "Pause and ask the analyst a question with options; the chosen answer routes downstream (bind a Decision to its answer).",
+   "icon": "carbon:help",
+   "inputs": [
+    {
+     "name": "question",
+     "label": "Question",
+     "kind": "literal",
+     "entity_type": null,
+     "required": true,
+     "options": null,
+     "placeholder": "Proceed with containment?",
+     "help": null,
+     "option_labels": null,
+     "contains": [],
+     "accepts_type": null,
+     "picker": null,
+     "optional_allowed": false,
+     "refuses_untrusted": false,
+     "refuses_untrusted_kind": null
+    },
+    {
+     "name": "options",
+     "label": "Options (comma-separated)",
+     "kind": "literal",
+     "entity_type": null,
+     "required": false,
+     "options": null,
+     "placeholder": "Yes, No",
+     "help": null,
+     "option_labels": null,
+     "contains": [],
+     "accepts_type": null,
+     "picker": null,
+     "optional_allowed": false,
+     "refuses_untrusted": false,
+     "refuses_untrusted_kind": null
+    }
+   ],
+   "required_scopes": [
+    "admin",
+    "analyst"
+   ],
+   "output_kind": "table",
+   "risk": "prompt",
+   "output_fields": [
+    "answer"
+   ],
+   "outputs": [
+    {
+     "path": "answer",
+     "type": "string",
+     "contains": [
+      "text"
+     ],
+     "description": "The option the analyst chose.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "question",
+     "type": "string",
+     "contains": [
+      "text"
+     ],
+     "description": "The question that was asked.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "options",
+     "type": "list",
+     "contains": [],
+     "description": "The options that were offered.",
+     "item_fields": [],
+     "optional": false
+    }
+   ],
+   "app": "utilities",
+   "taint": "propagate",
+   "trusted_paths": [
+    "answer"
+   ],
+   "can_fail": false,
+   "egress": null,
+   "egress_to": [],
+   "action_type": "prompt",
+   "available": true,
+   "unavailable_reason": null,
+   "refuses_untrusted_prefix": null,
+   "refuses_untrusted_destinations": false
+  },
+  {
+   "type": "alert_comment",
+   "label": "Comment on alert",
+   "category": "action",
+   "description": "Add a comment to the alert this run was launched from (posted as you). Visible to the customer in their portal; secret-looking values are redacted and fetched text is escaped. At most 10 comments per run; open customer questions on the alert stay open.",
+   "icon": "carbon:chat",
+   "inputs": [
+    {
+     "name": "body",
+     "label": "Comment",
+     "kind": "entity",
+     "entity_type": null,
+     "required": true,
+     "options": null,
+     "placeholder": null,
+     "help": "Type a note, or bind an upstream node's output to record its finding (any value is written as text).",
+     "option_labels": null,
+     "contains": [
+      "text"
+     ],
+     "accepts_type": null,
+     "picker": null,
+     "optional_allowed": true,
+     "refuses_untrusted": false,
+     "refuses_untrusted_kind": null
+    }
+   ],
+   "required_scopes": [
+    "admin",
+    "analyst"
+   ],
+   "output_kind": "table",
+   "risk": "write",
+   "output_fields": [
+    "comment"
+   ],
+   "outputs": [
+    {
+     "path": "alert_id",
+     "type": "number",
+     "contains": [],
+     "description": "The id of the alert this run was launched from.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "comment",
+     "type": "string",
+     "contains": [
+      "text"
+     ],
+     "description": "The comment as posted, after redaction and escaping.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "redactions",
+     "type": "number",
+     "contains": [],
+     "description": "How many secret-looking values were redacted.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "escaped",
+     "type": "boolean",
+     "contains": [],
+     "description": "Whether the text was escaped because it carried fetched data.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "truncated",
+     "type": "boolean",
+     "contains": [],
+     "description": "Whether the comment was cut to the maximum length.",
+     "item_fields": [],
+     "optional": false
+    }
+   ],
+   "app": "copilot",
+   "taint": "propagate",
+   "trusted_paths": [],
+   "can_fail": true,
+   "egress": null,
+   "egress_to": [],
+   "action_type": "write",
+   "available": true,
+   "unavailable_reason": null,
+   "refuses_untrusted_prefix": null,
+   "refuses_untrusted_destinations": false
+  },
+  {
+   "type": "alert_status",
+   "label": "Set alert status",
+   "category": "action",
+   "description": "Change the status of the alert this run was launched from.",
+   "icon": "carbon:flag",
+   "inputs": [
+    {
+     "name": "status",
+     "label": "Status",
+     "kind": "select",
+     "entity_type": null,
+     "required": true,
+     "options": [
+      "OPEN",
+      "IN_PROGRESS",
+      "CLOSED"
+     ],
+     "placeholder": null,
+     "help": null,
+     "option_labels": {
+      "OPEN": "Open",
+      "IN_PROGRESS": "In progress",
+      "CLOSED": "Closed"
+     },
+     "contains": [],
+     "accepts_type": null,
+     "picker": null,
+     "optional_allowed": false,
+     "refuses_untrusted": false,
+     "refuses_untrusted_kind": null
+    }
+   ],
+   "required_scopes": [
+    "admin",
+    "analyst"
+   ],
+   "output_kind": "table",
+   "risk": "write",
+   "output_fields": [
+    "status"
+   ],
+   "outputs": [
+    {
+     "path": "alert_id",
+     "type": "number",
+     "contains": [],
+     "description": "The id of the alert this run was launched from.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "status",
+     "type": "string",
+     "contains": [],
+     "description": "The alert's new status.",
+     "item_fields": [],
+     "optional": false
+    }
+   ],
+   "app": "copilot",
+   "taint": "propagate",
+   "trusted_paths": [],
+   "can_fail": true,
+   "egress": null,
+   "egress_to": [],
+   "action_type": "write",
+   "available": true,
+   "unavailable_reason": null,
+   "refuses_untrusted_prefix": null,
+   "refuses_untrusted_destinations": false
+  },
+  {
+   "type": "alert_tag",
+   "label": "Tag alert",
+   "category": "action",
+   "description": "Add a tag to the alert this run was launched from.",
+   "icon": "carbon:tag",
+   "inputs": [
+    {
+     "name": "tag",
+     "label": "Tag",
+     "kind": "literal",
+     "entity_type": null,
+     "required": true,
+     "options": null,
+     "placeholder": "e.g. triaged",
+     "help": null,
+     "option_labels": null,
+     "contains": [],
+     "accepts_type": null,
+     "picker": "alert_tag",
+     "optional_allowed": true,
+     "refuses_untrusted": false,
+     "refuses_untrusted_kind": null
+    }
+   ],
+   "required_scopes": [
+    "admin",
+    "analyst"
+   ],
+   "output_kind": "table",
+   "risk": "write",
+   "output_fields": [
+    "tag"
+   ],
+   "outputs": [
+    {
+     "path": "alert_id",
+     "type": "number",
+     "contains": [],
+     "description": "The id of the alert this run was launched from.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "tag",
+     "type": "string",
+     "contains": [
+      "text"
+     ],
+     "description": "The tag that was added.",
+     "item_fields": [],
+     "optional": false
+    }
+   ],
+   "app": "copilot",
+   "taint": "propagate",
+   "trusted_paths": [],
+   "can_fail": true,
+   "egress": null,
+   "egress_to": [],
+   "action_type": "write",
+   "available": true,
+   "unavailable_reason": null,
+   "refuses_untrusted_prefix": null,
+   "refuses_untrusted_destinations": false
+  },
+  {
+   "type": "case_from_alert",
+   "label": "Create case from alert",
+   "category": "action",
+   "description": "Escalate the alert this run was launched from into a case.",
+   "icon": "carbon:folder-add",
+   "inputs": [],
+   "required_scopes": [
+    "admin",
+    "analyst"
+   ],
+   "output_kind": "table",
+   "risk": "write",
+   "output_fields": [
+    "case_id"
+   ],
+   "outputs": [
+    {
+     "path": "alert_id",
+     "type": "number",
+     "contains": [],
+     "description": "The id of the alert this run was launched from.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "case_id",
+     "type": "number",
+     "contains": [
+      "case_id"
+     ],
+     "description": "The case that was opened.",
+     "item_fields": [],
+     "optional": false
+    }
+   ],
+   "app": "copilot",
+   "taint": "propagate",
+   "trusted_paths": [],
+   "can_fail": true,
+   "egress": null,
+   "egress_to": [],
+   "action_type": "write",
+   "available": true,
+   "unavailable_reason": null,
+   "refuses_untrusted_prefix": null,
+   "refuses_untrusted_destinations": false
+  },
+  {
+   "type": "alert_assign",
+   "label": "Assign alert",
+   "category": "action",
+   "description": "Assign the alert this run was launched from to an analyst (blank = you). Acknowledges the SLA.",
+   "icon": "carbon:user-follow",
+   "inputs": [
+    {
+     "name": "assigned_to",
+     "label": "Assign to",
+     "kind": "literal",
+     "entity_type": null,
+     "required": false,
+     "options": null,
+     "placeholder": "username (blank = you)",
+     "help": null,
+     "option_labels": null,
+     "contains": [],
+     "accepts_type": null,
+     "picker": "assignee",
+     "optional_allowed": true,
+     "refuses_untrusted": false,
+     "refuses_untrusted_kind": null
+    }
+   ],
+   "required_scopes": [
+    "admin",
+    "analyst"
+   ],
+   "output_kind": "table",
+   "risk": "write",
+   "output_fields": [
+    "assigned_to"
+   ],
+   "outputs": [
+    {
+     "path": "alert_id",
+     "type": "number",
+     "contains": [],
+     "description": "The id of the alert this run was launched from.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "assigned_to",
+     "type": "string",
+     "contains": [],
+     "description": "The analyst the alert was assigned to.",
+     "item_fields": [],
+     "optional": false
+    }
+   ],
+   "app": "copilot",
+   "taint": "propagate",
+   "trusted_paths": [],
+   "can_fail": true,
+   "egress": null,
+   "egress_to": [],
+   "action_type": "write",
+   "available": true,
+   "unavailable_reason": null,
+   "refuses_untrusted_prefix": null,
+   "refuses_untrusted_destinations": false
+  },
+  {
+   "type": "case_comment",
+   "label": "Comment on case",
+   "category": "action",
+   "description": "Add a comment to a case — bind the 'Create case from alert' output (path case_id) to document the case it opened. Visible to the customer in their portal; secret-looking values are redacted and fetched text is escaped. Only a case linked to this run's alert, or one this run opened; at most 10 comments per run; open customer questions stay open.",
+   "icon": "carbon:chat",
+   "inputs": [
+    {
+     "name": "case_id",
+     "label": "Case",
+     "kind": "entity",
+     "entity_type": null,
+     "required": true,
+     "options": null,
+     "placeholder": null,
+     "help": "Bind the 'Create case from alert' output (path case_id), or type a case id.",
+     "option_labels": null,
+     "contains": [
+      "case_id"
+     ],
+     "accepts_type": null,
+     "picker": null,
+     "optional_allowed": true,
+     "refuses_untrusted": false,
+     "refuses_untrusted_kind": null
+    },
+    {
+     "name": "body",
+     "label": "Comment",
+     "kind": "entity",
+     "entity_type": null,
+     "required": true,
+     "options": null,
+     "placeholder": null,
+     "help": "Type a note, or bind an upstream node's output to record its finding (any value is written as text).",
+     "option_labels": null,
+     "contains": [
+      "text"
+     ],
+     "accepts_type": null,
+     "picker": null,
+     "optional_allowed": true,
+     "refuses_untrusted": false,
+     "refuses_untrusted_kind": null
+    }
+   ],
+   "required_scopes": [
+    "admin",
+    "analyst"
+   ],
+   "output_kind": "table",
+   "risk": "write",
+   "output_fields": [
+    "comment"
+   ],
+   "outputs": [
+    {
+     "path": "case_id",
+     "type": "number",
+     "contains": [
+      "case_id"
+     ],
+     "description": "The case that was commented on.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "comment",
+     "type": "string",
+     "contains": [
+      "text"
+     ],
+     "description": "The comment as posted, after redaction and escaping.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "redactions",
+     "type": "number",
+     "contains": [],
+     "description": "How many secret-looking values were redacted.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "escaped",
+     "type": "boolean",
+     "contains": [],
+     "description": "Whether the text was escaped because it carried fetched data.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "truncated",
+     "type": "boolean",
+     "contains": [],
+     "description": "Whether the comment was cut to the maximum length.",
+     "item_fields": [],
+     "optional": false
+    }
+   ],
+   "app": "copilot",
+   "taint": "propagate",
+   "trusted_paths": [],
+   "can_fail": true,
+   "egress": null,
+   "egress_to": [],
+   "action_type": "write",
+   "available": true,
+   "unavailable_reason": null,
+   "refuses_untrusted_prefix": null,
+   "refuses_untrusted_destinations": false
+  },
+  {
+   "type": "case_status",
+   "label": "Set case status",
+   "category": "action",
+   "description": "Change a case's status — bind the 'Create case from alert' output (path case_id), or type a case id. Only a case linked to this run's alert, or one this run opened. Won't force-close over incomplete mandatory tasks.",
+   "icon": "carbon:flag",
+   "inputs": [
+    {
+     "name": "case_id",
+     "label": "Case",
+     "kind": "entity",
+     "entity_type": null,
+     "required": true,
+     "options": null,
+     "placeholder": null,
+     "help": "Bind the 'Create case from alert' output (path case_id), or type a case id.",
+     "option_labels": null,
+     "contains": [
+      "case_id"
+     ],
+     "accepts_type": null,
+     "picker": null,
+     "optional_allowed": true,
+     "refuses_untrusted": false,
+     "refuses_untrusted_kind": null
+    },
+    {
+     "name": "status",
+     "label": "Status",
+     "kind": "select",
+     "entity_type": null,
+     "required": true,
+     "options": [
+      "OPEN",
+      "IN_PROGRESS",
+      "CLOSED"
+     ],
+     "placeholder": null,
+     "help": null,
+     "option_labels": {
+      "OPEN": "Open",
+      "IN_PROGRESS": "In progress",
+      "CLOSED": "Closed"
+     },
+     "contains": [],
+     "accepts_type": null,
+     "picker": null,
+     "optional_allowed": false,
+     "refuses_untrusted": false,
+     "refuses_untrusted_kind": null
+    }
+   ],
+   "required_scopes": [
+    "admin",
+    "analyst"
+   ],
+   "output_kind": "table",
+   "risk": "write",
+   "output_fields": [
+    "status"
+   ],
+   "outputs": [
+    {
+     "path": "case_id",
+     "type": "number",
+     "contains": [
+      "case_id"
+     ],
+     "description": "The case whose status was set.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "status",
+     "type": "string",
+     "contains": [],
+     "description": "The status that was asked for.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "requires_confirmation",
+     "type": "boolean",
+     "contains": [],
+     "description": "True when the case was not closed over incomplete mandatory tasks.",
+     "item_fields": [],
+     "optional": true
+    },
+    {
+     "path": "message",
+     "type": "string",
+     "contains": [],
+     "description": "Why the case was not closed; present only then.",
+     "item_fields": [],
+     "optional": true
+    }
+   ],
+   "app": "copilot",
+   "taint": "propagate",
+   "trusted_paths": [],
+   "can_fail": true,
+   "egress": null,
+   "egress_to": [],
+   "action_type": "write",
+   "available": true,
+   "unavailable_reason": null,
+   "refuses_untrusted_prefix": null,
+   "refuses_untrusted_destinations": false
+  },
+  {
+   "type": "alert_add_ioc",
+   "label": "Add IOC to alert",
+   "category": "action",
+   "description": "Record a discovered indicator on the alert — bind an upstream node's output (e.g. Extract indicator) as the value.",
+   "icon": "carbon:fingerprint-recognition",
+   "inputs": [
+    {
+     "name": "ioc_value",
+     "label": "IOC value",
+     "kind": "entity",
+     "entity_type": null,
+     "required": true,
+     "options": null,
+     "placeholder": null,
+     "help": "Bind an upstream node's output (e.g. Extract indicator), or type a value.",
+     "option_labels": null,
+     "contains": [
+      "ip",
+      "domain",
+      "hash",
+      "url"
+     ],
+     "accepts_type": null,
+     "picker": null,
+     "optional_allowed": true,
+     "refuses_untrusted": false,
+     "refuses_untrusted_kind": null
+    },
+    {
+     "name": "ioc_type",
+     "label": "IOC type",
+     "kind": "select",
+     "entity_type": null,
+     "required": true,
+     "options": [
+      "IP",
+      "DOMAIN",
+      "HASH",
+      "URL"
+     ],
+     "placeholder": null,
+     "help": null,
+     "option_labels": {
+      "IP": "IP address",
+      "DOMAIN": "Domain",
+      "HASH": "File hash",
+      "URL": "URL"
+     },
+     "contains": [],
+     "accepts_type": null,
+     "picker": null,
+     "optional_allowed": false,
+     "refuses_untrusted": false,
+     "refuses_untrusted_kind": null
+    }
+   ],
+   "required_scopes": [
+    "admin",
+    "analyst"
+   ],
+   "output_kind": "table",
+   "risk": "write",
+   "output_fields": [
+    "ioc_value",
+    "ioc_type"
+   ],
+   "outputs": [
+    {
+     "path": "alert_id",
+     "type": "number",
+     "contains": [],
+     "description": "The id of the alert this run was launched from.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "ioc_value",
+     "type": "string",
+     "contains": [
+      "ip",
+      "domain",
+      "hash",
+      "url"
+     ],
+     "description": "The indicator that was recorded.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "ioc_type",
+     "type": "string",
+     "contains": [],
+     "description": "The indicator's type.",
+     "item_fields": [],
+     "optional": false
+    }
+   ],
+   "app": "copilot",
+   "taint": "propagate",
+   "trusted_paths": [],
+   "can_fail": true,
+   "egress": null,
+   "egress_to": [],
+   "action_type": "write",
+   "available": true,
+   "unavailable_reason": null,
+   "refuses_untrusted_prefix": null,
+   "refuses_untrusted_destinations": false
+  },
+  {
+   "type": "velociraptor_quarantine",
+   "label": "Quarantine host",
+   "category": "response",
+   "description": "Isolate a host from the network via Velociraptor (or release it). Needs approval.",
+   "icon": "carbon:security",
+   "inputs": [
+    {
+     "name": "hostname",
+     "label": "Host",
+     "kind": "entity",
+     "entity_type": "host",
+     "required": true,
+     "options": null,
+     "placeholder": null,
+     "help": null,
+     "option_labels": null,
+     "contains": [
+      "host"
+     ],
+     "accepts_type": null,
+     "picker": null,
+     "optional_allowed": false,
+     "refuses_untrusted": false,
+     "refuses_untrusted_kind": null
+    },
+    {
+     "name": "action",
+     "label": "Action",
+     "kind": "select",
+     "entity_type": null,
+     "required": true,
+     "options": [
+      "quarantine",
+      "remove_quarantine"
+     ],
+     "placeholder": null,
+     "help": null,
+     "option_labels": {
+      "quarantine": "Quarantine (isolate)",
+      "remove_quarantine": "Release from quarantine"
+     },
+     "contains": [],
+     "accepts_type": null,
+     "picker": null,
+     "optional_allowed": false,
+     "refuses_untrusted": false,
+     "refuses_untrusted_kind": null
+    }
+   ],
+   "required_scopes": [
+    "admin",
+    "responder"
+   ],
+   "output_kind": "table",
+   "risk": "change",
+   "output_fields": [
+    "action"
+   ],
+   "outputs": [
+    {
+     "path": "hostname",
+     "type": "string",
+     "contains": [
+      "host"
+     ],
+     "description": "The host that was quarantined or released.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "action",
+     "type": "string",
+     "contains": [],
+     "description": "Whether the host was quarantined or released.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "result",
+     "type": "list",
+     "contains": [],
+     "description": "Velociraptor's rows for the action; absent when simulated.",
+     "item_fields": [],
+     "optional": true
+    },
+    {
+     "path": "flow_state",
+     "type": "string",
+     "contains": [],
+     "description": "ERROR when Velociraptor ended the flow in error (the action may have run).",
+     "item_fields": [],
+     "optional": true
+    },
+    {
+     "path": "simulated",
+     "type": "boolean",
+     "contains": [],
+     "description": "True when endpoint actions are simulated (lab switch); absent on a live run.",
+     "item_fields": [],
+     "optional": true
+    }
+   ],
+   "app": "velociraptor",
+   "taint": "untrusted",
+   "trusted_paths": [],
+   "can_fail": true,
+   "egress": null,
+   "egress_to": [],
+   "action_type": "contain",
+   "available": true,
+   "unavailable_reason": null,
+   "refuses_untrusted_prefix": null,
+   "refuses_untrusted_destinations": false
+  },
+  {
+   "type": "velociraptor_command",
+   "label": "Run command on host",
+   "category": "response",
+   "description": "Run a shell command on a host via Velociraptor. Needs approval.",
+   "icon": "carbon:terminal",
+   "inputs": [
+    {
+     "name": "hostname",
+     "label": "Host",
+     "kind": "entity",
+     "entity_type": "host",
+     "required": true,
+     "options": null,
+     "placeholder": null,
+     "help": null,
+     "option_labels": null,
+     "contains": [
+      "host"
+     ],
+     "accepts_type": null,
+     "picker": null,
+     "optional_allowed": false,
+     "refuses_untrusted": false,
+     "refuses_untrusted_kind": null
+    },
+    {
+     "name": "shell",
+     "label": "Shell",
+     "kind": "select",
+     "entity_type": null,
+     "required": true,
+     "options": [
+      "Windows.System.PowerShell",
+      "Windows.System.CmdShell",
+      "Linux.Sys.BashShell"
+     ],
+     "placeholder": null,
+     "help": null,
+     "option_labels": {
+      "Windows.System.PowerShell": "PowerShell (Windows)",
+      "Windows.System.CmdShell": "cmd.exe (Windows)",
+      "Linux.Sys.BashShell": "Bash (Linux)"
+     },
+     "contains": [],
+     "accepts_type": null,
+     "picker": null,
+     "optional_allowed": false,
+     "refuses_untrusted": false,
+     "refuses_untrusted_kind": null
+    },
+    {
+     "name": "command",
+     "label": "Command",
+     "kind": "literal",
+     "entity_type": null,
+     "required": true,
+     "options": null,
+     "placeholder": "the command to run",
+     "help": null,
+     "option_labels": null,
+     "contains": [],
+     "accepts_type": null,
+     "picker": null,
+     "optional_allowed": false,
+     "refuses_untrusted": true,
+     "refuses_untrusted_kind": "command"
+    }
+   ],
+   "required_scopes": [
+    "admin",
+    "responder"
+   ],
+   "output_kind": "table",
+   "risk": "change",
+   "output_fields": [
+    "flow_id",
+    "truncated"
+   ],
+   "outputs": [
+    {
+     "path": "hostname",
+     "type": "string",
+     "contains": [
+      "host"
+     ],
+     "description": "The host the command ran on.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "shell",
+     "type": "string",
+     "contains": [],
+     "description": "The shell artifact the command ran in.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "flow_id",
+     "type": "string",
+     "contains": [],
+     "description": "The Velociraptor flow id; absent when simulated.",
+     "item_fields": [],
+     "optional": true
+    },
+    {
+     "path": "results",
+     "type": "list",
+     "contains": [],
+     "description": "The command's output rows, at most 100; absent when simulated.",
+     "item_fields": [],
+     "optional": true
+    },
+    {
+     "path": "truncated",
+     "type": "object",
+     "contains": [],
+     "description": "Present only when the block cut its list: which list, how many items it kept and how many there were.",
+     "item_fields": [],
+     "optional": true
+    },
+    {
+     "path": "truncated.field",
+     "type": "string",
+     "contains": [],
+     "description": "The name of the list that was cut.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "truncated.kept",
+     "type": "number",
+     "contains": [],
+     "description": "How many items the list kept.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "truncated.total",
+     "type": "number",
+     "contains": [],
+     "description": "How many items there were, as the source counted them.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "flow_state",
+     "type": "string",
+     "contains": [],
+     "description": "How Velociraptor ended the flow (FINISHED or ERROR); absent when it could not be read.",
+     "item_fields": [],
+     "optional": true
+    },
+    {
+     "path": "command",
+     "type": "string",
+     "contains": [],
+     "description": "The command; present only when simulated.",
+     "item_fields": [],
+     "optional": true
+    },
+    {
+     "path": "output",
+     "type": "string",
+     "contains": [],
+     "description": "A note that nothing ran; present only when simulated.",
+     "item_fields": [],
+     "optional": true
+    },
+    {
+     "path": "simulated",
+     "type": "boolean",
+     "contains": [],
+     "description": "True when endpoint actions are simulated (lab switch); absent on a live run.",
+     "item_fields": [],
+     "optional": true
+    }
+   ],
+   "app": "velociraptor",
+   "taint": "untrusted",
+   "trusted_paths": [],
+   "can_fail": true,
+   "egress": null,
+   "egress_to": [],
+   "action_type": "contain",
+   "available": true,
+   "unavailable_reason": null,
+   "refuses_untrusted_prefix": null,
+   "refuses_untrusted_destinations": false
+  },
+  {
+   "type": "copilot_action",
+   "label": "CoPilot Action (remediation)",
+   "category": "response",
+   "description": "Run a vetted CoPilot Action on a host — kill a process, block an IP, isolate, collect triage. Needs approval.",
+   "icon": "carbon:play-filled-alt",
+   "inputs": [
+    {
+     "name": "hostname",
+     "label": "Host",
+     "kind": "entity",
+     "entity_type": "host",
+     "required": true,
+     "options": null,
+     "placeholder": null,
+     "help": null,
+     "option_labels": null,
+     "contains": [
+      "host"
+     ],
+     "accepts_type": null,
+     "picker": null,
+     "optional_allowed": false,
+     "refuses_untrusted": false,
+     "refuses_untrusted_kind": null
+    },
+    {
+     "name": "action_name",
+     "label": "CoPilot Action",
+     "kind": "select",
+     "entity_type": null,
+     "required": true,
+     "options": null,
+     "placeholder": null,
+     "help": "Pick a remediation/response action from the catalogue.",
+     "option_labels": null,
+     "contains": [],
+     "accepts_type": null,
+     "picker": null,
+     "optional_allowed": false,
+     "refuses_untrusted": false,
+     "refuses_untrusted_kind": null
+    },
+    {
+     "name": "parameters",
+     "label": "Parameters (advanced)",
+     "kind": "literal",
+     "entity_type": null,
+     "required": false,
+     "options": null,
+     "placeholder": "{\"ProcessName\":\"…\"}",
+     "help": null,
+     "option_labels": null,
+     "contains": [],
+     "accepts_type": null,
+     "picker": null,
+     "optional_allowed": false,
+     "refuses_untrusted": true,
+     "refuses_untrusted_kind": "command"
+    }
+   ],
+   "required_scopes": [
+    "admin",
+    "responder"
+   ],
+   "output_kind": "table",
+   "risk": "change",
+   "output_fields": [
+    "action"
+   ],
+   "outputs": [
+    {
+     "path": "action",
+     "type": "string",
+     "contains": [],
+     "description": "The CoPilot Action that was invoked.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "hostname",
+     "type": "string",
+     "contains": [
+      "host"
+     ],
+     "description": "The host it was invoked on.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "responses",
+     "type": "list",
+     "contains": [],
+     "description": "The action's responses; absent when simulated.",
+     "item_fields": [],
+     "optional": true
+    },
+    {
+     "path": "parameters",
+     "type": "object",
+     "contains": [],
+     "description": "The parameters given; present only when simulated.",
+     "item_fields": [],
+     "optional": true
+    },
+    {
+     "path": "output",
+     "type": "string",
+     "contains": [],
+     "description": "A note that nothing ran; present only when simulated.",
+     "item_fields": [],
+     "optional": true
+    },
+    {
+     "path": "simulated",
+     "type": "boolean",
+     "contains": [],
+     "description": "True when endpoint actions are simulated (lab switch); absent on a live run.",
+     "item_fields": [],
+     "optional": true
+    }
+   ],
+   "app": "copilot_actions",
+   "taint": "untrusted",
+   "trusted_paths": [],
+   "can_fail": true,
+   "egress": null,
+   "egress_to": [],
+   "action_type": "contain",
+   "available": true,
+   "unavailable_reason": null,
+   "refuses_untrusted_prefix": null,
+   "refuses_untrusted_destinations": false
+  },
+  {
+   "type": "join",
+   "label": "Join (merge branches)",
+   "category": "logic",
+   "description": "A merge point, so a Decision's branches can reconverge into one shared downstream that runs exactly once. It waits until every incoming branch has settled (a branch waiting for an approval or an answer holds it), then runs if at least one branch reached it, even when a change action on another branch was denied.",
+   "icon": "carbon:join-inner",
+   "inputs": [],
+   "required_scopes": [
+    "admin",
+    "analyst"
+   ],
+   "output_kind": "table",
+   "risk": "read",
+   "output_fields": [],
+   "outputs": [],
+   "app": "utilities",
+   "taint": "propagate",
+   "trusted_paths": [],
+   "can_fail": false,
+   "egress": null,
+   "egress_to": [],
+   "action_type": "logic",
+   "available": true,
+   "unavailable_reason": null,
+   "refuses_untrusted_prefix": null,
+   "refuses_untrusted_destinations": false
+  },
+  {
+   "type": "merge",
+   "label": "Merge lists",
+   "category": "logic",
+   "description": "Combine several upstream lists into one (optionally de-duplicated) — then Filter or for-each over the result.",
+   "icon": "carbon:collapse-all",
+   "inputs": [
+    {
+     "name": "source1",
+     "label": "List 1",
+     "kind": "entity",
+     "entity_type": null,
+     "required": true,
+     "options": null,
+     "placeholder": null,
+     "help": "Bind an upstream node's list output.",
+     "option_labels": null,
+     "contains": [],
+     "accepts_type": "list",
+     "picker": null,
+     "optional_allowed": true,
+     "refuses_untrusted": false,
+     "refuses_untrusted_kind": null
+    },
+    {
+     "name": "source2",
+     "label": "List 2",
+     "kind": "entity",
+     "entity_type": null,
+     "required": false,
+     "options": null,
+     "placeholder": null,
+     "help": "Another upstream list (optional).",
+     "option_labels": null,
+     "contains": [],
+     "accepts_type": "list",
+     "picker": null,
+     "optional_allowed": true,
+     "refuses_untrusted": false,
+     "refuses_untrusted_kind": null
+    },
+    {
+     "name": "source3",
+     "label": "List 3",
+     "kind": "entity",
+     "entity_type": null,
+     "required": false,
+     "options": null,
+     "placeholder": null,
+     "help": null,
+     "option_labels": null,
+     "contains": [],
+     "accepts_type": "list",
+     "picker": null,
+     "optional_allowed": true,
+     "refuses_untrusted": false,
+     "refuses_untrusted_kind": null
+    },
+    {
+     "name": "source4",
+     "label": "List 4",
+     "kind": "entity",
+     "entity_type": null,
+     "required": false,
+     "options": null,
+     "placeholder": null,
+     "help": null,
+     "option_labels": null,
+     "contains": [],
+     "accepts_type": "list",
+     "picker": null,
+     "optional_allowed": true,
+     "refuses_untrusted": false,
+     "refuses_untrusted_kind": null
+    },
+    {
+     "name": "dedup",
+     "label": "De-duplicate",
+     "kind": "select",
+     "entity_type": null,
+     "required": false,
+     "options": [
+      "off",
+      "on"
+     ],
+     "placeholder": null,
+     "help": "Drop exact-duplicate items.",
+     "option_labels": {
+      "off": "Keep duplicates",
+      "on": "Drop exact duplicates"
+     },
+     "contains": [],
+     "accepts_type": null,
+     "picker": null,
+     "optional_allowed": false,
+     "refuses_untrusted": false,
+     "refuses_untrusted_kind": null
+    }
+   ],
+   "required_scopes": [
+    "admin",
+    "analyst"
+   ],
+   "output_kind": "table",
+   "risk": "read",
+   "output_fields": [
+    "items",
+    "count",
+    "truncated"
+   ],
+   "outputs": [
+    {
+     "path": "items",
+     "type": "list",
+     "contains": [],
+     "description": "The merged items, at most 200.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "count",
+     "type": "number",
+     "contains": [],
+     "description": "How many items were merged.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "truncated",
+     "type": "object",
+     "contains": [],
+     "description": "Present only when the block cut its list: which list, how many items it kept and how many there were.",
+     "item_fields": [],
+     "optional": true
+    },
+    {
+     "path": "truncated.field",
+     "type": "string",
+     "contains": [],
+     "description": "The name of the list that was cut.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "truncated.kept",
+     "type": "number",
+     "contains": [],
+     "description": "How many items the list kept.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "truncated.total",
+     "type": "number",
+     "contains": [],
+     "description": "How many items there were, as the source counted them.",
+     "item_fields": [],
+     "optional": false
+    }
+   ],
+   "app": "utilities",
+   "taint": "propagate",
+   "trusted_paths": [],
+   "can_fail": true,
+   "egress": null,
+   "egress_to": [],
+   "action_type": "logic",
+   "available": true,
+   "unavailable_reason": null,
+   "refuses_untrusted_prefix": null,
+   "refuses_untrusted_destinations": false
+  },
+  {
+   "type": "subplaybook",
+   "label": "Run sub-playbook",
+   "category": "logic",
+   "description": "Run a saved playbook as one block — its nodes are inlined into this run at launch, sharing this run's entities. Pick a saved playbook or a starter template.",
+   "icon": "carbon:flow",
+   "inputs": [
+    {
+     "name": "playbook",
+     "label": "Playbook",
+     "kind": "literal",
+     "entity_type": null,
+     "required": true,
+     "options": null,
+     "placeholder": "a saved playbook, or template:<slug>",
+     "help": "The saved playbook (or starter template) to run here. Its blocks run inline on this run's entities; wire flow edges in/out as usual.",
+     "option_labels": null,
+     "contains": [],
+     "accepts_type": null,
+     "picker": null,
+     "optional_allowed": true,
+     "refuses_untrusted": false,
+     "refuses_untrusted_kind": null
+    }
+   ],
+   "required_scopes": [
+    "admin",
+    "analyst"
+   ],
+   "output_kind": "table",
+   "risk": "read",
+   "output_fields": [],
+   "outputs": [],
+   "app": "playbooks",
+   "taint": "untrusted",
+   "trusted_paths": [],
+   "can_fail": false,
+   "egress": null,
+   "egress_to": [],
+   "action_type": "logic",
+   "available": true,
+   "unavailable_reason": null,
+   "refuses_untrusted_prefix": null,
+   "refuses_untrusted_destinations": false
+  },
+  {
+   "type": "shuffle_action_read",
+   "label": "Shuffle action (read-only)",
+   "category": "enrichment",
+   "description": "Run one action of a Shuffle app in this customer's Shuffle organization, with its saved credential. For actions Shuffle marks read-only.",
+   "icon": "carbon:flow-connection",
+   "inputs": [
+    {
+     "name": "app_id",
+     "label": "Shuffle app",
+     "kind": "select",
+     "entity_type": null,
+     "required": true,
+     "options": null,
+     "placeholder": null,
+     "help": "An app installed in this customer's Shuffle organization.",
+     "option_labels": null,
+     "contains": [],
+     "accepts_type": null,
+     "picker": null,
+     "optional_allowed": false,
+     "refuses_untrusted": false,
+     "refuses_untrusted_kind": null
+    },
+    {
+     "name": "action",
+     "label": "Action",
+     "kind": "select",
+     "entity_type": null,
+     "required": true,
+     "options": null,
+     "placeholder": null,
+     "help": "One of the app's actions; its risk is Shuffle's own safety hint.",
+     "option_labels": null,
+     "contains": [],
+     "accepts_type": null,
+     "picker": null,
+     "optional_allowed": false,
+     "refuses_untrusted": false,
+     "refuses_untrusted_kind": null
+    },
+    {
+     "name": "credential_id",
+     "label": "Credential",
+     "kind": "select",
+     "entity_type": null,
+     "required": false,
+     "options": null,
+     "placeholder": null,
+     "help": "Which saved Shuffle credential the action uses.",
+     "option_labels": null,
+     "contains": [],
+     "accepts_type": null,
+     "picker": null,
+     "optional_allowed": false,
+     "refuses_untrusted": false,
+     "refuses_untrusted_kind": null
+    },
+    {
+     "name": "environment",
+     "label": "Runner (environment)",
+     "kind": "select",
+     "entity_type": null,
+     "required": false,
+     "options": null,
+     "placeholder": null,
+     "help": "Where the action runs. Empty: the runner this organization's workflows use most for this app, else the organization's default runner, else Cloud.",
+     "option_labels": null,
+     "contains": [],
+     "accepts_type": null,
+     "picker": null,
+     "optional_allowed": false,
+     "refuses_untrusted": false,
+     "refuses_untrusted_kind": null
+    },
+    {
+     "name": "arguments",
+     "label": "Arguments (JSON)",
+     "kind": "literal",
+     "entity_type": null,
+     "required": false,
+     "options": null,
+     "placeholder": "{\"name\":\"value\"}",
+     "help": "A JSON object of the action's inputs. Bind one input to another block's output with an arg.<input> binding.",
+     "option_labels": null,
+     "contains": [],
+     "accepts_type": null,
+     "picker": null,
+     "optional_allowed": true,
+     "refuses_untrusted": true,
+     "refuses_untrusted_kind": "command"
+    }
+   ],
+   "required_scopes": [
+    "admin",
+    "analyst"
+   ],
+   "output_kind": "table",
+   "risk": "read",
+   "output_fields": [
+    "status",
+    "execution_id",
+    "result",
+    "steps"
+   ],
+   "outputs": [
+    {
+     "path": "status",
+     "type": "string",
+     "contains": [],
+     "description": "How the Shuffle run ended, as Shuffle names it (SIMULATED when nothing ran).",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "execution_id",
+     "type": "string",
+     "contains": [],
+     "description": "The Shuffle execution id; empty when simulated.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "app_id",
+     "type": "string",
+     "contains": [],
+     "description": "The Shuffle app's id.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "app",
+     "type": "string",
+     "contains": [],
+     "description": "The Shuffle app's name.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "action",
+     "type": "string",
+     "contains": [],
+     "description": "The app action that ran.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "result",
+     "type": "object",
+     "contains": [],
+     "description": "What the run returned: its JSON object, a value under value, or text under text. Secret-looking values, the Shuffle key and org id, the run's authorization and the whole argument CoPilot sent read [REDACTED]; the argument's own values (an IP, a hash, a host) are kept.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "result_truncated",
+     "type": "boolean",
+     "contains": [],
+     "description": "True when the result was too large and was cut.",
+     "item_fields": [],
+     "optional": true
+    },
+    {
+     "path": "steps",
+     "type": "list",
+     "contains": [],
+     "description": "Each step of the run, its label and its status.",
+     "item_fields": [
+      "label",
+      "status"
+     ],
+     "optional": false
+    },
+    {
+     "path": "may_have_run",
+     "type": "boolean",
+     "contains": [],
+     "description": "Present when the run's outcome is unknown and it may have run.",
+     "item_fields": [],
+     "optional": true
+    },
+    {
+     "path": "timed_out",
+     "type": "boolean",
+     "contains": [],
+     "description": "Present when CoPilot stopped waiting for the run.",
+     "item_fields": [],
+     "optional": true
+    },
+    {
+     "path": "shuffle_waiting",
+     "type": "boolean",
+     "contains": [],
+     "description": "Present when the run is waiting at a User Input step in Shuffle that nobody had answered.",
+     "item_fields": [],
+     "optional": true
+    },
+    {
+     "path": "shuffle_stopped_at_input",
+     "type": "boolean",
+     "contains": [],
+     "description": "Present when a read run reached a User Input step and CoPilot asked Shuffle to stop it.",
+     "item_fields": [],
+     "optional": true
+    }
+   ],
+   "app": "shuffle",
+   "taint": "untrusted",
+   "trusted_paths": [],
+   "can_fail": true,
+   "egress": "content",
+   "egress_to": [
+    "Shuffle"
+   ],
+   "action_type": "investigate",
+   "available": true,
+   "unavailable_reason": null,
+   "refuses_untrusted_prefix": null,
+   "refuses_untrusted_destinations": true
+  },
+  {
+   "type": "shuffle_workflow_read",
+   "label": "Run a Shuffle workflow (read-only)",
+   "category": "enrichment",
+   "description": "Run one of this customer's Shuffle workflows and wait for its result. For workflows whose riskiest action is read-only.",
+   "icon": "carbon:flow-connection",
+   "inputs": [
+    {
+     "name": "workflow_id",
+     "label": "Shuffle workflow",
+     "kind": "select",
+     "entity_type": null,
+     "required": true,
+     "options": null,
+     "placeholder": null,
+     "help": "One of this customer's Shuffle workflows.",
+     "option_labels": null,
+     "contains": [],
+     "accepts_type": null,
+     "picker": null,
+     "optional_allowed": false,
+     "refuses_untrusted": false,
+     "refuses_untrusted_kind": null
+    },
+    {
+     "name": "execution_argument",
+     "label": "Execution argument (JSON)",
+     "kind": "literal",
+     "entity_type": null,
+     "required": false,
+     "options": null,
+     "placeholder": "{\"name\":\"value\"}",
+     "help": "A JSON object the workflow receives as its execution argument.",
+     "option_labels": null,
+     "contains": [],
+     "accepts_type": null,
+     "picker": null,
+     "optional_allowed": true,
+     "refuses_untrusted": true,
+     "refuses_untrusted_kind": "command"
+    }
+   ],
+   "required_scopes": [
+    "admin",
+    "analyst"
+   ],
+   "output_kind": "table",
+   "risk": "read",
+   "output_fields": [
+    "status",
+    "execution_id",
+    "result",
+    "steps"
+   ],
+   "outputs": [
+    {
+     "path": "status",
+     "type": "string",
+     "contains": [],
+     "description": "How the Shuffle run ended, as Shuffle names it (SIMULATED when nothing ran).",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "execution_id",
+     "type": "string",
+     "contains": [],
+     "description": "The Shuffle execution id; empty when simulated.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "workflow_id",
+     "type": "string",
+     "contains": [],
+     "description": "The Shuffle workflow's id.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "workflow_name",
+     "type": "string",
+     "contains": [],
+     "description": "The Shuffle workflow's name.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "result",
+     "type": "object",
+     "contains": [],
+     "description": "What the run returned: its JSON object, a value under value, or text under text. Secret-looking values, the Shuffle key and org id, the run's authorization and the whole argument CoPilot sent read [REDACTED]; the argument's own values (an IP, a hash, a host) are kept.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "result_truncated",
+     "type": "boolean",
+     "contains": [],
+     "description": "True when the result was too large and was cut.",
+     "item_fields": [],
+     "optional": true
+    },
+    {
+     "path": "steps",
+     "type": "list",
+     "contains": [],
+     "description": "Each step of the run, its label and its status.",
+     "item_fields": [
+      "label",
+      "status"
+     ],
+     "optional": false
+    },
+    {
+     "path": "step_results",
+     "type": "object",
+     "contains": [],
+     "description": "Each step's own result under a key made from its label in the workflow (letters, digits and _; repeated labels numbered _2, _3 in the workflow's order), read as step_results.<key>.result beside its label, app, action and status, scrubbed like result and cut at 16 KB a step; once the steps together pass the block's limit, a step is listed without its result.",
+     "item_fields": [],
+     "optional": true
+    },
+    {
+     "path": "step_results_truncated",
+     "type": "boolean",
+     "contains": [],
+     "description": "Present when a step's result was cut or left out, or the run had more steps than are listed.",
+     "item_fields": [],
+     "optional": true
+    },
+    {
+     "path": "may_have_run",
+     "type": "boolean",
+     "contains": [],
+     "description": "Present when the run's outcome is unknown and it may have run.",
+     "item_fields": [],
+     "optional": true
+    },
+    {
+     "path": "timed_out",
+     "type": "boolean",
+     "contains": [],
+     "description": "Present when CoPilot stopped waiting for the run.",
+     "item_fields": [],
+     "optional": true
+    },
+    {
+     "path": "shuffle_waiting",
+     "type": "boolean",
+     "contains": [],
+     "description": "Present when the run is waiting at a User Input step in Shuffle that nobody had answered.",
+     "item_fields": [],
+     "optional": true
+    },
+    {
+     "path": "shuffle_stopped_at_input",
+     "type": "boolean",
+     "contains": [],
+     "description": "Present when a read run reached a User Input step and CoPilot asked Shuffle to stop it.",
+     "item_fields": [],
+     "optional": true
+    }
+   ],
+   "app": "shuffle",
+   "taint": "untrusted",
+   "trusted_paths": [],
+   "can_fail": true,
+   "egress": "content",
+   "egress_to": [
+    "Shuffle"
+   ],
+   "action_type": "investigate",
+   "available": true,
+   "unavailable_reason": null,
+   "refuses_untrusted_prefix": null,
+   "refuses_untrusted_destinations": true
+  },
+  {
+   "type": "shuffle_action_write",
+   "label": "Shuffle action (write)",
+   "category": "action",
+   "description": "Run one action of a Shuffle app in this customer's Shuffle organization, with its saved credential. For actions Shuffle marks as writing.",
+   "icon": "carbon:flow-connection",
+   "inputs": [
+    {
+     "name": "app_id",
+     "label": "Shuffle app",
+     "kind": "select",
+     "entity_type": null,
+     "required": true,
+     "options": null,
+     "placeholder": null,
+     "help": "An app installed in this customer's Shuffle organization.",
+     "option_labels": null,
+     "contains": [],
+     "accepts_type": null,
+     "picker": null,
+     "optional_allowed": false,
+     "refuses_untrusted": false,
+     "refuses_untrusted_kind": null
+    },
+    {
+     "name": "action",
+     "label": "Action",
+     "kind": "select",
+     "entity_type": null,
+     "required": true,
+     "options": null,
+     "placeholder": null,
+     "help": "One of the app's actions; its risk is Shuffle's own safety hint.",
+     "option_labels": null,
+     "contains": [],
+     "accepts_type": null,
+     "picker": null,
+     "optional_allowed": false,
+     "refuses_untrusted": false,
+     "refuses_untrusted_kind": null
+    },
+    {
+     "name": "credential_id",
+     "label": "Credential",
+     "kind": "select",
+     "entity_type": null,
+     "required": false,
+     "options": null,
+     "placeholder": null,
+     "help": "Which saved Shuffle credential the action uses.",
+     "option_labels": null,
+     "contains": [],
+     "accepts_type": null,
+     "picker": null,
+     "optional_allowed": false,
+     "refuses_untrusted": false,
+     "refuses_untrusted_kind": null
+    },
+    {
+     "name": "environment",
+     "label": "Runner (environment)",
+     "kind": "select",
+     "entity_type": null,
+     "required": false,
+     "options": null,
+     "placeholder": null,
+     "help": "Where the action runs. Empty: the runner this organization's workflows use most for this app, else the organization's default runner, else Cloud.",
+     "option_labels": null,
+     "contains": [],
+     "accepts_type": null,
+     "picker": null,
+     "optional_allowed": false,
+     "refuses_untrusted": false,
+     "refuses_untrusted_kind": null
+    },
+    {
+     "name": "arguments",
+     "label": "Arguments (JSON)",
+     "kind": "literal",
+     "entity_type": null,
+     "required": false,
+     "options": null,
+     "placeholder": "{\"name\":\"value\"}",
+     "help": "A JSON object of the action's inputs. Bind one input to another block's output with an arg.<input> binding.",
+     "option_labels": null,
+     "contains": [],
+     "accepts_type": null,
+     "picker": null,
+     "optional_allowed": true,
+     "refuses_untrusted": true,
+     "refuses_untrusted_kind": "command"
+    }
+   ],
+   "required_scopes": [
+    "admin",
+    "analyst"
+   ],
+   "output_kind": "table",
+   "risk": "write",
+   "output_fields": [
+    "status",
+    "execution_id",
+    "result",
+    "steps"
+   ],
+   "outputs": [
+    {
+     "path": "status",
+     "type": "string",
+     "contains": [],
+     "description": "How the Shuffle run ended, as Shuffle names it (SIMULATED when nothing ran).",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "execution_id",
+     "type": "string",
+     "contains": [],
+     "description": "The Shuffle execution id; empty when simulated.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "app_id",
+     "type": "string",
+     "contains": [],
+     "description": "The Shuffle app's id.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "app",
+     "type": "string",
+     "contains": [],
+     "description": "The Shuffle app's name.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "action",
+     "type": "string",
+     "contains": [],
+     "description": "The app action that ran.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "result",
+     "type": "object",
+     "contains": [],
+     "description": "What the run returned: its JSON object, a value under value, or text under text. Secret-looking values, the Shuffle key and org id, the run's authorization and the whole argument CoPilot sent read [REDACTED]; the argument's own values (an IP, a hash, a host) are kept.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "result_truncated",
+     "type": "boolean",
+     "contains": [],
+     "description": "True when the result was too large and was cut.",
+     "item_fields": [],
+     "optional": true
+    },
+    {
+     "path": "steps",
+     "type": "list",
+     "contains": [],
+     "description": "Each step of the run, its label and its status.",
+     "item_fields": [
+      "label",
+      "status"
+     ],
+     "optional": false
+    },
+    {
+     "path": "may_have_run",
+     "type": "boolean",
+     "contains": [],
+     "description": "Present when the run's outcome is unknown and it may have run.",
+     "item_fields": [],
+     "optional": true
+    },
+    {
+     "path": "timed_out",
+     "type": "boolean",
+     "contains": [],
+     "description": "Present when CoPilot stopped waiting for the run.",
+     "item_fields": [],
+     "optional": true
+    },
+    {
+     "path": "shuffle_waiting",
+     "type": "boolean",
+     "contains": [],
+     "description": "Present when the run is waiting at a User Input step in Shuffle that nobody had answered.",
+     "item_fields": [],
+     "optional": true
+    },
+    {
+     "path": "shuffle_stopped_at_input",
+     "type": "boolean",
+     "contains": [],
+     "description": "Present when a read run reached a User Input step and CoPilot asked Shuffle to stop it.",
+     "item_fields": [],
+     "optional": true
+    }
+   ],
+   "app": "shuffle",
+   "taint": "untrusted",
+   "trusted_paths": [],
+   "can_fail": true,
+   "egress": "content",
+   "egress_to": [
+    "Shuffle"
+   ],
+   "action_type": "write",
+   "available": true,
+   "unavailable_reason": null,
+   "refuses_untrusted_prefix": null,
+   "refuses_untrusted_destinations": true
+  },
+  {
+   "type": "shuffle_workflow_write",
+   "label": "Run a Shuffle workflow (write)",
+   "category": "action",
+   "description": "Run one of this customer's Shuffle workflows and wait for its result. For workflows whose riskiest action is a write.",
+   "icon": "carbon:flow-connection",
+   "inputs": [
+    {
+     "name": "workflow_id",
+     "label": "Shuffle workflow",
+     "kind": "select",
+     "entity_type": null,
+     "required": true,
+     "options": null,
+     "placeholder": null,
+     "help": "One of this customer's Shuffle workflows.",
+     "option_labels": null,
+     "contains": [],
+     "accepts_type": null,
+     "picker": null,
+     "optional_allowed": false,
+     "refuses_untrusted": false,
+     "refuses_untrusted_kind": null
+    },
+    {
+     "name": "execution_argument",
+     "label": "Execution argument (JSON)",
+     "kind": "literal",
+     "entity_type": null,
+     "required": false,
+     "options": null,
+     "placeholder": "{\"name\":\"value\"}",
+     "help": "A JSON object the workflow receives as its execution argument.",
+     "option_labels": null,
+     "contains": [],
+     "accepts_type": null,
+     "picker": null,
+     "optional_allowed": true,
+     "refuses_untrusted": true,
+     "refuses_untrusted_kind": "command"
+    }
+   ],
+   "required_scopes": [
+    "admin",
+    "analyst"
+   ],
+   "output_kind": "table",
+   "risk": "write",
+   "output_fields": [
+    "status",
+    "execution_id",
+    "result",
+    "steps"
+   ],
+   "outputs": [
+    {
+     "path": "status",
+     "type": "string",
+     "contains": [],
+     "description": "How the Shuffle run ended, as Shuffle names it (SIMULATED when nothing ran).",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "execution_id",
+     "type": "string",
+     "contains": [],
+     "description": "The Shuffle execution id; empty when simulated.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "workflow_id",
+     "type": "string",
+     "contains": [],
+     "description": "The Shuffle workflow's id.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "workflow_name",
+     "type": "string",
+     "contains": [],
+     "description": "The Shuffle workflow's name.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "result",
+     "type": "object",
+     "contains": [],
+     "description": "What the run returned: its JSON object, a value under value, or text under text. Secret-looking values, the Shuffle key and org id, the run's authorization and the whole argument CoPilot sent read [REDACTED]; the argument's own values (an IP, a hash, a host) are kept.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "result_truncated",
+     "type": "boolean",
+     "contains": [],
+     "description": "True when the result was too large and was cut.",
+     "item_fields": [],
+     "optional": true
+    },
+    {
+     "path": "steps",
+     "type": "list",
+     "contains": [],
+     "description": "Each step of the run, its label and its status.",
+     "item_fields": [
+      "label",
+      "status"
+     ],
+     "optional": false
+    },
+    {
+     "path": "step_results",
+     "type": "object",
+     "contains": [],
+     "description": "Each step's own result under a key made from its label in the workflow (letters, digits and _; repeated labels numbered _2, _3 in the workflow's order), read as step_results.<key>.result beside its label, app, action and status, scrubbed like result and cut at 16 KB a step; once the steps together pass the block's limit, a step is listed without its result.",
+     "item_fields": [],
+     "optional": true
+    },
+    {
+     "path": "step_results_truncated",
+     "type": "boolean",
+     "contains": [],
+     "description": "Present when a step's result was cut or left out, or the run had more steps than are listed.",
+     "item_fields": [],
+     "optional": true
+    },
+    {
+     "path": "may_have_run",
+     "type": "boolean",
+     "contains": [],
+     "description": "Present when the run's outcome is unknown and it may have run.",
+     "item_fields": [],
+     "optional": true
+    },
+    {
+     "path": "timed_out",
+     "type": "boolean",
+     "contains": [],
+     "description": "Present when CoPilot stopped waiting for the run.",
+     "item_fields": [],
+     "optional": true
+    },
+    {
+     "path": "shuffle_waiting",
+     "type": "boolean",
+     "contains": [],
+     "description": "Present when the run is waiting at a User Input step in Shuffle that nobody had answered.",
+     "item_fields": [],
+     "optional": true
+    },
+    {
+     "path": "shuffle_stopped_at_input",
+     "type": "boolean",
+     "contains": [],
+     "description": "Present when a read run reached a User Input step and CoPilot asked Shuffle to stop it.",
+     "item_fields": [],
+     "optional": true
+    }
+   ],
+   "app": "shuffle",
+   "taint": "untrusted",
+   "trusted_paths": [],
+   "can_fail": true,
+   "egress": "content",
+   "egress_to": [
+    "Shuffle"
+   ],
+   "action_type": "write",
+   "available": true,
+   "unavailable_reason": null,
+   "refuses_untrusted_prefix": null,
+   "refuses_untrusted_destinations": true
+  },
+  {
+   "type": "shuffle_action_change",
+   "label": "Shuffle action (destructive)",
+   "category": "response",
+   "description": "Run one action of a Shuffle app in this customer's Shuffle organization, with its saved credential. For actions Shuffle marks destructive. Needs approval.",
+   "icon": "carbon:flow-connection",
+   "inputs": [
+    {
+     "name": "app_id",
+     "label": "Shuffle app",
+     "kind": "select",
+     "entity_type": null,
+     "required": true,
+     "options": null,
+     "placeholder": null,
+     "help": "An app installed in this customer's Shuffle organization.",
+     "option_labels": null,
+     "contains": [],
+     "accepts_type": null,
+     "picker": null,
+     "optional_allowed": false,
+     "refuses_untrusted": false,
+     "refuses_untrusted_kind": null
+    },
+    {
+     "name": "action",
+     "label": "Action",
+     "kind": "select",
+     "entity_type": null,
+     "required": true,
+     "options": null,
+     "placeholder": null,
+     "help": "One of the app's actions; its risk is Shuffle's own safety hint.",
+     "option_labels": null,
+     "contains": [],
+     "accepts_type": null,
+     "picker": null,
+     "optional_allowed": false,
+     "refuses_untrusted": false,
+     "refuses_untrusted_kind": null
+    },
+    {
+     "name": "credential_id",
+     "label": "Credential",
+     "kind": "select",
+     "entity_type": null,
+     "required": false,
+     "options": null,
+     "placeholder": null,
+     "help": "Which saved Shuffle credential the action uses.",
+     "option_labels": null,
+     "contains": [],
+     "accepts_type": null,
+     "picker": null,
+     "optional_allowed": false,
+     "refuses_untrusted": false,
+     "refuses_untrusted_kind": null
+    },
+    {
+     "name": "environment",
+     "label": "Runner (environment)",
+     "kind": "select",
+     "entity_type": null,
+     "required": false,
+     "options": null,
+     "placeholder": null,
+     "help": "Where the action runs. Empty: the runner this organization's workflows use most for this app, else the organization's default runner, else Cloud.",
+     "option_labels": null,
+     "contains": [],
+     "accepts_type": null,
+     "picker": null,
+     "optional_allowed": false,
+     "refuses_untrusted": false,
+     "refuses_untrusted_kind": null
+    },
+    {
+     "name": "arguments",
+     "label": "Arguments (JSON)",
+     "kind": "literal",
+     "entity_type": null,
+     "required": false,
+     "options": null,
+     "placeholder": "{\"name\":\"value\"}",
+     "help": "A JSON object of the action's inputs. Bind one input to another block's output with an arg.<input> binding.",
+     "option_labels": null,
+     "contains": [],
+     "accepts_type": null,
+     "picker": null,
+     "optional_allowed": false,
+     "refuses_untrusted": true,
+     "refuses_untrusted_kind": "command"
+    }
+   ],
+   "required_scopes": [
+    "admin",
+    "responder"
+   ],
+   "output_kind": "table",
+   "risk": "change",
+   "output_fields": [
+    "status",
+    "execution_id",
+    "result",
+    "steps"
+   ],
+   "outputs": [
+    {
+     "path": "status",
+     "type": "string",
+     "contains": [],
+     "description": "How the Shuffle run ended, as Shuffle names it (SIMULATED when nothing ran).",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "execution_id",
+     "type": "string",
+     "contains": [],
+     "description": "The Shuffle execution id; empty when simulated.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "app_id",
+     "type": "string",
+     "contains": [],
+     "description": "The Shuffle app's id.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "app",
+     "type": "string",
+     "contains": [],
+     "description": "The Shuffle app's name.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "action",
+     "type": "string",
+     "contains": [],
+     "description": "The app action that ran.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "result",
+     "type": "object",
+     "contains": [],
+     "description": "What the run returned: its JSON object, a value under value, or text under text. Secret-looking values, the Shuffle key and org id, the run's authorization and the whole argument CoPilot sent read [REDACTED]; the argument's own values (an IP, a hash, a host) are kept.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "result_truncated",
+     "type": "boolean",
+     "contains": [],
+     "description": "True when the result was too large and was cut.",
+     "item_fields": [],
+     "optional": true
+    },
+    {
+     "path": "steps",
+     "type": "list",
+     "contains": [],
+     "description": "Each step of the run, its label and its status.",
+     "item_fields": [
+      "label",
+      "status"
+     ],
+     "optional": false
+    },
+    {
+     "path": "may_have_run",
+     "type": "boolean",
+     "contains": [],
+     "description": "Present when the run's outcome is unknown and it may have run.",
+     "item_fields": [],
+     "optional": true
+    },
+    {
+     "path": "timed_out",
+     "type": "boolean",
+     "contains": [],
+     "description": "Present when CoPilot stopped waiting for the run.",
+     "item_fields": [],
+     "optional": true
+    },
+    {
+     "path": "shuffle_waiting",
+     "type": "boolean",
+     "contains": [],
+     "description": "Present when the run is waiting at a User Input step in Shuffle that nobody had answered.",
+     "item_fields": [],
+     "optional": true
+    },
+    {
+     "path": "shuffle_stopped_at_input",
+     "type": "boolean",
+     "contains": [],
+     "description": "Present when a read run reached a User Input step and CoPilot asked Shuffle to stop it.",
+     "item_fields": [],
+     "optional": true
+    },
+    {
+     "path": "simulated",
+     "type": "boolean",
+     "contains": [],
+     "description": "True when endpoint actions are simulated (lab switch); absent on a live run.",
+     "item_fields": [],
+     "optional": true
+    }
+   ],
+   "app": "shuffle",
+   "taint": "untrusted",
+   "trusted_paths": [],
+   "can_fail": true,
+   "egress": "content",
+   "egress_to": [
+    "Shuffle"
+   ],
+   "action_type": "contain",
+   "available": true,
+   "unavailable_reason": null,
+   "refuses_untrusted_prefix": "arg.",
+   "refuses_untrusted_destinations": false
+  },
+  {
+   "type": "shuffle_workflow_change",
+   "label": "Run a Shuffle workflow (destructive)",
+   "category": "response",
+   "description": "Run one of this customer's Shuffle workflows and wait for its result. For workflows whose riskiest action is destructive. Needs approval.",
+   "icon": "carbon:flow-connection",
+   "inputs": [
+    {
+     "name": "workflow_id",
+     "label": "Shuffle workflow",
+     "kind": "select",
+     "entity_type": null,
+     "required": true,
+     "options": null,
+     "placeholder": null,
+     "help": "One of this customer's Shuffle workflows.",
+     "option_labels": null,
+     "contains": [],
+     "accepts_type": null,
+     "picker": null,
+     "optional_allowed": false,
+     "refuses_untrusted": false,
+     "refuses_untrusted_kind": null
+    },
+    {
+     "name": "execution_argument",
+     "label": "Execution argument (JSON)",
+     "kind": "literal",
+     "entity_type": null,
+     "required": false,
+     "options": null,
+     "placeholder": "{\"name\":\"value\"}",
+     "help": "A JSON object the workflow receives as its execution argument.",
+     "option_labels": null,
+     "contains": [],
+     "accepts_type": null,
+     "picker": null,
+     "optional_allowed": false,
+     "refuses_untrusted": true,
+     "refuses_untrusted_kind": "command"
+    }
+   ],
+   "required_scopes": [
+    "admin",
+    "responder"
+   ],
+   "output_kind": "table",
+   "risk": "change",
+   "output_fields": [
+    "status",
+    "execution_id",
+    "result",
+    "steps"
+   ],
+   "outputs": [
+    {
+     "path": "status",
+     "type": "string",
+     "contains": [],
+     "description": "How the Shuffle run ended, as Shuffle names it (SIMULATED when nothing ran).",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "execution_id",
+     "type": "string",
+     "contains": [],
+     "description": "The Shuffle execution id; empty when simulated.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "workflow_id",
+     "type": "string",
+     "contains": [],
+     "description": "The Shuffle workflow's id.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "workflow_name",
+     "type": "string",
+     "contains": [],
+     "description": "The Shuffle workflow's name.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "result",
+     "type": "object",
+     "contains": [],
+     "description": "What the run returned: its JSON object, a value under value, or text under text. Secret-looking values, the Shuffle key and org id, the run's authorization and the whole argument CoPilot sent read [REDACTED]; the argument's own values (an IP, a hash, a host) are kept.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "result_truncated",
+     "type": "boolean",
+     "contains": [],
+     "description": "True when the result was too large and was cut.",
+     "item_fields": [],
+     "optional": true
+    },
+    {
+     "path": "steps",
+     "type": "list",
+     "contains": [],
+     "description": "Each step of the run, its label and its status.",
+     "item_fields": [
+      "label",
+      "status"
+     ],
+     "optional": false
+    },
+    {
+     "path": "step_results",
+     "type": "object",
+     "contains": [],
+     "description": "Each step's own result under a key made from its label in the workflow (letters, digits and _; repeated labels numbered _2, _3 in the workflow's order), read as step_results.<key>.result beside its label, app, action and status, scrubbed like result and cut at 16 KB a step; once the steps together pass the block's limit, a step is listed without its result.",
+     "item_fields": [],
+     "optional": true
+    },
+    {
+     "path": "step_results_truncated",
+     "type": "boolean",
+     "contains": [],
+     "description": "Present when a step's result was cut or left out, or the run had more steps than are listed.",
+     "item_fields": [],
+     "optional": true
+    },
+    {
+     "path": "may_have_run",
+     "type": "boolean",
+     "contains": [],
+     "description": "Present when the run's outcome is unknown and it may have run.",
+     "item_fields": [],
+     "optional": true
+    },
+    {
+     "path": "timed_out",
+     "type": "boolean",
+     "contains": [],
+     "description": "Present when CoPilot stopped waiting for the run.",
+     "item_fields": [],
+     "optional": true
+    },
+    {
+     "path": "shuffle_waiting",
+     "type": "boolean",
+     "contains": [],
+     "description": "Present when the run is waiting at a User Input step in Shuffle that nobody had answered.",
+     "item_fields": [],
+     "optional": true
+    },
+    {
+     "path": "shuffle_stopped_at_input",
+     "type": "boolean",
+     "contains": [],
+     "description": "Present when a read run reached a User Input step and CoPilot asked Shuffle to stop it.",
+     "item_fields": [],
+     "optional": true
+    },
+    {
+     "path": "simulated",
+     "type": "boolean",
+     "contains": [],
+     "description": "True when endpoint actions are simulated (lab switch); absent on a live run.",
+     "item_fields": [],
+     "optional": true
+    }
+   ],
+   "app": "shuffle",
+   "taint": "untrusted",
+   "trusted_paths": [],
+   "can_fail": true,
+   "egress": "content",
+   "egress_to": [
+    "Shuffle"
+   ],
+   "action_type": "contain",
+   "available": true,
+   "unavailable_reason": null,
+   "refuses_untrusted_prefix": "arg.",
+   "refuses_untrusted_destinations": false
+  },
+  {
+   "type": "shuffle_datastore_read",
+   "label": "Read from the Shuffle datastore",
+   "category": "enrichment",
+   "description": "Read one key of this customer's Shuffle datastore, or list the keys of a category. Uses no Shuffle app run, and works inside a for-each. A value stored under a key or category named like a secret (a password, token or API key) is hidden: only its size is returned.",
+   "icon": "carbon:search",
+   "inputs": [
+    {
+     "name": "mode",
+     "label": "Read",
+     "kind": "select",
+     "entity_type": null,
+     "required": false,
+     "options": [
+      "key",
+      "list"
+     ],
+     "placeholder": null,
+     "help": "One key, or every key of the category (then the key is not used).",
+     "option_labels": {
+      "key": "One key",
+      "list": "Every key of the category"
+     },
+     "contains": [],
+     "accepts_type": null,
+     "picker": null,
+     "optional_allowed": false,
+     "refuses_untrusted": false,
+     "refuses_untrusted_kind": null
+    },
+    {
+     "name": "key",
+     "label": "Key",
+     "kind": "entity",
+     "entity_type": null,
+     "required": false,
+     "options": null,
+     "placeholder": "isolated:WIN-01",
+     "help": "1 to 128 letters, digits or . _ : @ -; a typed value or an alert entity, never fetched data. Needed to read one key; if it resolves to nothing, the block fails rather than list.",
+     "option_labels": null,
+     "contains": [],
+     "accepts_type": null,
+     "picker": null,
+     "optional_allowed": true,
+     "refuses_untrusted": false,
+     "refuses_untrusted_kind": "datastore_id"
+    },
+    {
+     "name": "category",
+     "label": "Category",
+     "kind": "literal",
+     "entity_type": null,
+     "required": false,
+     "options": null,
+     "placeholder": "copilot",
+     "help": "Any category of this customer's datastore but Shuffle's protected and internal ones; empty means copilot (to list it too), and default means Shuffle's uncategorised keys.",
+     "option_labels": null,
+     "contains": [],
+     "accepts_type": null,
+     "picker": null,
+     "optional_allowed": false,
+     "refuses_untrusted": false,
+     "refuses_untrusted_kind": "datastore_id"
+    }
+   ],
+   "required_scopes": [
+    "admin",
+    "analyst"
+   ],
+   "output_kind": "table",
+   "risk": "read",
+   "output_fields": [
+    "found",
+    "key",
+    "value",
+    "category",
+    "edited",
+    "items",
+    "count",
+    "total",
+    "more"
+   ],
+   "outputs": [
+    {
+     "path": "found",
+     "type": "boolean",
+     "contains": [],
+     "description": "True when the key exists, or the category has keys.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "category",
+     "type": "string",
+     "contains": [],
+     "description": "The datastore category that was read.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "key",
+     "type": "string",
+     "contains": [],
+     "description": "The key that was read; absent when a category was listed.",
+     "item_fields": [],
+     "optional": true
+    },
+    {
+     "path": "value",
+     "type": "string",
+     "contains": [
+      "text"
+     ],
+     "description": "The value stored under the key, as text; absent when a category was listed. [REDACTED] when value_redacted is true (its key or category is named like a secret): the value itself is never sent.",
+     "item_fields": [],
+     "optional": true
+    },
+    {
+     "path": "value_json",
+     "type": "object",
+     "contains": [],
+     "description": "The value as an object, when it is a JSON object.",
+     "item_fields": [],
+     "optional": true
+    },
+    {
+     "path": "value_truncated",
+     "type": "boolean",
+     "contains": [],
+     "description": "True when the value was too large and was cut.",
+     "item_fields": [],
+     "optional": true
+    },
+    {
+     "path": "edited",
+     "type": "number",
+     "contains": [],
+     "description": "When the key was last changed, as Shuffle records it.",
+     "item_fields": [],
+     "optional": true
+    },
+    {
+     "path": "value_bytes",
+     "type": "number",
+     "contains": [],
+     "description": "The stored value's size in bytes, when the value is hidden.",
+     "item_fields": [],
+     "optional": true
+    },
+    {
+     "path": "value_redacted",
+     "type": "boolean",
+     "contains": [],
+     "description": "True when the value is hidden because its key or category is named like a secret.",
+     "item_fields": [],
+     "optional": true
+    },
+    {
+     "path": "value_redacted_reason",
+     "type": "string",
+     "contains": [],
+     "description": "Why the value is hidden.",
+     "item_fields": [],
+     "optional": true
+    },
+    {
+     "path": "items",
+     "type": "list",
+     "contains": [],
+     "description": "The category's keys with their values, when a category was listed.",
+     "item_fields": [
+      "key",
+      "value",
+      "category",
+      "edited",
+      "value_truncated",
+      "value_bytes",
+      "value_redacted",
+      "value_redacted_reason"
+     ],
+     "optional": true
+    },
+    {
+     "path": "count",
+     "type": "number",
+     "contains": [],
+     "description": "How many keys the list holds, when a category was listed.",
+     "item_fields": [],
+     "optional": true
+    },
+    {
+     "path": "total",
+     "type": "number",
+     "contains": [],
+     "description": "How many keys of the category Shuffle sent (more than the list holds when it was cut; when more is true and Shuffle has another page, the category holds more still).",
+     "item_fields": [],
+     "optional": true
+    },
+    {
+     "path": "more",
+     "type": "boolean",
+     "contains": [],
+     "description": "True when the category holds more keys than were listed.",
+     "item_fields": [],
+     "optional": true
+    }
+   ],
+   "app": "shuffle",
+   "taint": "untrusted",
+   "trusted_paths": [],
+   "can_fail": true,
+   "egress": "content",
+   "egress_to": [
+    "Shuffle"
+   ],
+   "action_type": "investigate",
+   "available": true,
+   "unavailable_reason": null,
+   "refuses_untrusted_prefix": null,
+   "refuses_untrusted_destinations": false
+  },
+  {
+   "type": "shuffle_datastore_write",
+   "label": "Write to the Shuffle datastore",
+   "category": "action",
+   "description": "Store a value under a key of this customer's Shuffle datastore, in a copilot category. Uses no Shuffle app run; counts toward the run's write limit.",
+   "icon": "carbon:save",
+   "inputs": [
+    {
+     "name": "key",
+     "label": "Key",
+     "kind": "entity",
+     "entity_type": null,
+     "required": true,
+     "options": null,
+     "placeholder": "isolated:WIN-01",
+     "help": "1 to 128 letters, digits or . : @ - (no _, which Shuffle could confuse with another key's name); a typed value or an alert entity, never fetched data. Never named like a secret (password, token, API key).",
+     "option_labels": null,
+     "contains": [],
+     "accepts_type": null,
+     "picker": null,
+     "optional_allowed": true,
+     "refuses_untrusted": false,
+     "refuses_untrusted_kind": "datastore_id"
+    },
+    {
+     "name": "value",
+     "label": "Value",
+     "kind": "entity",
+     "entity_type": null,
+     "required": true,
+     "options": null,
+     "placeholder": "{\"by\":\"playbook\"}",
+     "help": "Text or JSON of at most 64 KB, stored as text; no control characters, Shuffle template syntax or secrets.",
+     "option_labels": null,
+     "contains": [],
+     "accepts_type": null,
+     "picker": null,
+     "optional_allowed": true,
+     "refuses_untrusted": false,
+     "refuses_untrusted_kind": null
+    },
+    {
+     "name": "category",
+     "label": "Category",
+     "kind": "literal",
+     "entity_type": null,
+     "required": false,
+     "options": null,
+     "placeholder": "copilot",
+     "help": "copilot (the default) or copilot_ followed by 1 to 64 letters, digits or . _ - (stored in lower case, as Shuffle stores categories); never a Shuffle workflow's own.",
+     "option_labels": null,
+     "contains": [],
+     "accepts_type": null,
+     "picker": null,
+     "optional_allowed": false,
+     "refuses_untrusted": false,
+     "refuses_untrusted_kind": "datastore_id"
+    }
+   ],
+   "required_scopes": [
+    "admin",
+    "analyst"
+   ],
+   "output_kind": "table",
+   "risk": "write",
+   "output_fields": [
+    "key",
+    "category",
+    "value_bytes",
+    "replaced"
+   ],
+   "outputs": [
+    {
+     "path": "key",
+     "type": "string",
+     "contains": [],
+     "description": "The key the value was stored under.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "category",
+     "type": "string",
+     "contains": [],
+     "description": "The datastore category it was stored in.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "value_bytes",
+     "type": "number",
+     "contains": [],
+     "description": "The size of the stored value in bytes.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "replaced",
+     "type": "boolean",
+     "contains": [],
+     "description": "True when the key already held a value, which this one replaced.",
+     "item_fields": [],
+     "optional": false
+    }
+   ],
+   "app": "shuffle",
+   "taint": "propagate",
+   "trusted_paths": [],
+   "can_fail": true,
+   "egress": "content",
+   "egress_to": [
+    "Shuffle"
+   ],
+   "action_type": "write",
+   "available": true,
+   "unavailable_reason": null,
+   "refuses_untrusted_prefix": null,
+   "refuses_untrusted_destinations": false
+  },
+  {
+   "type": "shuffle_datastore_delete",
+   "label": "Delete from the Shuffle datastore",
+   "category": "response",
+   "description": "Delete one key of this customer's Shuffle datastore, in a copilot category. Needs approval.",
+   "icon": "carbon:trash-can",
+   "inputs": [
+    {
+     "name": "key",
+     "label": "Key",
+     "kind": "entity",
+     "entity_type": null,
+     "required": true,
+     "options": null,
+     "placeholder": "isolated:WIN-01",
+     "help": "1 to 128 letters, digits or . : @ - (no _, which Shuffle could confuse with another key's name); a typed value or an alert entity, never fetched data.",
+     "option_labels": null,
+     "contains": [],
+     "accepts_type": null,
+     "picker": null,
+     "optional_allowed": false,
+     "refuses_untrusted": false,
+     "refuses_untrusted_kind": "datastore_id"
+    },
+    {
+     "name": "category",
+     "label": "Category",
+     "kind": "literal",
+     "entity_type": null,
+     "required": false,
+     "options": null,
+     "placeholder": "copilot",
+     "help": "copilot (the default) or copilot_ followed by 1 to 64 letters, digits or . _ - (stored in lower case, as Shuffle stores categories); never a Shuffle workflow's own.",
+     "option_labels": null,
+     "contains": [],
+     "accepts_type": null,
+     "picker": null,
+     "optional_allowed": false,
+     "refuses_untrusted": false,
+     "refuses_untrusted_kind": "datastore_id"
+    }
+   ],
+   "required_scopes": [
+    "admin",
+    "responder"
+   ],
+   "output_kind": "table",
+   "risk": "change",
+   "output_fields": [
+    "key",
+    "category",
+    "deleted"
+   ],
+   "outputs": [
+    {
+     "path": "key",
+     "type": "string",
+     "contains": [],
+     "description": "The key that was deleted.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "category",
+     "type": "string",
+     "contains": [],
+     "description": "The datastore category it was deleted from.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "deleted",
+     "type": "boolean",
+     "contains": [],
+     "description": "True when Shuffle deleted the key; false when simulated.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "simulated",
+     "type": "boolean",
+     "contains": [],
+     "description": "True when endpoint actions are simulated (lab switch); absent on a live run.",
+     "item_fields": [],
+     "optional": true
+    }
+   ],
+   "app": "shuffle",
+   "taint": "propagate",
+   "trusted_paths": [],
+   "can_fail": true,
+   "egress": "content",
+   "egress_to": [
+    "Shuffle"
+   ],
+   "action_type": "contain",
+   "available": true,
+   "unavailable_reason": null,
+   "refuses_untrusted_prefix": null,
+   "refuses_untrusted_destinations": false
+  },
+  {
+   "type": "shuffle_workflow_runs",
+   "label": "Recent runs of a Shuffle workflow",
+   "category": "enrichment",
+   "description": "List the last runs (at most 10) of one of this customer's Shuffle workflows, newest first, with each step's status and a scrubbed result. Runs nothing in Shuffle and uses no app run.",
+   "icon": "carbon:recently-viewed",
+   "inputs": [
+    {
+     "name": "workflow_id",
+     "label": "Shuffle workflow",
+     "kind": "select",
+     "entity_type": null,
+     "required": true,
+     "options": null,
+     "placeholder": null,
+     "help": "One of this customer's Shuffle workflows, whatever its risk: nothing is run.",
+     "option_labels": null,
+     "contains": [],
+     "accepts_type": null,
+     "picker": null,
+     "optional_allowed": false,
+     "refuses_untrusted": false,
+     "refuses_untrusted_kind": null
+    },
+    {
+     "name": "limit",
+     "label": "How many runs",
+     "kind": "select",
+     "entity_type": null,
+     "required": false,
+     "options": [
+      "1",
+      "2",
+      "3",
+      "4",
+      "5",
+      "6",
+      "7",
+      "8",
+      "9",
+      "10"
+     ],
+     "placeholder": "5",
+     "help": "1 to 10, newest first (5 when empty).",
+     "option_labels": {
+      "1": "The last run",
+      "2": "The last 2 runs",
+      "3": "The last 3 runs",
+      "4": "The last 4 runs",
+      "5": "The last 5 runs",
+      "6": "The last 6 runs",
+      "7": "The last 7 runs",
+      "8": "The last 8 runs",
+      "9": "The last 9 runs",
+      "10": "The last 10 runs"
+     },
+     "contains": [],
+     "accepts_type": null,
+     "picker": null,
+     "optional_allowed": false,
+     "refuses_untrusted": false,
+     "refuses_untrusted_kind": null
+    }
+   ],
+   "required_scopes": [
+    "admin",
+    "analyst"
+   ],
+   "output_kind": "table",
+   "risk": "read",
+   "output_fields": [
+    "workflow_name",
+    "count",
+    "runs",
+    "more"
+   ],
+   "outputs": [
+    {
+     "path": "workflow_id",
+     "type": "string",
+     "contains": [],
+     "description": "The Shuffle workflow's id.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "workflow_name",
+     "type": "string",
+     "contains": [],
+     "description": "The Shuffle workflow's name.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "runs",
+     "type": "list",
+     "contains": [],
+     "description": "The workflow's most recent runs, newest first, each with its steps' status and its scrubbed result.",
+     "item_fields": [
+      "execution_id",
+      "status",
+      "started_at",
+      "completed_at",
+      "duration_seconds",
+      "step_count",
+      "steps",
+      "steps_truncated",
+      "steps_listed",
+      "app_refused",
+      "result",
+      "result_truncated"
+     ],
+     "optional": false
+    },
+    {
+     "path": "count",
+     "type": "number",
+     "contains": [],
+     "description": "How many runs the list holds.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "limit",
+     "type": "number",
+     "contains": [],
+     "description": "The most runs the block was asked to list.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "more",
+     "type": "boolean",
+     "contains": [],
+     "description": "True when Shuffle holds more runs of the workflow than were listed.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "dropped",
+     "type": "number",
+     "contains": [],
+     "description": "How many entries of the listing were left out (another workflow's or organization's, or repeated).",
+     "item_fields": [],
+     "optional": true
+    },
+    {
+     "path": "listing_truncated",
+     "type": "boolean",
+     "contains": [],
+     "description": "Present when a later page of the listing could not be read, so only the first pages were used.",
+     "item_fields": [],
+     "optional": true
+    }
+   ],
+   "app": "shuffle",
+   "taint": "untrusted",
+   "trusted_paths": [],
+   "can_fail": true,
+   "egress": null,
+   "egress_to": [],
+   "action_type": "investigate",
+   "available": true,
+   "unavailable_reason": null,
+   "refuses_untrusted_prefix": null,
+   "refuses_untrusted_destinations": false
+  },
+  {
+   "type": "shuffle_file_read",
+   "label": "Read a Shuffle file",
+   "category": "enrichment",
+   "description": "Read one of this customer's Shuffle files (a report or an export a Shuffle workflow saved), chosen while building the playbook or given by a Shuffle block that runs earlier: its details, and its content when it is text, at most 256 KB with secrets removed. A file that is not text gives only its size and SHA-256. Runs no app in Shuffle, changes nothing there, and never runs inside a for-each.",
+   "icon": "carbon:download",
+   "inputs": [
+    {
+     "name": "file_id",
+     "label": "Shuffle file",
+     "kind": "entity",
+     "entity_type": null,
+     "required": true,
+     "options": null,
+     "placeholder": "file_",
+     "help": "One of this customer's Shuffle files, chosen while building the playbook (pick it from the files list or type its id), or the output of a Shuffle block that runs earlier in this playbook. Other fetched data, such as a VirusTotal or event search result, can't choose it.",
+     "option_labels": null,
+     "contains": [],
+     "accepts_type": null,
+     "picker": null,
+     "optional_allowed": true,
+     "refuses_untrusted": false,
+     "refuses_untrusted_kind": "file_id"
+    }
+   ],
+   "required_scopes": [
+    "admin",
+    "analyst"
+   ],
+   "output_kind": "table",
+   "risk": "read",
+   "output_fields": [
+    "found",
+    "file_id",
+    "filename",
+    "namespace",
+    "size",
+    "content_type",
+    "created_at",
+    "updated_at",
+    "workflow_id",
+    "workflow_name",
+    "description",
+    "is_text",
+    "content",
+    "content_truncated",
+    "sha256",
+    "hash_complete",
+    "sha256_matches"
+   ],
+   "outputs": [
+    {
+     "path": "found",
+     "type": "boolean",
+     "contains": [],
+     "description": "True when the file is one of this organization's Shuffle files.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "file_id",
+     "type": "string",
+     "contains": [],
+     "description": "The Shuffle file's id that was asked for.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "filename",
+     "type": "string",
+     "contains": [
+      "text"
+     ],
+     "description": "The file's name in Shuffle, scrubbed and bounded.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "namespace",
+     "type": "string",
+     "contains": [],
+     "description": "The Shuffle namespace (folder) the file is in; default when it has none.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "status",
+     "type": "string",
+     "contains": [],
+     "description": "The file's status in Shuffle: active, deleted, uploading, created or unknown.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "size",
+     "type": "number",
+     "contains": [],
+     "description": "The file's size in bytes, as Shuffle records it.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "size_mismatch",
+     "type": "boolean",
+     "contains": [],
+     "description": "Present when the bytes CoPilot read show that Shuffle's recorded size is wrong (the summary gives both).",
+     "item_fields": [],
+     "optional": true
+    },
+    {
+     "path": "content_type",
+     "type": "string",
+     "contains": [],
+     "description": "The file's content type, as Shuffle records it.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "created_at",
+     "type": "string",
+     "contains": [],
+     "description": "When the file was created in Shuffle (ISO 8601 UTC).",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "updated_at",
+     "type": "string",
+     "contains": [],
+     "description": "When the file was last updated in Shuffle (ISO 8601 UTC).",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "workflow_id",
+     "type": "string",
+     "contains": [],
+     "description": "The id of the Shuffle workflow that made the file, when Shuffle records one.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "workflow_name",
+     "type": "string",
+     "contains": [],
+     "description": "That workflow's name, when CoPilot has read the customer's workflows.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "execution_id",
+     "type": "string",
+     "contains": [],
+     "description": "Always empty: Shuffle does not record which run made a file.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "description",
+     "type": "string",
+     "contains": [
+      "text"
+     ],
+     "description": "The file's description in Shuffle, scrubbed and bounded.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "tags",
+     "type": "list",
+     "contains": [],
+     "description": "The file's tags in Shuffle (at most 10).",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "shuffle_md5",
+     "type": "string",
+     "contains": [
+      "hash"
+     ],
+     "description": "The MD5 Shuffle recorded for the file.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "shuffle_sha256",
+     "type": "string",
+     "contains": [
+      "hash"
+     ],
+     "description": "The SHA-256 Shuffle recorded for the file.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "is_text",
+     "type": "boolean",
+     "contains": [],
+     "description": "True when the content reads as text (UTF-8, or UTF-16 with its byte-order mark); empty when the content was not read.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "content",
+     "type": "string",
+     "contains": [
+      "text"
+     ],
+     "description": "The text file's content, at most 256 KB, with secrets replaced; empty for a file not readable as text or not read.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "content_truncated",
+     "type": "boolean",
+     "contains": [],
+     "description": "True when the text file is longer than the content returned.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "content_encoding",
+     "type": "string",
+     "contains": [],
+     "description": "How the text was read: utf-8 or utf-16.",
+     "item_fields": [],
+     "optional": true
+    },
+    {
+     "path": "content_lossy",
+     "type": "boolean",
+     "contains": [],
+     "description": "True when some bytes were not valid text in that encoding and are shown as replacement characters.",
+     "item_fields": [],
+     "optional": true
+    },
+    {
+     "path": "content_unavailable_reason",
+     "type": "string",
+     "contains": [],
+     "description": "Why the content is not returned (not readable as text, or a file that is not active).",
+     "item_fields": [],
+     "optional": true
+    },
+    {
+     "path": "bytes_read",
+     "type": "number",
+     "contains": [],
+     "description": "How many bytes of the content CoPilot read.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "sha256",
+     "type": "string",
+     "contains": [
+      "hash"
+     ],
+     "description": "The SHA-256 CoPilot computed over the whole content.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "hash_complete",
+     "type": "boolean",
+     "contains": [],
+     "description": "True when the SHA-256 covers the whole content.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "hash_skipped_reason",
+     "type": "string",
+     "contains": [],
+     "description": "Why no SHA-256 was computed.",
+     "item_fields": [],
+     "optional": true
+    },
+    {
+     "path": "sha256_matches",
+     "type": "boolean",
+     "contains": [],
+     "description": "True when CoPilot's SHA-256 equals the one Shuffle recorded, false when it differs; empty when either is missing.",
+     "item_fields": [],
+     "optional": false
+    },
+    {
+     "path": "run_note",
+     "type": "string",
+     "contains": [],
+     "description": "Says that Shuffle names the workflow that made a file, never the run.",
+     "item_fields": [],
+     "optional": true
+    },
+    {
+     "path": "details_truncated",
+     "type": "boolean",
+     "contains": [],
+     "description": "Present when one of the file's texts was cut.",
+     "item_fields": [],
+     "optional": true
+    },
+    {
+     "path": "file_id_from",
+     "type": "string",
+     "contains": [],
+     "description": "The id of the Shuffle block of this run whose output gave the file id; absent when the id was chosen while building the playbook.",
+     "item_fields": [],
+     "optional": true
+    }
+   ],
+   "app": "shuffle",
+   "taint": "untrusted",
+   "trusted_paths": [],
+   "can_fail": true,
+   "egress": null,
+   "egress_to": [],
+   "action_type": "investigate",
+   "available": true,
+   "unavailable_reason": null,
+   "refuses_untrusted_prefix": null,
+   "refuses_untrusted_destinations": false
+  }
+ ],
+ "simulate_endpoints": false,
+ "apps": [
+  {
+   "id": "copilot_actions",
+   "label": "CoPilot Actions",
+   "icon": "carbon:play-filled-alt",
+   "description": "Vetted SOCFortress response scripts (kill a process, block an IP, isolate a host…) run on a host through Velociraptor. Every one needs approval.",
+   "status": "ready",
+   "available": true,
+   "reason": null
+  },
+  {
+   "id": "velociraptor",
+   "label": "Velociraptor",
+   "icon": "carbon:data-collection",
+   "description": "Collect read-only forensic artifacts from a host, run a command on it, or quarantine it. Commands and quarantine need approval.",
+   "status": "ready",
+   "available": true,
+   "reason": null
+  },
+  {
+   "id": "virustotal",
+   "label": "VirusTotal",
+   "icon": "carbon:scan-alt",
+   "description": "Reputation of an IP address, domain or file hash from VirusTotal (the value is sent to VirusTotal).",
+   "status": "ready",
+   "available": true,
+   "reason": null
+  },
+  {
+   "id": "opencti",
+   "label": "OpenCTI",
+   "icon": "carbon:network-3",
+   "description": "Look up an observable in this deployment's OpenCTI threat-intelligence platform.",
+   "status": "ready",
+   "available": true,
+   "reason": null
+  },
+  {
+   "id": "socfortress_ti",
+   "label": "SOCFortress Threat Intel",
+   "icon": "carbon:security",
+   "description": "SOCFortress Threat Intel lookups for IPs, domains, hashes and URLs (needs a SOCFortress license).",
+   "status": "ready",
+   "available": true,
+   "reason": null
+  },
+  {
+   "id": "epss",
+   "label": "FIRST EPSS",
+   "icon": "carbon:meter",
+   "description": "Exploit Prediction Scoring System scores for CVEs, published by FIRST (the CVE id is sent to FIRST).",
+   "status": "ready",
+   "available": true,
+   "reason": null
+  },
+  {
+   "id": "wazuh",
+   "label": "Wazuh",
+   "icon": "carbon:web-services-cluster",
+   "description": "Host vulnerabilities, configuration assessment (SCA) and installed software from Wazuh.",
+   "status": "ready",
+   "available": true,
+   "reason": null
+  },
+  {
+   "id": "copilot",
+   "label": "CoPilot",
+   "icon": "carbon:catalog",
+   "description": "Read and update CoPilot's alerts, cases, comments, tags and hosts, and search events in the Wazuh indexer.",
+   "status": "ready",
+   "available": true,
+   "reason": null
+  },
+  {
+   "id": "shuffle",
+   "label": "Shuffle",
+   "icon": "carbon:flow-connection",
+   "description": "Run an action of an app in the customer's Shuffle organization, or one of its Shuffle workflows (what the block sends goes to Shuffle). Each action's risk is Shuffle's own safety hint; destructive ones need approval. It can also read and write the organization's datastore (deleting a key needs approval), list a workflow's recent runs and read the organization's files, none of which uses an app run.",
+   "status": "ready",
+   "available": true,
+   "reason": null
+  },
+  {
+   "id": "playbooks",
+   "label": "Playbooks",
+   "icon": "carbon:flow",
+   "description": "Run a saved playbook or a starter template as one block.",
+   "status": "ready",
+   "available": true,
+   "reason": null
+  },
+  {
+   "id": "utilities",
+   "label": "Utilities",
+   "icon": "carbon:function",
+   "description": "Logic and data blocks: decide, filter, format, extract, merge, join and ask the analyst.",
+   "status": "ready",
+   "available": true,
+   "reason": null
+  }
+ ],
+ "foreach_outputs": [
+  {
+   "path": "count",
+   "type": "number",
+   "contains": [],
+   "description": "How many items the block ran for.",
+   "item_fields": [],
+   "optional": false
+  },
+  {
+   "path": "ok",
+   "type": "number",
+   "contains": [],
+   "description": "How many of those runs ended ok.",
+   "item_fields": [],
+   "optional": false
+  },
+  {
+   "path": "failed",
+   "type": "number",
+   "contains": [],
+   "description": "How many of those runs ended in an error (an item a per-run limit stopped never ran and is not counted).",
+   "item_fields": [],
+   "optional": false
+  },
+  {
+   "path": "items",
+   "type": "list",
+   "contains": [],
+   "description": "Each run's own output, in list order.",
+   "item_fields": [],
+   "optional": false
+  },
+  {
+   "path": "results",
+   "type": "list",
+   "contains": [],
+   "description": "Each run's outcome, in list order (when a per-run limit stopped the block, one last row says so).",
+   "item_fields": [
+    "status",
+    "summary",
+    "error"
+   ],
+   "optional": false
+  },
+  {
+   "path": "runs",
+   "type": "list",
+   "contains": [],
+   "description": "Shuffle blocks only: one row per item in list order, with the Shuffle run, its result or why it failed or was not sent; a Shuffle workflow's row also carries its step_results, at most 16 KB in all.",
+   "item_fields": [
+    "index",
+    "item",
+    "status",
+    "result",
+    "error",
+    "execution_id"
+   ],
+   "optional": true
+  },
+  {
+   "path": "not_sent",
+   "type": "number",
+   "contains": [],
+   "description": "Shuffle blocks only: how many items were never sent to Shuffle.",
+   "item_fields": [],
+   "optional": true
+  },
+  {
+   "path": "item_cap",
+   "type": "object",
+   "contains": [],
+   "description": "Shuffle blocks only: present when the list was longer than a Shuffle block runs over, and so was cut.",
+   "item_fields": [],
+   "optional": true
+  },
+  {
+   "path": "item_cap.limit",
+   "type": "number",
+   "contains": [],
+   "description": "Shuffle blocks only: the most items a Shuffle block runs over.",
+   "item_fields": [],
+   "optional": false
+  },
+  {
+   "path": "item_cap.total",
+   "type": "number",
+   "contains": [],
+   "description": "Shuffle blocks only: how many items the list held.",
+   "item_fields": [],
+   "optional": false
+  },
+  {
+   "path": "item_cap.note",
+   "type": "string",
+   "contains": [],
+   "description": "Shuffle blocks only: why the list was cut.",
+   "item_fields": [],
+   "optional": false
+  },
+  {
+   "path": "stopped",
+   "type": "object",
+   "contains": [],
+   "description": "Not on Shuffle blocks (they say it in runs and not_sent): present when an item's answer would have been every later item's too (the service is limiting CoPilot's requests or is not configured in CoPilot), so the block stopped there with items left.",
+   "item_fields": [],
+   "optional": true
+  },
+  {
+   "path": "stopped.kind",
+   "type": "string",
+   "contains": [],
+   "description": "Not on Shuffle blocks: why the block stopped, rate_limited or not_configured.",
+   "item_fields": [],
+   "optional": false
+  },
+  {
+   "path": "stopped.reason",
+   "type": "string",
+   "contains": [],
+   "description": "Not on Shuffle blocks: the fixed text of the answer that stopped the block.",
+   "item_fields": [],
+   "optional": false
+  },
+  {
+   "path": "stopped.items_left",
+   "type": "number",
+   "contains": [],
+   "description": "Not on Shuffle blocks: how many items were never run after the block stopped.",
+   "item_fields": [],
+   "optional": false
+  },
+  {
+   "path": "truncated",
+   "type": "object",
+   "contains": [],
+   "description": "Present only when the block cut its list: which list, how many items it kept and how many there were.",
+   "item_fields": [],
+   "optional": true
+  },
+  {
+   "path": "truncated.field",
+   "type": "string",
+   "contains": [],
+   "description": "The name of the list that was cut.",
+   "item_fields": [],
+   "optional": false
+  },
+  {
+   "path": "truncated.kept",
+   "type": "number",
+   "contains": [],
+   "description": "How many items the list kept.",
+   "item_fields": [],
+   "optional": false
+  },
+  {
+   "path": "truncated.total",
+   "type": "number",
+   "contains": [],
+   "description": "How many items there were, as the source counted them.",
+   "item_fields": [],
+   "optional": false
+  }
+ ],
+ "block_outputs": [
+  {
+   "path": "block_status",
+   "type": "string",
+   "contains": [],
+   "description": "How the block ended: success, failed, or unknown when it may have run but did not confirm it.",
+   "item_fields": [],
+   "optional": false
+  },
+  {
+   "path": "block_error",
+   "type": "string",
+   "contains": [
+    "text"
+   ],
+   "description": "The block's error text when it failed, else empty.",
+   "item_fields": [],
+   "optional": false
+  }
+ ],
+ "block_status_values": [
+  "success",
+  "failed",
+  "unknown"
+ ],
+ "block_trusted_paths": [
+  "block_status"
+ ],
+ "binding_default_max": 1000,
+ "decision_reason_max": 500,
+ "playbook_limits": {
+  "blocks_max": 500,
+  "edges_max": 2000,
+  "inputs_per_block_max": 128,
+  "literal_max_chars": 262144,
+  "graph_max_chars": 2097152,
+  "entities_max": 64,
+  "entity_name_max": 64,
+  "entity_value_max": 8192,
+  "description_max": 4000,
+  "tags_max": 20,
+  "tag_max": 50,
+  "subplaybooks_max": 50
+ }
+}

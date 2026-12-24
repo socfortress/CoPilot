@@ -2212,6 +2212,9 @@ watch(
 }
 .rb-cfg-tabs {
 	margin-top: 4px;
+	/* #1473: the segment tabs' own pieces are positioned with a z-index above the sticky header's, so scrolled up under
+	   it they painted over the block's name. Their layers now stay inside the tabs, which pass under the header. */
+	isolation: isolate;
 }
 .rb-cfg-desc {
 	margin-bottom: 10px;

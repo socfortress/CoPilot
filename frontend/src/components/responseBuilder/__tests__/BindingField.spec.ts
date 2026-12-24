@@ -146,6 +146,23 @@ describe("bindingField source control", () => {
 		expect(blockOut?.attributes("disabled")).toBeUndefined()
 	})
 
+	it("choosing 'Block output' binds the first block offered and opens its fields at once (#1473)", async () => {
+		// Left at the block alone, the input read the whole block: a Format wrote {"ioc":…} into a comment.
+		const { reactive } = await import("vue")
+		const n = reactive(node({ command: "" })) as any
+		const onBindSelect = vi.fn((nd: any, name: string, v: string) => {
+			nd.data.bindings[name] = v.startsWith("__node__:") ? { node: v.slice(9), path: "" } : ""
+		})
+		const w = mount(BindingField, {
+			props: { input: command, node: n, pickers: null as any },
+			global: { provide: { [BuilderKey]: ctx({ onBindSelect }) }, stubs: { DatapathPicker: { template: "<div class='dp-stub' />" } } }
+		})
+		expect(w.find(".dp-stub").exists()).toBe(false)
+		await w.findAll(".rb-bf-source button").find(b => b.text() === "Block output")?.trigger("click")
+		expect(onBindSelect).toHaveBeenCalledWith(n, "command", "__node__:fetch_1")
+		expect(w.find(".dp-stub").exists()).toBe(true)
+	})
+
 	it("with no upstream block, 'Block output' is disabled while another source is selected", () => {
 		const w = render(command, null, {}, { bindingOptions: () => [] })
 		const blockOut = w.findAll(".rb-bf-source button").find(b => b.text() === "Block output")

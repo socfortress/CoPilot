@@ -96,6 +96,10 @@ class NodeContext:
     #: SB-26B: the Shuffle block of this run whose output gave a "Read a Shuffle file" block its file id, set by the engine
     #: (``domain.taint.file_id_source``); ``None`` when the id was chosen while building the playbook, and everywhere else.
     file_id_from: Optional[str] = None
+    #: #1473: ``(kept, total)`` when a Filter's list source reaches it cut to ``kept`` of ``total`` items and its whole
+    #: list is gone (a resumed run, or a block that never had it): the Filter says it searched only part. ``None`` when it
+    #: searches the whole list, and for every other block.
+    source_cut: Optional[Tuple[int, int]] = None
 
 
 def _body_untrusted(ctx: "NodeContext", name: str = "body") -> bool:
@@ -144,6 +148,11 @@ class NodeResult:
     summary: str = ""
     data: Any = None
     error: Optional[str] = None
+    #: #1473: a list the block cut to its ``LIST_CAPS`` bound, whole (field name -> every item, at most
+    #: ``FULL_LIST_MAX``), for the run in progress only: never saved, never shown. A Filter that reads that field searches
+    #: all of it (``executor._full_list_source``), so its ``count`` is the true one; a run resumed from the database has
+    #: only the stored cut list, and the Filter then says how much it searched.
+    full_lists: Optional[Dict[str, List[Any]]] = None
 
 
 @dataclass(frozen=True)
@@ -341,6 +350,18 @@ ALERT_DETAILS_LIST_CAP = 200
 
 def _cap(type_name: str) -> int:
     return LIST_CAPS[type_name][1]
+
+
+#: #1473: the most items of one list a block keeps in memory for a Filter to search (``NodeResult.full_lists``). The
+#: Velociraptor seam already holds every row of a flow it read; past this the Filter says it searched only part.
+FULL_LIST_MAX = 100_000
+
+
+def whole_list(rows: Any, kept: Any) -> Optional[Dict[str, List[Any]]]:
+    """``{"results": rows}`` (at most ``FULL_LIST_MAX`` rows) when ``kept`` is a cut of ``rows``, else ``None``."""
+    if not isinstance(rows, list) or not isinstance(kept, list) or len(rows) <= len(kept):
+        return None
+    return {"results": rows[:FULL_LIST_MAX]}
 
 
 def _whole(value: Any) -> Optional[int]:
@@ -1324,7 +1345,9 @@ async def _run_velociraptor_collect(ctx: NodeContext, inputs: Dict[str, Any]) ->
     if errored:
         # Rows came back: an artifact that could not read one file also ends in ERROR, so the rows are kept and flagged.
         summary += " (the flow ended in ERROR: results may be partial)"
-    return NodeResult("", "", "ok" if (row_count or stored) else "empty", summary=summary, data=data)
+    res = NodeResult("", "", "ok" if (row_count or stored) else "empty", summary=summary, data=data)
+    res.full_lists = whole_list(rows, kept)
+    return res
 
 
 # --- logic: a safe, fixed-operator evaluator (never eval) -------------------------------------
@@ -1332,21 +1355,36 @@ async def _run_velociraptor_collect(ctx: NodeContext, inputs: Dict[str, Any]) ->
 DECISION_OPS = ["is_present", "is_empty", "equals", "not_equals", "contains", "not_contains", "greater_than", "less_than"]
 
 
+#: A bound list or object reaches a block as compact JSON (``executor._scalar_str``), so an empty one arrives as ``[]``
+#: or ``{}``: text, but nothing in it. Issue #1473: "is present" was true for an empty list (a Pslist that found no
+#: process asked to quarantine it) and Format wrote ``[]`` in place of its empty-value text.
+_EMPTY_JSON = frozenset({"[]", "{}"})
+
+
+def is_empty_value(value: Any) -> bool:
+    """Whether a bound value holds nothing: blank text, or an empty JSON list or object."""
+    text = ("" if value is None else str(value)).strip()
+    return not text or text in _EMPTY_JSON
+
+
 def _evaluate(value: str, operator: str, compare: str) -> bool:
     v = (value or "").strip()
     c = (compare or "").strip()
     if operator == "is_present":
-        return bool(v)
+        return not is_empty_value(v)
     if operator == "is_empty":
-        return not v
+        return is_empty_value(v)
     if operator == "equals":
         return v == c
     if operator == "not_equals":
         return v != c
+    # A contains phrase is matched as written: its spaces are part of it (' nc ' is netcat, not 'rsync'; ' -s' a
+    # switch, not any hyphen-s). Only an all-space phrase is read as empty, as before.
+    phrase = compare if (compare or "").strip() else c
     if operator == "contains":
-        return c.lower() in v.lower()
+        return phrase.lower() in v.lower()
     if operator == "not_contains":
-        return c.lower() not in v.lower()
+        return phrase.lower() not in v.lower()
     if operator in ("greater_than", "less_than"):
         try:
             fv, fc = float(v), float(c)
@@ -1658,7 +1696,8 @@ async def _run_format(ctx: NodeContext, inputs: Dict[str, Any]) -> NodeResult:
         val = inputs.get(f"value{i}")
         val = "" if val is None else str(val)
         used[f"value{i}"] = val
-        values[i] = blank if blank and not val.strip() else val
+        # An empty list or object counts as empty too (#1473): it takes the empty-value text, never a bare "[]".
+        values[i] = blank if is_empty_value(val) else val
     if mode == "json":
         out, problem = format_json(template, values)
         if problem is not None:
@@ -1740,13 +1779,21 @@ async def _run_filter(ctx: NodeContext, inputs: Dict[str, Any]) -> NodeResult:
         return NodeResult("", "", "empty", summary="Empty list", data={"items": [], "count": 0})
     matched = pick.items
     kept = matched[: _cap("filter")]
-    return NodeResult(
-        "",
-        "",
-        "ok" if matched else "empty",
-        summary=f"{len(matched)} of {pick.total} item(s) matched",
-        data={"items": kept, "count": len(matched), **truncation("items", len(kept), len(matched))},
-    )
+    summary = f"{len(matched)} of {pick.total} item(s) matched"
+    data: Dict[str, Any] = {"items": kept, "count": len(matched), **truncation("items", len(kept), len(matched))}
+    cut = getattr(ctx, "source_cut", None)  # a launch check calls the runner with no context
+    if cut is not None:
+        # #1473: the list reached this block cut and its whole is gone (a resumed run): say so, never a bare "0 matched"
+        # that reads as "none in the results" (an LSASS alert was commented "0 accesses to lsass.exe" from 100 of 10,490).
+        searched, total = cut
+        summary += f" (searched only the first {searched} of {total}: the count may be too low)"
+        data["source_truncated"] = {"searched": searched, "total": total}
+    res = NodeResult("", "", "ok" if matched else "empty", summary=summary, data=data)
+    if len(matched) > len(kept):
+        # #1473: a Filter reading this one searches every match, not the first 200 (Filter -> Filter chains: "4624" then
+        # "Kerberos" then "type 3" missed a forged logon past the 200th 4624 on a busy server).
+        res.full_lists = {"items": matched[:FULL_LIST_MAX]}
+    return res
 
 
 _MERGE_SOURCES = 4
@@ -1793,13 +1840,17 @@ async def _run_merge(ctx: NodeContext, inputs: Dict[str, Any]) -> NodeResult:
         return NodeResult("", "", "error", error=pick.error)
     merged = pick.items
     kept = merged[: _cap("merge")]
-    return NodeResult(
+    res = NodeResult(
         "",
         "",
         "ok" if merged else "empty",
         summary=f"Merged {len(merged)} item(s)" + (" (deduped)" if pick.dedup else ""),
         data={"items": kept, "count": len(merged), **truncation("items", len(kept), len(merged))},
     )
+    if len(merged) > len(kept):
+        # #1473: a Filter reading this Merge searches every merged item, not the first 200.
+        res.full_lists = {"items": merged[:FULL_LIST_MAX]}
+    return res
 
 
 async def _run_join(ctx: NodeContext, inputs: Dict[str, Any]) -> NodeResult:
@@ -2395,7 +2446,9 @@ async def _run_velociraptor_command(ctx: NodeContext, inputs: Dict[str, Any]) ->
     summary = f"Ran a {art.value} command on {hostname}"
     if outcome is not None and outcome.errored:
         summary += " (the flow ended in ERROR: the output may be partial)"
-    return NodeResult("", "", "ok", summary=summary, data=data)
+    res = NodeResult("", "", "ok", summary=summary, data=data)
+    res.full_lists = whole_list(rows, kept)
+    return res
 
 
 async def _copilot_action_target(ctx: NodeContext, hostname: str) -> Union[str, NodeResult]:

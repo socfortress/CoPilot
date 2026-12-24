@@ -49,6 +49,7 @@ R20, library integrity:
 """
 from __future__ import annotations
 
+import asyncio
 from dataclasses import dataclass
 from typing import Any
 from typing import Dict
@@ -78,8 +79,11 @@ from app.auth.utils import role_scopes
 from app.middleware.customer_access import customer_access_handler
 from app.playbooks.domain import shuffle as shuffle_domain
 from app.playbooks.domain.detection_hints import GENERIC_DETECTION_SLUGS
+from app.playbooks.domain.detection_hints import MAX_ALERT_NAME_CHARS
 from app.playbooks.domain.detection_hints import detection_slugs
+from app.playbooks.domain.detection_hints import title_event_ids
 from app.playbooks.domain.graph_limits import graph_bound_location
+from app.playbooks.domain.scenarios import DETECTION_EVENT_ID_SCORE
 from app.playbooks.domain.scenarios import needs_sentence
 from app.playbooks.domain.scenarios import template_fit_score
 from app.playbooks.domain.validate import FIXED_MESSAGES
@@ -95,6 +99,7 @@ from app.playbooks.schema.playbooks import PlaybookGraph
 from app.playbooks.schema.playbooks import PlaybookParentOut
 from app.playbooks.schema.playbooks import PlaybookSaveRequest
 from app.playbooks.schema.playbooks import PlaybookSummary
+from app.playbooks.services import template_repos
 from app.playbooks.services.alert_context import build_alert_context
 from app.playbooks.services.alert_context import resolve_launch_customer
 from app.playbooks.services.apps import app_statuses
@@ -1180,13 +1185,44 @@ def _template_categories(graph: Dict[str, Any]) -> List[str]:
     return out
 
 
+def deployment_templates() -> List[Dict[str, Any]]:
+    """#1473: every customer's templates: the built-in ones, each replaced by SOCFortress's repo template of the same slug
+    (a template fixed without a release), then the repo's other templates. Each carries its ``source``."""
+    from_repo = {t["slug"]: t for t in template_repos.template_repo_cache.socfortress_templates()}
+    out: List[Dict[str, Any]] = [from_repo.pop(t["slug"], None) or {**t, "source": "builtin"} for t in STARTER_TEMPLATES]
+    out.extend(from_repo.values())
+    return out
+
+
+async def visible_templates(user: User, session: AsyncSession) -> List[Dict[str, Any]]:
+    """#1473: the templates ``user`` may use: every customer's (``deployment_templates``) and those of the customer repos
+    of the customers ``user`` can see. Starts a background refresh of the repos when they are stale (never waits)."""
+    cache = template_repos.template_repo_cache
+    await cache.ensure_fresh_nonblocking()
+    out = deployment_templates()
+    for code in cache.customer_codes():
+        if await _can_see(user, code, session):
+            out.extend(cache.customer_templates(code))
+    return out
+
+
+def template_id(t: Dict[str, Any]) -> str:
+    """A template's library id: ``template:<slug>``, or ``template:custom:<customer>:<slug>`` for a customer repo's."""
+    if t.get("source") == "customer" and t.get("customer_code"):
+        return template_repos.custom_template_id(t["customer_code"], t["slug"])
+    return f"{TEMPLATE_PREFIX}{t['slug']}"
+
+
 def _template_summary(t: Dict[str, Any]) -> PlaybookSummary:
     return PlaybookSummary(
-        id=f"template:{t['slug']}",
+        id=template_id(t),
         name=t["name"],
         description=t["description"],
         tags=list(t["tags"]),
-        customer_code=None,
+        customer_code=t.get("customer_code") if t.get("source") == "customer" else None,
+        source=t.get("source") or "builtin",
+        source_repo=t.get("source_repo"),
+        source_path=t.get("path"),
         enabled=True,
         is_template=True,
         node_count=_node_count(t["graph"]),
@@ -1620,7 +1656,8 @@ async def _reference_issues(
     if pks:
         stmt = select(ResponsePlaybook.id, ResponsePlaybook.customer_code).where(ResponsePlaybook.id.in_(pks))
         scopes = {row.id: row.customer_code for row in (await session.execute(stmt)).all()}
-    slugs = {t["slug"] for t in STARTER_TEMPLATES}
+    # #1473: every customer's templates (built-in and SOCFortress's repo); a customer repo's can't be a sub-playbook
+    slugs = {t["slug"] for t in deployment_templates()}
     issues: List[Issue] = []
     for block_id, _ref, key in keyed:
         if key is None:
@@ -1860,12 +1897,16 @@ async def list_library_page(
     host_os: List[str] = []
     # PB-7: the starter templates the alert's own detection (its name) points to (``domain.detection_hints``).
     alert_detections: FrozenSet[str] = frozenset()
+    alert_event_ids: FrozenSet[str] = frozenset()
+    alert_title = ""
     if alert_id is not None:
         try:
             ctx = await build_alert_context(alert_id, user, session)
             alert_types = {e.type for e in ctx.entities}
             alert_source = getattr(ctx, "source", None)
             alert_detections = detection_slugs(getattr(ctx, "alert_name", None))
+            alert_event_ids = title_event_ids(getattr(ctx, "alert_name", None))
+            alert_title = str(getattr(ctx, "alert_name", None) or "")[:MAX_ALERT_NAME_CHARS]
             # PB-4: a collector asset (the Wazuh manager that received the event) says nothing about the endpoint's OS.
             host_os = [
                 a.os
@@ -1876,6 +1917,8 @@ async def list_library_page(
             alert_types = set()
             alert_source, host_os = None, []
             alert_detections = frozenset()
+            alert_event_ids = frozenset()
+            alert_title = ""
 
     # The graphs a sub-playbook block may name, as the launch loader resolves them (``get_library_item``): every saved
     # playbook the caller can see (disabled ones too: the loader doesn't skip them) and every template.
@@ -1885,7 +1928,12 @@ async def list_library_page(
     incomplete: set = set()
 
     # PB-1: what each starter template needs the alert to carry (a user or a CVE the analyst would otherwise type).
-    template_needs = {f"{TEMPLATE_PREFIX}{t['slug']}": tuple(t.get("needs_entities") or ()) for t in STARTER_TEMPLATES}
+    # #1473: the built-in templates, SOCFortress's repo's and the caller's customers' repos'
+    all_templates = await visible_templates(user, session)
+    # #1473: the templates whose file says which alert titles they are about, and the ones this alert's title names.
+    own_detections = {template_id(t): t["detections"] for t in all_templates if t.get("detections")}
+    named = {key for key, d in own_detections.items() if alert_title and any(p.search(alert_title) for p in d["title_patterns"])}
+    template_needs = {template_id(t): tuple(t.get("needs_entities") or ()) for t in all_templates}
 
     def _suggest(summary: PlaybookSummary, graph: Dict[str, Any]) -> PlaybookSummary:
         # An alert with no values (an Office 365 event whose only asset is the collector) still has a source: its own
@@ -1895,7 +1943,8 @@ async def list_library_page(
                 # PB-1 / PB-7: a template is suggested when it fits the alert, and ranked: the alert's own detection
                 # first, then a vendor match, then a host OS match, then the entity types shared (``template_fit_score``).
                 slug = summary.id[len(TEMPLATE_PREFIX) :] if summary.id.startswith(TEMPLATE_PREFIX) else None
-                hinted = slug is not None and slug in alert_detections
+                own = own_detections.get(summary.id)
+                hinted = summary.id in named or (slug is not None and slug in alert_detections)
                 score = template_fit_score(
                     summary.tags,
                     template_needs.get(summary.id, ()),
@@ -1904,8 +1953,16 @@ async def list_library_page(
                     alert_source,
                     host_os,
                     detection_match=hinted,
-                    detection_generic=hinted and slug in GENERIC_DETECTION_SLUGS,
+                    detection_generic=hinted and own is None and slug in GENERIC_DETECTION_SLUGS,
+                    detection_attack=summary.id in named,
                 )
+                # #1473: a template whose file names its alert titles is about those alerts only: suggested when the title
+                # matches, never on the host's OS and entities alone, or an alert's list would be every attack playbook
+                # there is. It stays listed, unranked, for an analyst who picks it.
+                if own is not None and not hinted:
+                    score = None
+                elif score is not None and summary.id in named and own["event_ids"] & alert_event_ids:
+                    score += DETECTION_EVENT_ID_SCORE
                 summary.suggested = score is not None
                 summary.suggest_score = score
                 # 0 is PB-4's demoted endpoint template: no bonus was applied, so no tag.
@@ -1970,7 +2027,7 @@ async def list_library_page(
     # The R20 reference index from the references alone (disabled rows too: ``used_by`` counts every parent, seen or not).
     index = await _reference_rows(session)
     refs_of: Dict[str, Any] = {str(r.id): r.refs for r in index}
-    template_graphs = {f"{TEMPLATE_PREFIX}{t['slug']}": t["graph"] for t in STARTER_TEMPLATES}
+    template_graphs = {template_id(t): t["graph"] for t in all_templates}
     for key, tgraph in template_graphs.items():
         refs_of[key] = _template_refs(tgraph)
     # RB-36: a launch by this caller can only expand through playbooks the caller can use, so only those are followed:
@@ -2020,7 +2077,7 @@ async def list_library_page(
                 incomplete.add(key)
     saved = [_suggest(_row_summary(r, row_graphs.get(r.id)), row_graphs.get(r.id) or {}) for r in visible if r.enabled]
     saved.sort(key=lambda p: (not p.suggested, p.name.lower()))
-    templates = [_suggest(_template_summary(t), t["graph"]) for t in STARTER_TEMPLATES]
+    templates = [_suggest(_template_summary(t), t["graph"]) for t in all_templates]
     templates.sort(key=_template_order)
     for summary in saved + templates:
         summary.used_by = len(_parents_of(summary.id, index))
@@ -2097,12 +2154,42 @@ async def get_library_detail(item_id: str, user: User, session: AsyncSession) ->
 
 async def get_library_item(item_id: str, user: User, session: AsyncSession) -> PlaybookDetail:
     if item_id.startswith("template:"):
-        slug = item_id.split(":", 1)[1]
-        template = next((t for t in STARTER_TEMPLATES if t["slug"] == slug), None)
+        template = await _find_template(item_id, user, session)
         if template is None:
             raise HTTPException(status_code=404, detail="Template not found")
         return _template_detail(template)
     return _row_detail(await _load_visible_row(item_id, user, session))
+
+
+async def _find_template(item_id: str, user: User, session: AsyncSession) -> Optional[Dict[str, Any]]:
+    """#1473: the template ``item_id`` names, if ``user`` may use it. A customer repo's is found only for someone who can
+    see that customer (else the same None as a missing one). A template not found before the repos were ever read (just
+    after a restart) waits for that first read, bounded, so a repo template's launch doesn't fail for a cold cache."""
+
+    def find() -> Optional[Dict[str, Any]]:
+        custom = template_repos.parse_custom_template_id(item_id)
+        if custom is not None:
+            code, slug = custom
+            return next((t for t in template_repos.template_repo_cache.customer_templates(code) if t["slug"] == slug), None)
+        slug = item_id.split(":", 1)[1]
+        return next((t for t in deployment_templates() if t["slug"] == slug), None)
+
+    custom = template_repos.parse_custom_template_id(item_id)
+    if custom is not None and not await _can_see(user, custom[0], session):
+        return None
+    template = find()
+    cache = template_repos.template_repo_cache
+    if template is None and cache.is_stale:
+        try:
+            await asyncio.wait_for(cache.refresh(), timeout=COLD_TEMPLATE_WAIT_SECONDS)
+        except Exception:
+            return None
+        template = find()
+    return template
+
+
+#: #1473: how long a template lookup waits for the repos' first read.
+COLD_TEMPLATE_WAIT_SECONDS = 25
 
 
 async def _load_row(item_id: str, session: AsyncSession) -> ResponsePlaybook:

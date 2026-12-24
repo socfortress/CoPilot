@@ -1,0 +1,107 @@
+{
+  "schema_version": 1,
+  "slug": "collect-and-isolate",
+  "name": "Collect & isolate host",
+  "description": "Collect a process list from a Windows host, then ask whether to quarantine it: the quarantine waits for an approval and runs as the approver. Nothing runs when the alert names no host. Needs: Velociraptor.",
+  "tags": [
+    "response",
+    "containment",
+    "scenario:windows"
+  ],
+  "graph": {
+    "nodes": [
+      {
+        "id": "col",
+        "type": "velociraptor_collect",
+        "position": {
+          "x": 340,
+          "y": 60
+        },
+        "inputs": {
+          "hostname": {
+            "entity": "host"
+          },
+          "artifact_name": "Windows.System.Pslist",
+          "parameters": ""
+        }
+      },
+      {
+        "id": "q",
+        "type": "velociraptor_quarantine",
+        "position": {
+          "x": 1180,
+          "y": 60
+        },
+        "inputs": {
+          "hostname": {
+            "entity": "host"
+          },
+          "action": "quarantine"
+        }
+      },
+      {
+        "id": "has_host",
+        "type": "decision",
+        "position": {
+          "x": 60,
+          "y": 60
+        },
+        "inputs": {
+          "value": {
+            "entity": "host"
+          },
+          "operator": "is_present",
+          "compare": ""
+        }
+      },
+      {
+        "id": "ask",
+        "type": "prompt",
+        "position": {
+          "x": 620,
+          "y": 60
+        },
+        "inputs": {
+          "question": "Quarantine this host? Review its process list first.",
+          "options": "Quarantine, Skip"
+        }
+      },
+      {
+        "id": "go",
+        "type": "decision",
+        "position": {
+          "x": 900,
+          "y": 60
+        },
+        "inputs": {
+          "value": {
+            "node": "ask",
+            "path": "answer"
+          },
+          "operator": "equals",
+          "compare": "Quarantine"
+        }
+      }
+    ],
+    "edges": [
+      {
+        "source": "has_host",
+        "target": "col",
+        "branch": "true"
+      },
+      {
+        "source": "col",
+        "target": "ask"
+      },
+      {
+        "source": "ask",
+        "target": "go"
+      },
+      {
+        "source": "go",
+        "target": "q",
+        "branch": "true"
+      }
+    ]
+  }
+}

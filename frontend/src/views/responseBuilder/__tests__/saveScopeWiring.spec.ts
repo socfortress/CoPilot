@@ -311,6 +311,25 @@ describe("editing the graph (D36)", () => {
 		expect(offered).toEqual(["__node__:other"])
 		expect(b.foreachNodeOptions(vt).map(o => o.value)).toEqual(["other"])
 	})
+
+	it("lists the block an input is connected under first, then the blocks above it (#1473)", async () => {
+		// The lab: a Filter added under a Netstat collection read the VirusTotal lookup, the first block ever added,
+		// because "Block output" took the first block of the list.
+		const b = await makeBuilder()
+		b.nodes.value = [
+			flowNode("vt", VT_DEF, { ioc: { entity: "hash" } }),
+			flowNode("side", FMT_DEF, {}, null, 300),
+			flowNode("netstat", FMT_DEF, {}, null, 600),
+			flowNode("filter", FMT_DEF, {}, null, 900)
+		]
+		b.edges.value = [
+			{ id: "e1", source: "vt", target: "netstat" },
+			{ id: "e2", source: "netstat", target: "filter" }
+		] as any
+		const filter = b.nodes.value[3] as any
+		const group = b.bindingOptions(filter).find((o: any) => o.key === "__nodes__") as any
+		expect((group?.children ?? []).map((c: any) => c.value)).toEqual(["__node__:netstat", "__node__:vt", "__node__:side"])
+	})
 })
 
 describe("a Save that would move a playbook its parents depend on (D36, R20's 409 in_use on a PUT)", () => {
