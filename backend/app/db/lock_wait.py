@@ -23,6 +23,13 @@ def is_lock_conflict(error: DBAPIError) -> bool:
     return arguments[0] in _LOCK_ERRORS
 
 
+async def can_skip_locked(session: AsyncSession) -> bool:
+    """Whether the database can leave out the rows that another transaction has locked, instead of waiting for them. MySQL
+    learned it in 8.0.1, together with ``FOR SHARE``, which SQLAlchemy looks for. MariaDB, which has it from 10.6, counts as
+    one that can't."""
+    return getattr((await session.connection()).dialect, "use_mysql_for_share", False)
+
+
 @asynccontextmanager
 async def lock_wait(session: AsyncSession, seconds: int) -> AsyncIterator[None]:
     """The block's statements wait at most ``seconds`` for a row lock. Commit or roll back after the

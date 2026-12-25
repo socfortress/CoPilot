@@ -111,18 +111,20 @@ def test_an_agent_without_the_address_is_known_not_to_have_it(read):
 
 
 def test_a_computer_is_found_by_the_name_it_gives_itself(read):
-    fleet = [row(1, "acme-dc"), row(2, "SRV02"), row(3, "other"), row(4, "acme-files")]
+    fleet = [row(1, "acme-dc"), row(2, "SRV02"), row(3, "other"), row(4, "acme-files"), row(5, "acme-files-east")]
     hosts = [
         host("001", "acme-dc", hostname="DC01.corp.example"),
         host("002", "SRV02", hostname="SRV02"),
         host("003", "other", hostname="dc010"),
         host("004", "acme-files", hostname="acme-fileserver-02"),
+        # Windows writes them in capitals.
+        host("005", "acme-files-east", hostname="ACME-FILESERVER-EAST"),
     ]
     agents = read(fleet, ask(HERE, names=["dc01", "srv02.corp.example", "ACME-FILESERVER"]), *hosts)
     machines = {row_id: str(agent.machine) for row_id, agent in agents.by_id.items() if agent.machine}
-    assert machines == {1: "dc01.corp.example", 2: "srv02", 4: "acme-fileserver-02"}
+    assert machines == {1: "dc01.corp.example", 2: "srv02", 4: "acme-fileserver-02", 5: "acme-fileserver-east"}
     assert [agent.row_id for agent in agents.with_host(parse("DC01"))] == [1]
-    assert [agent.row_id for agent in agents.with_host(parse("ACME-FILESERVER"))] == [4]
+    assert [agent.row_id for agent in agents.with_host(parse("ACME-FILESERVER"))] == [4, 5]
 
 
 def test_an_agent_wazuh_calls_by_the_name_is_asked_for_its_own(read):

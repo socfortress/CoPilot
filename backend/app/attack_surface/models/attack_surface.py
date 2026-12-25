@@ -15,10 +15,13 @@ Scans and what they found:
 - ``attack_surface_event``: the change journal.
 - ``attack_surface_finding``: exposures.
 
-Which of the customer's own machines answers on a port:
+Which of the customer's own machines answers on a port, and with what:
 
 - ``attack_surface_agent_match``: the agents behind it, and what says so.
 - ``attack_surface_agent_decision``: what people said about it.
+- ``attack_surface_agent_software``: an agent's software that answers on any of them.
+- ``attack_surface_match_software``: which of it answers for an agent on a port, and what says so.
+- ``attack_surface_agent_vulnerability``: what Wazuh lists in that software.
 
 Tenancy: ``customer_code`` is a hard FK to ``customers.customer_code`` with ON DELETE CASCADE, so
 deleting a customer deletes everything here. On services, events, findings, matches and decisions it is
@@ -39,12 +42,14 @@ from sqlalchemy import BigInteger
 from sqlalchemy import Boolean
 from sqlalchemy import Column
 from sqlalchemy import DateTime
+from sqlalchemy import Double
 from sqlalchemy import ForeignKey
 from sqlalchemy import Index
 from sqlalchemy import Integer
 from sqlalchemy import SmallInteger
 from sqlalchemy import String
 from sqlalchemy import UniqueConstraint
+from sqlalchemy.dialects.mysql import VARCHAR
 from sqlmodel import Field
 from sqlmodel import SQLModel
 
@@ -86,8 +91,18 @@ def _text(length: int) -> Any:
     return Field(default=None, max_length=length, nullable=True)
 
 
+def _any_text(length: int, *, nullable: bool = True) -> Any:
+    # utf8mb4 whatever the database gives its tables: latin1 in one that MySQL 5.7 made.
+    column = Column(String(length).with_variant(VARCHAR(length, charset="utf8mb4"), "mysql"), nullable=nullable)
+    return Field(default=None, sa_column=column) if nullable else Field(sa_column=column)
+
+
 def _when() -> Any:
     return Field(default=None, sa_column=Column(DateTime, nullable=True))
+
+
+def _score() -> Any:
+    return Field(default=None, sa_column=Column(Double, nullable=True))
 
 
 def _misses() -> Any:
@@ -452,3 +467,84 @@ class AttackSurfaceAgentDecision(SQLModel, table=True):
     is_match: bool = Field(nullable=False)
     decided_by_username: Optional[str] = _text(256)
     decided_at: datetime = Field(nullable=False)
+
+
+class AttackSurfaceAgentSoftware(SQLModel, table=True):
+    """A piece of an agent's software that answers on one of its open ports, and how bad what Wazuh lists in it is
+    (``services/port_software.py``, the only writer of this and the two tables below).
+
+    ``identity`` is a hash of its name and its packages, which stays the same when they are updated. ``packages`` are
+    those of Wazuh's inventory, with their versions, and NULL for a part of Windows, which has none.
+
+    ``severity`` is that of its worst vulnerability: ``critical`` to ``low``, ``unrated``, or NULL when Wazuh lists none.
+    ``problem`` says when that can't be taken as good news. ``epss`` is the highest EPSS score among them, brought up to
+    date with the scores. ``digest`` tells whether anything else has changed, without reading the vulnerabilities.
+    ``checked_at`` is the last time all of it was seen to hold, once a day at most.
+    """
+
+    __tablename__ = "attack_surface_agent_software"
+    __table_args__ = (
+        UniqueConstraint("agent_row_id", "identity", name="uq_attack_surface_agent_software_agent_identity"),
+        Index("ix_attack_surface_agent_software_customer_severity", "customer_code", "severity"),
+    )
+
+    id: Optional[int] = _big_id()
+    customer_code: str = _customer_code()
+    agent_row_id: int = _agent()
+    identity: str = Field(max_length=64, nullable=False)
+    name: str = _any_text(255, nullable=False)
+    version: Optional[str] = _any_text(255)
+    packages: Optional[List[Dict[str, Any]]] = _json()
+    problem: Optional[str] = _text(32)
+    severity: Optional[str] = _text(16)
+    epss: Optional[float] = _score()
+    digest: str = Field(max_length=64, nullable=False)
+    checked_at: datetime = Field(nullable=False)
+
+
+class AttackSurfaceMatchSoftware(SQLModel, table=True):
+    """The software that answers for an agent on a port, a row each: a web application, the web server before it and
+    Windows' own part of both can share one.
+
+    ``method`` is how it was found and ``evidence`` what by. A row without software says in ``problem`` why it isn't
+    known, or not all of it, so that nothing found never looks like nothing there. A program's arguments, which can hold
+    passwords, are never stored.
+    """
+
+    __tablename__ = "attack_surface_match_software"
+    __table_args__ = (
+        UniqueConstraint("match_id", "software_id", name="uq_attack_surface_match_software_match_software"),
+        Index("ix_attack_surface_match_software_software", "software_id"),
+    )
+
+    id: Optional[int] = _big_id()
+    match_id: int = _parent("attack_surface_agent_match.id")
+    software_id: Optional[int] = _parent("attack_surface_agent_software.id", nullable=True)
+    method: Optional[str] = _text(32)
+    problem: Optional[str] = _text(32)
+    evidence: Optional[Dict[str, Any]] = _json()
+
+
+class AttackSurfaceAgentVulnerability(SQLModel, table=True):
+    """A vulnerability that Wazuh lists in the software of an open port. It goes when Wazuh no longer lists it.
+
+    ``package_name`` and ``package_version`` are what Wazuh lists it for, as it writes them. ``fixed_in`` is the version
+    that no longer has it, when Wazuh says. A CVE's EPSS score changes every day, so it is looked up when it is shown.
+    """
+
+    __tablename__ = "attack_surface_agent_vulnerability"
+    __table_args__ = (
+        UniqueConstraint("software_id", "cve", name="uq_attack_surface_agent_vulnerability_software_cve"),
+        Index("ix_attack_surface_agent_vulnerability_cve", "cve"),
+    )
+
+    id: Optional[int] = _big_id()
+    software_id: int = _parent("attack_surface_agent_software.id")
+    cve: str = Field(max_length=64, nullable=False)
+    severity: str = Field(max_length=16, nullable=False)
+    cvss: Optional[float] = _score()
+    package_name: str = _any_text(255, nullable=False)
+    package_version: Optional[str] = _any_text(255)
+    fixed_in: Optional[str] = _any_text(255)
+    description: Optional[str] = _any_text(500)
+    detected_at: Optional[datetime] = _when()

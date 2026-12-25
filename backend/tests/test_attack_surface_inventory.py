@@ -655,6 +655,7 @@ def test_the_overview_has_every_customer_in_a_line(monkeypatch):
             "ports_matched": 0,
             "ports_suggested": 0,
             "exposed_agents": 0,
+            "vulnerable_ports": {"critical": 0, "high": 0, "medium": 0, "low": 0, "unrated": 0},
             "open_findings": {"critical": 0, "high": 1, "medium": 1, "low": 0, "informational": 0},
             "candidates": 1,
             "changes": 1,

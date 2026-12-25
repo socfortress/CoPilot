@@ -4,7 +4,8 @@ servers on 127.0.0.1:13320 and removes them after (the helpers of ``attack_surfa
 
     cd backend && PYTHONPATH=$PWD ../.venv/bin/python tests/e2e/attack_surface_agents_mysql_e2e.py
 
-``E2E_SERVERS=8.4`` runs one server. ``mysql:8.0.46-debian`` has no arm64 build, so on Apple silicon it runs emulated.
+``E2E_SERVERS=8.4`` runs one server. ``mysql:8.0.46-debian`` has no arm64 build, so on Apple silicon it runs emulated,
+and everything that is timed may take five times as long there.
 
 What it proves, with the real scheduler, ingests, job, routes and SQL. The scan host, the internet, Wazuh's inventory and
 MinIO are the unit tests' fakes, so no request leaves the machine:
@@ -13,6 +14,7 @@ MinIO are the unit tests' fakes, so no request leaves the machine:
   tag ``internet-exposed``, and nothing else; an upgrade that was stopped after any of its steps goes on at the next
   start; and a new database gets the same;
 - the unit tests of the matching hold on MySQL;
+- a transaction that locks rows by their ids locks those and no other, in that order, however small the table;
 - three backends that match the ports again and again while three store a night's scans end with what one would have, and
   every change is in the journal once;
 - people at once: of several words on one version one goes through; a word given while a night is stored and the job runs
@@ -26,6 +28,7 @@ MinIO are the unit tests' fakes, so no request leaves the machine:
 
 import asyncio
 import gc
+import itertools
 import random
 import sys
 import time
@@ -40,6 +43,7 @@ mysql, tags = scans.mysql, scans.tags
 check, query, fill_table, deadlocks = scans.check, scans.query, scans.fill_table, scans.deadlocks
 
 from sqlalchemy import event  # noqa: E402
+from sqlalchemy import select  # noqa: E402
 from sqlalchemy import text  # noqa: E402
 from sqlalchemy.engine import Engine  # noqa: E402
 
@@ -50,6 +54,7 @@ from app.attack_surface.models.attack_surface import (  # noqa: E402
 )
 from app.attack_surface.models.attack_surface import AttackSurfaceAsset  # noqa: E402
 from app.attack_surface.services import agent_facts  # noqa: E402
+from app.attack_surface.services.common import locked_by_id  # noqa: E402
 from app.connectors.talon.services.talon_action_execution import (  # noqa: E402
     host_lock_queries,
 )
@@ -87,13 +92,14 @@ def with_agents(how_many, scenario, net=None):
     return scans.with_backends(how_many, in_a_crowd, net, run=run_fleet)
 
 
-async def staff(fleet, codes, hosts):
-    """An agent on every host of ``premises``: ``(n, host)`` -> its ``agents.id``."""
+async def staff(fleet, codes, hosts, in_turn=False):
+    """An agent on every host of ``premises``: ``(n, host)`` -> its ``agents.id``. ``in_turn``: the customers' take turns, the
+    last customer's first."""
+    places = [(n, host) for n in range(len(codes)) for host in (*range(1, hosts + 1), WEBSITE)]
     found = {}
-    for n, code in enumerate(codes):
-        for host in (*range(1, hosts + 1), WEBSITE):
-            found[n, host] = len(found) + 1
-            await fleet.agent(found[n, host], f"c{n}-{host}", code, addresses=[f"198.18.{n}.{host}"], listening=listening(*PORTS))
+    for n, host in sorted(places, key=lambda place: (place[1], -place[0])) if in_turn else places:
+        found[n, host] = len(found) + 1
+        await fleet.agent(found[n, host], f"c{n}-{host}", codes[n], addresses=[f"198.18.{n}.{host}"], listening=listening(*PORTS))
     return found
 
 
@@ -124,6 +130,43 @@ def other_than_left(complaints):
 def left_over():
     """How many matches and decisions there are."""
     return tuple(query(f"SELECT COUNT(*) FROM {table}")[0][0] for table in sorted(NEW_TABLES))
+
+
+# -- locks --
+
+
+def held():
+    """The rows that transactions have locked: the table, the index and the key of each."""
+    locks = "SELECT OBJECT_NAME, INDEX_NAME, LOCK_DATA FROM performance_schema.data_locks WHERE LOCK_TYPE = 'RECORD'"
+    return sorted(query(locks, who=mysql.ROOT))
+
+
+def only_what_is_asked_for():
+    """The tables are small here, and MySQL would rather read all of one, or an index with all that is asked for."""
+    codes, net = scans.codes_of(4), Net()
+    for n in range(len(codes)):
+        scans.premises(net, n)
+
+    async def scenario(fleet):
+        await scans.move_in(fleet.sky, codes)
+        await staff(fleet, codes, hosts=8)
+        await fleet.sky.night()
+        theirs = {}
+        for model, columns in (
+            (AttackSurfaceAsset, (AttackSurfaceAsset.id, AttackSurfaceAsset.kind)),
+            (Agents, (Agents.id, Agents.customer_code)),
+        ):
+            ids = [row.id for row in await fleet.db.rows(model, model.customer_code == codes[1])][::2]
+            for read in (False, True):
+                async with fleet.db.session() as session:
+                    its = select(*columns).where(model.customer_code == codes[1])
+                    found = [row.id for row in await session.execute(locked_by_id(its, model, ids[::-1], read=read))]
+                    asked = sorted((model.__tablename__, "PRIMARY", str(row_id)) for row_id in ids)
+                    theirs[model.__tablename__, read] = found == ids and held() == asked
+                    await session.rollback()
+        check("rows that are locked by their ids are those, in that order, and no other", all(theirs.values()), str(theirs))
+
+    with_agents(1, scenario, net)
 
 
 # -- several backends --
@@ -275,7 +318,7 @@ def deleted_meanwhile():
     async def scenario(fleet):
         sky = fleet.sky
         await scans.move_in(sky, codes)
-        await staff(fleet, codes, hosts=20)
+        staffed, turns = await staff(fleet, codes, hosts=20), itertools.count(1)
         await sky.night()
         await fleet.run_job()
         some = await sky.assets(codes[0])
@@ -286,10 +329,12 @@ def deleted_meanwhile():
         kept, before = left_over(), deadlocks()
 
         async def match_again():
-            """Every match worked out and written again, so that the job always has something to write."""
-            async with fleet.db.session() as session:
-                await session.execute(text("DELETE FROM attack_surface_agent_match WHERE id % 2 = :odd"), {"odd": random.randrange(2)})
-                await session.commit()
+            """The job always has something to write: every other time, each two agents have swapped their addresses."""
+            swapped = next(turns) % 2
+            for (n, host), row_id in staffed.items():
+                if host != WEBSITE and row_id in fleet.hosts:
+                    address = f"198.18.{n}.{(host - 1 ^ 1) + 1 if swapped else host}"
+                    fleet.hosts[row_id] = inventory_of(f"{row_id:03}", f"c{n}-{host}", addresses=[address], listening=listening(*PORTS))
             matched = await fleet.match()
             left["assets"] += matched.failed
             await fleet.tag()
@@ -625,24 +670,24 @@ def migration():
     check("the downgrade takes away both tables and the column, with rows in them, and nothing else", same)
     tagged = [key for key, in query("SELECT tag_key FROM agent_automatic_tag")]
     check("...but the tag that goes by them", tagged == ["public-ip"], str(tagged))
-    stopped_half_way()
+    stopped_half_way(PREVIOUS, NEW, 6, agree)
     query("DELETE FROM agents")
     query("DELETE FROM customers WHERE customer_code = 'E2E_SCANNED'")
 
 
-def stopped_half_way():
+def stopped_half_way(previous, new, how_many, right):
     """MySQL keeps every step of an upgrade that stops. Each start here meets one step more than the one before."""
     with mysql_steps() as steps:
-        mysql.alembic("upgrade", NEW)
-    mysql.alembic("downgrade", PREVIOUS)
+        mysql.alembic("upgrade", new)
+    mysql.alembic("downgrade", previous)
     outcomes = []
     for taken in range(1, len(steps) + 1):
         for step in steps[:taken]:
             query(step)
         apply_migrations()
-        outcomes.append(agree())
-        mysql.alembic("downgrade", PREVIOUS)
-    check("an upgrade stopped after any of its steps goes on at the next start", all(outcomes) and len(steps) == 6, str(outcomes))
+        outcomes.append(right())
+        mysql.alembic("downgrade", previous)
+    check("an upgrade stopped after any of its steps goes on at the next start", all(outcomes) and len(steps) == how_many, str(outcomes))
     apply_migrations()
 
 
@@ -662,28 +707,22 @@ def mysql_steps():
         event.remove(Engine, "before_cursor_execute", heard)
 
 
-def a_new_database():
+def a_new_database(right):
     query("DROP DATABASE copilot", who=mysql.ROOT)
     query("CREATE DATABASE copilot", who=mysql.ROOT)
     apply_migrations()
-    check("a new database gets the same", agree())
+    check("a new database gets the same", right())
 
 
 # -- the server --
 
 
-def main():
-    parts = {
-        "unit": lambda: scans.the_unit_tests("test_attack_surface_agent_*.py"),
-        "several": several_backends,
-        "people": people_at_once,
-        "deleted": deleted_meanwhile,
-        "busy": a_busy_agent,
-        "size": size,
-    }
+def run(migration, right, parts):
+    """The migration on every server, then these parts, or those that were named."""
     wanted = sys.argv[1:] or list(parts)
     for image, platform in mysql.SERVERS:
         print(f"\n{image}{' (emulated)' if platform else ''}")
+        tags.Server.patience = 5 if platform else 1
         try:
             mysql.start(image, platform)
             migration()
@@ -691,7 +730,7 @@ def main():
                 begun = time.monotonic()
                 parts[part]()
                 print(f"  ({part}: {time.monotonic() - begun:.0f} s)")
-            a_new_database()
+            a_new_database(right)
         finally:
             mysql.stop()
     failed = [label for label, passed in mysql.results if not passed]
@@ -700,4 +739,16 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    run(
+        migration,
+        agree,
+        {
+            "unit": lambda: scans.the_unit_tests("test_attack_surface_agent_*.py"),
+            "locks": only_what_is_asked_for,
+            "several": several_backends,
+            "people": people_at_once,
+            "deleted": deleted_meanwhile,
+            "busy": a_busy_agent,
+            "size": size,
+        },
+    )

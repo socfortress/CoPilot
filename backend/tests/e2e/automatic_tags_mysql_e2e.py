@@ -119,6 +119,8 @@ def stored():
 
 
 class Server:
+    patience = 1  # an emulated server gets a multiple of every ``within``
+
     def __init__(self):
         self.engine = create_async_engine(mysql.SQLALCHEMY_DATABASE_URI, pool_size=10, pool_pre_ping=True)
         self.sessions = async_sessionmaker(self.engine, class_=AsyncSession, expire_on_commit=False)
@@ -154,7 +156,7 @@ class Server:
         took = time.perf_counter() - begun
         stop.set()
         details = f"{took:.1f} s, {self.statements} statements, event loop busy for at most {await ticker} ms"
-        check(label, passed(answer) and took <= within, details)
+        check(label, passed(answer) and took <= within * self.patience, details)
         return answer
 
 

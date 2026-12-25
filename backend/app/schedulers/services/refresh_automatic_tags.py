@@ -4,6 +4,8 @@
 - External scans say which agents the internet reaches (#1468): each open port is matched to the agents that
   answer on it (``agent_matching.match_ports``), and those get their tag (``automatic_tags.set_exposed``).
 - Then the rules (``criticality_rules.apply_rules``).
+- Last, which software answers on those ports, and what Wazuh lists as vulnerable in it (``port_software.find_software``).
+  No tag and no rule goes by that.
 
 Each part writes the same answer however often it runs, so replicas are safe.
 
@@ -18,6 +20,7 @@ from app.agents.asset_context.services.automatic_tags import set_exposed
 from app.agents.asset_context.services.criticality_rules import apply_rules
 from app.attack_surface.services.agent_matching import match_ports
 from app.attack_surface.services.agent_matching import read_exposed
+from app.attack_surface.services.port_software import find_software
 from app.db.db_session import async_engine
 
 
@@ -36,6 +39,7 @@ async def refresh_automatic_tags() -> None:
             applied = await apply_rules(session)
             if applied.changed or applied.failed:
                 logger.info(f"Criticality rules: {applied.changed} agent(s) changed level, {applied.failed} left for the next run")
+            await _find_software(session)
     except Exception as e:  # noqa: BLE001 - the next run tries again
         logger.error(f"Automatic tags and criticality rules: the run stopped: {type(e).__name__}: {e}")
 
@@ -54,4 +58,19 @@ async def _find_exposed(session: AsyncSession) -> None:
             f"Agents on open ports: {matched.ports} port(s), {matched.changed} match(es) changed, "
             f"{matched.failed} asset(s) left for the next run; {tagged.added} agent(s) tagged as exposed, "
             f"{tagged.removed} no longer, {tagged.failed} left for the next run",
+        )
+
+
+async def _find_software(session: AsyncSession) -> None:
+    """What answers on the ports of these agents. The rest of the run is done by now."""
+    try:
+        found = await find_software(session)
+    except Exception as e:  # noqa: BLE001 - the next run tries again
+        await session.rollback()
+        logger.error(f"Software on open ports: the run stopped: {type(e).__name__}: {e}")
+        return
+    if found.changed or found.failed:
+        logger.info(
+            f"Software on open ports: known for {found.known} of {found.ports} matched port(s); {found.changed} agent(s) changed, "
+            f"{found.failed} left for the next run",
         )

@@ -126,7 +126,11 @@ class ServiceQuery(Search):
     #: The ports of one agent, suggested ones too. Two customers' agents can have the same id.
     agent_id: Optional[str] = Field(None, max_length=256)
     hostname: Optional[str] = Field(None, max_length=256)
-    sort: Literal["port", "newest", "certificate"] = "port"
+    #: What Wazuh lists in the software that answers: anything critical, critical or high, anything at all, nothing
+    #: (``none``), or whether that isn't known. Only ports with an agent that counts are any of these.
+    vulnerable: Optional[Literal["critical", "high", "any", "none", "unknown"]] = None
+    #: ``vulnerability`` is the highest EPSS score first, and then the worst severity.
+    sort: Literal["port", "newest", "certificate", "vulnerability"] = "port"
 
 
 class FindingQuery(Search):
@@ -277,6 +281,8 @@ class CustomerOverview(BaseModel):
     ports_matched: int
     ports_suggested: int
     exposed_agents: int
+    #: Its open ports whose software has a vulnerability that Wazuh lists, by the worst of each.
+    vulnerable_ports: Dict[str, int]
     open_findings: Dict[str, int]
     #: What scans came across that no seed covers.
     candidates: int
@@ -339,6 +345,48 @@ class AgentRef(Row):
     last_seen: Moment
 
 
+class VulnerabilityOut(Row):
+    """A vulnerability that Wazuh lists in the software of a port."""
+
+    cve: str
+    #: ``critical`` to ``low``, or ``unrated``.
+    severity: str
+    cvss: Optional[float]
+    #: Null when it has none, or CoPilot has no scores: that isn't a score of 0.
+    epss: Optional[float] = None
+    #: What Wazuh lists it for: a package, or Windows as a whole.
+    package_name: str
+    package_version: Optional[str]
+    #: The version that no longer has it, when Wazuh says.
+    fixed_in: Optional[str]
+    description: Optional[str]
+    detected_at: Optional[Moment]
+
+
+class SoftwareOut(BaseModel):
+    """What answers for an agent on a port. One without a name says why that isn't known, or not all of it
+    (``services/port_software.py``)."""
+
+    #: The same for one piece of software on all of its agent's ports.
+    id: Optional[int]
+    name: Optional[str]
+    version: Optional[str]
+    #: Those of Wazuh's inventory. Null for a part of Windows, whose version is Windows' own.
+    packages: Optional[List[Dict[str, Any]]]
+    #: How CoPilot knows, and what it goes by. An endpoint can call its processes anything: text, never markup.
+    method: Optional[str]
+    evidence: Dict[str, Any]
+    #: Why the software, or whether it is vulnerable, isn't known.
+    problem: Optional[str]
+    #: How much Wazuh lists in it, and the highest EPSS score of that.
+    vulnerabilities: Dict[str, int]
+    epss: Optional[float]
+    #: The last time all of this was seen to hold: once a day at most.
+    checked_at: Optional[Moment]
+    #: All of it, the likeliest to be exploited first. Only on a port's own page.
+    listed: Optional[List[VulnerabilityOut]] = None
+
+
 class AgentMatch(BaseModel):
     """An agent that answers on a port, or could (``services/agent_matching.py``)."""
 
@@ -351,6 +399,8 @@ class AgentMatch(BaseModel):
     matched_at: Moment
     #: The last time it was seen to hold.
     confirmed_at: Moment
+    #: What answers for it there. Empty for a suggestion, and while CoPilot hasn't looked yet.
+    software: List[SoftwareOut] = []
 
 
 class AgentDecisionOut(BaseModel):
@@ -399,6 +449,12 @@ class ServiceOut(Row):
     #: Those that count first.
     agents: List[AgentMatch] = []
     open_findings: Dict[str, int] = {}
+    #: What Wazuh says of the software of the agents that count: ``listed`` when there is any vulnerability in it, ``none``
+    #: when there isn't, ``unknown`` when none is known and not all of it could be looked at. Null without such an agent.
+    vulnerable: Optional[Literal["listed", "none", "unknown"]] = None
+    #: How many of each severity, each CVE once, and the highest EPSS score.
+    vulnerabilities: Dict[str, int] = {}
+    epss: Optional[float] = None
 
 
 class FindingOut(Row):

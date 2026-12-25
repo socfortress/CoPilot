@@ -36,6 +36,7 @@ from app.attack_surface.models.attack_surface import AttackSurfaceAsset
 from app.attack_surface.models.attack_surface import AttackSurfaceExclusion
 from app.attack_surface.models.attack_surface import AttackSurfaceFinding
 from app.attack_surface.models.attack_surface import AttackSurfaceSeed
+from app.attack_surface.services.common import locked_by_id
 from app.attack_surface.services.findings import add_events
 from app.attack_surface.services.findings import batches
 from app.attack_surface.services.findings import resolve_findings
@@ -221,8 +222,8 @@ async def _locked(session: AsyncSession, ids: Iterable[int]) -> List[int]:
     order of their ids: two that follow the seeds at the same time would otherwise wait for each other."""
     locked: List[int] = []
     for batch in batches(sorted(ids)):
-        still = select(AttackSurfaceAsset.id).where(AttackSurfaceAsset.id.in_(batch), AttackSurfaceAsset.scope != DISMISSED)
-        locked += (await session.execute(still.order_by(AttackSurfaceAsset.id).with_for_update())).scalars()
+        still = select(AttackSurfaceAsset.id).where(AttackSurfaceAsset.scope != DISMISSED)
+        locked += (await session.execute(locked_by_id(still, AttackSurfaceAsset, batch))).scalars()
     return locked
 
 

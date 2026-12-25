@@ -21,6 +21,7 @@ Attack surface scanning is part of CoPilot: no licence or add-on is needed.
 - **Assets**: each address and name CoPilot found, why it counts as the customer's (a declared range, a declared name or domain, or a name that leads there), what it answers on, and when it was first and last seen. Assets you mark as not the customer's are dismissed, and never scanned again.
 - **Services**: every open port, with the product and version Nmap recognised, what its scripts saw, the web server's title and headers, and the certificate it shows.
 - **Agents behind the ports**: which of the customer's Wazuh agents answers on each open port, and which agents the internet reaches ([below](#the-agent-behind-a-port)).
+- **Vulnerabilities behind the ports**: the software that answers on a port of such an agent, and what Wazuh lists as vulnerable in it ([below](#what-is-vulnerable-behind-a-port)).
 - **Exposures**: 16 rules on what the scans saw ([below](#the-exposures)). Each one opens a finding with its evidence and what to do, and resolves it by itself once a later scan sees it fixed.
 - **Changes**: a new address, name or port, a changed version, a port that closed, a certificate that changed, and every finding that opened or resolved.
 - **Notifications** to your SOC when a scan finds new services or exposures ([below](#notifications)).
@@ -301,6 +302,38 @@ When several agents fit, each is only suggested. The port's page says what each 
 - **It needs Wazuh's inventory** (`syscollector`, kept in the indexer from Wazuh 4.13 on) for an agent's addresses, name and ports. Without it, CoPilot knows only the name and the one address in Wazuh's list of agents.
 
 An agent that counts gets the automatic tag `internet-exposed`, so the [Internet-facing servers](/user/ui/agents#set-the-criticality-by-rule) rule can make it Critical. The tag goes when its ports close, when the address hasn't been scanned for 21 days, as with scanning switched off, or when no scan has seen the port open for 90 days.
+
+### What is vulnerable behind a port
+
+A server can have hundreds of vulnerabilities, and few of them are in what it shows to the internet. Where the agent behind a port counts, CoPilot finds the software that answers there, and shows what Wazuh lists as vulnerable in that software alone. The likeliest to be exploited come first, by [EPSS score](/user/ui/agents-vulnerability-overview), each with its CVSS score, the version that fixes it, and a link to the agent's finding.
+
+You see it on the port's page, in the **Services** list, on the asset's page, and on the agent's own page under **Exposed to the internet**. The list of customers counts the ports with any, by the worst of them.
+
+In **Services**:
+
+- **Vulnerable or not** keeps the ports with critical vulnerabilities, with critical or high ones, or with any. It also finds the ports with none listed, and those where it isn't known. A port without an agent that counts is in none of these.
+- **Likeliest exploited first** orders the ports by the highest EPSS score behind each.
+- The search takes a product or a CVE: `CVE-2024-6387` finds the ports that are known to have it. Look at the ones that say **Not known** too.
+
+CoPilot goes by what Wazuh's inventory says of the agent, and the port's page says how each piece of software was found:
+
+| What listens on the port | The software |
+|---|---|
+| A Windows service, or a process that one started | The installed program whose folder holds the service's file |
+| A service that comes with Windows, such as Remote Desktop, DNS or Active Directory | That part of Windows |
+| Windows itself (`System`), as for SMB and IIS | The part of Windows that the port is for, while its service runs |
+| Windows itself, for a program with a web page of its own | HTTP.sys, and the rest is not known: Wazuh doesn't say which program it is |
+| A process on Linux | The package it comes with, by its name |
+| A program that runs others, such as `systemd` or Java | What Nmap recognised on the port, if the agent has it |
+| Nothing: a firewall forwards the port to another one | What Nmap recognised, if the agent has it and it listens on another port |
+
+- **Not known isn't none.** When CoPilot can't tell what answers, the port says **Not known** and why. A container answers, for one: Wazuh's inventory of the host doesn't cover what is in it. Or Wazuh lists no vulnerability at all for the agent, so its detection may be switched off. When it can tell only a part, the port shows what is listed in that part, and **Rest not known**. **None listed** means that all of the software is known, and that Wazuh lists nothing in it.
+- **Parts of Windows are less sure.** Wazuh lists what it finds in Windows for the system as a whole. CoPilot shows the vulnerabilities whose description names the part, so one can be missing, or be about something else.
+- **Only what answers counts**: not the libraries it uses, such as OpenSSL, nor an application behind a web server. Exchange and SharePoint are the exceptions: they show with the IIS in front of them. The agent's **Vulnerabilities** tab has everything.
+- **Listed doesn't mean exploitable from the internet.** A vulnerability can need a setting that is off, or someone who is signed in. It says what to patch first.
+- **An agent that is only suggested** shows nothing until someone confirms it.
+- **It is looked up every 30 minutes**, and at once when someone says which agent answers. After an update, Wazuh's own inventory has to catch up first: agents send it hourly by default.
+- **It needs Wazuh's vulnerability detection**, and its inventory of the agent's ports, processes and packages. On Windows it goes by the services too, which Wazuh reports from 4.14 on (agent and manager). Without them, CoPilot goes by the process's name, the port, and what Nmap recognised, and more ports say **Not known**.
 
 ### Changes
 

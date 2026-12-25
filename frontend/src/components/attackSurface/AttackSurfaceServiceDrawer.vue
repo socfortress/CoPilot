@@ -24,8 +24,13 @@
 				</div>
 			</template>
 
-			<n-alert v-if="error" type="error" :bordered="false">{{ error }}</n-alert>
-			<n-spin v-else :show="loading && !service" class="min-h-40">
+			<n-alert v-if="error" type="error" :bordered="false" class="mb-4" data-testid="attack-surface-service-error">
+				<div class="flex flex-wrap items-center justify-between gap-3">
+					<span>{{ error }}</span>
+					<n-button size="small" :loading @click="load()">Try again</n-button>
+				</div>
+			</n-alert>
+			<n-spin v-if="service || !error" :show="loading && !service" class="min-h-40">
 				<div v-if="service" class="flex flex-col gap-5">
 					<section class="flex flex-col gap-2">
 						<span :class="SECTION_LABEL">What answers</span>
@@ -48,6 +53,7 @@
 					<n-button v-if="hasAgents && assetFailed" text size="tiny" type="primary" class="self-start" @click="loadAsset(service.asset.id)">
 						What people said about its agents couldn't be read. Try again
 					</n-button>
+					<AttackSurfaceSoftware v-if="service.agents.length" :service />
 
 					<section v-if="findings.length" class="flex flex-col gap-2" data-testid="attack-surface-service-findings">
 						<span :class="SECTION_LABEL">Open exposures on this port</span>
@@ -145,6 +151,7 @@ import { isGuess, KIND_ICONS, portText, serviceText, SEVERITY_LABELS, SEVERITY_T
 import AttackSurfaceAgents from "./AttackSurfaceAgents.vue"
 import AttackSurfaceFacts from "./AttackSurfaceFacts.vue"
 import AttackSurfaceSegments from "./AttackSurfaceSegments.vue"
+import AttackSurfaceSoftware from "./AttackSurfaceSoftware.vue"
 import AttackSurfaceText from "./AttackSurfaceText.vue"
 import { dateText } from "./format"
 import {
@@ -160,6 +167,7 @@ import {
 	validFrom,
 	webFacts
 } from "./serviceFacts"
+import { useLatest } from "./useLatest"
 
 const { customerCode, serviceId } = defineProps<{ customerCode: string; serviceId: number | null }>()
 const emit = defineEmits<{
@@ -173,6 +181,7 @@ const WIDTH = "min(720px, 100vw)"
 const CertificateIcon = "carbon:certificate"
 
 const message = useMessage()
+const latest = useLatest()
 const dFormats = useSettingsStore().dateFormat
 
 const loading = ref(false)
@@ -216,20 +225,21 @@ const seenText = computed(() => {
 		: `${first}, last seen ${dayjs(current.last_seen_at).fromNow()}`
 })
 
+/** Read the port, and with it the software of its agents. */
 async function load() {
 	if (serviceId === null) return
 	const wanted = serviceId
 	loading.value = true
-	error.value = null
 	try {
-		const res = await Api.attackSurface.getService(customerCode, wanted)
-		if (wanted !== serviceId) return
+		const res = await latest.run(signal => Api.attackSurface.getService(customerCode, wanted, signal))
+		if (!res || wanted !== serviceId) return
 		service.value = res.data.service
-		void loadAsset(res.data.service.asset.id)
+		error.value = null
+		if (!asset.value) void loadAsset(res.data.service.asset.id)
 	} catch (err) {
 		if (wanted === serviceId) error.value = getApiErrorMessage(err as ApiError) || "The port couldn't be read."
 	} finally {
-		loading.value = false
+		if (!latest.busy()) loading.value = false
 	}
 }
 
@@ -243,7 +253,13 @@ async function loadAsset(assetId: number) {
 	}
 }
 
-/** Save what a person said about the agents. A stale version reads the asset again. */
+/** What the asset says of the port: its agents as they are now, and how much is listed in their software, not what. */
+function takeAgents(from: AttackSurfaceAssetDetail) {
+	const port = from.services.find(one => one.id === service.value?.id)
+	if (service.value && port) service.value = { ...service.value, ...port }
+}
+
+/** Save what a person said about the agents, and read what is behind the port now. A stale version reads the asset again. */
 async function say(scope: AgentScope, agents: AgentSaid[]): Promise<boolean> {
 	const current = asset.value
 	if (!current) return false
@@ -251,12 +267,17 @@ async function say(scope: AgentScope, agents: AgentSaid[]): Promise<boolean> {
 	try {
 		const res = await Api.attackSurface.setAgents(customerCode, current.id, agentsUpdate(current, scope, agents))
 		if (asset.value?.id === current.id) asset.value = res.data.asset
+		takeAgents(res.data.asset)
 		message.success(res.data.message)
 		emit("changed")
+		void load()
 		return true
 	} catch (err) {
 		message.error(getApiErrorMessage(err as ApiError) || "The agent couldn't be saved.")
-		if ((err as ApiError).response?.status === 409) void loadAsset(current.id)
+		if ((err as ApiError).response?.status === 409) {
+			void loadAsset(current.id)
+			void load()
+		}
 		return false
 	} finally {
 		saving.value = false
@@ -268,6 +289,7 @@ watch(
 	id => {
 		service.value = null
 		asset.value = null
+		error.value = null
 		assetFailed.value = false
 		if (id !== null) void load()
 	},

@@ -328,6 +328,8 @@ export interface AttackSurfaceCustomer {
 	ports_matched: number
 	ports_suggested: number
 	exposed_agents: number
+	/** Its open ports with a vulnerability that Wazuh lists in their software, by the worst of each. */
+	vulnerable_ports: VulnerabilityRatingCounts
 	open_findings: SeverityCounts
 	candidates: number
 	/** What scans found, lost or saw change in the last `changes_days`. */
@@ -424,6 +426,71 @@ export interface AgentMatchEvidence {
 	via?: string
 }
 
+/** How bad Wazuh rates a vulnerability. `unrated`: it has no rating for it yet. */
+export type VulnerabilityRating = "critical" | "high" | "medium" | "low" | "unrated"
+export type VulnerabilityRatingCounts = Record<VulnerabilityRating, number>
+
+/** How CoPilot knows which software answers. */
+export type SoftwareMethod = "service" | "parent" | "name" | "system" | "scan"
+/** Why it doesn't, or not all of it. `no_data`: it does, but not whether that software is vulnerable. */
+export type SoftwareProblem =
+	| "no_inventory"
+	| "ambiguous"
+	| "not_listening"
+	| "no_process"
+	| "container"
+	| "hands_over"
+	| "interpreter"
+	| "no_services"
+	| "no_package"
+	| "no_data"
+
+/** What CoPilot goes by. Processes, services and what the scan recognised are a host's text. */
+export interface SoftwareEvidence {
+	process?: string
+	service?: string
+	recognised?: string
+	/** The port it listens on itself, when that is another one. */
+	port?: number
+	/** The scanned address is on one of the agent's own network cards. */
+	own_address?: boolean
+}
+
+/** A vulnerability that Wazuh lists in the software of a port. */
+export interface PortVulnerability {
+	cve: string
+	severity: VulnerabilityRating
+	cvss: number | null
+	/** 0 to 1. Null when it has none, or CoPilot has no scores: that isn't 0. */
+	epss: number | null
+	/** What Wazuh lists it for: a package, or Windows as a whole. */
+	package_name: string
+	package_version: string | null
+	/** The version that no longer has it, when Wazuh says. */
+	fixed_in: string | null
+	description: string | null
+	detected_at: string | null
+}
+
+/** What answers for an agent on a port. Without a name, `problem` says why that isn't known. */
+export interface PortSoftware {
+	id: number | null
+	name: string | null
+	version: string | null
+	/** Null for a part of Windows, whose version is Windows' own. */
+	packages: { name: string; version: string }[] | null
+	method: SoftwareMethod | null
+	evidence: SoftwareEvidence
+	problem: SoftwareProblem | null
+	vulnerabilities: VulnerabilityRatingCounts
+	/** The highest of its vulnerabilities'. */
+	epss: number | null
+	/** The last time all of this was seen to hold: once a day at most. */
+	checked_at: string | null
+	/** The likeliest to be exploited first. Only on a port's own page. */
+	listed: PortVulnerability[] | null
+}
+
 /** An agent that answers on a port, or could. */
 export interface AgentMatch {
 	agent: ExposedAgent
@@ -433,6 +500,8 @@ export interface AgentMatch {
 	matched_at: string
 	/** The last time it was seen to hold. */
 	confirmed_at: string
+	/** What answers for it there. Empty for a suggestion, and while CoPilot hasn't looked yet. */
+	software: PortSoftware[]
 }
 
 /** What a person said of an agent: about one port, or about every port when both are null. */
@@ -478,6 +547,12 @@ export interface AttackSurfaceService {
 	/** Those that count first. */
 	agents: AgentMatch[]
 	open_findings: SeverityCounts
+	/** What Wazuh says of the software behind it: `unknown` when nothing is listed and not all of it could be looked at. Null without an agent that counts. */
+	vulnerable: "listed" | "none" | "unknown" | null
+	/** Each CVE once. */
+	vulnerabilities: VulnerabilityRatingCounts
+	/** The highest of them. */
+	epss: number | null
 }
 
 export interface ServiceScript {
@@ -612,6 +687,9 @@ export interface AssetQuery extends SearchQuery {
 
 export type AgentFilter = AgentMatchState | "none"
 
+/** Ports with something critical, critical or high, or anything listed; with nothing listed; or where that isn't known. */
+export type VulnerableFilter = "critical" | "high" | "any" | "none" | "unknown"
+
 export interface ServiceQuery extends SearchQuery {
 	asset_id?: number
 	state?: ServiceState
@@ -623,7 +701,9 @@ export interface ServiceQuery extends SearchQuery {
 	/** One agent's ports, suggested ones too: name both, since two customers' agents can share an id. */
 	agent_id?: string
 	hostname?: string
-	sort?: "port" | "newest" | "certificate"
+	vulnerable?: VulnerableFilter
+	/** `vulnerability`: the highest EPSS score first, then the worst severity. */
+	sort?: "port" | "newest" | "certificate" | "vulnerability"
 }
 
 export interface FindingQuery extends SearchQuery {

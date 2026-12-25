@@ -17,6 +17,7 @@ No MySQL. Without an OpenSearch at E2E_OPENSEARCH_URL it says so and exits 0.
 """
 
 import asyncio
+import json
 import os
 import sys
 import time
@@ -27,6 +28,7 @@ os.environ.setdefault("JWT_SECRET", "e2e-test-secret-not-the-default")
 
 from elasticsearch7 import AsyncElasticsearch  # noqa: E402
 from elasticsearch7.helpers import async_bulk  # noqa: E402
+from elasticsearch7.serializer import JSONSerializer  # noqa: E402
 
 from app.agents.asset_context.services import inventory  # noqa: E402
 from app.agents.asset_context.utils.software import ALWAYS_RUNNING  # noqa: E402
@@ -37,10 +39,12 @@ from app.agents.vulnerabilities.services import findings  # noqa: E402
 from tests.e2e.customer_portal_exposure_indexer_e2e import URL  # noqa: E402
 from tests.e2e.customer_portal_exposure_indexer_e2e import reachable  # noqa: E402
 from tests.inventory_support import KINDS  # noqa: E402
+from tests.inventory_support import VULNERABILITIES  # noqa: E402
 from tests.inventory_support import FakeInventory  # noqa: E402
 from tests.inventory_support import host  # noqa: E402
 
-KEYWORD, IP, LONG = {"type": "keyword"}, {"type": "ip"}, {"type": "long"}
+FEW = 1000
+KEYWORD, IP, LONG, DATE = {"type": "keyword", "ignore_above": 1024}, {"type": "ip"}, {"type": "long"}, {"type": "date"}
 MAPPINGS = {
     "dynamic": "strict",
     "properties": {
@@ -51,13 +55,36 @@ MAPPINGS = {
                 "schema": {"properties": {"version": KEYWORD}},
             },
         },
-        "host": {"properties": {"hostname": KEYWORD, "os": {"properties": {"platform": KEYWORD}}}},
+        "host": {"properties": {"hostname": KEYWORD, "os": {"properties": {"platform": KEYWORD, "version": KEYWORD}}}},
         "service": {"properties": {"id": KEYWORD, "name": KEYWORD, "state": KEYWORD, "sub_state": KEYWORD}},
         "interface": {"properties": {"state": KEYWORD}},
         "network": {"properties": {"ip": IP, "type": KEYWORD, "transport": KEYWORD}},
-        "process": {"properties": {"name": KEYWORD, "pid": LONG}},
+        "process": {
+            "properties": {
+                "name": KEYWORD,
+                "pid": LONG,
+                "parent": {"properties": {"pid": LONG}},
+                "start": DATE,
+                "executable": KEYWORD,
+                "args": KEYWORD,
+                "command_line": KEYWORD,
+            },
+        },
         "source": {"properties": {"ip": IP, "port": LONG}},
-        "package": {"properties": {"name": KEYWORD, "version": KEYWORD}},
+        "package": {"properties": {"name": KEYWORD, "version": KEYWORD, "path": KEYWORD, "type": KEYWORD}},
+        "vulnerability": {
+            "properties": {
+                "id": KEYWORD,
+                "category": KEYWORD,
+                "enumeration": KEYWORD,
+                "severity": KEYWORD,
+                "score": {"properties": {"base": {"type": "float"}, "version": KEYWORD}},
+                "description": KEYWORD,
+                "detected_at": DATE,
+                "published_at": DATE,
+                "scanner": {"properties": {"condition": KEYWORD, "vendor": KEYWORD}},
+            },
+        },
     },
 }
 HOSTS = [
@@ -131,8 +158,15 @@ def comparable(found):
     return {pair: [sorted(part) if isinstance(part, list) else part for part in astuple(what)] for pair, what in found.items()}
 
 
+class Escaped(JSONSerializer):
+    """Half a character has no UTF-8. As ``\\udc80`` an indexer takes it, and gives it back the same."""
+
+    def dumps(self, data):
+        return data if isinstance(data, str) else json.dumps(data, default=self.default)
+
+
 async def real_client(_name):
-    return AsyncElasticsearch([URL])
+    return AsyncElasticsearch([URL], serializer=Escaped())
 
 
 async def read(connect):
@@ -140,14 +174,27 @@ async def read(connect):
         return await inventory.read_inventory()
 
 
+def index_of(kind):
+    return "wazuh-states-vulnerabilities-e2e" if kind == VULNERABILITIES else f"wazuh-states-inventory-{kind}-e2e"
+
+
+async def forget(client):
+    for kind in KINDS:
+        await client.indices.delete(index=index_of(kind), ignore=[404])
+
+
 async def store(client, hosts):
     """The documents of the hosts ``hosts()`` gives, in an index of each kind. Returns how many."""
     stored = 0
     for kind in KINDS:
-        index = f"wazuh-states-inventory-{kind}-e2e"
-        await client.indices.delete(index=index, ignore=[404])
-        settings = {"number_of_shards": 3, "number_of_replicas": 0, "refresh_interval": "-1"}
-        await client.indices.create(index=index, body={"settings": settings, "mappings": MAPPINGS})
+        index = index_of(kind)
+        held = await client.count(index=index, ignore=[404])
+        if held.get("count", FEW) < FEW:  # a lot quicker than making the index again
+            await client.delete_by_query(index=index, body={"query": {"match_all": {}}}, refresh=True)
+        else:
+            await client.indices.delete(index=index, ignore=[404])
+            settings = {"number_of_shards": 3, "number_of_replicas": 0, "refresh_interval": "-1"}
+            await client.indices.create(index=index, body={"settings": settings, "mappings": MAPPINGS})
         actions = ({"_index": index, "_source": document} for documents in hosts() for document in documents[kind])
         stored += (await async_bulk(client, actions, chunk_size=5000))[0]
         await client.indices.refresh(index=index)
@@ -206,7 +253,7 @@ async def main(fleet):
         check("with its services", sum("W3SVC" in what.services for what in found.values()) == len(range(0, fleet, 10)))
         check("and its public ports", sum(len(what.public_ports) == 18 for what in found.values()) == fleet // 2)
     finally:
-        await admin.indices.delete(index="wazuh-states-inventory-*-e2e", ignore=[404])
+        await forget(admin)
 
     try:
         print("\n=== C) no inventory ===")

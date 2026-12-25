@@ -8,7 +8,7 @@ import type { VueWrapper } from "@vue/test-utils"
 import type { Router } from "vue-router"
 import type { AttackSurfaceCustomer } from "@/types/attack-surface"
 import { flushPromises, mount } from "@vue/test-utils"
-import { NMessageProvider } from "naive-ui"
+import { NMessageProvider, NSelect } from "naive-ui"
 import { createPinia, setActivePinia } from "pinia"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { defineComponent, h } from "vue"
@@ -24,6 +24,7 @@ import {
 	customer,
 	finding,
 	HOSTILE_TITLE,
+	rated,
 	ref,
 	scan,
 	scanDetail,
@@ -74,6 +75,7 @@ const GLOBEX = customer({
 	blocked_by: ["customer_off", "not_acknowledged"],
 	last_scan: null,
 	open_findings: counts(),
+	vulnerable_ports: rated(),
 	candidates: 0,
 	changes: 0
 })
@@ -246,7 +248,7 @@ describe("the Attack Surface page", () => {
 		]
 		api.getAsset.mockResolvedValue({ data: { success: true, message: "", asset: assetDetail({ findings: exposures }) } })
 		await render("/attack-surface?customer=ACME&tab=services&service=2")
-		expect(api.getService).toHaveBeenCalledWith("ACME", 2)
+		expect(api.getService).toHaveBeenCalledWith("ACME", 2, expect.any(AbortSignal))
 
 		const web = current().find("[data-testid=attack-surface-service-web]")
 		expect(web.text()).toContain("<img src=x onerror=alert(1)> Welcome ⟨U+202E⟩txt.exe")
@@ -304,6 +306,38 @@ describe("the Attack Surface page", () => {
 			expect(figure.map(part => part.text())).toEqual(words)
 			wrapper?.unmount()
 		}
+	})
+
+	it("counts the vulnerable ports by their worst, of every customer and of one, and keeps only those customers", async () => {
+		const quiet = customer({ customer_code: "QUIET", customer_name: "Quiet Co", vulnerable_ports: rated() })
+		api.getOverview.mockResolvedValue(overview(customer(), quiet, GLOBEX))
+		await render("/attack-surface")
+		expect(said("attack-surface-tile-vulnerable")).toMatch(/^Vulnerable ports ?3 ?3 critical or high$/)
+		expect(said("attack-surface-vulnerable-ACME")).toMatch(/1 ?critical ?2 ?high$/)
+		const tags = current().findAll("[data-testid=attack-surface-vulnerable-ACME] .n-tag")
+		expect(tags.map(tag => tag.attributes("title"))).toEqual([
+			"1 open port, critical the worst",
+			"2 open ports, high the worst"
+		])
+		expect(said("attack-surface-vulnerable-QUIET")).toMatch(/None known$/)
+
+		const state = current().findAllComponents(NSelect).find(one => one.props("value") === "all")
+		state?.vm.$emit("update:value", "vulnerable")
+		await flushPromises()
+		const rows = current().findAll("[data-testid^=attack-surface-row-]")
+		expect(rows.map(row => row.attributes("data-testid"))).toEqual(["attack-surface-row-ACME"])
+		wrapper?.unmount()
+
+		// Without agents nothing is known, which isn't the same as nothing being vulnerable.
+		api.getOverview.mockResolvedValue(overview(quiet))
+		await render("/attack-surface")
+		expect(said("attack-surface-tile-vulnerable")).toMatch(/^Vulnerable ports ?0 ?known$/)
+		wrapper?.unmount()
+
+		api.getOverview.mockResolvedValue(overview(customer(), quiet, GLOBEX))
+		await render("/attack-surface?customer=ACME")
+		expect(said("attack-surface-customer-vulnerable")).toMatch(/^Vulnerable ports ?1 ?critical ?2 ?high$/)
+		expect(said("attack-surface-customer-exposures")).toMatch(/^Open exposures ?4 ?high/)
 	})
 
 	it("tells a scan that was stopped from its end, not its start", async () => {

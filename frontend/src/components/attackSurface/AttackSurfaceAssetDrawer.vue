@@ -249,6 +249,10 @@
 									<AttackSurfaceText v-if="serviceText(service)" :text="serviceText(service)" />
 									<span v-else class="text-tertiary text-xs">Not recognised</span>
 									<n-tag v-if="isGuess(service)" size="tiny" round :bordered="false" class="ml-1.5">guess</n-tag>
+									<span v-if="service.vulnerable" class="mt-0.5 flex flex-wrap items-center gap-1.5">
+										<span class="text-tertiary text-xs">Vulnerabilities</span>
+										<AttackSurfaceVulnerable :service />
+									</span>
 								</span>
 								<span v-if="service.state === 'gone'" class="text-tertiary text-xs">closed</span>
 								<!-- On a phone, on a line of their own. -->
@@ -360,6 +364,7 @@ import AttackSurfaceEventRow from "./AttackSurfaceEventRow.vue"
 import AttackSurfaceEvidence from "./AttackSurfaceEvidence.vue"
 import AttackSurfaceFacts from "./AttackSurfaceFacts.vue"
 import AttackSurfaceText from "./AttackSurfaceText.vue"
+import AttackSurfaceVulnerable from "./AttackSurfaceVulnerable.vue"
 import { dateText } from "./format"
 
 const { customerCode, assetId } = defineProps<{ customerCode: string; assetId: number | null }>()

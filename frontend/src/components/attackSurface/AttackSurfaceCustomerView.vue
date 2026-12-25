@@ -10,8 +10,8 @@
 		<n-alert v-if="error" type="error" :bordered="false" data-testid="attack-surface-customer-error">{{ error }}</n-alert>
 		<n-spin v-else :show="loading && !customer" class="min-h-40">
 			<template v-if="customer">
-				<!-- The customer: who and where it stands on the first line, then its figures in one hairline grid, whose six
-				     figures and the exposures' two columns fill every row at each width (2, 3 and 4 columns). -->
+				<!-- The customer: who and where it stands on the first line, then its figures in one hairline grid. Its six
+				     figures and the two by severity, which take a whole row each below `lg`, leave no gap at any width. -->
 				<section class="border-default bg-default overflow-hidden rounded-lg border" data-testid="attack-surface-customer-panel">
 					<div class="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3">
 						<h3 class="text-default m-0 min-w-0 truncate text-base font-semibold">
@@ -85,10 +85,22 @@
 								</span>
 							</dd>
 						</div>
-						<div class="bg-default col-span-2 flex min-w-0 flex-col gap-1 px-4 py-2.5 sm:col-span-3 lg:col-span-2">
+						<div
+							class="bg-default col-span-2 flex min-w-0 flex-col gap-1 px-4 py-2.5 sm:col-span-3 lg:col-span-1"
+							data-testid="attack-surface-customer-exposures"
+						>
 							<dt class="text-tertiary text-2xs font-medium tracking-[0.12em] uppercase">Open exposures</dt>
 							<dd class="m-0">
 								<AttackSurfaceSeverityTags :counts="customer.open_findings" />
+							</dd>
+						</div>
+						<div
+							class="bg-default col-span-2 flex min-w-0 flex-col gap-1 px-4 py-2.5 sm:col-span-3 lg:col-span-1"
+							data-testid="attack-surface-customer-vulnerable"
+						>
+							<dt class="text-tertiary text-2xs font-medium tracking-[0.12em] uppercase">Vulnerable ports</dt>
+							<dd class="m-0">
+								<AttackSurfaceSeverityTags :counts="customer.vulnerable_ports" of="ports" none="None known" />
 							</dd>
 						</div>
 					</dl>

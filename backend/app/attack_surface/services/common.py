@@ -12,6 +12,8 @@ from typing import Optional
 from fastapi import Depends
 from fastapi import HTTPException
 from fastapi import Request
+from sqlalchemy import bindparam
+from sqlalchemy import delete
 from sqlalchemy import select
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.exc import IntegrityError
@@ -70,6 +72,22 @@ async def lock_one(session: AsyncSession, model: Any, *where: Any) -> Optional[A
     if row_id is None:
         return None
     return (await session.execute(select(model).where(model.id == row_id).with_for_update())).scalar_one_or_none()
+
+
+def locked_by_id(query: Any, model: Any, ids: Iterable[int], *, read: bool = False, skip_locked: bool = False) -> Any:
+    """``query`` narrowed to the rows with these ids, which it locks: only those, and in the order of their ids, as every
+    transaction here does. ``read``: shared. ``skip_locked``: without those that another transaction has. MySQL reads a table
+    another way when that looks cheaper, as it does for a small one. It then locks rows that nobody asked for, in an order of
+    its own, and two transactions wait for each other."""
+    rows = query.where(model.id.in_(sorted(ids))).order_by(model.id)
+    return rows.with_hint(model, "FORCE INDEX (PRIMARY)", "mysql").with_for_update(read=read, skip_locked=skip_locked)
+
+
+async def delete_by_id(session: AsyncSession, model: Any, ids: Iterable[int]) -> None:
+    """Delete the rows with these ids, each by itself: for a list, MySQL may go through all of a small table and lock it."""
+    rows, table = [{"its_id": row_id} for row_id in sorted(ids)], model.__table__
+    if rows:
+        await (await session.connection()).execute(delete(table).where(table.c.id == bindparam("its_id")), rows)
 
 
 async def flush_or_conflict(session: AsyncSession, conflict: str) -> None:

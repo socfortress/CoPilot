@@ -5,9 +5,9 @@ the matching of scanned ports to agents (#1468), both with ``inventory_support``
 ``FakeIndexer`` evaluates exactly the query DSL ``exposure_vulnerabilities``, ``findings`` and
 ``inventory`` build — bool filters of term / terms / prefix / wildcard / regexp / exists and the agent
 pair script; sorts by field and by the scripts of ``findings``; collapse; and terms, cardinality, max,
-min, filter, composite, top_hits and bucket_sort aggregations — over documents shaped like Wazuh's, and
-records every body it is asked, so a test can check both what the page shows and what Wazuh was told
-(never another customer's agents). ``FakeIndexerClient`` is the same behind the Elasticsearch client's
+min, filter, composite, top_hits and bucket_sort aggregations — over documents shaped like Wazuh's. It gives
+back the fields that were asked for, and records every body, so a test can check both what the page shows and what
+Wazuh was told (never another customer's agents). ``FakeIndexerClient`` is the same behind the Elasticsearch client's
 methods. ``FakeManager`` answers ``GET /sca/{agent}``. Four e2e scripts compare it with a real
 OpenSearch.
 """
@@ -63,6 +63,7 @@ def vuln(
 
 #: Mapped as ``ip``, so a network matches its addresses.
 IP_FIELDS = ("network.ip", "source.ip", "agent.host.ip")
+IGNORE_ABOVE = 1024
 
 
 def _get(doc: dict, dotted: str) -> Any:
@@ -72,6 +73,28 @@ def _get(doc: dict, dotted: str) -> Any:
             return None
         value = value.get(part)
     return value
+
+
+def _indexed(doc: dict, field: str) -> Any:
+    """What a query finds in a field. Wazuh maps its keywords with ``ignore_above`` 1024: a longer text is given back,
+    and to a query it isn't there."""
+    value = _get(doc, field)
+    return None if isinstance(value, str) and len(value) > IGNORE_ABOVE else value
+
+
+def _shown(doc: dict, fields: Any) -> dict:
+    """What a search gives back of a document: the fields asked for, and all that is in one with others in it."""
+    if not isinstance(fields, list):
+        return doc
+    shown: dict = {}
+    for field in fields:
+        *parents, last = field.split(".")
+        if _get(doc, field) is not None:
+            into = shown
+            for part in parents:
+                into = into.setdefault(part, {})
+            into[last] = _get(doc, field)
+    return shown
 
 
 def _matches(doc: dict, clause: dict) -> bool:
@@ -91,9 +114,9 @@ def _matches(doc: dict, clause: dict) -> bool:
         key = f"{_get(doc, 'agent.id') or ''}|{_get(doc, 'agent.name') or ''}"
         return key in script["params"]["pairs"]
     if kind == "exists":
-        return _get(doc, spec["field"]) is not None
+        return _indexed(doc, spec["field"]) is not None
     ((field, value),) = spec.items()
-    actual = _get(doc, field)
+    actual = _indexed(doc, field)
     if kind == "terms" and field in IP_FIELDS:
         return actual is not None and any(ipaddress.ip_address(actual) in ipaddress.ip_network(wanted) for wanted in value)
     if kind == "terms":
@@ -101,6 +124,8 @@ def _matches(doc: dict, clause: dict) -> bool:
     if kind == "regexp":
         assert value["case_insensitive"] and value["flags"] == "NONE", "FakeIndexer knows only these options"
         assert "-]" not in value["value"], "the indexer takes this for a range that ends in ']', and refuses the search"
+        for letters in re.findall(r"\[[^\]]*[a-z]-[a-z][^\]]*\]", value["value"], re.IGNORECASE):
+            assert "a-z" in letters and "A-Z" in letters, "a range of letters minds their case, whatever the search says"
         return isinstance(actual, str) and re.fullmatch(value["value"], actual, re.IGNORECASE | re.ASCII | re.DOTALL) is not None
     if kind == "term":
         return actual == value
@@ -174,8 +199,8 @@ def _aggregate(aggs: dict, docs: List[dict]) -> dict:
             inner = [doc for doc in docs if _matches(doc, body)]
             out[name] = {"doc_count": len(inner), **_aggregate(sub, inner)}
         elif kind == "top_hits":
-            hits = _sorted_hits(docs, body["sort"])[: body["size"]]
-            out[name] = {"hits": {"total": {"value": len(docs)}, "hits": [{"_source": doc} for doc in hits]}}
+            hits = [{"_source": _shown(doc, body.get("_source"))} for doc in _sorted_hits(docs, body["sort"])[: body["size"]]]
+            out[name] = {"hits": {"total": {"value": len(docs)}, "hits": hits}}
         elif kind == "composite":
             fields = {source: rule["terms"]["field"] for item in body["sources"] for source, rule in item.items()}
             keys = {tuple(_get(doc, field) for field in fields.values()) for doc in docs}
@@ -265,7 +290,7 @@ class FakeIndexer:
         assert start + body.get("size", 10) <= 10_000, "OpenSearch refuses a page past index.max_result_window"
         hits = ordered[start : start + body.get("size", 10)]
         return {
-            "hits": {"total": {"value": len(docs)}, "hits": [{"_source": doc} for doc in hits]},
+            "hits": {"total": {"value": len(docs)}, "hits": [{"_source": _shown(doc, body.get("_source"))} for doc in hits]},
             "aggregations": _aggregate(body.get("aggs", {}), docs),
         }
 
@@ -276,7 +301,7 @@ class FakeIndexer:
         docs = self._select(body)
         size = body.get("size", 10)
         for start in range(0, len(docs), size):
-            yield [{"_source": doc} for doc in docs[start : start + size]]
+            yield [{"_source": _shown(doc, body.get("_source"))} for doc in docs[start : start + size]]
 
     def asked_agents(self) -> set:
         """Every agent id any query was filtered to."""

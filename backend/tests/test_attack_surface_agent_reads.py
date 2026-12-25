@@ -120,6 +120,7 @@ def test_a_port_shows_its_agents_and_why(monkeypatch):
                 "evidence": {"address": "192.0.2.10"},
                 "matched_at": "2026-12-20T03:00:00Z",
                 "confirmed_at": "2026-12-21T03:00:00Z",
+                "software": [],
             },
         ]
         assert (web["host_name"], web["host_name_source"]) == ("web-01", "ntlm")

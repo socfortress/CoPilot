@@ -6,8 +6,7 @@ another customer's id is the same 404 as one that doesn't exist.
 
 A list never reads the scripts' output, which can be 64 KB a port.
 
-**An agent is shown only while it is the customer's, and its port open.** The matches of one that has gone to
-another customer, and of a port that closed, stay stored until the job has run again.
+What is behind a port, its agents and their software, is ``behind.py``'s.
 """
 
 import ipaddress
@@ -28,16 +27,13 @@ from pydantic import BaseModel
 from sqlalchemy import and_
 from sqlalchemy import case
 from sqlalchemy import func
-from sqlalchemy import not_
 from sqlalchemy import or_
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import aliased
 from sqlalchemy.orm import defer
 
 from app.agents.asset_context.utils.criticality import CRITICALITY_LEVELS
 from app.agents.asset_context.utils.criticality import NOT_SET
-from app.attack_surface.models.attack_surface import AttackSurfaceAgentDecision
 from app.attack_surface.models.attack_surface import AttackSurfaceAgentMatch
 from app.attack_surface.models.attack_surface import AttackSurfaceAsset
 from app.attack_surface.models.attack_surface import AttackSurfaceEvent
@@ -45,9 +41,7 @@ from app.attack_surface.models.attack_surface import AttackSurfaceFinding
 from app.attack_surface.models.attack_surface import AttackSurfaceScan
 from app.attack_surface.models.attack_surface import AttackSurfaceService
 from app.attack_surface.models.attack_surface import AttackSurfaceSettings
-from app.attack_surface.schema.inventory import AgentDecisionOut
 from app.attack_surface.schema.inventory import AgentMatch
-from app.attack_surface.schema.inventory import AgentRef
 from app.attack_surface.schema.inventory import AssetDetail
 from app.attack_surface.schema.inventory import AssetOut
 from app.attack_surface.schema.inventory import AssetQuery
@@ -68,6 +62,18 @@ from app.attack_surface.schema.inventory import ScanOut
 from app.attack_surface.schema.inventory import ServiceDetail
 from app.attack_surface.schema.inventory import ServiceOut
 from app.attack_surface.schema.inventory import ServiceQuery
+from app.attack_surface.services.behind import by_agent
+from app.attack_surface.services.behind import by_vulnerability
+from app.attack_surface.services.behind import count_vulnerable
+from app.attack_surface.services.behind import has_agent
+from app.attack_surface.services.behind import has_agent_called
+from app.attack_surface.services.behind import has_software_called
+from app.attack_surface.services.behind import list_vulnerabilities
+from app.attack_surface.services.behind import no_findings
+from app.attack_surface.services.behind import read_behind
+from app.attack_surface.services.behind import read_decisions
+from app.attack_surface.services.behind import still_theirs
+from app.attack_surface.services.behind import worst_by_port
 from app.attack_surface.services.changes import GONE
 from app.attack_surface.services.changes import OPEN
 from app.attack_surface.services.exposure import RULES
@@ -111,7 +117,6 @@ READY = "copilot-easm can take scans"
 _SEVERITY = case({severity: rank for rank, severity in enumerate(SEVERITIES)}, value=AttackSurfaceFinding.severity, else_=len(SEVERITIES))
 _LEVEL = case({level: rank for rank, level in enumerate(CRITICALITY_LEVELS, 1)}, value=AttackSurfaceAsset.criticality, else_=0)
 _REF = (AttackSurfaceAsset.kind, AttackSurfaceAsset.value, AttackSurfaceAsset.scope, AttackSurfaceAsset.criticality)
-_AGENT = (Agents.agent_id, Agents.hostname, Agents.os, Agents.criticality, Agents.wazuh_last_seen)
 
 Out = TypeVar("Out", bound=BaseModel)
 
@@ -133,10 +138,6 @@ def _out(model: Type[Out], row: Any, **more: Any) -> Out:
 
 def _ref(asset_id: int, row: Any) -> AssetRef:
     return AssetRef(id=asset_id, kind=row.kind, value=row.value, scope=row.scope, criticality=row.criticality)
-
-
-def _no_findings() -> Dict[str, int]:
-    return dict.fromkeys(SEVERITIES, 0)
 
 
 async def _one(session: AsyncSession, model: Any, code: str, row_id: int, missing: str) -> Any:
@@ -245,7 +246,7 @@ async def read_overview(session: AsyncSession, codes: List[str], now: datetime) 
     )
     # Of each port, "matched" when there is one: it comes before "suggested".
     known = select(service.customer_code, func.min(AttackSurfaceAgentMatch.state).label("state")).join(asset, asset.id == service.asset_id)
-    known = known.join(AttackSurfaceAgentMatch, AttackSurfaceAgentMatch.service_id == service.id).join(Agents, _still_theirs())
+    known = known.join(AttackSurfaceAgentMatch, AttackSurfaceAgentMatch.service_id == service.id).join(Agents, still_theirs())
     known = known.where(service.customer_code.in_(set_up), service.state == OPEN, asset.scope == IN_SCOPE)
     ports_known = known.group_by(service.customer_code, service.id).subquery()
     by_state = await counted(
@@ -266,6 +267,7 @@ async def read_overview(session: AsyncSession, codes: List[str], now: datetime) 
         .where(event.customer_code.in_(set_up), event.recorded_at >= now - timedelta(days=CHANGES_DAYS), event.baseline.is_(False))
         .group_by(event.customer_code),
     )
+    vulnerable = await count_vulnerable(session, set_up)
     last, active = await _last_scans(session, set_up), await _scanned_now(session, set_up)
 
     def line(code: str) -> CustomerOverview:
@@ -286,6 +288,7 @@ async def read_overview(session: AsyncSession, codes: List[str], now: datetime) 
             ports_matched=by_state.get((code, MATCHED), 0),
             ports_suggested=by_state.get((code, SUGGESTED), 0),
             exposed_agents=exposed.get((code,), 0),
+            vulnerable_ports=vulnerable[code],
             open_findings={severity: findings.get((code, severity), 0) for severity in SEVERITIES},
             candidates=sum(assets.get((code, CANDIDATE, kind), 0) for kind in (IP, NAME)),
             changes=news.get((code,), 0),
@@ -384,7 +387,7 @@ async def _beside(session: AsyncSession, assets: Sequence[AttackSurfaceAsset], n
     ports = select(service.asset_id, func.count()).where(service.asset_id.in_(ids), service.state == OPEN).group_by(service.asset_id)
     open_ports = dict((await session.execute(ports)).all())
     worst = select(finding.asset_id, finding.severity, func.count()).where(finding.asset_id.in_(ids), finding.status == "open")
-    findings: Dict[int, Dict[str, int]] = defaultdict(_no_findings)
+    findings: Dict[int, Dict[str, int]] = defaultdict(no_findings)
     for asset_id, severity, count in (await session.execute(worst.group_by(finding.asset_id, finding.severity))).all():
         findings[asset_id][severity] = count
     scopes = await load_scopes(session, {asset.customer_code for asset in assets}, now)
@@ -422,14 +425,14 @@ async def read_asset(session: AsyncSession, code: str, asset_id: int, now: datet
     rechecks = select(scan).where(scan.customer_code == code, scan.recheck_asset_id == asset.id)
     last = (await session.execute(rechecks.order_by(scan.queued_at.desc(), scan.id.desc()).limit(1))).scalar_one_or_none()
     own, by_id = _ref(asset.id, asset), {row.id: row for row in services}
-    beside, behind = await _beside(session, [asset], now), await _behind(session, list(by_id))
+    beside, behind = await _beside(session, [asset], now), await read_behind(session, by_id)
     return _out(
         AssetDetail,
         asset,
         **beside[asset.id],
         services=[_out(ServiceOut, row, asset=own, **behind[row.id]) for row in services],
         findings=[_finding(row, own, by_id.get(row.service_id), behind[row.service_id]["agents"]) for row in findings],
-        agent_decisions=await _agent_decisions(session, asset),
+        agent_decisions=await read_decisions(session, asset),
         related=await _related(session, asset),
         last_recheck=scan_out(last) if last else None,
     )
@@ -446,74 +449,6 @@ async def _related(session: AsyncSession, asset: AttackSurfaceAsset) -> List[Ass
         AttackSurfaceAsset.value.in_(values),
     )
     return [_ref(row.id, row) for row in (await session.execute(query.order_by(AttackSurfaceAsset.value))).all()]
-
-
-# --- the agents behind the ports --------------------------------------------------------------------
-
-
-def _still_theirs(row: Any = AttackSurfaceAgentMatch) -> Any:
-    """What joins a match, or what a person said, to its agent."""
-    return and_(Agents.id == row.agent_row_id, Agents.customer_code == row.customer_code)
-
-
-def _agent(row: Any) -> AgentRef:
-    return AgentRef(agent_id=row.agent_id, hostname=row.hostname, os=row.os, criticality=row.criticality, last_seen=row.wazuh_last_seen)
-
-
-async def _behind(session: AsyncSession, service_ids: Sequence[int]) -> Dict[Optional[int], Dict[str, Any]]:
-    """What a list shows of each port that its row doesn't hold: its agents, those that count first, and its open
-    findings."""
-    service, match, finding = AttackSurfaceService, AttackSurfaceAgentMatch, AttackSurfaceFinding
-    wanted = sorted(set(service_ids))
-    behind: Dict[Optional[int], Dict[str, Any]] = defaultdict(lambda: {"agents": [], "open_findings": _no_findings()})
-    if not wanted:
-        return behind
-    columns = (match.service_id, match.state, match.method, match.evidence, match.matched_at, match.confirmed_at)
-    agents = select(*columns, *_AGENT).join(Agents, _still_theirs()).join(service, service.id == match.service_id)
-    agents = agents.where(match.service_id.in_(wanted), service.state == OPEN)
-    for row in (await session.execute(agents.order_by(match.state, Agents.hostname, Agents.id))).all():
-        said = {name: getattr(row, name) for name in ("state", "method", "matched_at", "confirmed_at")}
-        behind[row.service_id]["agents"].append(AgentMatch(agent=_agent(row), evidence=row.evidence or {}, **said))
-    counted = select(finding.service_id, finding.severity, func.count()).where(finding.service_id.in_(wanted), finding.status == "open")
-    for service_id, severity, count in (await session.execute(counted.group_by(finding.service_id, finding.severity))).all():
-        behind[service_id]["open_findings"][severity] = count
-    return behind
-
-
-def _has_agent(service_id: Any, *where: Any) -> Any:
-    """Whether a port, by its ``service_id`` in the query around, has an agent like that."""
-    match, port = AttackSurfaceAgentMatch, aliased(AttackSurfaceService)
-    found = select(match.id).join(Agents, _still_theirs()).join(port, port.id == match.service_id)
-    return found.where(match.service_id == service_id, port.state == OPEN, *where).correlate(service_id.class_).exists()
-
-
-def _has_agent_called(service_id: Any, part: str) -> Any:
-    """Whether a port has an agent with that in its name, in any case: MySQL tells ``WEB-01`` from ``web-01`` there."""
-    return _has_agent(service_id, func.lower(Agents.hostname).contains(part.lower(), autoescape=True))
-
-
-def _by_agent(service_id: Any) -> Dict[str, Any]:
-    """The values of ``ServiceQuery.agent``: every port is one of them."""
-    matched, any_agent = _has_agent(service_id, AttackSurfaceAgentMatch.state == MATCHED), _has_agent(service_id)
-    return {"matched": matched, "suggested": and_(any_agent, not_(matched)), "none": not_(any_agent)}
-
-
-async def _agent_decisions(session: AsyncSession, asset: AttackSurfaceAsset) -> List[AgentDecisionOut]:
-    decision = AttackSurfaceAgentDecision
-    columns = (decision.transport, decision.port, decision.is_match, decision.decided_by_username, decision.decided_at)
-    query = select(*columns, *_AGENT).join(Agents, _still_theirs(decision)).where(decision.asset_id == asset.id)
-    order = (decision.port, decision.transport, decision.is_match.desc(), Agents.hostname, Agents.id)
-    return [
-        AgentDecisionOut(
-            agent=_agent(row),
-            transport=row.transport or None,
-            port=row.port if row.transport else None,
-            is_match=row.is_match,
-            decided_by_username=row.decided_by_username,
-            decided_at=row.decided_at,
-        )
-        for row in (await session.execute(query.order_by(*order))).all()
-    ]
 
 
 # --- services ---------------------------------------------------------------------------------------
@@ -533,24 +468,29 @@ async def list_services(session: AsyncSession, codes: List[str], query: ServiceQ
     if query.certificate:
         where.append(service.tls_cert_sha256 == query.certificate)
     if query.agent:
-        states = _by_agent(service.id)
+        states = by_agent(service.id)
         where.append(or_(*(states[state] for state in query.agent)))
+    if query.vulnerable:
+        where.append(by_vulnerability(service.id)[query.vulnerable])
     if query.agent_id is not None or query.hostname is not None:
         named = [column == value for column, value in ((Agents.agent_id, query.agent_id), (Agents.hostname, query.hostname)) if value]
-        where.append(_has_agent(service.id, *named))
+        where.append(has_agent(service.id, *named))
     if query.q:
-        columns = (service.name, service.product, service.version, asset.value)
-        where.append(or_(*(column.contains(query.q, autoescape=True) for column in columns), _has_agent_called(service.id, query.q)))
-    order = {
-        "port": (service.port, asset.value, service.id),
-        "newest": ((service.gone_at if query.state == GONE else service.first_seen_at).desc(), service.id.desc()),
-        # Those without one last.
-        "certificate": (service.tls_not_after.is_(None), service.tls_not_after, service.id),
-    }[query.sort]
-    joined = select(service, *_REF).join(asset, asset.id == service.asset_id).where(*where)
-    page = joined.options(defer(service.scripts)).order_by(*order).offset(query.offset).limit(query.limit)
+        said = [column.contains(query.q, autoescape=True) for column in (service.name, service.product, service.version, asset.value)]
+        where.append(or_(*said, has_agent_called(service.id, query.q), has_software_called(service.id, query.q)))
+    joined = page = select(service, *_REF).join(asset, asset.id == service.asset_id).where(*where)
+    order: Tuple[Any, ...] = (service.port, asset.value, service.id)
+    if query.sort == "newest":
+        order = ((service.gone_at if query.state == GONE else service.first_seen_at).desc(), service.id.desc())
+    elif query.sort == "certificate":
+        order = (service.tls_not_after.is_(None), service.tls_not_after, service.id)  # those without one last
+    elif query.sort == "vulnerability":
+        worst = worst_by_port(codes)
+        page = page.outerjoin(worst, worst.c.service_id == service.id)
+        order = (worst.c.service_id.is_(None), worst.c.epss.is_(None), worst.c.epss.desc(), worst.c.rank, *order)
+    page = page.options(defer(service.scripts)).order_by(*order).offset(query.offset).limit(query.limit)
     rows = (await session.execute(page)).all()
-    behind = await _behind(session, [row[0].id for row in rows])
+    behind = await read_behind(session, [row[0].id for row in rows])
     found = [_out(ServiceOut, row[0], asset=_ref(row[0].asset_id, row), **behind[row[0].id]) for row in rows]
     return found, await _count(session, joined)
 
@@ -558,7 +498,9 @@ async def list_services(session: AsyncSession, codes: List[str], query: ServiceQ
 async def read_service(session: AsyncSession, code: str, service_id: int) -> ServiceDetail:
     service = await _one(session, AttackSurfaceService, code, service_id, SERVICE_NOT_FOUND)
     asset = await _one(session, AttackSurfaceAsset, code, service.asset_id, SERVICE_NOT_FOUND)
-    return _out(ServiceDetail, service, asset=_ref(asset.id, asset), **(await _behind(session, [service.id]))[service.id])
+    found = _out(ServiceDetail, service, asset=_ref(asset.id, asset), **(await read_behind(session, [service.id]))[service.id])
+    await list_vulnerabilities(session, found.agents)
+    return found
 
 
 # --- findings ---------------------------------------------------------------------------------------
@@ -583,13 +525,13 @@ async def list_findings(
     if not RULES.keys() >= set(query.rule):
         raise HTTPException(status_code=422, detail=UNKNOWN_RULE)
     if not codes:
-        return [], 0, _no_findings(), []
+        return [], 0, no_findings(), []
     asset, service, finding = AttackSurfaceAsset, AttackSurfaceService, AttackSurfaceFinding
     where = [finding.customer_code.in_(codes), finding.status == query.status]
     if query.asset_id is not None:
         where.append(finding.asset_id == query.asset_id)
     if query.q:
-        named_so = _has_agent_called(finding.service_id, query.q)
+        named_so = has_agent_called(finding.service_id, query.q)
         where.append(or_(asset.value.contains(query.q.lower(), autoescape=True), named_so))
     picked = list(where)
     if query.severity:
@@ -601,10 +543,10 @@ async def list_findings(
     newest = finding.opened_at if query.status == "open" else finding.resolved_at
     page = joined.where(*picked).order_by(_SEVERITY, _LEVEL.desc(), newest.desc(), finding.id.desc())
     rows = (await session.execute(page.offset(query.offset).limit(query.limit))).all()
-    behind = await _behind(session, [row[0].service_id for row in rows if row[0].service_id])
+    behind = await read_behind(session, [row[0].service_id for row in rows])
     found = [_finding(row[0], _ref(row[0].asset_id, row), row, behind[row[0].service_id]["agents"]) for row in rows]
     counted = select(finding.severity, finding.rule, func.count()).join(asset, asset.id == finding.asset_id).where(*where)
-    severities, by_rule = _no_findings(), defaultdict(int)
+    severities, by_rule = no_findings(), defaultdict(int)
     for severity, rule, count in (await session.execute(counted.group_by(finding.severity, finding.rule))).all():
         severities[severity] += count
         by_rule[rule] += count

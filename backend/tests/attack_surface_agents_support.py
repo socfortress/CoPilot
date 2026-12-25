@@ -1,8 +1,9 @@
-"""Agents, for the tests of which one answers on a scanned port (#1468), beside the scans of
+"""Agents, for the tests of which one answers on a scanned port and with what software (#1468), beside the scans of
 ``attack_surface_scan_support``.
 
-``run_fleet`` gives a scenario a ``Fleet``: a ``Sky`` with agents in CoPilot, what Wazuh's inventory says of each
-(``inventory_support``) and a Velociraptor. ``match()`` is this feature's part of the automatic tags job.
+``run_fleet`` gives a scenario a ``Fleet``: a ``Sky`` with agents in CoPilot, what Wazuh says of each
+(``inventory_support``) and a Velociraptor. ``match()``, ``tag()`` and ``find()`` are this feature's parts of the
+automatic tags job.
 """
 
 import contextlib
@@ -15,6 +16,7 @@ from typing import Iterator
 from typing import List
 from typing import Optional
 from typing import Tuple
+from typing import Union
 
 from sqlalchemy import event
 from sqlalchemy import update
@@ -25,12 +27,17 @@ from app.agents.asset_context.utils.software import describe
 from app.agents.vulnerabilities.services import findings as findings_service
 from app.attack_surface.models.attack_surface import AttackSurfaceAgentDecision
 from app.attack_surface.models.attack_surface import AttackSurfaceAgentMatch
+from app.attack_surface.models.attack_surface import AttackSurfaceAgentSoftware
+from app.attack_surface.models.attack_surface import AttackSurfaceAgentVulnerability
 from app.attack_surface.models.attack_surface import AttackSurfaceAsset
+from app.attack_surface.models.attack_surface import AttackSurfaceMatchSoftware
 from app.attack_surface.models.attack_surface import AttackSurfaceService
 from app.attack_surface.services import agent_facts
 from app.attack_surface.services import agent_matching
+from app.attack_surface.services import port_software
 from app.db.universal_models import AgentAutomaticTag
 from app.db.universal_models import Agents
+from app.threat_intel.services import epss_scores
 from tests import attack_surface_scan_support as scans
 from tests.attack_surface_runner import Net
 from tests.attack_surface_scan_support import NOW
@@ -78,6 +85,8 @@ class Fleet:
         self.orgs_asked: List[str] = []
         #: How long it had for its last answer, in seconds. None is as long as it takes.
         self.patience: Optional[int] = None
+        #: CVE -> its EPSS score. CoPilot has none while this is empty.
+        self.scores: Dict[str, float] = {}
 
     # --- agents
 
@@ -124,6 +133,11 @@ class Fleet:
             raise clients
         return {"success": True, "results": [{"client_id": client, "last_ip": address} for client, address in clients]}
 
+    async def epss(self) -> Optional[epss_scores.EpssScores]:
+        self.db.check_idle()
+        scores = {epss_scores.cve_key(cve): (score, 0.5) for cve, score in self.scores.items()}
+        return epss_scores.EpssScores(f"{self.clock.now:%Y-%m-%d}", scores) if scores else None
+
     async def match(self) -> agent_matching.Matched:
         async with self.db.session() as session:
             return await agent_matching.match_ports(session)
@@ -132,9 +146,15 @@ class Fleet:
         async with self.db.session() as session:
             return await automatic_tags.set_exposed(await agent_matching.read_exposed(session), session, now=self.clock.now)
 
+    async def find(self, *row_ids: int, seconds: Optional[int] = None) -> port_software.Found:
+        """The software on the ports of these agents, or all."""
+        async with self.db.session() as session:
+            return await port_software.find_software(session, row_ids or None, seconds)
+
     async def run_job(self) -> None:
         await self.match()
         await self.tag()
+        await self.find()
 
     # --- what is stored
 
@@ -151,6 +171,43 @@ class Fleet:
         found: Dict[int, Dict[int, AttackSurfaceAgentMatch]] = {number: {} for number in sorted(ports.values())}
         for row in await self.db.rows(AttackSurfaceAgentMatch, AttackSurfaceAgentMatch.service_id.in_(list(ports))):
             found[ports[row.service_id]][row.agent_row_id] = row
+        return found
+
+    async def software(self, row_id: int) -> Dict[str, AttackSurfaceAgentSoftware]:
+        """An agent's software that answers on its open ports, by name."""
+        rows = await self.db.rows(AttackSurfaceAgentSoftware, AttackSurfaceAgentSoftware.agent_row_id == row_id)
+        assert len({row.name for row in rows}) == len(rows)
+        return {row.name: row for row in rows}
+
+    async def link_rows(self, value: str, code: str = "ACME") -> Dict[int, Dict[int, List[AttackSurfaceMatchSoftware]]]:
+        """An asset's open ports: number -> agent -> what is stored of the software there."""
+        matches = await self.match_rows(value, code)
+        by_match = {match.id: (port, row_id) for port, rows in matches.items() for row_id, match in rows.items()}
+        found: Dict[int, Dict[int, List[AttackSurfaceMatchSoftware]]] = {port: {} for port in matches}
+        for row in await self.db.rows(AttackSurfaceMatchSoftware, AttackSurfaceMatchSoftware.match_id.in_(list(by_match))):
+            port, row_id = by_match[row.match_id]
+            found[port].setdefault(row_id, []).append(row)
+        return found
+
+    async def answers(self, value: str, code: str = "ACME") -> Dict[int, Dict[int, Union[str, Dict[Optional[str], str]]]]:
+        """An asset's open ports: number -> agent -> the software there with how it was found, or why it isn't known. When only
+        part of it is known, None says why."""
+        names = {row.id: row.name for row in await self.db.rows(AttackSurfaceAgentSoftware)}
+        found: Dict[int, Dict[int, Union[str, Dict[Optional[str], str]]]] = {}
+        for port, agents in (await self.link_rows(value, code)).items():
+            for row_id, rows in agents.items():
+                there = {names[row.software_id] if row.software_id else None: row.method or row.problem for row in rows}
+                assert len(there) == len(rows)
+                found.setdefault(port, {})[row_id] = there if set(there) != {None} else there[None]
+        return found
+
+    async def flaws(self, row_id: int) -> Dict[str, Dict[str, AttackSurfaceAgentVulnerability]]:
+        """What Wazuh lists in an agent's software: name -> CVE."""
+        software = {row.id: name for name, row in (await self.software(row_id)).items()}
+        found: Dict[str, Dict[str, AttackSurfaceAgentVulnerability]] = {name: {} for name in software.values()}
+        listed = AttackSurfaceAgentVulnerability
+        for row in await self.db.rows(listed, listed.software_id.in_(list(software))):
+            found[software[row.software_id]][row.cve] = row
         return found
 
     async def tagged(self) -> Dict[int, str]:
@@ -209,6 +266,7 @@ def run_fleet(scenario: Callable[[Fleet], Awaitable[Any]], monkeypatch: Any, net
         monkeypatch.setattr(findings_service, "create_wazuh_indexer_client_async", fleet.connect)
         monkeypatch.setattr(agent_facts, "is_velociraptor_verified", is_verified)
         monkeypatch.setattr(agent_facts, "UniversalService", fleet)
+        monkeypatch.setattr(epss_scores, "current", fleet.epss)
         return await scenario(fleet)
 
     return run_scans(with_agents, monkeypatch, net)
