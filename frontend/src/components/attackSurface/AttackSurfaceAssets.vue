@@ -236,6 +236,8 @@ async function load() {
 		assets.value = res.data.assets
 		total.value = res.data.total
 		error.value = null
+		// The page can be gone, once its last asset no longer matches.
+		page.value = Math.min(page.value, Math.max(1, Math.ceil(total.value / PAGE_SIZE)))
 	} catch (err) {
 		error.value = getApiErrorMessage(err as ApiError) || "The assets couldn't be read."
 	} finally {

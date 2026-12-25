@@ -16,7 +16,7 @@ import type {
 	ExposedAgent,
 	Transport
 } from "@/types/attack-surface"
-import { portText } from "./attackSurface"
+import { inBrackets, listOf, portText, sentence } from "./attackSurface"
 
 /** One port, or every port of an asset (null). */
 export type AgentScope = { transport: Transport; port: number } | null
@@ -66,23 +66,8 @@ const NAME_SOURCES: Record<string, string> = {
 
 const CLIENTS: Record<string, string> = { velociraptor: "Velociraptor", wazuh: "Wazuh" }
 
-/** The parts of a sentence: CoPilot's words as they are, and `untrusted` text in an object. */
-function sentence(...parts: (string | { said: string })[]): Segment[] {
-	return parts.map(part => (typeof part === "string" ? { text: part } : { text: part.said, untrusted: true }))
-}
-
-/** "web-01, web-02 and web-03", each an endpoint's own text. */
 export function nameSegments(agents: Named[]): Segment[] {
-	return agents.flatMap((agent, index) => {
-		const name = { said: agent.hostname }
-		const left = agents.length - 1 - index
-		return left ? sentence(name, left > 1 ? ", " : " and ") : sentence(name)
-	})
-}
-
-/** " (nginx)", when Wazuh knows the process. */
-function program(process: string | undefined): Segment[] {
-	return process ? sentence(" (", { said: process }, ")") : []
+	return listOf(agents.map(agent => agent.hostname))
 }
 
 function why(match: AgentMatch, date: (value: string) => string): Segment[] {
@@ -115,7 +100,7 @@ function why(match: AgentMatch, date: (value: string) => string): Segment[] {
 			return evidence.listening
 				? [
 						...sentence(`It has ${address} on a network card, and it listens on the port`),
-						...program(evidence.process),
+						...inBrackets(evidence.process),
 						...sentence(".")
 					]
 				: sentence(`It has ${address} on a network card.`)
@@ -124,7 +109,7 @@ function why(match: AgentMatch, date: (value: string) => string): Segment[] {
 				...sentence(
 					`It reaches ${CLIENTS[evidence.seen_by ?? ""] ?? "the SOC's tools"} from ${address}, and it is the only one there that listens on the port`
 				),
-				...program(evidence.process),
+				...inBrackets(evidence.process),
 				...sentence(".")
 			]
 		case "same_address":
@@ -132,7 +117,7 @@ function why(match: AgentMatch, date: (value: string) => string): Segment[] {
 				...sentence(
 					`It answers on ${evidence.port ?? "?"}/${evidence.transport ?? "tcp"} of the same address, and it listens on this port too`
 				),
-				...program(evidence.process),
+				...inBrackets(evidence.process),
 				...sentence(".")
 			]
 		case "banner":
@@ -175,14 +160,19 @@ export function doubtSegments(match: AgentMatch): Segment[] | null {
 /** How long ago something can have been seen and still be taken for news. */
 const RECENT_MS = 2 * 24 * 3600 * 1000
 
+/** Whether that is too long ago to go without a date. */
+export function isLongAgo(seen: string, now = Date.now()): boolean {
+	return now - Date.parse(seen) > RECENT_MS
+}
+
 /** Whether nothing has shown lately that a match still holds. What a person said doesn't age. */
 export function isOld(match: AgentMatch, now = Date.now()): boolean {
-	return match.method !== "manual" && now - Date.parse(match.confirmed_at) > RECENT_MS
+	return match.method !== "manual" && isLongAgo(match.confirmed_at, now)
 }
 
 /** Whether Wazuh hasn't heard from an agent for so long. */
 export function isSilent(agent: Pick<ExposedAgent, "last_seen">, now = Date.now()): boolean {
-	return now - Date.parse(agent.last_seen) > RECENT_MS
+	return isLongAgo(agent.last_seen, now)
 }
 
 /** Said above a port's agents when nothing counts yet. */

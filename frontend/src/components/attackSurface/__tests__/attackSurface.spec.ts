@@ -18,6 +18,7 @@ import {
 	hourText,
 	isActiveScan,
 	isGuess,
+	listOf,
 	parsePorts,
 	portText,
 	progressText,
@@ -26,7 +27,7 @@ import {
 	totalOf,
 	weeklyText
 } from "../attackSurface"
-import { counts, event, windows } from "./fixtures"
+import { counts, event, rated, windows } from "./fixtures"
 
 /** What the segments read as, untrusted pieces in brackets. */
 function read(segments: { text: string; untrusted?: boolean }[]): string {
@@ -83,6 +84,21 @@ describe("where a customer stands", () => {
 		])
 		expect(severityEntries(null)).toEqual([])
 		expect(totalOf(counts({ critical: 1, informational: 3 }))).toBe(4)
+	})
+
+	it("counts vulnerabilities the same way, the ones nobody rated last", () => {
+		expect(severityEntries(rated({ unrated: 5, critical: 1, low: 2 })).map(entry => entry.severity)).toEqual([
+			"critical",
+			"low",
+			"unrated"
+		])
+		expect(totalOf(rated({ unrated: 5, critical: 1 }))).toBe(6)
+	})
+
+	it("joins the names in a sentence, each kept apart", () => {
+		expect(read(listOf(["web-01"]))).toBe("[web-01]")
+		expect(read(listOf(["web-01", "web-02"]))).toBe("[web-01] and [web-02]")
+		expect(read(listOf(["web-01", "web-02", "web-03"], "or"))).toBe("[web-01], [web-02] or [web-03]")
 	})
 
 	it("words the windows", () => {

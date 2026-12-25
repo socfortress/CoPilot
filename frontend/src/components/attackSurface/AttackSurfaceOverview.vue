@@ -1,16 +1,17 @@
 <template>
 	<div class="flex flex-col gap-4" data-testid="attack-surface-overview">
-		<!-- The headline figures, over the customers the filters keep. Five: on two columns the last spans both, so no
-		     empty cell shows the border colour. -->
-		<dl class="bg-border border-default m-0 grid grid-cols-2 gap-px overflow-hidden rounded-lg border lg:grid-cols-5">
+		<!-- The headline figures, over the customers the filters keep. Six fill every row of two, three or six columns. -->
+		<dl
+			class="bg-border border-default m-0 grid grid-cols-2 gap-px overflow-hidden rounded-lg border sm:grid-cols-3 xl:grid-cols-6"
+		>
 			<div
 				v-for="tile of tiles"
 				:key="tile.key"
-				class="bg-default flex flex-col gap-1 px-4 py-3 last:col-span-2 lg:last:col-span-1"
+				class="bg-default flex flex-col gap-1 px-4 py-3"
 				:data-testid="`attack-surface-tile-${tile.key}`"
 			>
 				<dt :class="SECTION_LABEL">{{ tile.label }}</dt>
-				<dd class="m-0 mt-auto flex items-baseline gap-2">
+				<dd class="m-0 mt-auto flex flex-wrap items-baseline gap-x-2">
 					<span class="text-default text-2xl font-semibold">{{ tile.value }}</span>
 					<span v-if="tile.hint" class="text-tertiary text-xs">{{ tile.hint }}</span>
 				</dd>
@@ -50,6 +51,7 @@
 				<span :class="HEAD">Scanning</span>
 				<span :class="HEAD">In scope</span>
 				<span :class="HEAD">Open exposures</span>
+				<span :class="HEAD">Vulnerable ports</span>
 				<span :class="HEAD">Changes, {{ changesDays }}&nbsp;days</span>
 				<span :class="HEAD">Last scan</span>
 				<span :class="HEAD">Next window</span>
@@ -106,8 +108,23 @@
 						</template>
 						<template v-else>—</template>
 					</span>
-					<span class="min-w-0" :class="{ 'hidden xl:block': !customer.set_up }">
+					<span class="min-w-0 items-center gap-1.5" :class="customer.set_up ? 'flex' : 'hidden xl:flex'">
+						<span class="text-tertiary text-xs xl:hidden">Exposures</span>
 						<AttackSurfaceSeverityTags v-if="customer.set_up" :counts="customer.open_findings" />
+						<span v-else class="text-tertiary text-xs">—</span>
+					</span>
+					<span
+						class="min-w-0 items-center gap-1.5"
+						:class="totalOf(customer.vulnerable_ports) ? 'flex' : 'hidden xl:flex'"
+						:data-testid="`attack-surface-vulnerable-${customer.customer_code}`"
+					>
+						<span class="text-tertiary text-xs xl:hidden">Vulnerable ports</span>
+						<AttackSurfaceSeverityTags
+							v-if="customer.set_up"
+							:counts="customer.vulnerable_ports"
+							of="ports"
+							none="None known"
+						/>
 						<span v-else class="text-tertiary text-xs">—</span>
 					</span>
 					<span class="text-secondary items-baseline gap-1 text-xs" :class="customer.set_up ? 'flex' : 'hidden xl:block'">
@@ -149,6 +166,7 @@
 </template>
 
 <script setup lang="ts">
+import type { Counts } from "./attackSurface"
 import type { AttackSurfaceCustomer } from "@/types/attack-surface"
 import type { ApiError } from "@/types/common"
 import { NAlert, NEmpty, NInput, NSelect, NSkeleton, NTag } from "naive-ui"
@@ -160,7 +178,7 @@ import { useGlobalCustomerFilter } from "@/composables/useGlobalCustomerFilter"
 import { useSettingsStore } from "@/stores/settings"
 import { getApiErrorMessage } from "@/utils"
 import dayjs from "@/utils/dayjs"
-import { BLOCK_TEXT, customerState, SCAN_STATUS_LABELS, SCAN_STATUS_TAGS, severityEntries, totalOf } from "./attackSurface"
+import { BLOCK_TEXT, customerState, SCAN_STATUS_LABELS, SCAN_STATUS_TAGS, totalOf } from "./attackSurface"
 import AttackSurfaceSeverityTags from "./AttackSurfaceSeverityTags.vue"
 import AttackSurfaceText from "./AttackSurfaceText.vue"
 import { dateText, zonedTime, zoneParts } from "./format"
@@ -171,21 +189,22 @@ const { scanningEnabled } = defineProps<{
 }>()
 const emit = defineEmits<{ (e: "open", customerCode: string): void }>()
 
-type StateFilter = "all" | "on" | "attention" | "held" | "not_set_up"
+type StateFilter = "all" | "on" | "attention" | "vulnerable" | "held" | "not_set_up"
 
 const SearchIcon = "carbon:search"
 const HEAD = "text-2xs font-medium tracking-[0.12em] uppercase"
 // One grid for the head and every row, so the columns line up. Written out in full, not composed:
 // Tailwind finds classes by reading the source.
 const COLUMNS =
-	"grid-cols-[minmax(0,1.3fr)_minmax(0,1.2fr)_minmax(0,1.3fr)_minmax(0,1.2fr)_minmax(0,0.7fr)_minmax(0,1fr)_minmax(0,1.2fr)]"
+	"grid-cols-[minmax(0,1.2fr)_minmax(0,1.25fr)_minmax(0,1.3fr)_minmax(0,1.1fr)_minmax(0,1.1fr)_minmax(0,0.8fr)_minmax(0,1fr)_minmax(0,1.15fr)]"
 // Below the breakpoint a row is lines of words, wrapping, each cell saying what it is.
 const COLUMNS_ROW =
-	"xl:grid-cols-[minmax(0,1.3fr)_minmax(0,1.2fr)_minmax(0,1.3fr)_minmax(0,1.2fr)_minmax(0,0.7fr)_minmax(0,1fr)_minmax(0,1.2fr)]"
+	"xl:grid-cols-[minmax(0,1.2fr)_minmax(0,1.25fr)_minmax(0,1.3fr)_minmax(0,1.1fr)_minmax(0,1.1fr)_minmax(0,0.8fr)_minmax(0,1fr)_minmax(0,1.15fr)]"
 const STATE_OPTIONS: { label: string; value: StateFilter }[] = [
 	{ label: "Any state", value: "all" },
 	{ label: "On", value: "on" },
 	{ label: "With open exposures", value: "attention" },
+	{ label: "With vulnerable ports", value: "vulnerable" },
 	{ label: "Off, paused or needing approval", value: "held" },
 	{ label: "Not set up", value: "not_set_up" }
 ]
@@ -217,7 +236,9 @@ function keeps(customer: AttackSurfaceCustomer, state: StateFilter): boolean {
 		case "on":
 			return customer.set_up && !customer.blocked_by.length
 		case "attention":
-			return severityEntries(customer.open_findings).length > 0
+			return totalOf(customer.open_findings) > 0
+		case "vulnerable":
+			return totalOf(customer.vulnerable_ports) > 0
 		case "held":
 			return customer.set_up && customer.blocked_by.length > 0
 		case "not_set_up":
@@ -242,19 +263,21 @@ const shown = computed(() => {
 const tiles = computed(() => {
 	const list = shown.value
 	const sum = (pick: (customer: AttackSurfaceCustomer) => number) => list.reduce((total, customer) => total + pick(customer), 0)
-	const exposures = sum(customer => totalOf(customer.open_findings))
-	const severe = sum(customer => customer.open_findings.critical + customer.open_findings.high)
+	/** How many there are by severity, and how many of those are critical or high, or what to say when none is. */
+	const bySeverity = (pick: (customer: AttackSurfaceCustomer) => Counts, otherwise = "") => {
+		const severe = sum(customer => (pick(customer)?.critical ?? 0) + (pick(customer)?.high ?? 0))
+		return {
+			value: sum(customer => totalOf(pick(customer))).toLocaleString(),
+			hint: severe ? `${severe.toLocaleString()} critical or high` : otherwise
+		}
+	}
 	const on = list.filter(customer => customer.set_up && !customer.blocked_by.length).length
 	return [
 		{ key: "customers", label: "Scanning on", value: on.toLocaleString(), hint: `of ${list.length} customers` },
 		{ key: "assets", label: "In scope", value: sum(c => c.addresses + c.names).toLocaleString(), hint: "addresses, names" },
 		{ key: "ports", label: "Open ports", value: sum(c => c.open_ports).toLocaleString(), hint: "" },
-		{
-			key: "exposures",
-			label: "Open exposures",
-			value: exposures.toLocaleString(),
-			hint: severe ? `${severe.toLocaleString()} critical or high` : ""
-		},
+		{ key: "exposures", label: "Open exposures", ...bySeverity(customer => customer.open_findings) },
+		{ key: "vulnerable", label: "Vulnerable ports", ...bySeverity(customer => customer.vulnerable_ports, "known") },
 		{ key: "changes", label: "Changes", value: sum(c => c.changes).toLocaleString(), hint: `in ${changesDays.value} days` }
 	]
 })

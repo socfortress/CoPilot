@@ -35,7 +35,6 @@ from typing import Set
 from typing import Tuple
 
 from loguru import logger
-from sqlalchemy import delete
 from sqlalchemy import insert
 from sqlalchemy import or_
 from sqlalchemy import select
@@ -58,7 +57,9 @@ from app.attack_surface.services.agent_facts import known_by_name
 from app.attack_surface.services.agent_facts import read_agents
 from app.attack_surface.services.agent_facts import read_fleet
 from app.attack_surface.services.changes import OPEN
+from app.attack_surface.services.common import delete_by_id
 from app.attack_surface.services.common import in_turns
+from app.attack_surface.services.common import locked_by_id
 from app.attack_surface.services.common import naive_now
 from app.attack_surface.services.findings import add_events
 from app.attack_surface.services.findings import batches
@@ -129,8 +130,8 @@ class Changes:
     events: List[Dict[str, Any]] = field(default_factory=list)
     #: Matches that only get a new date.
     confirmed: DefaultDict[datetime, List[int]] = field(default_factory=lambda: defaultdict(list))
-    #: Every agent whose matches are written, and whether it has one afterwards.
-    written: Dict[int, bool] = field(default_factory=dict)
+    #: Every agent whose matches are written, and the customer it still has to be of. None when it has no match afterwards.
+    written: Dict[int, Optional[str]] = field(default_factory=dict)
     #: The agents that answer on a port now and didn't before, or the other way round.
     agents: Set[int] = field(default_factory=set)
 
@@ -240,12 +241,12 @@ class Matching:
             rows, matches = stored.get(service_id, {}), {match.agent_row_id: match for match in wanted.get(service_id, ())}
             for agent_row_id, match in matches.items():
                 if self._one(service_id, rows.get(agent_row_id), match, changes):
-                    changes.written[agent_row_id] = True
+                    changes.written[agent_row_id] = self.code
                     changes.assets.add(asset.id)
             for agent_row_id, row in rows.items():
                 if agent_row_id not in matches:
                     changes.removed.append(row.id)
-                    changes.written.setdefault(agent_row_id, False)
+                    changes.written.setdefault(agent_row_id, None)
                     changes.assets.add(asset.id)
             counted = {row_id for row_id, row in rows.items() if row.state == MATCHED}
             counts = {row_id for row_id, match in matches.items() if match.counts}
@@ -292,10 +293,9 @@ class Matching:
 
     async def write(self, changes: Changes) -> None:
         """Store the changes, in the caller's transaction, which has the assets locked."""
-        await self.lock_agents(changes.written)
+        await lock_agents(self.session, changes.written)
         match = AttackSurfaceAgentMatch
-        for batch in batches(changes.removed):
-            await self.session.execute(delete(match).where(match.id.in_(batch)))
+        await delete_by_id(self.session, match, changes.removed)
         if changes.updated:
             await self.session.execute(update(match), changes.updated)
         for batch in batches(changes.added):
@@ -307,14 +307,14 @@ class Matching:
         for batch in batches(changes.events):
             await add_events(self.session, batch)
 
-    async def lock_agents(self, agents: Mapping[int, bool]) -> None:
-        """Lock these agents. Those marked True have to be the customer's still."""
-        for batch in batches(sorted(agents)):
-            query = select(AgentRow.id, AgentRow.customer_code).where(AgentRow.id.in_(batch)).order_by(AgentRow.id)
-            rows = (await self.session.execute(query.with_for_update(read=True))).all()
-            theirs = {row.id for row in rows if same_customer(self.code, row.customer_code)}
-            if any(agents[row_id] and row_id not in theirs for row_id in batch):
-                raise Moved
+
+async def lock_agents(session: AsyncSession, agents: Mapping[int, Optional[str]]) -> None:
+    """Lock these agents, all customers' in the order of their ids. Each has to be this customer's still, if it says one."""
+    for batch in batches(sorted(agents)):
+        rows = (await session.execute(locked_by_id(select(AgentRow.id, AgentRow.customer_code), AgentRow, batch, read=True))).all()
+        theirs = {row.id: row.customer_code for row in rows}
+        if any(agents[row_id] and not same_customer(agents[row_id], theirs.get(row_id)) for row_id in batch):
+            raise Moved
 
 
 def _held(row: Any) -> Held:
@@ -406,14 +406,14 @@ async def _settings_ids(session: AsyncSession, codes: List[str]) -> Dict[str, in
 async def _match_chunk(matching: Matching, ids: List[int]) -> int:
     """Bring these assets' matches up to date. Returns how many changed."""
     session, asset = matching.session, AttackSurfaceAsset
-    own = select(*_ASSET).where(asset.id.in_(ids), asset.customer_code == matching.code).order_by(asset.id)
-    changes = await matching.changes((await session.execute(own)).all())
+    own = select(*_ASSET).where(asset.customer_code == matching.code)
+    changes = await matching.changes((await session.execute(own.where(asset.id.in_(ids)).order_by(asset.id))).all())
     await session.commit()
     if not changes.assets or matching.settings_id is None:
         return 0
     async with lock_wait(session, LOCK_WAIT_SECONDS):
         await lock_customer(session, matching.settings_id)
-        assets = (await session.execute(own.where(asset.id.in_(sorted(changes.assets))).with_for_update())).all()
+        assets = (await session.execute(locked_by_id(own, asset, changes.assets))).all()
         changes = await matching.changes(assets)
         await matching.write(changes)
     await session.commit()

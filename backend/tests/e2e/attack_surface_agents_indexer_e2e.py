@@ -32,6 +32,7 @@ from app.attack_surface.services import agent_facts  # noqa: E402
 from app.attack_surface.services import agent_matching  # noqa: E402
 from app.attack_surface.utils.host_names import parse  # noqa: E402
 from app.attack_surface.utils.host_names import same_computer  # noqa: E402
+from tests.e2e.automatic_tags_indexer_e2e import forget  # noqa: E402
 from tests.e2e.automatic_tags_indexer_e2e import real_client  # noqa: E402
 from tests.e2e.automatic_tags_indexer_e2e import store  # noqa: E402
 from tests.e2e.customer_portal_exposure_indexer_e2e import URL  # noqa: E402
@@ -154,7 +155,7 @@ async def names_and_sizes(fleet_size):
         )
         check("...with what listens there", all(agent.listens[HTTPS] == "nginx" for agent in agents.by_id.values()))
     finally:
-        await admin.indices.delete(index="wazuh-states-inventory-*-e2e", ignore=[404])
+        await forget(admin)
         await admin.close()
 
     print("\n=== C) no inventory ===")

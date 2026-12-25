@@ -99,6 +99,9 @@ TABLES = (
     "agent_rule_level",
     "attack_surface_agent_match",
     "attack_surface_agent_decision",
+    "attack_surface_agent_software",
+    "attack_surface_match_software",
+    "attack_surface_agent_vulnerability",
 )
 
 

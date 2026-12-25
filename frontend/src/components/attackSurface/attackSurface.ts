@@ -25,7 +25,9 @@ import type {
 	SeedKind,
 	SeverityCounts,
 	StartableProfile,
-	TriageStatus
+	TriageStatus,
+	VulnerabilityRating,
+	VulnerabilityRatingCounts
 } from "@/types/attack-surface"
 import { criticalityLabel } from "@/components/agents/assetContext/criticality"
 
@@ -35,6 +37,24 @@ export type TagType = "default" | "error" | "warning" | "info" | "success"
 export interface Segment {
 	text: string
 	untrusted?: boolean
+}
+
+/** The parts of a sentence: CoPilot's words as they are, and text that a host or a person wrote in an object. */
+export function sentence(...parts: (string | { said: string })[]): Segment[] {
+	return parts.map(part => (typeof part === "string" ? { text: part } : { text: part.said, untrusted: true }))
+}
+
+/** "web-01, web-02 and web-03", each a host's own text. */
+export function listOf(names: string[], last: "and" | "or" = "and"): Segment[] {
+	return names.flatMap((name, index) => {
+		const left = names.length - 1 - index
+		return left ? sentence({ said: name }, left > 1 ? ", " : ` ${last} `) : sentence({ said: name })
+	})
+}
+
+/** " (nginx)", when the process is known. */
+export function inBrackets(process: string | null | undefined): Segment[] {
+	return process ? sentence(" (", { said: process }, ")") : []
 }
 
 /** Invisible and direction-changing characters (Unicode's Cf): a right-to-left override turns `txt.exe` around. */
@@ -142,31 +162,41 @@ export function customerState(customer: Pick<AttackSurfaceCustomer, "set_up" | "
 	return { label: "On", type: "success", icon: "carbon:checkmark-outline" }
 }
 
+/** An exposure's. */
 export const SEVERITIES: ExposureSeverity[] = ["critical", "high", "medium", "low", "informational"]
 
-export const SEVERITY_LABELS: Record<ExposureSeverity, string> = {
+/** An exposure's or a vulnerability's: only an exposure can be informational, only a vulnerability unrated. */
+export type Severity = ExposureSeverity | VulnerabilityRating
+export type Counts = Partial<SeverityCounts & VulnerabilityRatingCounts> | null | undefined
+
+export const SEVERITY_LABELS: Record<Severity, string> = {
 	critical: "Critical",
 	high: "High",
 	medium: "Medium",
 	low: "Low",
-	informational: "Informational"
+	informational: "Informational",
+	unrated: "Unrated"
 }
 
-export const SEVERITY_TAGS: Record<ExposureSeverity, TagType> = {
+export const SEVERITY_TAGS: Record<Severity, TagType> = {
 	critical: "error",
 	high: "error",
 	medium: "warning",
 	low: "info",
-	informational: "default"
+	informational: "default",
+	unrated: "default"
 }
 
-/** The severities with something open, worst first. */
-export function severityEntries(counts: Partial<SeverityCounts> | null | undefined): { severity: ExposureSeverity; count: number }[] {
-	return SEVERITIES.map(severity => ({ severity, count: counts?.[severity] ?? 0 })).filter(entry => entry.count > 0)
+/** Every severity, worst first. */
+export const WORST_FIRST: Severity[] = [...SEVERITIES, "unrated"]
+
+/** The severities that have any, worst first. */
+export function severityEntries(counts: Counts): { severity: Severity; count: number }[] {
+	return WORST_FIRST.map(severity => ({ severity, count: counts?.[severity] ?? 0 })).filter(entry => entry.count > 0)
 }
 
-export function totalOf(counts: Partial<SeverityCounts> | null | undefined): number {
-	return SEVERITIES.reduce((sum, severity) => sum + (counts?.[severity] ?? 0), 0)
+export function totalOf(counts: Counts): number {
+	return severityEntries(counts).reduce((sum, entry) => sum + entry.count, 0)
 }
 
 // --- assets --------------------------------------------------------------------------------------------

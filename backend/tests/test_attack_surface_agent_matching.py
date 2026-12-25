@@ -5,11 +5,17 @@ The rules themselves are pinned in ``test_attack_surface_agent_rules.py``, and w
 ``test_attack_surface_agent_facts.py``. MySQL's locks and sizes: ``e2e/attack_surface_agents_mysql_e2e.py``.
 """
 
+import asyncio
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
 from fastapi import HTTPException
 from sqlalchemy import delete
+from sqlalchemy import select
 from sqlalchemy import update
+from sqlalchemy.dialects import mysql
+from sqlalchemy.dialects import sqlite
 from sqlalchemy.exc import OperationalError
 
 from app.agents.asset_context.services import automatic_tags
@@ -19,6 +25,7 @@ from app.attack_surface.models.attack_surface import AttackSurfaceAsset
 from app.attack_surface.models.attack_surface import AttackSurfaceEvent
 from app.attack_surface.services import agent_matching
 from app.attack_surface.services import common
+from app.db.lock_wait import can_skip_locked
 from app.db.universal_models import AgentAutomaticTag
 from app.db.universal_models import Agents
 from app.db.universal_models import CriticalityRule
@@ -69,6 +76,34 @@ async def two_nights(fleet) -> None:
 async def office_agents(fleet) -> None:
     await fleet.agent(1, "acme-ts", hostname="TS01.corp.example")
     await fleet.agent(2, "shop", platform="debian", addresses=[THERE], listening=listening(443))
+
+
+# --- how rows are locked ------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "how, lock",
+    [({}, "FOR UPDATE"), ({"read": True}, "LOCK IN SHARE MODE"), ({"skip_locked": True}, "FOR UPDATE SKIP LOCKED")],
+)
+def test_rows_are_locked_by_their_ids(how, lock):
+    """In that order, and those alone, whatever MySQL would rather do with a small table: the e2e looks at its locks."""
+    theirs = select(AttackSurfaceAsset.id).where(AttackSurfaceAsset.customer_code == "ACME")
+    query = common.locked_by_id(theirs, AttackSurfaceAsset, [3, 1, 2], **how)
+    sent = " ".join(str(query.compile(dialect=mysql.dialect(), compile_kwargs={"literal_binds": True})).split())
+    assert "FROM attack_surface_asset FORCE INDEX (PRIMARY) WHERE" in sent
+    assert sent.endswith(f"attack_surface_asset.id IN (1, 2, 3) ORDER BY attack_surface_asset.id {lock}")
+    assert "FORCE" not in str(query.compile(dialect=sqlite.dialect()))
+
+
+def test_locked_rows_are_only_skipped_where_the_database_can():
+    """An older MySQL, and MariaDB as SQLAlchemy knows it, would refuse the query."""
+
+    def asked(dialect):
+        return asyncio.run(can_skip_locked(SimpleNamespace(connection=AsyncMock(return_value=SimpleNamespace(dialect=dialect)))))
+
+    of_today = mysql.dialect()
+    of_today.use_mysql_for_share = True  # what SQLAlchemy finds out when it connects to 8.0.1 or later
+    assert [asked(dialect) for dialect in (of_today, mysql.dialect(), sqlite.dialect())] == [True, False, False]
 
 
 # --- from a scan to its agents ------------------------------------------------------------------------
@@ -417,6 +452,19 @@ def test_an_inventory_that_can_t_be_read_changes_nothing(monkeypatch, kind):
     run_fleet(scenario, monkeypatch)
 
 
+def goes_while_it_is_read(monkeypatch, fleet, change: str) -> None:
+    """What happens to agent 1 after the inventory was read, and before anything is locked."""
+    read = agent_matching.read_agents
+
+    async def read_and_lose(*arguments, **more):
+        found = await read(*arguments, **more)
+        gone = delete(Agents.__table__) if change == "deleted" else update(Agents.__table__).values(customer_code="GLOBEX")
+        await fleet.db.run(gone.where(Agents.__table__.c.id == 1))
+        return found
+
+    monkeypatch.setattr(agent_matching, "read_agents", read_and_lose)
+
+
 @pytest.mark.parametrize("change", ["deleted", "given to another customer"])
 def test_an_agent_that_goes_while_its_ports_are_matched(monkeypatch, change):
     """The rest of its chunk waits for the next run too."""
@@ -428,20 +476,29 @@ def test_an_agent_that_goes_while_its_ports_are_matched(monkeypatch, change):
         await fleet.agent(1, "web-01", addresses=[HERE], listening=listening(443))
         await fleet.agent(2, "web-02", addresses=[THERE], listening=listening(443))
         read = agent_matching.read_agents
-
-        async def read_and_lose(*arguments, **more):
-            found = await read(*arguments, **more)
-            row = Agents.__table__.c.id == 1
-            gone = delete(Agents.__table__) if change == "deleted" else update(Agents.__table__).values(customer_code="GLOBEX")
-            await fleet.db.run(gone.where(row))
-            return found
-
-        monkeypatch.setattr(agent_matching, "read_agents", read_and_lose)
+        goes_while_it_is_read(monkeypatch, fleet, change)
         assert await fleet.match() == (2, 0, 2)
         assert (await fleet.matches(HERE), await fleet.matches(THERE)) == ({}, {})
         monkeypatch.setattr(agent_matching, "read_agents", read)
         assert await fleet.match() == (2, 1, 0)
         assert (await fleet.matches(HERE), await fleet.matches(THERE)) == ({}, {443: {2: BY_ADDRESS}})
+
+    run_fleet(scenario, monkeypatch)
+
+
+def test_an_agent_that_gets_another_address_and_goes_meanwhile(monkeypatch):
+    """That it loses a port doesn't make it anyone's: it gets one too."""
+
+    async def scenario(fleet):
+        await fleet.db.add(settings())
+        for address in (THERE, HERE):
+            await fleet.db.add(service(await fleet.db.add(asset(address)), 443, last_seen_at=NOW))
+        await fleet.agent(1, "web-01", addresses=[HERE], listening=listening(443))
+        await fleet.match()
+        fleet.hosts[1] = host("001", "web-01", addresses=[THERE], listening=listening(443))
+        goes_while_it_is_read(monkeypatch, fleet, "given to another customer")
+        assert await fleet.match() == (2, 0, 2)
+        assert (await fleet.matches(THERE), await fleet.matches(HERE)) == ({}, {443: {1: BY_ADDRESS}})
 
     run_fleet(scenario, monkeypatch)
 

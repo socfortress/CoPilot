@@ -328,20 +328,22 @@ def test_an_agent_that_is_in_use_or_gone(monkeypatch):
         await an_address(fleet)
         path = "/ACME/assets/1/agents"
 
-        async def in_use(self, agents):
+        async def in_use(session, agents):
             raise OperationalError("SELECT", {}, Exception(1205, "Lock wait timeout exceeded"))
 
-        lock = agent_matching.Matching.lock_agents
-        monkeypatch.setattr(agent_matching.Matching, "lock_agents", in_use)
+        lock = decisions.lock_agents
+        monkeypatch.setattr(decisions, "lock_agents", in_use)
         await fleet.sky.world.refused(409, decisions.AGENT_BUSY, "PUT", path, body(WEB1))
 
-        async def just_left(self, agents):
-            await self.session.execute(update(Agents).where(Agents.id == 1).values(customer_code="GLOBEX"))
-            await lock(self, agents)
+        async def just_left(session, agents):
+            await session.execute(update(Agents).where(Agents.id < 3).values(customer_code="GLOBEX"))
+            await lock(session, agents)
 
-        monkeypatch.setattr(agent_matching.Matching, "lock_agents", just_left)
+        monkeypatch.setattr(decisions, "lock_agents", just_left)
         await fleet.sky.world.refused(409, decisions.AGENT_BUSY, "PUT", path, body(WEB1))
-        monkeypatch.setattr(agent_matching.Matching, "lock_agents", lock)
+        # No port has this one, and none gets it.
+        await fleet.sky.world.refused(409, decisions.AGENT_BUSY, "PUT", path, body(agent(2, "web-02", False)))
+        monkeypatch.setattr(decisions, "lock_agents", lock)
         assert (await fleet.agents())[1].customer_code == "ACME"
         await say(fleet, WEB1)
 

@@ -201,8 +201,9 @@ def _pattern(name: HostName) -> str:
     """A regular expression for the ways the inventory can write a computer's name. It finds a few others too:
     ``same_computer`` decides."""
     cut = len(name.host) == NETBIOS_LENGTH and not name.domain
-    # The hyphen comes first: the indexer takes "_-]" for a range, and refuses the search.
-    hosts = name.host + "[-a-z0-9_]*" if cut else "|".join(sorted({name.host, name.host[:NETBIOS_LENGTH]}))
+    # The hyphen comes first: the indexer takes "_-]" for a range, and refuses the search. A range of letters minds
+    # their case there, whatever the search says.
+    hosts = name.host + "[-a-zA-Z0-9_]*" if cut else "|".join(sorted({name.host, name.host[:NETBIOS_LENGTH]}))
     return rf"({hosts})(\..*)?"
 
 

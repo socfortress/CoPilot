@@ -19,7 +19,7 @@
 			<ul
 				class="border-default divide-border m-0 flex list-none flex-col divide-y overflow-hidden rounded-lg border p-0"
 			>
-				<li v-for="service of services" :key="service.id">
+				<li v-for="{ service, match, listed, missing } of rows" :key="service.id">
 					<RouterLink
 						:to="routeOf(service)"
 						class="hover:bg-secondary/50 flex flex-wrap items-center gap-x-4 gap-y-1.5 px-3 py-2 text-sm no-underline transition-colors"
@@ -33,12 +33,34 @@
 							<AttackSurfaceText v-if="serviceText(service)" :text="serviceText(service)" />
 							<template v-else>Not recognised</template>
 						</span>
-						<n-tag v-if="isSuggested(service)" size="tiny" round :bordered="false">suggested</n-tag>
-						<AttackSurfaceSeverityTags
-							v-if="totalOf(service.open_findings)"
-							class="ml-auto"
-							:counts="service.open_findings"
-						/>
+						<n-tag v-if="!match" size="tiny" round :bordered="false">suggested</n-tag>
+						<span v-if="totalOf(service.open_findings)" class="flex items-center gap-1.5 sm:ml-auto">
+							<span class="text-tertiary text-xs">Exposures</span>
+							<AttackSurfaceSeverityTags :counts="service.open_findings" />
+						</span>
+						<span
+							v-if="match"
+							class="flex basis-full flex-wrap items-center gap-x-3 gap-y-1 text-xs"
+							:data-testid="`agent-exposure-vulnerable-${service.id}`"
+						>
+							<span class="text-tertiary">Vulnerabilities</span>
+							<span
+								v-for="software of listed"
+								:key="software.id ?? 0"
+								class="flex min-w-0 flex-wrap items-center gap-1.5"
+							>
+								<AttackSurfaceText class="text-secondary min-w-0 break-words" :text="software.name" />
+								<AttackSurfaceSeverityTags
+									:counts="software.vulnerabilities"
+									of="vulnerabilities"
+									:room="2"
+								/>
+							</span>
+							<span v-if="!listed.length && !missing" class="text-secondary">None listed</span>
+							<span v-if="missing" :class="listed.length ? 'text-tertiary' : 'text-secondary'">
+								{{ listed.length ? "Rest not known" : "Not known" }}: {{ missing }}
+							</span>
+						</span>
 					</RouterLink>
 				</li>
 			</ul>
@@ -51,7 +73,7 @@
 
 <script setup lang="ts">
 // Where the internet reaches an agent (#1468): the open ports that external scans found and that it answers on, or
-// could. Nothing is shown for an agent they don't reach.
+// could, and what Wazuh lists as vulnerable in its software there. Nothing is shown for an agent they don't reach.
 import type { Agent } from "@/types/agents"
 import type { AttackSurfaceService } from "@/types/attack-surface"
 import type { ApiError } from "@/types/common"
@@ -63,6 +85,7 @@ import { sameAgent } from "@/components/attackSurface/agents"
 import { portText, serviceText, totalOf } from "@/components/attackSurface/attackSurface"
 import AttackSurfaceSeverityTags from "@/components/attackSurface/AttackSurfaceSeverityTags.vue"
 import AttackSurfaceText from "@/components/attackSurface/AttackSurfaceText.vue"
+import { byUrgency, unknownText } from "@/components/attackSurface/software"
 import { useLatest } from "@/components/attackSurface/useLatest"
 import Icon from "@/components/common/Icon.vue"
 import { getApiErrorMessage } from "@/utils"
@@ -77,16 +100,21 @@ const services = ref<AttackSurfaceService[]>([])
 const total = ref(0)
 const failure = ref<string | null>(null)
 
-/** Whether nobody has confirmed that this agent is behind the port. */
-function isSuggested(service: AttackSurfaceService): boolean {
-	return !service.agents.some(match => match.state === "matched" && sameAgent(match.agent, agent))
-}
+/** Each port with what makes this agent count there, null while it is only suggested, its software that is vulnerable, and
+ * why that may not be all. */
+const rows = computed(() =>
+	services.value.map(service => {
+		const match = service.agents.find(one => one.state === "matched" && sameAgent(one.agent, agent)) ?? null
+		const listed = match?.software.filter(one => totalOf(one.vulnerabilities)).sort(byUrgency) ?? []
+		return { service, match, listed, missing: match ? unknownText([match]) : "" }
+	})
+)
 
-const summary = computed(() => {
-	const known = services.value.filter(service => !isSuggested(service)).length
-	if (!known) return "External scans found open ports that this agent could be behind. Nobody has confirmed it yet."
-	return "External scans found this agent behind these open ports."
-})
+const summary = computed(() =>
+	rows.value.some(row => row.match)
+		? "External scans found this agent behind these open ports."
+		: "External scans found open ports that this agent could be behind. Nobody has confirmed it yet."
+)
 
 function routeOf(service: AttackSurfaceService) {
 	return {
@@ -106,6 +134,7 @@ async function load() {
 		customer_codes: [agent.customer_code],
 		agent_id: agent.agent_id,
 		hostname: agent.hostname,
+		sort: "vulnerability" as const,
 		limit: LIMIT
 	}
 	try {

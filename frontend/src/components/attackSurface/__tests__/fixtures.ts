@@ -21,7 +21,10 @@ import type {
 	AttackSurfaceSettingsResponse,
 	AttackSurfaceWindows,
 	ExposedAgent,
-	SeverityCounts
+	PortSoftware,
+	PortVulnerability,
+	SeverityCounts,
+	VulnerabilityRatingCounts
 } from "@/types/attack-surface"
 
 export const APPROVAL_TEXT =
@@ -32,6 +35,10 @@ export const HOSTILE_TITLE = "<img src=x onerror=alert(1)> Welcome \u202Etxt.exe
 
 export function counts(over: Partial<SeverityCounts> = {}): SeverityCounts {
 	return { critical: 0, high: 0, medium: 0, low: 0, informational: 0, ...over }
+}
+
+export function rated(over: Partial<VulnerabilityRatingCounts> = {}): VulnerabilityRatingCounts {
+	return { critical: 0, high: 0, medium: 0, low: 0, unrated: 0, ...over }
 }
 
 export function windows(over: Partial<AttackSurfaceWindows> = {}): AttackSurfaceWindows {
@@ -125,6 +132,7 @@ export function customer(over: Partial<AttackSurfaceCustomer> = {}): AttackSurfa
 		ports_matched: 9,
 		ports_suggested: 1,
 		exposed_agents: 5,
+		vulnerable_ports: rated({ critical: 1, high: 2 }),
 		open_findings: counts({ high: 4, medium: 4, low: 2 }),
 		candidates: 1,
 		changes: 5,
@@ -174,6 +182,43 @@ export function exposedAgent(over: Partial<ExposedAgent> = {}): ExposedAgent {
 	}
 }
 
+export function vulnerability(over: Partial<PortVulnerability> = {}): PortVulnerability {
+	return {
+		cve: "CVE-2026-1001",
+		severity: "high",
+		cvss: 7.5,
+		epss: 0.12345,
+		package_name: "nginx",
+		package_version: "1.24.0-2ubuntu7",
+		fixed_in: "1.24.0-2ubuntu7.4",
+		description: "A crafted request can crash a worker process of the example web server.",
+		detected_at: "2026-12-01T08:00:00Z",
+		...over
+	}
+}
+
+export function software(over: Partial<PortSoftware> = {}): PortSoftware {
+	return {
+		id: 7,
+		name: "NGINX",
+		version: "1.24.0-2ubuntu7",
+		packages: [{ name: "nginx", version: "1.24.0-2ubuntu7" }],
+		method: "name",
+		evidence: { process: "nginx" },
+		problem: null,
+		vulnerabilities: rated(),
+		epss: null,
+		checked_at: "2026-12-20T20:30:00Z",
+		listed: null,
+		...over
+	}
+}
+
+/** What CoPilot couldn't find, and why. */
+export function untraced(problem: PortSoftware["problem"], evidence: PortSoftware["evidence"] = {}): PortSoftware {
+	return software({ id: null, name: null, version: null, packages: null, method: null, problem, evidence, checked_at: null })
+}
+
 export function agentMatch(over: Partial<AgentMatch> = {}): AgentMatch {
 	return {
 		agent: exposedAgent(),
@@ -182,6 +227,7 @@ export function agentMatch(over: Partial<AgentMatch> = {}): AgentMatch {
 		evidence: { address: "192.0.2.10", listening: true, process: "nginx" },
 		matched_at: "2026-12-18T20:30:00Z",
 		confirmed_at: "2026-12-20T19:30:00Z",
+		software: [],
 		...over
 	}
 }
@@ -239,6 +285,9 @@ export function service(over: Partial<AttackSurfaceService> = {}): AttackSurface
 		gone_at: null,
 		agents: [],
 		open_findings: counts(),
+		vulnerable: null,
+		vulnerabilities: rated(),
+		epss: null,
 		...over
 	}
 }

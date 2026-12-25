@@ -14,6 +14,14 @@
 				aria-label="Agent"
 				data-testid="attack-surface-services-agent"
 			/>
+			<n-select
+				v-model:value="vulnerable"
+				:options="VULNERABLE_FILTER_OPTIONS"
+				size="small"
+				class="w-42!"
+				aria-label="Vulnerabilities"
+				data-testid="attack-surface-services-vulnerable"
+			/>
 			<n-input
 				v-model:value="portsInput"
 				clearable
@@ -24,17 +32,27 @@
 				:status="portsProblem ? 'error' : undefined"
 				data-testid="attack-surface-services-ports"
 			/>
-			<n-input
-				v-model:value="search"
-				clearable
-				size="small"
-				placeholder="Product or agent"
-				class="max-w-60! grow basis-44"
-				aria-label="Search by service, product, address or agent"
-			>
-				<template #prefix><Icon :name="SearchIcon" :size="14" /></template>
-			</n-input>
-			<n-select v-model:value="sort" :options="SORT_OPTIONS" size="small" class="ml-auto w-52!" aria-label="Order" />
+			<!-- One line together, so the order never stands alone on the next. -->
+			<div class="flex min-w-0 grow basis-108 flex-wrap items-center gap-2">
+				<n-input
+					v-model:value="search"
+					clearable
+					size="small"
+					placeholder="Product, agent or CVE"
+					class="max-w-60! grow basis-44"
+					aria-label="Search by service, product, address, agent, software or CVE"
+				>
+					<template #prefix><Icon :name="SearchIcon" :size="14" /></template>
+				</n-input>
+				<n-select
+					v-model:value="sort"
+					:options="SORT_OPTIONS"
+					size="small"
+					class="w-52! sm:ml-auto"
+					aria-label="Order"
+					data-testid="attack-surface-services-sort"
+				/>
+			</div>
 		</div>
 		<div v-if="certificate" class="flex flex-wrap items-center gap-2 text-xs" data-testid="attack-surface-services-certificate">
 			<span class="text-secondary">Ports that show the certificate</span>
@@ -58,6 +76,7 @@
 				<span :class="HEAD">Port</span>
 				<span :class="HEAD">What answers</span>
 				<span :class="HEAD">Agent</span>
+				<span :class="HEAD">Vulnerabilities</span>
 				<span :class="HEAD">Certificate</span>
 				<span :class="HEAD">{{ state === "open" ? "Open since" : "Closed since" }}</span>
 			</div>
@@ -92,6 +111,13 @@
 							<AttackSurfaceAgentNames :matches="service.agents" />
 						</template>
 						<span v-else class="text-tertiary text-xs">—</span>
+					</span>
+					<span class="min-w-0 items-center gap-1.5" :class="service.vulnerable ? 'flex' : 'hidden xl:flex'">
+						<template v-if="service.vulnerable">
+							<span class="text-tertiary shrink-0 text-xs xl:hidden">Vulnerabilities</span>
+							<AttackSurfaceVulnerable :service />
+						</template>
+						<span v-else class="text-tertiary text-xs" :title="noAgentText(service.agents)">—</span>
 					</span>
 					<span
 						class="min-w-0 flex-wrap items-center gap-1.5 text-xs"
@@ -128,7 +154,14 @@
 </template>
 
 <script setup lang="ts">
-import type { AgentFilter, AttackSurfaceService, ServiceQuery, ServiceState, Transport } from "@/types/attack-surface"
+import type {
+	AgentFilter,
+	AttackSurfaceService,
+	ServiceQuery,
+	ServiceState,
+	Transport,
+	VulnerableFilter
+} from "@/types/attack-surface"
 import type { ApiError } from "@/types/common"
 import { watchDebounced } from "@vueuse/core"
 import { NAlert, NEmpty, NInput, NPagination, NRadioButton, NRadioGroup, NSelect, NSkeleton, NTag } from "naive-ui"
@@ -143,7 +176,9 @@ import { AGENT_FILTER_OPTIONS } from "./agents"
 import { certificateState, isGuess, parsePorts, portText, serviceText } from "./attackSurface"
 import AttackSurfaceAgentNames from "./AttackSurfaceAgentNames.vue"
 import AttackSurfaceText from "./AttackSurfaceText.vue"
+import AttackSurfaceVulnerable from "./AttackSurfaceVulnerable.vue"
 import { dateText } from "./format"
+import { asksForKnown, noAgentText, VULNERABLE_FILTER_OPTIONS } from "./software"
 import { useLatest } from "./useLatest"
 
 const { customerCode, reloadKey, certificate } = defineProps<{
@@ -159,9 +194,11 @@ const emit = defineEmits<{
 
 const SearchIcon = "carbon:search"
 const HEAD = "text-2xs font-medium tracking-[0.12em] uppercase"
-const COLUMNS = "grid-cols-[minmax(0,1.4fr)_5rem_minmax(0,1.8fr)_minmax(0,1.5fr)_minmax(0,0.9fr)_minmax(0,0.8fr)]"
+const COLUMNS =
+	"grid-cols-[minmax(8.25rem,1.3fr)_5rem_minmax(0,1.6fr)_minmax(0,1.3fr)_minmax(0,1.5fr)_minmax(0,0.9fr)_minmax(0,0.8fr)]"
 // Below the breakpoint a row is lines of words, wrapping: the address and port share the first.
-const COLUMNS_ROW = "xl:grid-cols-[minmax(0,1.4fr)_5rem_minmax(0,1.8fr)_minmax(0,1.5fr)_minmax(0,0.9fr)_minmax(0,0.8fr)]"
+const COLUMNS_ROW =
+	"xl:grid-cols-[minmax(8.25rem,1.3fr)_5rem_minmax(0,1.6fr)_minmax(0,1.3fr)_minmax(0,1.5fr)_minmax(0,0.9fr)_minmax(0,0.8fr)]"
 const PAGE_SIZE = 50
 const TRANSPORT_OPTIONS: { label: string; value: Transport | "any" }[] = [
 	{ label: "TCP and UDP", value: "any" },
@@ -171,6 +208,7 @@ const TRANSPORT_OPTIONS: { label: string; value: Transport | "any" }[] = [
 const SORT_OPTIONS: { label: string; value: NonNullable<ServiceQuery["sort"]> }[] = [
 	{ label: "By port", value: "port" },
 	{ label: "Newest first", value: "newest" },
+	{ label: "Likeliest exploited first", value: "vulnerability" },
 	{ label: "Certificate expiring first", value: "certificate" }
 ]
 
@@ -185,6 +223,7 @@ const page = ref(1)
 const state = ref<ServiceState>("open")
 const transport = ref<Transport | "any">("any")
 const agent = ref<AgentFilter | "any">("any")
+const vulnerable = ref<VulnerableFilter | "all">("all")
 const portsInput = ref("")
 const search = ref("")
 const sort = ref<NonNullable<ServiceQuery["sort"]>>(certificate ? "certificate" : "port")
@@ -193,9 +232,11 @@ const ports = computed(() => parsePorts(portsInput.value))
 const portsProblem = computed(() => ports.value === null)
 
 const emptyText = computed(() => {
-	if (search.value.trim() || portsInput.value.trim() || transport.value !== "any" || agent.value !== "any" || certificate) {
-		return "No port matches the filters"
+	if (asksForKnown(vulnerable.value, search.value)) {
+		return "No port is known to match. CoPilot can't tell for one without a confirmed agent, or whose software it doesn't know."
 	}
+	const picked = transport.value !== "any" || agent.value !== "any" || vulnerable.value !== "all"
+	if (picked || search.value.trim() || portsInput.value.trim() || certificate) return "No port matches the filters"
 	return state.value === "open" ? "No open port found yet" : "No port has closed"
 })
 
@@ -214,6 +255,7 @@ async function load() {
 			port: ports.value ?? [],
 			certificate: certificate ?? undefined,
 			agent: agent.value === "any" ? undefined : [agent.value],
+			vulnerable: vulnerable.value === "all" ? undefined : vulnerable.value,
 			q: search.value.trim(),
 			sort: sort.value,
 			limit: PAGE_SIZE,
@@ -224,6 +266,8 @@ async function load() {
 		services.value = res.data.services
 		total.value = res.data.total
 		error.value = null
+		// The page can be gone, once its last port no longer matches.
+		page.value = Math.min(page.value, Math.max(1, Math.ceil(total.value / PAGE_SIZE)))
 	} catch (err) {
 		error.value = getApiErrorMessage(err as ApiError) || "The services couldn't be read."
 	} finally {
@@ -236,7 +280,7 @@ function reload() {
 	else page.value = 1
 }
 
-watch([state, transport, agent, sort, () => certificate], reload)
+watch([state, transport, agent, vulnerable, sort, () => certificate], reload)
 watchDebounced([search, portsInput], reload, { debounce: 300 })
 watch(page, () => void load())
 watch(

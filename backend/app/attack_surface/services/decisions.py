@@ -42,6 +42,7 @@ from app.attack_surface.services.agent_matching import LOCK_WAIT_SECONDS
 from app.attack_surface.services.agent_matching import Matching
 from app.attack_surface.services.agent_matching import Moved
 from app.attack_surface.services.agent_matching import follow
+from app.attack_surface.services.agent_matching import lock_agents
 from app.attack_surface.services.agent_matching import lock_customer
 from app.attack_surface.services.agent_matching import matching_for
 from app.attack_surface.services.common import audit_event
@@ -49,6 +50,7 @@ from app.attack_surface.services.common import naive_now
 from app.attack_surface.services.findings import add_events
 from app.attack_surface.services.findings import resolve_findings
 from app.attack_surface.services.inventory import ASSET_NOT_FOUND
+from app.attack_surface.services.port_software import follow_software
 from app.attack_surface.services.scans import CannotStart
 from app.attack_surface.services.scans import afresh
 from app.attack_surface.services.scans import queue_run
@@ -242,7 +244,7 @@ async def set_agents(
         changes = await matching.changes([asset], {asset.id: [*(one for one in said if one.port != port), *after.values()]})
         try:
             async with lock_wait(session, LOCK_WAIT_SECONDS):
-                await matching.lock_agents({**changes.written, **dict.fromkeys(after, True)})
+                await lock_agents(session, {**changes.written, **dict.fromkeys(after, code)})
                 gone = [row_id for row_id, one in before.items() if after.get(row_id) is not one]
                 await _store_said(session, asset, port, gone, [one for row_id, one in after.items() if before.get(row_id) is not one])
                 changes.events.clear()  # the journal has the person's word instead
@@ -258,6 +260,7 @@ async def set_agents(
         await decision.record(asset, AuditAction.ATTACK_SURFACE_ASSET_AGENTS, "agents_set", detail, old, new, service_id)
         names, agents = (asset.network or {}).get("names") or [], changes.agents
     await follow(matching, names, agents)
+    await follow_software(session, agents)
 
 
 def _named(matching: Matching, body: AgentsUpdate) -> Dict[int, bool]:

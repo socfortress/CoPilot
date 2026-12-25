@@ -1,13 +1,23 @@
 import type { VueWrapper } from "@vue/test-utils"
 /**
  * "Exposed to the internet" on an agent's page (#1468): the open ports external scans found it behind, each linked to
- * where it can be confirmed, nothing for an agent they don't reach, and a failed read never taken for that.
+ * where it can be confirmed, what is vulnerable in its own software there, nothing for an agent they don't reach, and a
+ * failed read never taken for that.
  */
 import { flushPromises, mount } from "@vue/test-utils"
 import { createPinia, setActivePinia } from "pinia"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { createMemoryHistory, createRouter } from "vue-router"
-import { agentMatch, counts, exposedAgent, ref, service } from "@/components/attackSurface/__tests__/fixtures"
+import {
+	agentMatch,
+	counts,
+	exposedAgent,
+	rated,
+	ref,
+	service,
+	software,
+	untraced
+} from "@/components/attackSurface/__tests__/fixtures"
 import { routes } from "@/router/routes"
 import AgentExposureCard from "../AgentExposureCard.vue"
 
@@ -61,17 +71,60 @@ describe("where the internet reaches an agent", () => {
 			customer_codes: ["ACME"],
 			agent_id: "014",
 			hostname: "web-01",
-			state: "open"
+			state: "open",
+			// It shows the first 50.
+			sort: "vulnerability"
 		})
 		expect(card.find("[data-testid=agent-exposure-summary]").text()).toBe(
 			"External scans found this agent behind these open ports."
 		)
 
 		const known = card.find("[data-testid=agent-exposure-service-2]")
-		expect(known.text().replace(/\s+/g, " ")).toMatch(/^192\.0\.2\.10 ?443\/tcp ?http · nginx 1\.24\.0 ?1 ?high$/)
+		expect(known.text().replace(/\s+/g, " ")).toMatch(
+			/^192\.0\.2\.10 ?443\/tcp ?http · nginx 1\.24\.0 ?Exposures ?1 ?high ?Vulnerabilities/
+		)
 		expect(known.attributes("href")).toBe("/attack-surface?customer=ACME&tab=services&service=2")
 		const suggested = card.find("[data-testid=agent-exposure-service-9]")
 		expect(suggested.text().replace(/\s+/g, " ")).toMatch(/^203\.0\.113\.9 ?22\/tcp ?Not recognised ?suggested$/)
+	})
+
+	it("says what is vulnerable in this agent's own software on each port, or why that isn't known", async () => {
+		const other = agentMatch({
+			agent: exposedAgent({ agent_id: "015", hostname: "web-02" }),
+			software: [software({ name: "Apache HTTP Server", vulnerabilities: rated({ critical: 9 }) })]
+		})
+		const vulnerable = software({ vulnerabilities: rated({ high: 2, medium: 1, low: 4 }) })
+		const ports = [
+			[2, [other, agentMatch({ software: [vulnerable, software({ id: 8, name: "OpenSSL" })] })]],
+			[3, [other, agentMatch({ software: [software()] })]],
+			[4, [other, agentMatch({ software: [untraced("container")] })]],
+			[5, [other, agentMatch({ state: "suggested" })]],
+			[
+				6,
+				[
+					agentMatch({
+						software: [
+							vulnerable,
+							untraced("container"),
+							software({ ...vulnerable, name: "Exim", epss: 0.5 })
+						]
+					})
+				]
+			]
+		] as const
+		getServices.mockResolvedValue(
+			answer(...ports.map(([id, agents]) => service({ id, agents: [...agents], vulnerable: "listed" })))
+		)
+		const card = await render()
+		const said = (id: number) =>
+			card.find(`[data-testid=agent-exposure-vulnerable-${id}]`).text().replace(/\s+/g, " ")
+		expect(said(2)).toMatch(/^Vulnerabilities ?NGINX ?2 ?high ?1 ?medium ?\+4$/)
+		expect(said(3)).toMatch(/^Vulnerabilities ?None listed$/)
+		expect(said(4)).toMatch(/^Vulnerabilities ?Not known: in a container$/)
+		expect(said(6)).toMatch(/^Vulnerabilities ?Exim ?2 ?high.*NGINX ?2 ?high.*Rest not known: in a container$/)
+		// Another agent's software says nothing of this one, nor does a suggestion.
+		expect(card.text()).not.toContain("Apache")
+		expect(card.find("[data-testid=agent-exposure-vulnerable-5]").exists()).toBe(false)
 	})
 
 	it("says when nobody has confirmed any of them: another agent there doesn't count for this one", async () => {

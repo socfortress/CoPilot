@@ -174,7 +174,12 @@ export function useNavigation() {
 		return routeAgent(agentId)
 	}
 
-	function routeVulnerabilityOverviewItem(vulnerability?: VulnerabilitySearchItem) {
+	function routeVulnerabilityOverviewItem(
+		vulnerability?: Pick<
+			VulnerabilitySearchItem,
+			"cve_id" | "agent_name" | "agent_id" | "customer_code" | "package_name" | "package_version"
+		>
+	) {
 		if (vulnerability) {
 			// package name + version disambiguate a CVE affecting several packages on one agent,
 			// customer + agent id two agents with the same name

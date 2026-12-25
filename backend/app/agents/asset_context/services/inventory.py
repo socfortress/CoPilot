@@ -7,10 +7,12 @@ Wazuh id and host name, which is how the job finds the agent it is about; it has
 All of it is read, or ``read_inventory`` raises: half an inventory would look like software that stopped.
 An index that doesn't exist (an older Wazuh) is empty, not an error.
 
-``documents``, ``agents_with`` and ``any_name`` are also what the matching of scanned ports to agents reads the
-inventory with (``attack_surface/services/agent_facts.py``).
+``documents``, ``agents_with`` and ``any_name`` are also what the scans' side of it reads the inventory with: which
+agents answer on a port, and with what software (``attack_surface/services/{agent,software}_facts.py``). They read the
+vulnerabilities that Wazuh lists too.
 """
 
+import asyncio
 from typing import Any
 from typing import AsyncIterator
 from typing import Dict
@@ -27,12 +29,18 @@ from app.agents.asset_context.utils.software import is_public_ipv4
 from app.agents.vulnerabilities.services.findings import EXPORT_BATCH
 from app.agents.vulnerabilities.services.findings import EXPORT_SCROLL
 from app.agents.vulnerabilities.services.findings import EXPORT_TIMEOUT_SECONDS
+from app.agents.vulnerabilities.services.findings import FINDINGS_INDEX
 from app.agents.vulnerabilities.services.findings import agents_agg
 from app.agents.vulnerabilities.services.findings import indexer
 from app.agents.vulnerabilities.services.findings import read_all
 from app.middleware.document_access import agent_pair_filters
 
 INDEX = "wazuh-states-inventory-{}-*"
+#: What Wazuh found in an agent isn't its inventory, and is read the same way.
+VULNERABILITIES = "vulnerabilities"
+
+#: Documents gone through before the event loop gets a turn: a page has thousands.
+DOCUMENTS_PER_TURN = 100
 
 #: An agent as a document names it: Wazuh id and host name.
 Pair = Tuple[str, str]
@@ -71,7 +79,7 @@ def _held_by(software: Software) -> dict:
 
 async def _search(client: Any, kind: str, body: dict, **options: Any) -> dict:
     return await client.search(
-        index=INDEX.format(kind),
+        index=FINDINGS_INDEX if kind == VULNERABILITIES else INDEX.format(kind),
         body=body,
         ignore_unavailable=True,
         allow_no_indices=True,
@@ -92,9 +100,11 @@ async def documents(client: Any, kind: str, clauses: List[dict], *fields: str) -
     }
     page = await _search(client, kind, body, scroll=EXPORT_SCROLL)
     async for batch in read_all(client, page, f"{kind} of the inventory"):
-        for source in batch:
+        for number, source in enumerate(batch, start=1):
             agent = source.get("agent") or {}
             yield (str(agent.get("id")), str(agent.get("name"))), source
+            if number % DOCUMENTS_PER_TURN == 0:
+                await asyncio.sleep(0)
 
 
 async def agents_with(client: Any, kind: str, clauses: List[dict]) -> Set[Pair]:
