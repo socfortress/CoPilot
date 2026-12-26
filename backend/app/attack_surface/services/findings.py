@@ -69,7 +69,7 @@ async def review_service(
     rule. ``identified``: this scan recognised the service, so what the rules say is newer than what is
     stored; a port that is only known to be open keeps the findings it has."""
     observed = seen.observed
-    for rule, outcome in exposure.review(service, scripts, seen.now):
+    for rule, outcome in exposure.review(service, scripts, seen.now, identified):
         finding = stored.get(rule)
         if isinstance(outcome, exposure.Found):
             if finding is None:

@@ -13,7 +13,7 @@ so no request leaves the machine:
 - the unit tests of the list hold on MySQL;
 - people who read it while three backends store nights of scans, look for the software and lose agents and customers always
   get an answer, and one that fits together;
-- with 25,000 agents, 45,000 open ports and 34,000 exposures it has as many rows as plain SQL counts, each in the priority
+- with 25,000 agents, 45,000 open ports and 40,000 exposures it has as many rows as plain SQL counts, each in the priority
   that plain SQL gives it, as many for a triage status, and its pages have every row once, in order;
 - how long it takes then, the statements it needs, and how long it keeps the backend's event loop busy;
 - it takes no longer, and the services' list neither, while MySQL's statistics call some of those tables empty, as they can for
@@ -135,10 +135,13 @@ def read_meanwhile():
 #: tenths of the web servers: 30 %, 4 % and 0.4 %.
 SCORES = {f"CVE-2026-1{n:03}": score for n, score in enumerate((0.001, 0.002, 0.003, 0.004, 0.02, 0.04, 0.3))}
 
-#: On every web port. On a tenth of the others. And one certificate for each ten names of a customer.
+#: On every web port. On a tenth of the others, twice: half of the databases need no password. And one certificate for each ten
+#: names of a customer.
 EXPOSURES = {
     "weak_tls": ("medium", "s.port = 443"),
     "exposed_rdp": ("high", "s.port = 22 AND s.id % 10 = 1"),
+    "exposed_database": ("high", "s.port = 22 AND s.id % 10 = 3"),
+    "database_without_password": ("critical", "s.port = 22 AND s.id % 20 = 3"),
     "certificate_expired": ("critical", "s.tls_cert_sha256 IS NOT NULL"),
 }
 CERTIFICATES = """UPDATE attack_surface_service s JOIN attack_surface_asset a ON a.id = s.asset_id
@@ -182,12 +185,15 @@ SOFTWARE = f"""SELECT {MOVED.format(start="start")} number, COUNT(*), SUM(looked
 WHAT = (
     """IF(f.rule = 'certificate_expired', s.tls_cert_sha256, COALESCE(CONCAT('agent ', m.agent_row_id), a.network ->> '$.a[0]', a.value))"""
 )
+#: A database that needs no password is only listed as that.
+SAID_BETTER = """f.rule = 'exposed_database' AND EXISTS (SELECT 1 FROM attack_surface_finding b
+    WHERE b.service_id = f.service_id AND b.rule = 'database_without_password')"""
 OF_EXPOSURES = f"""SELECT {MOVED.format(start="start")} number, COUNT(*), SUM(looked_into) FROM (
     SELECT GREATEST(MAX(COALESCE(c.w, 1)), COALESCE({OF_LEVEL}, 0)) w, MIN(FIELD(f.severity, 'critical', 'high', 'medium')) start,
         {LOOKED_INTO}
     FROM attack_surface_finding f JOIN attack_surface_service s ON s.id = f.service_id JOIN attack_surface_asset a ON a.id = f.asset_id
     LEFT JOIN {listed.MATCH} m ON m.service_id = s.id AND m.state = 'matched' LEFT JOIN ({COUNTS}) c ON c.id = m.agent_row_id
-    WHERE {LATELY} GROUP BY f.customer_code, f.rule, {WHAT}) rows_ GROUP BY number"""
+    WHERE {LATELY} AND NOT ({SAID_BETTER}) GROUP BY f.customer_code, f.rule, {WHAT}) rows_ GROUP BY number"""
 PORTS = f"SELECT SUM({LATELY}), SUM(NOT {LATELY}) FROM attack_surface_service s JOIN attack_surface_asset a ON a.id = s.asset_id"
 
 
@@ -290,6 +296,9 @@ async def the_list(sky, server, codes):
     check("a customer's pages have every row once", once, f"{len(rows):,} rows")
     order = [(row["priority"], row["start"], row["kind"] != "exposure") for row in rows]
     check("...in order", order == sorted(order))
+    without = [place["service_id"] for row in rows if row["rule"] == "database_without_password" for place in row["places"]]
+    listed_too = {place["service_id"] for row in rows if row["rule"] == "exposed_database" for place in row["places"]}
+    check("...and a database that needs no password only as that", len(without) > 10 and listed_too.isdisjoint(without) and listed_too)
     # The rule made 3 of 5 agents Critical for facing the internet, which raises none of them.
     facing = Counter(row["change"] for row in rows if row["facing"])
     critical = query("SELECT COUNT(*) FROM agents WHERE criticality = 'Critical'")[0][0]

@@ -140,7 +140,7 @@ The default message names the customer, the alert, the automation level, the col
 CoPilot scans each customer's [external attack surface](/power-features/attack-surface) in its windows, and two internal-only triggers tell the SOC what a scan found new (offered on internal routes, never on a customer's, and a customer route can't be saved with them):
 
 - **An external scan finds new services** (`attack_surface_new_services`, severity Medium): ports that answer now and didn't when a scan last looked, ones that were gone and came back included.
-- **An external scan finds new exposures** (`attack_surface_new_exposures`, as severe as the worst of them): [exposures](/power-features/attack-surface#the-exposures) that opened or came back, such as Remote Desktop open to the internet or an expired certificate.
+- **An external scan finds new exposures** (`attack_surface_new_exposures`, as severe as the worst of them): [exposures](/power-features/attack-surface#the-exposures) that opened or came back, such as a database that lets anyone in without a password, Remote Desktop open to the internet or an expired certificate.
 
 Each is sent at most once per run, when all of the run's jobs are over, so a night with forty new ports is one message: it names 20 of them (for exposures, the most severe) and says how many more there are. A new service that is also an exposure is in both. **What a first look finds is never sent**: a customer's first scans, and the first scan of a range added later, are what CoPilot compares with from then on. A scan someone starts by hand counts like a scheduled one, and the message says who started it. The feature's page says [what else isn't sent](/power-features/attack-surface#notifications).
 
@@ -756,7 +756,7 @@ A service has one field more, and an exposure five:
 | `name` | string or null | What answers, by Nmap's name for it: `ssh`, `ms-wbt-server` (Remote Desktop). `null` when Nmap didn't recognise it |
 | `rule` | string | The rule that opened the exposure: `exposed_rdp`, `certificate_expired`, … |
 | `title` | string | What is wrong, in CoPilot's words |
-| `severity` | string | `High`, `Medium` or `Low` |
+| `severity` | string | `Critical`, `High`, `Medium` or `Low` |
 | `remediation` | string | What to do about it, in CoPilot's words |
 | `identified` | boolean | `false` when only the port's number says what answers there |
 

@@ -1,4 +1,7 @@
-"""The exposure rules (#1468), on services and script results in the shapes the runner writes. No database."""
+"""The exposure rules (#1468), on services and script results in the shapes the runner writes. No database.
+
+What needs no password is in ``test_attack_surface_no_password.py``.
+"""
 
 from datetime import datetime
 from datetime import timedelta
@@ -47,10 +50,11 @@ def found(row, scripts=None):
 )
 def test_a_service_that_should_not_face_the_internet(rule, port, name):
     what = {"database": "Microsoft SQL Server"} if rule == "exposed_database" else {}
-    # Wherever it answers.
+    # Wherever it answers. Docker's API has no password to ask for.
+    severity = "critical" if rule == "exposed_docker_api" else "high"
     for at in (port, 50000):
-        assert found(service(at, name))[rule] == Found("high", {"port": at, **what})
-    # Named by its number alone: a guess, one step lower.
+        assert found(service(at, name))[rule] == Found(severity, {"port": at, **what})
+    # Named by its number alone: a guess.
     for guess in (service(port, name, method="table"), service(port), service(port, "tcpwrapped"), service(port, "unknown")):
         assert found(guess)[rule] == Found("medium", {"port": port, "identified": False, **what})
     # Nmap recognised something else there.
@@ -87,15 +91,6 @@ def test_rdp_without_network_level_authentication():
     assert outcomes(service(22, "ssh"))["rdp_without_nla"] == CLEAR
 
 
-def test_vnc_that_asks_for_nothing_is_said_to():
-    scripts = said("vnc-info", "", {"Protocol version": "3.8", "WARNING": "Server does not require authentication"})
-    assert found(service(5901, "vnc"), scripts)["exposed_vnc"].evidence["without_authentication"] is True
-    assert (
-        "without_authentication"
-        not in found(service(5901, "vnc"), said("vnc-info", "", {"Protocol version": "3.8"}))["exposed_vnc"].evidence
-    )
-
-
 def signing(text):
     return said("smb2-security-mode", f"\n  3.1.1: \n    {text}", {"3.1.1": [text]})
 
@@ -124,14 +119,13 @@ def test_ftp_that_lets_anyone_in():
         assert outcomes(ftp, scripts)["ftp_anonymous_login"] == UNKNOWN
 
 
-def test_databases_are_named_and_say_when_they_ask_for_nothing():
-    redis = service(6379, "redis", product="Redis key-value store", version="7.2.4")
-    open_redis = found(redis, said("redis-info", "", {"Version": "7.2.4"}))["exposed_database"].evidence
-    assert open_redis["database"] == "Redis" and open_redis["without_authentication"] is True
-    # With a password, the script reports an error, which the runner calls failed.
-    assert "without_authentication" not in found(redis, ended("redis-info", "failed"))["exposed_database"].evidence
-    cache = found(service(11211, "memcached"), said("memcached-info", "", {"Authentication": "no"}))["exposed_database"].evidence
-    assert cache["database"] == "Memcached" and cache["without_authentication"] is True
+def test_databases_are_named():
+    for port, name, database in (
+        (1521, "oracle-tns", "Oracle Database"),
+        (3306, "mysql", "MySQL"),
+        (9042, "cassandra-native", "Cassandra"),
+    ):
+        assert found(service(port, name))["exposed_database"].evidence["database"] == database
 
 
 def test_databases_that_speak_http():
@@ -145,6 +139,7 @@ def test_databases_that_speak_http():
     )
     assert found(service(9200, "wap-wsp", method="table"))["exposed_database"].severity == "medium"
     assert outcomes(service(9200, "http", product="nginx"))["exposed_database"] == CLEAR
+    assert outcomes(service(9200, "ssh"))["exposed_database"] == CLEAR
     assert outcomes(service(80, "http"))["exposed_database"] == CLEAR
 
 
@@ -250,15 +245,22 @@ def test_a_name_is_judged_by_the_version_the_web_probe_agreed_on():
     assert outcomes(certificate(60, version="tls13"))["weak_tls"] == CLEAR
 
 
-def test_every_rule_has_its_texts_and_a_severity_below_critical():
+def test_every_rule_has_its_texts_and_what_it_includes():
     for rule, entry in exposure.RULES.items():
         assert len(rule) <= 64 and entry.title and not entry.title.endswith(".") and entry.remediation.endswith("."), rule
+        assert "  " not in entry.remediation and len(entry.title) <= 80
+        # That one says no more than this one, and includes nothing itself.
+        assert entry.includes is None or exposure.RULES[entry.includes].includes is None, rule
+
+
+def test_a_port_that_only_its_number_tells_is_never_more_than_medium():
     everything = [service(port, None) for port in (23, 445, 1433, 2375, 3389, 5900)]
     assert {outcome.severity for row in everything for outcome in found(row).values()} == {"medium"}
 
 
 def test_what_a_host_sends_in_an_unexpected_shape_breaks_nothing():
     odd = [None, "text", 7, ["a", ["b"]], {"dialects": 3}, {"_items": [{}]}]
+    odd += [{"Security types": 3, "VeNCrypt auth subtypes": [7, None]}, {"Security types": ["19", {}, {"type": 19}]}]
     for data in odd:
         for script in (
             "rdp-ntlm-info",
@@ -267,8 +269,14 @@ def test_what_a_host_sends_in_an_unexpected_shape_breaks_nothing():
             "vnc-info",
             "ssl-enum-ciphers",
             "memcached-info",
+            "redis-info",
+            "mongodb-info",
+            "fingerprint-strings",
             "http-ntlm-info",
         ):
-            record = {script: {"id": script, "outcome": "output", "output": data, "data": data}}
-            for row in (service(445, "microsoft-ds"), service(3389, "ms-wbt-server"), certificate(60), service(5900, "vnc")):
-                assert len(outcomes(row, record)) == len(exposure.RULES)
+            for outcome in ("output", "failed"):
+                record = {script: {"id": script, "outcome": outcome, "output": data, "data": data}}
+                rows = [service(port, name) for port, name in ((445, "microsoft-ds"), (3389, "ms-wbt-server"), (5900, "vnc"))]
+                rows += [service(port, name) for port, name in ((6379, "redis"), (11211, "memcached"), (27017, "mongodb"))]
+                for row in (*rows, certificate(60), service(11211, "memcache", method="table", transport="udp")):
+                    assert len(outcomes(row, record)) == len(exposure.RULES)

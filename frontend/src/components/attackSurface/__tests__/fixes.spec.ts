@@ -39,6 +39,9 @@ describe("what a row says", () => {
 
 describe("why it is that urgent", () => {
 	it("starts an exposure by its severity", () => {
+		expect(why({ start: "P1", priority: "P1", severity: "critical" })[0]).toBe(
+			"Starts at P1: the exposure is rated Critical."
+		)
 		expect(why()[0]).toBe("Starts at P2: the exposure is rated High.")
 		expect(why({ start: "P5", priority: "P5", severity: "informational" })[0]).toBe(
 			"Starts at P5: the exposure is rated Informational."

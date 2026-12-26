@@ -298,6 +298,55 @@ def test_a_certificate_on_two_servers_is_one_row(run):
     run(scenario)
 
 
+def test_a_port_is_under_the_exposure_that_says_the_most_of_it(run):
+    """What lets anyone in is open to the internet as well. One place is enough for it, and the more urgent one."""
+
+    async def scenario(sky):
+        await sky.db.add(settings(), agent(1, "db-01"))
+        here = await sky.db.add(asset(HERE))
+        redis, mysql, vnc = [await port(sky, here, number, 1) for number in (6379, 3306, 5900)]
+        for its in (redis, mysql):
+            await expose(sky, its, "exposed_database")
+        await expose(sky, vnc, "exposed_vnc")
+        lets_anyone_in = await expose(sky, redis, "database_without_password", "critical")
+        await expose(sky, vnc, "vnc_without_password", "critical")
+        answer = await sky.world.ok("GET", "/fixes")
+        assert [(row["priority"], called(row), where(row)) for row in answer["fixes"]] == [
+            ("P1", "database_without_password", [(HERE, 6379)]),
+            ("P1", "vnc_without_password", [(HERE, 5900)]),
+            ("P2", "exposed_database", [(HERE, 3306)]),
+        ]
+        assert (answer["total"], answer["priorities"]) == (3, {"P1": 2, "P2": 1, "P3": 0, "P4": 0, "P5": 0})
+        assert [called(row) for row in await listed(sky, "q=open to the internet")] == ["exposed_database"]
+        # Both are open, and say so wherever a port's exposures are listed.
+        assert len(await sky.db.rows(AttackSurfaceFinding, AttackSurfaceFinding.service_id == redis)) == 2
+
+        # With a password, it is one of those that are open to the internet.
+        await sky.db.run(update(AttackSurfaceFinding).where(AttackSurfaceFinding.id == lets_anyone_in).values(status="resolved"))
+        assert [(row["priority"], called(row), where(row)) for row in await listed(sky)] == [
+            ("P1", "vnc_without_password", [(HERE, 5900)]),
+            ("P2", "exposed_database", [(HERE, 3306), (HERE, 6379)]),
+        ]
+
+    run(scenario)
+
+
+def test_an_exposure_of_a_later_version_is_listed_by_its_id(run):
+    """As after a downgrade: the rules that this CoPilot doesn't know leave their findings behind."""
+
+    async def scenario(sky):
+        await sky.db.add(settings())
+        its = await port(sky, await sky.db.add(asset(HERE)), 6379)
+        for rule, severity in (("exposed_database", "high"), ("a_later_rule", "critical")):
+            await expose(sky, its, rule, severity)
+        assert [(row["priority"], row["title"], bool(row["remediation"])) for row in await listed(sky)] == [
+            ("P1", "a_later_rule", False),
+            ("P2", "A database is open to the internet", True),
+        ]
+
+    run(scenario)
+
+
 def test_without_an_agent_that_counts_its_address_is_the_server(run):
     """A name's too, when it leads there. Who could be it is named, and counts for nothing."""
 

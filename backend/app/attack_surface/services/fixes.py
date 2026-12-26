@@ -12,6 +12,9 @@ the one here that its other tags give it (``_levels``). A level that a person ch
 
 **What nobody scans any more isn't in it**, as when scanning is switched off: CoPilot would never see that it was fixed.
 
+**A port is under the exposure that says the most of it** (``Rule.includes``). A database that needs no password is open to the
+internet as well, and one place in the list is enough to fix both.
+
 **What isn't known never reads as fine**: the answer says of how many open ports CoPilot can't tell whether they are vulnerable, and
 how many it leaves out.
 """
@@ -269,7 +272,8 @@ async def _read_exposures(session: AsyncSession, codes: List[str], asked: _Asked
                 maybe=triaged and row.service_id in behind.maybe,
             ),
         )
-    return found
+    included = {(place.service_id, RULES[place.rule].includes) for place in found if place.rule in RULES}
+    return [place for place in found if (place.service_id, place.rule) not in included]
 
 
 def _title(rule: str) -> str:

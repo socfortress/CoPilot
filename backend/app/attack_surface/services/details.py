@@ -14,6 +14,9 @@ a guess from the port's number that turns out otherwise.
 read), which finds the agent behind the port (``utils/agent_matching.py``). It isn't in the journal: behind a
 load balancer it can be another one every night.
 
+**Nmap doesn't know every OpenSearch**, so where it recognised nothing, the answer itself is read for one
+(``utils/opensearch.py``).
+
 Everything here is text a scanned host chose: cut to its column, and never taken for more than text.
 """
 
@@ -34,6 +37,7 @@ from app.attack_surface.models.attack_surface import AttackSurfaceService
 from app.attack_surface.services.exposure import UNRECOGNISED
 from app.attack_surface.utils import certificates
 from app.attack_surface.utils import host_names
+from app.attack_surface.utils import opensearch
 from app.attack_surface.utils.certificates import Certificate
 from app.attack_surface.utils.host_names import BANNER
 from app.attack_surface.utils.host_names import LDAP
@@ -174,11 +178,19 @@ def _name_given(said: Dict[str, Any], scripts: Mapping[str, Dict[str, Any]], tls
     return next((given for given in _names_stated(said, scripts, tls) if host_names.parse(given.name)), greeting)
 
 
+def _said_to_answer(port: Dict[str, Any], scripts: Mapping[str, Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    """What answers on a port, in Nmap's words, if this scan could look."""
+    # A UDP port is identified by the pass that finds it; a TCP one by a second scan it has to be open to.
+    said = port["service"] if port["protocol"] == "udp" or port["connect_state"] == "open" else None
+    if not said or _recognised(said.get("method"), said.get("name")):
+        return said
+    return {**said, **(opensearch.recognise(scripts) or {})}
+
+
 def from_scan(service: AttackSurfaceService, port: Dict[str, Any], scripts: Mapping[str, Dict[str, Any]], observed: datetime) -> Said:
     """``port``: its entry in the runner's record. ``scripts``: those that ran for it, by id."""
     before, recognised = _stored(service), _recognised(service.method, service.name)
-    # A UDP port is identified by the pass that finds it; a TCP one by a second scan it has to be open to.
-    said = port["service"] if port["protocol"] == "udp" or port["connect_state"] == "open" else None
+    said = _said_to_answer(port, scripts)
     identified = bool(said) and not _says_less(service, said, observed)
     if identified:
         for column, key in _DETAIL.items():

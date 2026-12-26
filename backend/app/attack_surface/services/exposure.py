@@ -7,14 +7,21 @@ out of time or never ran is unknown, never a safe answer, and leaves the stored 
 Nmap 7.992 and 7.993 ``rdp-enum-encryption`` and ``rdp-ntlm-info`` always fail.
 
 **A port Nmap names only by its number is a guess** (``method`` ``table``: RDP because it's 3389). It
-still gives a finding, one severity lower and with ``identified`` false. A service Nmap recognised as
-something else gives none.
+still gives a finding, but a medium one, with ``identified`` false. A service Nmap recognised as something
+else gives none.
 
-Nothing here is critical: that is kept for vulnerabilities CoPilot has confirmed. The titles and the
-remediation texts are CoPilot's own; the evidence holds what the scanned host sent, which is untrusted
-text. A rule's id is stored with its findings: never rename one.
+**Critical is what answered the scan without a password**, as it would anybody. No password is ever guessed.
+A database that Nmap's questions can't tell that of (MySQL, PostgreSQL, MongoDB since 5.1) is high, as one
+that refused is: it still faces the internet.
+
+**That is a finding of its own**, beside the one that the service is open to the internet, and so it is news
+when a password goes, and over once there is one.
+
+The titles and the remediation texts are CoPilot's own; the evidence holds what the scanned host sent,
+which is untrusted text. A rule's id is stored with its findings: never rename one.
 """
 
+import re
 from datetime import datetime
 from datetime import timedelta
 from typing import Any
@@ -26,6 +33,7 @@ from typing import List
 from typing import Mapping
 from typing import NamedTuple
 from typing import Optional
+from typing import Set
 from typing import Tuple
 from typing import Union
 
@@ -63,6 +71,8 @@ class Port(NamedTuple):
     service: AttackSurfaceService
     scripts: Mapping[str, Dict[str, Any]]
     now: datetime
+    #: Whether the row is this time's, too, and not what an earlier scan recognised.
+    identified: bool = True
 
     def ran(self, script: str) -> Optional[Dict[str, Any]]:
         """What a script gave: its record, one without output when it found nothing to say, or None when
@@ -85,6 +95,8 @@ class Rule(NamedTuple):
     check: Callable[[Port], Outcome]
     #: What has to be fixed is the certificate, wherever it shows, and not the server.
     of_certificate: bool = False
+    #: The rule that says less about the same port. What to fix first has the port under this one only.
+    includes: Optional[str] = None
 
 
 # --- what speaks on a port ----------------------------------------------------------------------------
@@ -95,10 +107,12 @@ class Speaker(NamedTuple):
 
     names: FrozenSet[str]
     ports: FrozenSet[int]
+    #: Its UDP ports. One that is open has answered the question that is asked there, so it isn't a guess.
+    udp: FrozenSet[int]
 
 
-def _speaker(names: str, *ports: int) -> Speaker:
-    return Speaker(frozenset(names.split()), frozenset(ports))
+def _speaker(names: str, *ports: int, udp: Tuple[int, ...] = ()) -> Speaker:
+    return Speaker(frozenset(names.split()), frozenset(ports), frozenset(udp))
 
 
 RDP = _speaker("ms-wbt-server", 3389)
@@ -116,11 +130,16 @@ DATABASES = {
     "Redis": _speaker("redis", 6379),
     "Cassandra": _speaker("cassandra-native cassandra", 9042),
     "Elasticsearch": _speaker("elasticsearch", 9200, 9300),
-    "Memcached": _speaker("memcached memcache", 11211),
+    "Memcached": _speaker("memcached memcache", 11211, udp=(11211,)),
     "MongoDB": _speaker("mongodb mongod", 27017),
 }
-#: Databases that speak HTTP, which Nmap tells by the product.
-HTTP_DATABASES = ("Elasticsearch", "OpenSearch", "CouchDB", "InfluxDB")
+#: What is in the product of a database that speaks HTTP -> the database. "Elasticsearch Kibana" isn't one.
+HTTP_DATABASES = {
+    "Elasticsearch REST API": "Elasticsearch",
+    "OpenSearch": "OpenSearch",
+    "CouchDB": "CouchDB",
+    "InfluxDB": "InfluxDB",
+}
 
 #: Names that say nothing about what is there.
 UNRECOGNISED = (None, "unknown", "tcpwrapped")
@@ -129,15 +148,12 @@ UNRECOGNISED = (None, "unknown", "tcpwrapped")
 def _speaks(service: AttackSurfaceService, speaker: Speaker) -> Optional[bool]:
     """True when Nmap recognised the service as this one, False when only the port's number says so, and
     None when neither does."""
+    recognised = service.method == "probed" and service.name not in UNRECOGNISED
     if service.transport != "tcp":
-        return None
-    if service.method == "probed" and service.name not in UNRECOGNISED:
+        return True if service.port in speaker.udp and (service.name in speaker.names or not recognised) else None
+    if recognised:
         return True if service.name in speaker.names else None
     return False if service.port in speaker.ports else None
-
-
-def _lower(severity: str) -> str:
-    return SEVERITIES[min(SEVERITIES.index(severity) + 1, len(SEVERITIES) - 1)]
 
 
 def _evidence(service: AttackSurfaceService, **more: Any) -> Dict[str, Any]:
@@ -145,14 +161,13 @@ def _evidence(service: AttackSurfaceService, **more: Any) -> Dict[str, Any]:
     return {key: value for key, value in shown.items() if value not in (None, "", [], {})}
 
 
-def _open_to_the_internet(service: AttackSurfaceService, speaker: Speaker, **more: Any) -> Outcome:
-    """The rules that hold as soon as the service answers at all."""
-    recognised = _speaks(service, speaker)
+def _open_to_the_internet(service: AttackSurfaceService, recognised: Optional[bool], severity: str = HIGH, **more: Any) -> Outcome:
+    """The rules that hold as soon as the service answers at all. ``recognised``: as ``_speaks`` tells it."""
     if recognised is None:
         return CLEAR
     if recognised:
-        return Found(HIGH, _evidence(service, **more))
-    return Found(_lower(HIGH), _evidence(service, **more, identified=False))
+        return Found(severity, _evidence(service, **more))
+    return Found(MEDIUM, _evidence(service, **more, identified=False))
 
 
 # --- the rules ----------------------------------------------------------------------------------------
@@ -165,7 +180,7 @@ def _computer(port: Port) -> Optional[str]:
 
 
 def _exposed_rdp(port: Port) -> Outcome:
-    return _open_to_the_internet(port.service, RDP, host_name=_computer(port))
+    return _open_to_the_internet(port.service, _speaks(port.service, RDP), host_name=_computer(port))
 
 
 def _rdp_without_nla(port: Port) -> Outcome:
@@ -180,14 +195,34 @@ def _rdp_without_nla(port: Port) -> Outcome:
 
 
 def _exposed_vnc(port: Port) -> Outcome:
-    open_to_all = "WARNING" in port.data("vnc-info")
-    return _open_to_the_internet(port.service, VNC, without_authentication=open_to_all or None)
+    return _open_to_the_internet(port.service, _speaks(port.service, VNC))
+
+
+#: The types of VNC security that come with a list of their own, and how the script's names for that list begin.
+_VNC_LISTS = {"16": "Tight auth", "18": "TLS auth", "19": "VeNCrypt auth"}
+#: "None, Server-authenticated TLS", in the last of them. Nmap 7.993 doesn't warn of it, as it does of all others without a password.
+_X509_NONE = "260"
+
+
+def _offered(said: Mapping[str, Any], of: str) -> Set[str]:
+    listed = said.get(of)
+    return {str(one.get("type")) for one in listed if isinstance(one, dict)} if isinstance(listed, list) else set()
+
+
+def _vnc_without_password(port: Port) -> Outcome:
+    said = port.data("vnc-info")
+    if "WARNING" in said or _X509_NONE in _offered(said, "VeNCrypt auth subtypes"):
+        return Found(CRITICAL, _evidence(port.service))
+    # A list that is missing could have had one without a password.
+    needed = [_VNC_LISTS[kind] for kind in _offered(said, "Security types") if kind in _VNC_LISTS]
+    whole = said and all(any(name.startswith(its) for name in said) for its in needed)
+    return UNKNOWN if _speaks(port.service, VNC) and not whole else CLEAR
 
 
 def _exposed_smb(port: Port) -> Outcome:
     dialects = port.data("smb-protocols").get("dialects")
     old = isinstance(dialects, list) and any("SMBv1" in str(dialect) for dialect in dialects)
-    return _open_to_the_internet(port.service, SMB, smb1=old or None)
+    return _open_to_the_internet(port.service, _speaks(port.service, SMB), smb1=old or None)
 
 
 def _smb_signing_not_required(port: Port) -> Outcome:
@@ -200,7 +235,7 @@ def _smb_signing_not_required(port: Port) -> Outcome:
 
 
 def _exposed_telnet(port: Port) -> Outcome:
-    return _open_to_the_internet(port.service, TELNET)
+    return _open_to_the_internet(port.service, _speaks(port.service, TELNET))
 
 
 def _ftp_anonymous_login(port: Port) -> Outcome:
@@ -214,30 +249,92 @@ def _ftp_anonymous_login(port: Port) -> Outcome:
     return CLEAR if record["outcome"] == "empty" else UNKNOWN
 
 
-def _without_authentication(port: Port) -> Optional[bool]:
-    """True when a database's own script read it without signing in."""
-    redis = port.ran("redis-info")
-    if redis is not None and redis["outcome"] == "output":
-        return True
-    return port.data("memcached-info").get("Authentication") == "no" or None
+def _database(service: AttackSurfaceService) -> Tuple[Optional[str], Optional[bool]]:
+    """The database that answers, and whether Nmap recognised it, as ``_speaks`` tells it. None twice when none does."""
+    if service.name == "http" and service.product:
+        database = next((name for product, name in HTTP_DATABASES.items() if product in service.product), None)
+        return database, True if database else None
+    for database, speaker in DATABASES.items():
+        recognised = _speaks(service, speaker)
+        if recognised is not None:
+            return database, recognised
+    # What a search engine that asks for a password can look like.
+    return ("Elasticsearch", False) if service.name == "http" and service.port == 9200 else (None, None)
 
 
 def _exposed_database(port: Port) -> Outcome:
-    service = port.service
-    by_product = next((name for name in HTTP_DATABASES if name in (service.product or "")), None)
-    if service.name == "http" and by_product:
-        return Found(HIGH, _evidence(service, database=by_product))
-    for database, speaker in DATABASES.items():
-        if _speaks(service, speaker) is not None:
-            return _open_to_the_internet(service, speaker, database=database, without_authentication=_without_authentication(port))
-    if service.name == "http" and service.port == 9200 and not service.product:
-        # What a search engine that asks for a password looks like.
-        return Found(_lower(HIGH), _evidence(service, database="Elasticsearch", identified=False))
-    return CLEAR
+    database, recognised = _database(port.service)
+    return _open_to_the_internet(port.service, recognised, database=database)
+
+
+def _redis_answered(port: Port) -> Optional[bool]:
+    record = port.scripts.get("redis-info") or {}
+    if record.get("outcome") == "output":
+        return True
+    # Refused, the script fails. It also does while Redis is full or busy, which it says to those it would let in.
+    refused = re.match(r"\s*ERROR: (Authentication required|-NOAUTH|-NOPERM|-DENIED)", str(record.get("output")))
+    return False if refused else None
+
+
+def _memcached_answered(port: Port) -> Optional[bool]:
+    settings = port.data("memcached-info")
+    if settings:
+        return settings.get("Authentication") != "yes"
+    # What it says to Nmap's other questions. One with SASL says nothing at all.
+    return False if "CLIENT_ERROR unauthenticated" in port.said("fingerprint-strings") else None
+
+
+def _mongodb_answered(port: Port) -> Optional[bool]:
+    said = port.said("mongodb-info")
+    status = said.partition("Server status")[2]
+    # Refused, that is all it says. Since version 5.1 it answers nobody who asks in this way, so nothing would end the finding either.
+    if re.search(r"^ {4}errmsg = ", status, re.MULTILINE):
+        return False
+    if re.search(r"^ {6}", status, re.MULTILINE):
+        return True
+    # The answer is long, and a slow scanner may not get to its end. But Nmap has read the version from the same one, which it can't
+    # when it is refused.
+    whole = port.identified and re.fullmatch(r"[0-9]+(\.[0-9]+){2}", port.service.version or "")
+    return True if whole and "converting from bson" in said else None
+
+
+def _search_engine_answered(port: Port) -> Optional[bool]:
+    # Its greeting names its node. Refused, Nmap says by what ("Shield plugin; realm: security", "Basic auth").
+    said = port.service.extra_info if port.identified else None
+    return said.startswith("name: ") if said else None
+
+
+class Question(NamedTuple):
+    """What Nmap asks a database without signing in."""
+
+    asked: str
+    #: True when it answered, False when it refused, and None when this scan can't tell.
+    answered: Callable[[Port], Optional[bool]]
+
+
+QUESTIONS = {
+    "Redis": Question("INFO", _redis_answered),
+    "Memcached": Question("stats", _memcached_answered),
+    "MongoDB": Question("serverStatus", _mongodb_answered),
+    "Elasticsearch": Question("GET /", _search_engine_answered),
+    "OpenSearch": Question("GET /", _search_engine_answered),
+}
+
+
+def _database_without_password(port: Port) -> Outcome:
+    database, recognised = _database(port.service)
+    question = QUESTIONS.get(database)
+    answered = question.answered(port) if question else False
+    if answered:
+        return Found(CRITICAL, _evidence(port.service, database=database, answered=question.asked))
+    # One that Nmap no longer recognises won't tell any more, either.
+    return UNKNOWN if answered is None and recognised else CLEAR
 
 
 def _exposed_docker_api(port: Port) -> Outcome:
-    return _open_to_the_internet(port.service, DOCKER)
+    # It has no passwords. With client certificates, it answers nobody else, and Nmap only knows its port.
+    answered = _speaks(port.service, DOCKER) and port.identified
+    return _open_to_the_internet(port.service, answered, CRITICAL)
 
 
 def _open_dns_recursion(port: Port) -> Outcome:
@@ -383,6 +480,13 @@ RULES: Dict[str, Rule] = {
         "Put it behind a VPN, and let nothing else reach the port. VNC's own password is short and easy to guess.",
         _exposed_vnc,
     ),
+    "vnc_without_password": Rule(
+        "VNC lets anyone in without a password",
+        "Close the port now, or let only a VPN reach it, and set a password. Whoever connects sees the screen, and can usually control "
+        "the computer.",
+        _vnc_without_password,
+        includes="exposed_vnc",
+    ),
     "exposed_smb": Rule(
         "Windows file sharing (SMB) is open to the internet",
         "Block TCP ports 139 and 445 at the edge. If files have to be shared with the outside, use a VPN or a service made for it.",
@@ -407,6 +511,13 @@ RULES: Dict[str, Rule] = {
         "A database is open to the internet",
         "Let only the hosts that use it reach the port, over a VPN if they are elsewhere, and require authentication.",
         _exposed_database,
+    ),
+    "database_without_password": Rule(
+        "A database lets anyone in without a password",
+        "Close the port now, or let only the hosts that use it reach it, and require a password. Assume that others have found it: check "
+        "whether its data was copied, changed or deleted.",
+        _database_without_password,
+        includes="exposed_database",
     ),
     "exposed_docker_api": Rule(
         "Docker's API is open to the internet",
@@ -455,8 +566,14 @@ RULES: Dict[str, Rule] = {
 }
 
 
-def review(service: AttackSurfaceService, scripts: Mapping[str, Dict[str, Any]], now: datetime) -> Iterator[Tuple[str, Outcome]]:
-    """What each rule says about an open port. ``scripts``: this scan's, by id."""
-    port = Port(service, scripts, now)
+def review(
+    service: AttackSurfaceService,
+    scripts: Mapping[str, Dict[str, Any]],
+    now: datetime,
+    identified: bool = True,
+) -> Iterator[Tuple[str, Outcome]]:
+    """What each rule says about an open port. ``scripts``: this scan's, by id. ``identified``: this scan recognised the
+    service."""
+    port = Port(service, scripts, now, identified)
     for rule, entry in RULES.items():
         yield rule, entry.check(port)
