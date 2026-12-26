@@ -497,11 +497,11 @@ async def list_services(session: AsyncSession, codes: List[str], query: ServiceQ
     return found, await _count(session, joined)
 
 
-async def read_service(session: AsyncSession, code: str, service_id: int) -> ServiceDetail:
+async def read_service(session: AsyncSession, code: str, service_id: int, now: datetime) -> ServiceDetail:
     service = await _one(session, AttackSurfaceService, code, service_id, SERVICE_NOT_FOUND)
     asset = await _one(session, AttackSurfaceAsset, code, service.asset_id, SERVICE_NOT_FOUND)
     found = _out(ServiceDetail, service, asset=_ref(asset.id, asset), **(await read_behind(session, [service.id]))[service.id])
-    await list_vulnerabilities(session, found.agents)
+    found.has_kev = await list_vulnerabilities(session, found.agents, now)
     return found
 
 

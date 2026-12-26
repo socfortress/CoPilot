@@ -10,6 +10,7 @@ customer, and of a port that closed, stays until the job has run again.
 it was found, and Wazuh lists something at least of each of its agents. The filter and the answers share that rule.
 """
 
+import asyncio
 import re
 from collections import defaultdict
 from datetime import datetime
@@ -41,6 +42,7 @@ from app.attack_surface.models.attack_surface import AttackSurfaceService
 from app.attack_surface.schema.inventory import AgentDecisionOut
 from app.attack_surface.schema.inventory import AgentMatch
 from app.attack_surface.schema.inventory import AgentRef
+from app.attack_surface.schema.inventory import KevOut
 from app.attack_surface.schema.inventory import SoftwareOut
 from app.attack_surface.schema.inventory import VulnerabilityOut
 from app.attack_surface.services.agent_matching import scanned_lately
@@ -52,6 +54,9 @@ from app.attack_surface.services.scope import IN_SCOPE
 from app.attack_surface.utils.agent_matching import MATCHED
 from app.db.universal_models import Agents
 from app.threat_intel.services import epss_scores
+from app.threat_intel.services import kev_list
+from app.threat_intel.services.epss_scores import EpssScores
+from app.threat_intel.services.kev_list import KevList
 
 #: The most vulnerabilities a port's page lists of a piece of software.
 MAX_LISTED = 500
@@ -306,35 +311,59 @@ async def _add_vulnerabilities(session: AsyncSession, service_ids: Sequence[int]
         found["epss"] = max(scores, default=None)
 
 
-async def list_vulnerabilities(session: AsyncSession, agents: Sequence[AgentMatch]) -> None:
-    """Add to a port's software what Wazuh lists in it: the likeliest to be exploited first, then the worst."""
+class Exploitation(NamedTuple):
+    """What CoPilot keeps of which vulnerabilities are exploited: FIRST's scores and CISA's list. None while it has none."""
+
+    scores: Optional[EpssScores]
+    known: Optional[KevList]
+
+    def epss(self, cve: str) -> Optional[float]:
+        score = self.scores.get(cve) if self.scores else None
+        return score.epss if score else None
+
+    def kev(self, cve: str) -> Optional[KevOut]:
+        entry = self.known.entries.get(cve) if self.known else None
+        return KevOut(added=entry.added, ransomware=entry.ransomware) if entry else None
+
+    def has_kev(self, now: datetime) -> bool:
+        """Whether it has CISA's list as it was within the last month: without that, one that isn't on it may be by now."""
+        return self.known is not None and self.known.is_recent(now)
+
+
+async def read_exploitation() -> Exploitation:
+    """Never raises. MinIO can be asked for both, so nothing should be held meanwhile."""
+    return Exploitation(*await asyncio.gather(epss_scores.current(), kev_list.current()))
+
+
+async def list_vulnerabilities(session: AsyncSession, agents: Sequence[AgentMatch], now: datetime) -> bool:
+    """Add to a port's software what Wazuh lists in it, as ``likeliest`` sorts it. False when CoPilot has no recent list of CISA's
+    to compare that with."""
     software = {one.id: one for agent in agents for one in agent.software if one.id is not None}
     if not software:
-        return
+        return True
     listed = _VULNERABILITY
     rows = (await session.execute(select(listed).where(listed.software_id.in_(sorted(software))))).scalars().all()
     for one in software.values():
         one.listed = []
-    # Nothing is held while MinIO is asked for the scores.
     found = [(row.software_id, VulnerabilityOut.model_validate(row)) for row in rows]
     await session.commit()
-    scores = await epss_scores.current()
+    told = await read_exploitation()
     for software_id, one in found:
-        score = scores.get(one.cve) if scores else None
-        one.epss = score.epss if score else None
+        one.epss, one.kev = told.epss(one.cve), told.kev(one.cve)
         software[software_id].listed.append(one)
     for one in software.values():
         one.listed = sorted(one.listed, key=likeliest)[:MAX_LISTED]
+    return not found or told.has_kev(now)
 
 
 def likeliest(one: Any) -> Any:
-    """Sorts vulnerabilities: the likeliest to be exploited first, then the worst."""
+    """Sorts vulnerabilities: those known to be exploited first, then the likeliest to be, then the worst."""
     # A CVE without a score isn't one with a score of 0.
-    return (one.epss is None, -(one.epss or 0), RATINGS.index(one.severity), -(one.cvss or 0), one.cve)
+    return (one.kev is None, one.epss is None, -(one.epss or 0), RATINGS.index(one.severity), -(one.cvss or 0), one.cve)
 
 
 def worst(one: Any) -> Any:
-    """Sorts vulnerabilities: the worst first, then the likeliest to be exploited."""
+    """Sorts vulnerabilities: the worst first, then as ``likeliest`` does."""
     return (RATINGS.index(one.severity), *likeliest(one))
 
 

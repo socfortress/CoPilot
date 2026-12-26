@@ -458,6 +458,14 @@ export interface SoftwareEvidence {
 	own_address?: boolean
 }
 
+/** That attackers are known to exploit a vulnerability: it is on CISA's list. */
+export interface KnownExploited {
+	/** The day since when it is. */
+	added: string
+	/** Whether CISA knows of ransomware that used it. */
+	ransomware: boolean
+}
+
 /** A vulnerability that Wazuh lists in the software of a port. */
 export interface PortVulnerability {
 	cve: string
@@ -465,6 +473,8 @@ export interface PortVulnerability {
 	cvss: number | null
 	/** 0 to 1. Null when it has none, or CoPilot has no scores: that isn't 0. */
 	epss: number | null
+	/** Null when it isn't on CISA's list of known exploited vulnerabilities, or CoPilot has no list. */
+	kev: KnownExploited | null
 	/** What Wazuh lists it for: a package, or Windows as a whole. */
 	package_name: string
 	package_version: string | null
@@ -489,7 +499,7 @@ export interface PortSoftware {
 	epss: number | null
 	/** The last time all of this was seen to hold: once a day at most. */
 	checked_at: string | null
-	/** The likeliest to be exploited first. Only on a port's own page. */
+	/** What is known to be exploited first, then the likeliest to be. Only on a port's own page. */
 	listed: PortVulnerability[] | null
 }
 
@@ -567,6 +577,8 @@ export interface ServiceScript {
 
 export interface AttackSurfaceServiceDetail extends AttackSurfaceService {
 	scripts: ServiceScript[] | null
+	/** Whether CoPilot has a recent copy of CISA's list. True, too, when no vulnerability is listed here. */
+	has_kev: boolean
 }
 
 export interface AttackSurfaceFinding {
@@ -691,9 +703,11 @@ export interface FixSoftware {
 	/** Null for parts of Windows, whose version is Windows' own. */
 	packages: { name: string; version: string }[] | null
 	vulnerabilities: VulnerabilityRatingCounts
-	/** The first of them: what was searched for, or else the likeliest to be exploited or the worst, as the row starts. */
+	/** How many of them are on CISA's list. */
+	kev: number
+	/** The first of them: what was searched for, or else what the row's start goes by. */
 	listed: PortVulnerability[]
-	listed_by: "epss" | "severity" | "search"
+	listed_by: "kev" | "epss" | "severity" | "search"
 }
 
 /** One thing to fix on one server, or one certificate, and why it is this urgent. */
@@ -704,9 +718,9 @@ export interface AttackSurfaceFix {
 	customer_code: string
 	customer_name: string | null
 	priority: FixPriority
-	/** Where it started, and what that goes by. */
+	/** Where it started, and what that goes by: CISA's list, the EPSS score or the severity. */
 	start: FixPriority
-	basis: "severity" | "epss"
+	basis: "kev" | "epss" | "severity"
 	/** That of an exposure, or the worst in the software. */
 	severity: Severity
 	/** The highest in the software, as last stored. Null for an exposure, and when nothing in it has a score. */
@@ -743,8 +757,9 @@ export interface FixListResponse extends FlaskBaseResponse {
 	unknown_ports: number
 	/** Beside them, those that no scan has looked at for weeks. What is there isn't in the list. */
 	unscanned_ports: number
-	/** Whether any of the vulnerable software has an EPSS score. Without one, all of it goes by its severity alone. */
+	/** Whether any of the vulnerable software has an EPSS score, and whether CoPilot has a recent copy of CISA's list. True, too, without such software. */
 	has_epss: boolean
+	has_kev: boolean
 }
 
 // --- queries -------------------------------------------------------------------------------------------

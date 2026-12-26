@@ -1,8 +1,8 @@
 <template>
 	<div class="flex flex-col gap-3 pt-2" data-testid="attack-surface-fixes">
 		<p class="text-secondary m-0 max-w-3xl text-sm">
-			What to fix, the most urgent first: by how bad it is, how likely it is to be exploited and how critical the
-			server is. Open one to see why it is where it is, and what to do.
+			What to fix, the most urgent first: by how bad it is, whether attackers exploit it already or are likely to,
+			and how critical the server is. Open one to see why it is where it is, and what to do.
 		</p>
 		<div class="flex flex-wrap items-center gap-2">
 			<n-select

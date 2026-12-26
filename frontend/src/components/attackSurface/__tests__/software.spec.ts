@@ -26,6 +26,8 @@ function marked(segments: Segment[] | null): string | null {
 }
 
 const VULNERABLE = rated({ high: 1 })
+/** One that is on CISA's list. */
+const KNOWN = vulnerability({ severity: "critical", kev: { added: "2026-12-18", ransomware: false } })
 
 /** A part of Windows: it has no package of its own. */
 function windows(name: string, over: Partial<PortSoftware> = {}): PortSoftware {
@@ -151,16 +153,20 @@ describe("the software that answers on a port", () => {
 })
 
 describe("its vulnerabilities", () => {
-	it("put the software with the likeliest one first, then the worst, what isn't known, and what has none", () => {
+	it("put what is known to be exploited first, then the likeliest, the worst, what isn't known, and what has none", () => {
 		const one = (name: string, over: Partial<PortSoftware>) =>
 			software({ name, vulnerabilities: VULNERABLE, ...over })
 		const scored = one("scored", { epss: 0.02 })
 		const likely = one("likely", { epss: 0.9, vulnerabilities: rated({ low: 1 }) })
+		// Its score is what someone thinks of the next 30 days: this one is exploited already.
+		const exploited = one("exploited", { epss: 0.0004, listed: [vulnerability(), KNOWN] })
 		// A CVE without a score isn't one with a score of 0, and comes after every scored one.
 		const unscored = one("unscored", { vulnerabilities: rated({ critical: 1 }) })
 		const milder = one("milder", { vulnerabilities: rated({ medium: 9 }) })
-		const sorted = [software(), milder, untraced("container"), null, unscored, scored, likely].sort(byUrgency)
+		const all = [software(), milder, untraced("container"), null, unscored, scored, likely, exploited]
+		const sorted = all.sort(byUrgency)
 		expect(sorted.map(found => found?.problem ?? found?.name ?? "not looked at")).toEqual([
+			"exploited",
 			"likely",
 			"scored",
 			"unscored",
@@ -177,6 +183,11 @@ describe("its vulnerabilities", () => {
 		expect(hiddenText(listed("critical", "high", "high", "medium"))).toBe("1 critical and 2 high not shown")
 		expect(hiddenText(listed("high"))).toBe("1 high not shown")
 		expect(hiddenText(listed("medium"))).toBe("")
+		// Those that attackers are known to exploit come first, and are counted once.
+		expect(hiddenText([KNOWN, ...listed("medium")])).toBe("1 known to be exploited not shown")
+		expect(hiddenText([KNOWN, KNOWN, ...listed("critical", "high")])).toBe(
+			"2 known to be exploited, 1 critical and 1 high not shown"
+		)
 	})
 
 	it("aren't known for a reason a row has room for, each once, of the agents that count", () => {

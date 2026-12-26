@@ -8,15 +8,16 @@ Vulnerable software is a row for each agent that has it, but all that is a part 
 **A row starts, from P1 to P5, where how bad it is puts it:**
 
 - An exposure by its severity: Critical P1, High P2, Medium P3, Low P4, Informational P5.
-- Vulnerable software by how likely it is to be exploited: P1 when one of its vulnerabilities has an EPSS score of 10 % or
-  more, P2 from 1 %. Or by the worst of their severities, when that is higher: Critical P2, High P3, Medium P4, else P5. So
-  one that nobody is likely to exploit starts no higher than P2, however severe it is.
+- Vulnerable software at P1 when one of its vulnerabilities is on CISA's list of those that attackers are known to exploit.
+  If none is, by how likely that is: P1 when one has an EPSS score of 10 % or more, P2 from 1 %. Or by the worst of their
+  severities, when that is higher: Critical P2, High P3, Medium P4, else P5. So one that nobody is likely to exploit starts no
+  higher than P2, however severe it is.
 
 The criticality of what it is on then moves it one step at most, as it does an alert (``asset_context/utils/priority.py``).
 
-**Within a priority**, what started higher comes first, an exposure before software, and software that is likely to be
-exploited before what is only severe. Of what is likely to be exploited, the likelier comes first, and then what is on the more
-critical server. All else goes by the server first.
+**Within a priority**, what started higher comes first, and an exposure before software. Of software, what is known to be
+exploited comes first, then what is likely to be, then what is only severe. In the first two the higher score comes first, and
+then what is on the more critical server. All else goes by the server first.
 
 **What people made of an address or a name moves nothing.** That one is expected to be there, or that its risk was accepted once,
 doesn't say so of what is wrong there now.
@@ -47,8 +48,8 @@ EXPOSURE, SOFTWARE = "exposure", "software"
 #: FIRST names none to go by. On 2026-12-25, 4 % of all CVEs had the first and 35 % the second.
 LIKELY, POSSIBLE = 0.1, 0.01
 
-#: What a start goes by.
-BY_EPSS, BY_SEVERITY = "epss", "severity"
+#: What a start goes by, in the order in which software comes: CISA's list, the EPSS score or the severity.
+BY_KEV, BY_EPSS, BY_SEVERITY = BASES = ("kev", "epss", "severity")
 
 #: Where the severity of an exposure starts, and that of the worst vulnerability in a piece of software. The worst come first.
 _EXPOSED = {"critical": 1, "high": 2, "medium": 3, "low": 4, "informational": 5}
@@ -92,7 +93,8 @@ class Software(NamedTuple):
     epss: Optional[float]
     #: The weight of the highest level that people gave the addresses and names of its ports. None when they gave none.
     weight: Optional[int]
-    #: Whether it is a part of Windows.
+    #: Whether one of its vulnerabilities is on CISA's list, and whether it is a part of Windows.
+    kev: bool = False
     windows: bool = False
     hit: bool = True
 
@@ -141,9 +143,9 @@ class Fix:
     @property
     def order(self) -> Tuple[Any, ...]:
         """Sorts the most urgent first."""
-        by_urgency = (self.number, self.start, self.kind != EXPOSURE, self.basis != BY_EPSS)
+        by_urgency = (self.number, self.start, self.kind != EXPOSURE, BASES.index(self.basis))
         score, critical, bad = -(self.epss or 0), -self.weight, _badness(self.severity)
-        then = (score, critical, bad) if self.basis == BY_EPSS else (critical, bad, score)
+        then = (critical, bad, score) if self.basis == BY_SEVERITY else (score, critical, bad)
         return (*by_urgency, *then, self.customer_code, self.name, self.id)
 
 
@@ -152,8 +154,10 @@ def _badness(severity: str) -> int:
     return _RATINGS.index(severity) if severity in _RATINGS else len(_RATINGS)
 
 
-def software_start(severity: str, epss: Optional[float]) -> Tuple[int, str]:
+def software_start(severity: str, epss: Optional[float], kev: bool) -> Tuple[int, str]:
     """Where vulnerable software starts, and what that goes by."""
+    if kev:
+        return 1, BY_KEV
     rated = _VULNERABLE.get(severity, len(PRIORITIES))
     scored = 1 if (epss or 0) >= LIKELY else 2 if (epss or 0) >= POSSIBLE else None
     return (rated, BY_SEVERITY) if scored is None or scored > rated else (scored, BY_EPSS)
@@ -215,7 +219,7 @@ def vulnerable(software: Iterable[Software], levels: Mapping[int, Optional[str]]
 def _vulnerable(software: List[Software], levels: Mapping[int, Optional[str]]) -> Fix:
     severity = min((one.severity for one in software), key=_badness)
     epss = max((one.epss for one in software if one.epss is not None), default=None)
-    start, basis = software_start(severity, epss)
+    start, basis = software_start(severity, epss, any(one.kev for one in software))
     on = software[0].agent_row_id
     return Fix(
         kind=SOFTWARE,

@@ -3,7 +3,7 @@ real in-memory database, with the software as the job stores it.
 
 Pinned here:
 - a port shows what answers for each agent that counts, and how much Wazuh lists in it. All of it is only on the port's
-  own page, the likeliest to be exploited first;
+  own page, what attackers are known to exploit first and then the likeliest to be;
 - a port without a known vulnerability is one of two: nothing is listed in anything that answers there, or that isn't
   known. The answer, the filter and the overview never differ;
 - nobody sees the software of an agent that has gone to another customer, or behind a port that closed, before the job
@@ -30,7 +30,10 @@ from app.attack_surface.models.attack_surface import AttackSurfaceService
 from app.attack_surface.services import behind
 from app.db.universal_models import Agents
 from app.threat_intel.services import epss_scores
+from app.threat_intel.services import kev_list
 from tests.attack_surface_agents_support import agent
+from tests.attack_surface_agents_support import cisa_lists
+from tests.attack_surface_scan_support import DAY
 from tests.attack_surface_scan_support import NOW
 from tests.attack_surface_scan_support import Sky
 from tests.attack_surface_scan_support import asset
@@ -89,15 +92,25 @@ async def answers(sky: Sky, match_id: int, *software_ids: Optional[int], method:
 
 
 def with_scores(monkeypatch):
-    """What runs a scenario: with today's EPSS scores, or with none."""
+    """What runs a scenario: with today's EPSS scores, or with none. And with these vulnerabilities on CISA's list, each with
+    whether ransomware used it, or without the list. MinIO can be asked for both, so no transaction may be open then."""
 
-    def run(scenario, scores=True):
-        async def current():
-            known = {epss_scores.cve_key(cve): (score, 0.5) for cve, (_, _, score) in FLAWS.items() if score is not None}
-            return epss_scores.EpssScores("2026-12-21", known) if scores else None
+    def run(scenario, scores=True, exploited: Optional[Dict[str, bool]] = {}, released=NOW - DAY):
+        async def with_files(sky):
+            async def current():
+                sky.db.check_idle()
+                known = {epss_scores.cve_key(cve): (score, 0.5) for cve, (_, _, score) in FLAWS.items() if score is not None}
+                return epss_scores.EpssScores("2026-12-21", known) if scores else None
 
-        monkeypatch.setattr(epss_scores, "current", current)
-        return run_scans(scenario, monkeypatch)
+            async def known():
+                sky.db.check_idle()
+                return cisa_lists(exploited, released)
+
+            monkeypatch.setattr(epss_scores, "current", current)
+            monkeypatch.setattr(kev_list, "current", known)
+            await scenario(sky)
+
+        return run_scans(with_files, monkeypatch)
 
     return run
 
@@ -197,6 +210,7 @@ def test_a_port_s_own_page_lists_them_all(run, monkeypatch):
             "severity": "high",
             "cvss": 7.5,
             "epss": 0.91,
+            "kev": None,
             "package_name": "nginx",
             "package_version": "1.0",
             "fixed_in": "1.1",
@@ -205,6 +219,36 @@ def test_a_port_s_own_page_lists_them_all(run, monkeypatch):
         }
 
     run(scenario)
+
+
+def test_what_attackers_are_known_to_exploit_comes_first_there(run, monkeypatch):
+    """Without a score too, so that a long list never leaves it out."""
+    monkeypatch.setattr(behind, "MAX_LISTED", 3)
+
+    async def scenario(sky):
+        await web_server(sky)
+        shop, nginx = (await sky.world.ok("GET", "/ACME/services/1", who="rita"))["service"]["agents"][0]["software"]
+        assert [(one["cve"], one["epss"], one["kev"]) for one in shop["listed"]] == [
+            ("CVE-2026-0001", 0.02, {"added": "2026-12-01", "ransomware": False}),
+            ("CVE-2026-0003", None, {"added": "2026-12-01", "ransomware": True}),
+            ("CVE-2026-0002", 0.91, None),
+        ]
+        assert [(one["cve"], one["kev"]) for one in nginx["listed"]] == [("CVE-2026-0002", None), ("CVE-2026-0004", None)]
+
+    run(scenario, exploited={"CVE-2026-0001": False, "CVE-2026-0003": True})
+
+
+@pytest.mark.parametrize("exploited, days, recent", [({}, 29, True), ({}, 30, False), (None, 0, False)])
+def test_a_port_says_when_cisa_s_list_is_old_or_missing(run, exploited, days, recent):
+    async def scenario(sky):
+        await web_server(sky)
+        clean = await sky.db.add(service(1, 8443, name="https"))
+        await answers(sky, await sky.db.add(match(clean, 2)), await software(sky, 2, "NGINX"))
+        said = {port: (await sky.world.ok("GET", f"/ACME/services/{port}", who="rita"))["service"]["has_kev"] for port in (1, clean)}
+        # Nothing is listed on the second one that could be on it.
+        assert said == {1: recent, clean: True}
+
+    run(scenario, exploited=exploited, released=NOW - days * DAY)
 
 
 def test_without_scores_the_worst_come_first(run):

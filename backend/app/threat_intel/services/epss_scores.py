@@ -8,8 +8,8 @@ look up on request, so CoPilot keeps the day's scores:
   of it is read from the API, 10,000 scores a page: 42 requests and 39 MB, about 2 minutes. Every
   page is asked for by that day's date, and a pull counts only when every row is of that day and as
   many came as FIRST says there are. Anything else leaves the scores as they were until the next try.
-- **Keeping them**: one file in MinIO, laid out like FIRST's own daily file, so a restart pulls
-  nothing. No table: they are only ever looked up by CVE.
+- **Keeping them**: one file in MinIO (``kept_file``), laid out like FIRST's own daily file, so a
+  restart pulls nothing. No table: they are only ever looked up by CVE.
 - **Reading them** (``current``): sorted arrays in memory, searched by halving. 7 MB, where a dict of
   the same scores takes 62 MB.
 
@@ -19,10 +19,8 @@ request and no scores.
 
 import asyncio
 import gzip
-import io
 import os
 import re
-import time
 from array import array
 from bisect import bisect_left
 from datetime import date
@@ -37,10 +35,8 @@ from typing import Tuple
 
 import httpx
 from loguru import logger
-from miniopy_async.error import S3Error
 
-from app.data_store.data_store_operations import create_bucket_if_not_exists
-from app.data_store.data_store_session import create_session
+from app.threat_intel.services.kept_file import KeptFile
 
 ENABLED_ENV = "EPSS_ENABLED"
 API_URL = "https://api.first.org/data/v1/epss"
@@ -57,11 +53,6 @@ REQUEST_TIMEOUT = httpx.Timeout(60.0, connect=10.0)
 
 BUCKET = "epss-scores"
 OBJECT = "scores.csv.gz"
-#: How often a process looks for a newer file (another replica's), and how soon again after MinIO didn't answer.
-CHECK_SECONDS = 600
-RETRY_SECONDS = 60
-MINIO_TIMEOUT_SECONDS = 10
-_NOT_STORED = frozenset({"NoSuchKey", "NoSuchBucket"})
 
 CVE_ID = re.compile(r"CVE-([0-9]{4})-([0-9]{4,8})")
 SCORE_DATE = re.compile(r"score_date:([0-9]{4}-[0-9]{2}-[0-9]{2})")
@@ -143,12 +134,8 @@ class EpssScores:
 
 # ── the scores in use ────────────────────────────────────────────────────────
 
-_scores: Optional[EpssScores] = None
-#: MinIO's etag of the file ``_scores`` came from.
-_etag: Optional[str] = None
-_next_check = 0.0
-_load_lock: Optional[asyncio.Lock] = None
-_refresh_lock: Optional[asyncio.Lock] = None
+_kept = KeptFile("EPSS scores", BUCKET, OBJECT, "application/gzip", EpssScores.from_file)
+_refresh_lock = asyncio.Lock()
 
 
 def epss_enabled() -> bool:
@@ -161,12 +148,9 @@ def epss_enabled() -> bool:
 
 def forget() -> None:
     """Drops what this process holds (tests)."""
-    global _scores, _etag, _next_check, _load_lock, _refresh_lock
-    _scores, _etag, _next_check, _load_lock, _refresh_lock = None, None, 0.0, None, None
-
-
-def _clock() -> float:
-    return time.monotonic()
+    global _refresh_lock
+    _refresh_lock = asyncio.Lock()
+    _kept.forget()
 
 
 def _today() -> date:
@@ -175,57 +159,7 @@ def _today() -> date:
 
 async def current() -> Optional[EpssScores]:
     """The scores to use; None while EPSS is off or CoPilot has none yet. Never asks FIRST, never raises."""
-    global _load_lock
-    if not epss_enabled():
-        return None
-    if _clock() >= _next_check:
-        _load_lock = _load_lock or asyncio.Lock()
-        async with _load_lock:
-            if _clock() >= _next_check:
-                await _load()
-    return _scores
-
-
-async def _load() -> None:
-    """Takes MinIO's file when it isn't the one in memory, which stays when MinIO can't be read."""
-    global _scores, _etag, _next_check
-    again_in = CHECK_SECONDS
-    try:
-        stored = await asyncio.wait_for(_read_if_changed(_etag), MINIO_TIMEOUT_SECONDS)
-        if stored is not None:
-            content, etag = stored
-            _scores = await asyncio.to_thread(EpssScores.from_file, content)
-            _etag = etag
-    except Exception as e:  # noqa: BLE001 - a page without scores beats no page
-        logger.warning(f"EPSS scores: the stored file could not be read: {type(e).__name__}")
-        again_in = RETRY_SECONDS
-    _next_check = _clock() + again_in
-
-
-async def _read_if_changed(etag: Optional[str]) -> Optional[Tuple[bytes, Optional[str]]]:
-    """MinIO's file and its etag; None when there is none or it is the one ``etag`` names."""
-    async with await create_session() as client:
-        try:
-            stored = await client.stat_object(BUCKET, OBJECT)
-            if stored.etag == etag:
-                return None
-            response = await client.get_object(BUCKET, OBJECT)
-        except S3Error as e:
-            if e.code in _NOT_STORED:
-                return None
-            raise
-        try:
-            return await response.read(), stored.etag
-        finally:
-            response.close()
-
-
-async def _write(content: bytes) -> Optional[str]:
-    """Replaces MinIO's file; its new etag."""
-    await create_bucket_if_not_exists(BUCKET)
-    async with await create_session() as client:
-        written = await client.put_object(BUCKET, OBJECT, io.BytesIO(content), length=len(content), content_type="application/gzip")
-        return written.etag
+    return await _kept.current() if epss_enabled() else None
 
 
 # ── getting them from FIRST ──────────────────────────────────────────────────
@@ -234,16 +168,15 @@ async def _write(content: bytes) -> Optional[str]:
 async def refresh() -> Optional[str]:
     """Gets FIRST's newest day unless CoPilot has it. The day taken, or None when there was nothing
     new. Raises ``EpssPullError`` when FIRST couldn't be read in full, which changes nothing."""
-    global _refresh_lock
     if not epss_enabled():
         return None
-    _refresh_lock = _refresh_lock or asyncio.Lock()
     async with _refresh_lock:
         held = await current()
         for day in _days_to_ask(held.day if held else None):
             rows = await _pull(day)
             if rows is not None:
-                await _take(await asyncio.to_thread(EpssScores, day, rows))
+                scores = await asyncio.to_thread(EpssScores, day, rows)
+                await _kept.keep(scores, await asyncio.to_thread(scores.to_file))
                 return day
     return None
 
@@ -253,18 +186,6 @@ def _days_to_ask(held: Optional[str]) -> List[str]:
     yet is a quick refusal its CDN doesn't cache, where "the newest scores" is cached for a day."""
     days = [(_today() - timedelta(days=back)).isoformat() for back in range(DAYS_BACK)]
     return [day for day in days if held is None or day > held]
-
-
-async def _take(scores: EpssScores) -> None:
-    """Stores the scores and uses them. MinIO refusing them costs a pull at the next start, no more."""
-    global _scores, _etag, _next_check
-    content = await asyncio.to_thread(scores.to_file)
-    try:
-        _etag = await _write(content)
-    except Exception as e:  # noqa: BLE001
-        logger.warning(f"EPSS scores: the scores of {scores.day} could not be stored: {type(e).__name__}")
-    _scores = scores
-    _next_check = _clock() + CHECK_SECONDS
 
 
 async def _pull(day: str) -> Optional[Rows]:

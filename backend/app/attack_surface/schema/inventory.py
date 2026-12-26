@@ -4,6 +4,7 @@ Names, products, page titles, certificates and script output are what the scanne
 show, never markup or a link. Times are UTC.
 """
 
+from datetime import date
 from datetime import datetime
 from typing import Annotated
 from typing import Any
@@ -355,6 +356,15 @@ class AgentRef(Row):
     last_seen: Moment
 
 
+class KevOut(BaseModel):
+    """That attackers are known to exploit a vulnerability: it is on CISA's list."""
+
+    #: Since when it is.
+    added: date
+    #: Whether CISA knows of ransomware that used it.
+    ransomware: bool
+
+
 class VulnerabilityOut(Row):
     """A vulnerability that Wazuh lists in the software of a port."""
 
@@ -364,6 +374,8 @@ class VulnerabilityOut(Row):
     cvss: Optional[float]
     #: Null when it has none, or CoPilot has no scores: that isn't a score of 0.
     epss: Optional[float] = None
+    #: Null when it isn't on CISA's list, or CoPilot has no list.
+    kev: Optional[KevOut] = None
     #: What Wazuh lists it for: a package, or Windows as a whole.
     package_name: str
     package_version: Optional[str]
@@ -393,7 +405,7 @@ class SoftwareOut(BaseModel):
     epss: Optional[float]
     #: The last time all of this was seen to hold: once a day at most.
     checked_at: Optional[Moment]
-    #: All of it, the likeliest to be exploited first. Only on a port's own page.
+    #: All of it, what is known to be exploited first, then the likeliest. Only on a port's own page.
     listed: Optional[List[VulnerabilityOut]] = None
 
 
@@ -515,6 +527,8 @@ class AssetDetail(AssetOut):
 class ServiceDetail(ServiceOut):
     #: Every script that ran, with its outcome and what it said.
     scripts: Optional[List[Dict[str, Any]]]
+    #: Whether CoPilot has CISA's list as it was within the last month. True, too, when no vulnerability is listed here.
+    has_kev: bool = True
 
 
 class EventOut(Row):
@@ -595,11 +609,13 @@ class FixSoftware(BaseModel):
     version: Optional[str]
     #: Null for parts of Windows, whose version is Windows' own.
     packages: Optional[List[Dict[str, Any]]]
-    #: How much Wazuh lists in it. And the first of that: what was searched for, or else the likeliest to be exploited or the
-    #: worst, whichever the row's start goes by. The worst, too, while no score can be read.
+    #: How much Wazuh lists in it, and how much of that is on CISA's list of known exploited vulnerabilities.
     vulnerabilities: Dict[str, int]
+    kev: int
+    #: The first of it: what was searched for, or else what the row's start goes by, which is what is known to be exploited, the
+    #: likeliest to be, or the worst. The worst, too, while no score can be read.
     listed: List[VulnerabilityOut]
-    listed_by: Literal["epss", "severity", "search"]
+    listed_by: Literal["kev", "epss", "severity", "search"]
 
 
 class FixOut(BaseModel):
@@ -611,9 +627,9 @@ class FixOut(BaseModel):
     customer_code: str
     customer_name: Optional[str]
     priority: Priority
-    #: Where it started, and what that goes by: the severity, or the EPSS score.
+    #: Where it started, and what that goes by: CISA's list, the EPSS score or the severity.
     start: Priority
-    basis: Literal["severity", "epss"]
+    basis: Literal["kev", "epss", "severity"]
     #: That of an exposure, or the worst in the software.
     severity: str
     #: The highest in the software, as last stored. Null for an exposure, and when nothing in it has a score.
@@ -651,8 +667,10 @@ class FixListResponse(Answer):
     open_ports: int
     unknown_ports: int
     unscanned_ports: int
-    #: Whether any of the vulnerable software has an EPSS score. Without one, all of it goes by its severity alone.
+    #: Whether any of the vulnerable software has an EPSS score, and whether CoPilot has CISA's list as it was within the last
+    #: month. True, too, when there is no such software.
     has_epss: bool
+    has_kev: bool
 
 
 class EventListResponse(Answer):

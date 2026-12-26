@@ -17,7 +17,7 @@ import type {
 import { criticalityLabel } from "@/components/agents/assetContext/criticality"
 import { sameAgent } from "./agents"
 import { sentence, SEVERITY_LABELS, totalOf, TRIAGE_STATUSES } from "./attackSurface"
-import { calledSegments, epssText } from "./software"
+import { calledSegments, epssText, NO_KEV } from "./software"
 
 export const FIX_PRIORITIES: FixPriority[] = ["P1", "P2", "P3", "P4", "P5"]
 
@@ -50,6 +50,10 @@ function startReason({ start, basis, severity, epss, software }: AttackSurfaceFi
 	const rated = SEVERITY_LABELS[severity] ?? severity
 	if (!software) return sentence(`${at}the exposure is rated ${rated}.`)
 	const its = `${software.names.length > 1 ? "their" : "its"} vulnerabilities`
+	if (basis === "kev") {
+		const known = software.kev > 1 ? `${software.kev} of ${its}, which are` : `one of ${its}, which is`
+		return sentence(`${at}attackers are known to exploit ${known} on CISA's list.`)
+	}
 	if (basis === "epss") {
 		// Of all CVEs, 4 % have a score that starts at P1, and a third one that starts at P2 or higher.
 		const how = start === "P1" ? "among the likeliest" : "likelier than most"
@@ -146,6 +150,7 @@ export function assignees(places: FixPlace[]): string[] {
 
 /** Why these of its vulnerabilities show. */
 export const LISTED_LABELS: Record<FixSoftware["listed_by"], string> = {
+	kev: "Known to be exploited",
 	epss: "Likeliest to be exploited",
 	severity: "The worst vulnerabilities",
 	search: "What you searched for"
@@ -165,11 +170,15 @@ export function restText({ names, vulnerabilities, listed }: FixSoftware): strin
 type Ports = Pick<FixListResponse, "open_ports" | "unknown_ports" | "unscanned_ports">
 
 /** What the list doesn't know, a sentence for each. */
-export function notes({ has_epss, ...ports }: Ports & Pick<FixListResponse, "has_epss">): string[] {
+export function notes({
+	has_epss,
+	has_kev,
+	...ports
+}: Ports & Pick<FixListResponse, "has_epss" | "has_kev">): string[] {
 	const scored = has_epss
 		? ""
-		: "CoPilot has no EPSS scores for the vulnerable software here, so it is ranked by its severity alone."
-	return [unknownText(ports), unscannedText(ports), scored].filter(Boolean)
+		: "CoPilot has no EPSS scores for the vulnerable software here, so it is ranked by its severity alone, unless attackers are known to exploit it."
+	return [unknownText(ports), unscannedText(ports), has_kev ? "" : NO_KEV, scored].filter(Boolean)
 }
 
 /** Why there is nothing in the list, when no filter is why. */

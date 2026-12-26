@@ -1,8 +1,9 @@
 """What to fix first (#1468): the exposures that the scans found and the vulnerable software behind the open ports, in the
 order that ``utils/fixes.py`` gives them.
 
-**None of it is stored.** A scan, a criticality or a confirmed agent counts the next time that somebody looks. An EPSS score does
-once the job has stored it with the software, within half an hour.
+**None of it is stored.** A scan, a criticality or a confirmed agent counts the next time that somebody looks, and so does
+CISA's list of known exploited vulnerabilities. An EPSS score does once the job has stored it with the software, within half an
+hour.
 
 **All of it is read to put it in order, but little of each.** Only what a page shows is then read in full.
 
@@ -15,8 +16,8 @@ the one here that its other tags give it (``_levels``). A level that a person ch
 **A port is under the exposure that says the most of it** (``Rule.includes``). A database that needs no password is open to the
 internet as well, and one place in the list is enough to fix both.
 
-**What isn't known never reads as fine**: the answer says of how many open ports CoPilot can't tell whether they are vulnerable, and
-how many it leaves out.
+**What isn't known never reads as fine**: the answer says of how many open ports CoPilot can't tell whether they are vulnerable, how
+many it leaves out, and whether it has the scores and the list that the order goes by.
 """
 
 import asyncio
@@ -69,9 +70,11 @@ from app.attack_surface.schema.inventory import FixOut
 from app.attack_surface.schema.inventory import FixPlace
 from app.attack_surface.schema.inventory import FixQuery
 from app.attack_surface.schema.inventory import FixSoftware
+from app.attack_surface.schema.inventory import KevOut
 from app.attack_surface.schema.inventory import VulnerabilityOut
 from app.attack_surface.services.agent_matching import scanned_lately
 from app.attack_surface.services.behind import AGENT_COLUMNS
+from app.attack_surface.services.behind import Exploitation
 from app.attack_surface.services.behind import OpenPorts
 from app.attack_surface.services.behind import agent_ref
 from app.attack_surface.services.behind import count_open
@@ -79,6 +82,7 @@ from app.attack_surface.services.behind import is_called
 from app.attack_surface.services.behind import is_that_cve
 from app.attack_surface.services.behind import likeliest
 from app.attack_surface.services.behind import no_vulnerabilities
+from app.attack_surface.services.behind import read_exploitation
 from app.attack_surface.services.behind import still_theirs
 from app.attack_surface.services.behind import worst
 from app.attack_surface.services.changes import OPEN
@@ -89,6 +93,7 @@ from app.attack_surface.services.scope import IN_SCOPE
 from app.attack_surface.utils.agent_matching import MATCHED
 from app.attack_surface.utils.agent_matching import SUGGESTED
 from app.attack_surface.utils.fixes import BY_EPSS
+from app.attack_surface.utils.fixes import BY_KEV
 from app.attack_surface.utils.fixes import BY_SEVERITY
 from app.attack_surface.utils.fixes import EXPOSURE
 from app.attack_surface.utils.fixes import Fix
@@ -100,13 +105,12 @@ from app.attack_surface.utils.fixes import ranked
 from app.attack_surface.utils.fixes import vulnerable
 from app.db.universal_models import Agents
 from app.db.universal_models import Customers
-from app.threat_intel.services import epss_scores
-from app.threat_intel.services.epss_scores import EpssScores
+from app.threat_intel.services.kev_list import KevList
 
 #: The most agents, ports and vulnerabilities a row names. The lists and pages have them all.
 MAX_AGENTS, MAX_PLACES, MAX_LISTED = 10, 50, 3
 
-#: What ``FixSoftware.listed_by`` says when it is neither of a row's ``basis``.
+#: What ``FixSoftware.listed_by`` says when it isn't a row's ``basis``.
 SEARCH = "search"
 
 #: The tags of a server that faces the internet.
@@ -115,6 +119,8 @@ FACING: FrozenSet[str] = frozenset({PUBLIC_IP[0], EXPOSED[0]})
 _MEANWHILE = "Until then, let only those who need it reach the port."
 UPDATE = f"Update it to a version that no longer has these vulnerabilities. {_MEANWHILE}"
 UPDATE_WINDOWS = f"Install the latest Windows updates. {_MEANWHILE}"
+#: And when attackers are known to exploit one of them.
+LOOK = "Attackers may have got in already, so look for signs of that too."
 
 
 class Listed(NamedTuple):
@@ -123,6 +129,7 @@ class Listed(NamedTuple):
     priorities: Dict[str, int]
     ports: OpenPorts
     has_epss: bool
+    has_kev: bool
 
 
 class _Asked(NamedTuple):
@@ -172,20 +179,20 @@ class _Found(NamedTuple):
 
 async def list_fixes(session: AsyncSession, codes: List[str], query: FixQuery, now: datetime) -> Listed:
     """A page of what to fix, how much there is, and how much of each priority."""
-    # Nothing is held while MinIO is asked for the scores.
     await session.commit()
-    scores = await epss_scores.current()
+    told = await read_exploitation()
     if not codes:
-        return Listed([], 0, dict.fromkeys(PRIORITIES, 0), OpenPorts(0, 0, 0), True)
+        return Listed([], 0, dict.fromkeys(PRIORITIES, 0), OpenPorts(0, 0, 0), True, True)
     asked = _Asked((query.q or "").lower(), query.triage)
-    found = await _read(session, codes, asked, now)
+    found = await _read(session, codes, asked, told.known, now)
     # Tens of thousands of rows would keep the event loop busy for a while.
     rows, priorities = await asyncio.to_thread(_rank, found, query)
     page = rows[query.offset : query.offset + query.limit]
-    fixes = await _in_full(session, page, found, asked, scores, now)
+    fixes = await _in_full(session, page, found, asked, told, now)
     # The order goes by the scores that the job stored, whether CoPilot can read them now or not.
     has_epss = not found.software or any(one.epss is not None for one in found.software)
-    return Listed(fixes, len(rows), priorities, await count_open(session, codes, now), has_epss)
+    has_kev = not found.software or told.has_kev(now)
+    return Listed(fixes, len(rows), priorities, await count_open(session, codes, now), has_epss, has_kev)
 
 
 def _rank(found: _Found, query: FixQuery) -> Tuple[List[Fix], Dict[str, int]]:
@@ -203,10 +210,10 @@ async def _rows(session: AsyncSession, query: Any) -> AsyncIterator[Any]:
         yield row
 
 
-async def _read(session: AsyncSession, codes: List[str], asked: _Asked, now: datetime) -> _Found:
+async def _read(session: AsyncSession, codes: List[str], asked: _Asked, known: Optional[KevList], now: datetime) -> _Found:
     behind = await _read_agents(session, codes, asked.part)
     places = await _read_exposures(session, codes, asked, behind, now)
-    software = await _read_software(session, codes, asked, now)
+    software = await _read_software(session, codes, asked, known, now)
     return _Found(places, software, behind, await _levels(session, codes))
 
 
@@ -300,7 +307,19 @@ def _hit(asked: _Asked) -> Any:
     return case((and_(true(), *clauses), 1), else_=0)
 
 
-async def _read_software(session: AsyncSession, codes: List[str], asked: _Asked, now: datetime) -> List[Software]:
+async def _read_exploited(session: AsyncSession, codes: List[str], known: Optional[KevList]) -> Set[int]:
+    """The software in which Wazuh lists a vulnerability that is on CISA's list, by its id."""
+    if known is None:
+        return set()
+    software, listed = AttackSurfaceAgentSoftware, AttackSurfaceAgentVulnerability
+    query = joined_as_written(select(software.id).distinct(), {listed: "uq_attack_surface_agent_vulnerability_software_cve"})
+    query = query.join(listed, listed.software_id == software.id)
+    query = query.where(software.customer_code.in_(codes), listed.cve.in_(known.entries))
+    return {row.id async for row in _rows(session, query)}
+
+
+async def _read_software(session: AsyncSession, codes: List[str], asked: _Asked, known: Optional[KevList], now: datetime) -> List[Software]:
+    exploited = await _read_exploited(session, codes, known)
     software = AttackSurfaceAgentSoftware
     query = _on_ports(
         now,
@@ -324,6 +343,7 @@ async def _read_software(session: AsyncSession, codes: List[str], asked: _Asked,
             severity=row.severity,
             epss=row.epss,
             weight=row.weight,
+            kev=row.id in exploited,
             windows=bool(row.windows),
             hit=bool(row.hit),
         )
@@ -389,7 +409,7 @@ async def _in_full(
     page: List[Fix],
     found: _Found,
     asked: _Asked,
-    scores: Optional[EpssScores],
+    told: Exploitation,
     now: datetime,
 ) -> List[FixOut]:
     if not page:
@@ -399,7 +419,7 @@ async def _in_full(
     called = dict(names.all())
     ports = {**await _exposed_ports(session, page, found.behind), **await _software_ports(session, page, asked, now)}
     agents = await _agents(session, page, found)
-    software = await _software(session, page, asked.part, scores)
+    software = await _software(session, page, asked.part, told)
     return [_out(row, called.get(row.customer_code), agents[row.key], ports[row.key], software.get(row.key)) for row in page]
 
 
@@ -408,6 +428,8 @@ def _out(row: Fix, customer_name: Optional[str], agents: _Agents, ports: _Ports,
         remediation = RULES[row.name].remediation if row.name in RULES else ""
     else:
         remediation = UPDATE if software.packages else UPDATE_WINDOWS
+        if software.kev:
+            remediation = f"{remediation} {LOOK}"
     # An agent has that level before an address or a name does.
     of_agent = bool(row.agents) and criticality_weight(agents.level) == row.weight
     criticality, criticality_of = (agents.level, None) if of_agent else ports.most_critical
@@ -552,6 +574,7 @@ class _Vulnerability(NamedTuple):
     severity: str
     cvss: Optional[float]
     epss: Optional[float]
+    kev: Optional[KevOut]
 
 
 def _picked(row: Fix, found: Collection[_Vulnerability], part: str) -> Tuple[str, List[_Vulnerability]]:
@@ -559,13 +582,15 @@ def _picked(row: Fix, found: Collection[_Vulnerability], part: str) -> Tuple[str
     asked = [one for one in found if is_that_cve(one.cve, part)]
     if asked:
         return SEARCH, sorted(asked, key=likeliest)[:MAX_LISTED]
+    if row.basis == BY_KEV:
+        return BY_KEV, sorted((one for one in found if one.kev), key=likeliest)[:MAX_LISTED]
     # The highest score is stored with the software, and whose it is can't be told while the scores can't be read.
     if row.basis == BY_EPSS and any(one.epss is not None for one in found):
         return BY_EPSS, sorted(found, key=likeliest)[:MAX_LISTED]
     return BY_SEVERITY, sorted(found, key=worst)[:MAX_LISTED]
 
 
-async def _software(session: AsyncSession, page: Sequence[Fix], part: str, scores: Optional[EpssScores]) -> Dict[Key, FixSoftware]:
+async def _software(session: AsyncSession, page: Sequence[Fix], part: str, told: Exploitation) -> Dict[Key, FixSoftware]:
     """What the rows of vulnerable software are about, with how much Wazuh lists in it and the first of that."""
     rows = {software_id: row for row in page for software_id in row.software}
     if not rows:
@@ -575,8 +600,8 @@ async def _software(session: AsyncSession, page: Sequence[Fix], part: str, score
     found: Dict[Key, Dict[str, _Vulnerability]] = defaultdict(dict)
     columns = (listed.id, listed.software_id, listed.cve, listed.severity, listed.cvss)
     async for one in _rows(session, select(*columns).where(listed.software_id.in_(rows))):
-        score = scores.get(one.cve) if scores else None
-        found[rows[one.software_id].key][one.cve] = _Vulnerability(one.id, one.cve, one.severity, one.cvss, score.epss if score else None)
+        its = _Vulnerability(one.id, one.cve, one.severity, one.cvss, told.epss(one.cve), told.kev(one.cve))
+        found[rows[one.software_id].key][one.cve] = its
     parts: Dict[Key, List[Any]] = defaultdict(list)
     query = select(software.id, software.name, software.version, software.packages).where(software.id.in_(rows))
     for one in (await session.execute(query.order_by(software.name, software.id))).all():
@@ -594,7 +619,8 @@ async def _software(session: AsyncSession, page: Sequence[Fix], part: str, score
             version=parts[key][0].version,
             packages=parts[key][0].packages,
             vulnerabilities=counts,
-            listed=[VulnerabilityOut.model_validate(in_full[one.id]).model_copy(update={"epss": one.epss}) for one in its],
+            kev=sum(one.kev is not None for one in found[key].values()),
+            listed=[VulnerabilityOut.model_validate(in_full[one.id]).model_copy(update={"epss": one.epss, "kev": one.kev}) for one in its],
             listed_by=listed_by,
         )
     return shown

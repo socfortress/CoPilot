@@ -99,6 +99,7 @@ from app.schedulers.services.reenable_expired_wazuh_rules import (
 from app.schedulers.services.refresh_automatic_tags import refresh_automatic_tags
 from app.schedulers.services.refresh_catalog_caches import refresh_catalog_caches
 from app.schedulers.services.refresh_epss_scores import refresh_epss_scores
+from app.schedulers.services.refresh_kev_list import refresh_kev_list
 from app.schedulers.services.refresh_sidebar_health import refresh_sidebar_health
 from app.schedulers.services.refresh_sidebar_indicators import (
     refresh_sidebar_indicators,
@@ -374,6 +375,14 @@ async def initialize_job_metadata():
                 "description": "Keeps FIRST's daily EPSS scores in CoPilot, so vulnerabilities can be ranked by them.",
             },
             {
+                "job_id": "refresh_kev_list",
+                # Hourly (#1468): asks CISA whether its list has changed, and reads it only then (about
+                # once a day, at any hour). KEV_ENABLED=false: the tick does nothing.
+                "time_interval": 60,
+                "function": refresh_kev_list,
+                "description": "Keeps CISA's list of known exploited vulnerabilities in CoPilot, so Attack Surface can put what is on it first.",
+            },
+            {
                 "job_id": "refresh_sidebar_health",
                 # Below the indicator's TTL (600s) so the sidebar never finds the
                 # value expired and has to render "checking".
@@ -616,6 +625,7 @@ def get_function_by_name(function_name: str):
         "reenable_expired_wazuh_rules": reenable_expired_wazuh_rules,
         "refresh_catalog_caches": refresh_catalog_caches,
         "refresh_epss_scores": refresh_epss_scores,
+        "refresh_kev_list": refresh_kev_list,
         "refresh_sidebar_health": refresh_sidebar_health,
         "refresh_sidebar_indicators": refresh_sidebar_indicators,
         "notify_sla_transitions": notify_sla_transitions,

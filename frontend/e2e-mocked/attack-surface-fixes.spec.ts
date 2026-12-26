@@ -8,10 +8,12 @@ import {
 	fix,
 	fixList,
 	fixPlace,
+	fixSoftware,
 	HOSTILE_TITLE,
 	ref,
 	serviceDetail,
-	softwareFix
+	softwareFix,
+	vulnerability
 } from "../src/components/attackSurface/__tests__/fixtures"
 import { installMockBackend, signIn } from "./mock-backend"
 
@@ -24,6 +26,26 @@ import { installMockBackend, signIn } from "./mock-backend"
 const LONG = "a-server-with-a-name-that-is-far-too-long-for-any-column.internal.example.com"
 
 const NGINX = softwareFix()
+
+/** On CISA's list, and used by ransomware: with both tags, the longest row there is. */
+const EXPLOITED = softwareFix({
+	id: 12,
+	start: "P1",
+	basis: "kev",
+	epss: 0.0004,
+	software: fixSoftware({
+		names: ["Example Mail Gateway"],
+		version: "15.02.1544.004",
+		packages: [{ name: "example-mail-gateway", version: "15.02.1544.004" }],
+		kev: 1,
+		listed: [
+			vulnerability({ cve: "CVE-2026-100234", epss: 0.0004, kev: { added: "2026-12-18", ransomware: true } })
+		],
+		listed_by: "kev"
+	}),
+	places: [fixPlace({ service_id: 12, port: 25, severity: null, evidence: null, opened_at: null })],
+	places_total: 1
+})
 
 const RDP = fix({
 	customer_code: "GLOBEX",
@@ -132,7 +154,7 @@ test.describe("what to fix first", () => {
 	let listed: AttackSurfaceFix[]
 
 	test.beforeEach(async ({ context, page }) => {
-		listed = [NGINX, RDP, TLS]
+		listed = [EXPLOITED, NGINX, RDP, TLS]
 		await installMockBackend(context)
 		asked = await installBackend(context, () => listed)
 		await signIn(page)
@@ -144,8 +166,9 @@ test.describe("what to fix first", () => {
 		await page.goto("/attack-surface")
 		await page.getByTestId("attack-surface-views").getByText("Fix first", { exact: true }).click()
 		await expect(page).toHaveURL(/view=fixes/)
-		await expect(page.locator("[data-testid^=attack-surface-fix-] > button")).toHaveCount(3)
+		await expect(page.locator("[data-testid^=attack-surface-fix-] > button")).toHaveCount(4)
 		await expect(row(page, RDP)).toContainText("Globex")
+		await expect(row(page, EXPLOITED)).toContainText("Known exploited")
 		await expect(page.getByTestId("attack-surface-fixes-notes")).toContainText("3 of the 12 open ports")
 
 		await page.getByTestId("attack-surface-fixes-P1").click()
@@ -183,14 +206,19 @@ test.describe("what to fix first", () => {
 		listed = [...Array.from({ length: 22 }, (_, index) => fix({ id: 100 + index })), NGINX]
 		const port = page.getByTestId("attack-surface-fix-place-4")
 		const drawer = page.getByTestId("attack-surface-service-drawer")
+		const scrolled = () =>
+			page.evaluate(() =>
+				Math.max(...[...document.querySelectorAll(".n-scrollbar-container")].map(one => one.scrollTop))
+			)
 		const look = async () => {
 			await row(page, NGINX)
 				.getByRole("button", { name: /NGINX 1\.24\.0 is vulnerable/ })
 				.click()
 			await port.click()
 			await expect(drawer).toBeVisible()
-			// The page behind is at its top by now.
+			// The page behind goes to its top meanwhile.
 			await expect(port).not.toBeInViewport()
+			await expect.poll(scrolled).toBe(0)
 		}
 
 		await page.goto("/attack-surface?view=fixes")
@@ -214,10 +242,11 @@ test.describe("what to fix first", () => {
 		for (const path of ["/attack-surface?view=fixes", "/attack-surface?customer=ACME"]) {
 			await page.goto(path)
 			const rows = page.locator("[data-testid^=attack-surface-fix-] > button")
-			await expect(rows).toHaveCount(path.includes("customer") ? 2 : 3)
+			await expect(rows).toHaveCount(path.includes("customer") ? 3 : 4)
 			if (path.includes("view")) await expect(row(page, RDP).getByText("ana", { exact: true })).toBeVisible()
 			for (const one of await rows.all()) await one.click()
 			await expect(page.getByTestId("attack-surface-fix-detail")).toHaveCount(await rows.count())
+			await expect(row(page, EXPLOITED).getByText("Ransomware", { exact: true })).toBeVisible()
 			const overflow = await page.evaluate(
 				() => document.documentElement.scrollWidth - document.documentElement.clientWidth
 			)

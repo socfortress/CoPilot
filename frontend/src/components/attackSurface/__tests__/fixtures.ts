@@ -192,6 +192,7 @@ export function vulnerability(over: Partial<PortVulnerability> = {}): PortVulner
 		severity: "high",
 		cvss: 7.5,
 		epss: 0.12345,
+		kev: null,
 		package_name: "nginx",
 		package_version: "1.24.0-2ubuntu7",
 		fixed_in: "1.24.0-2ubuntu7.4",
@@ -297,7 +298,7 @@ export function service(over: Partial<AttackSurfaceService> = {}): AttackSurface
 }
 
 export function serviceDetail(over: Partial<AttackSurfaceServiceDetail> = {}): AttackSurfaceServiceDetail {
-	return { ...service(), scripts: [], ...over }
+	return { ...service(), scripts: [], has_kev: true, ...over }
 }
 
 export function finding(over: Partial<AttackSurfaceFinding> = {}): AttackSurfaceFinding {
@@ -373,6 +374,7 @@ export function fixSoftware(over: Partial<FixSoftware> = {}): FixSoftware {
 		version: "1.24.0",
 		packages: [{ name: "nginx", version: "1.24.0" }],
 		vulnerabilities: rated({ high: 2, medium: 3 }),
+		kev: 0,
 		listed: [vulnerability({ epss: 0.042 })],
 		listed_by: "epss",
 		...over
@@ -426,6 +428,7 @@ export function fixList(fixes: AttackSurfaceFix[] = [], over: Partial<FixListRes
 		unknown_ports: 0,
 		unscanned_ports: 0,
 		has_epss: true,
+		has_kev: true,
 		...over
 	}
 }

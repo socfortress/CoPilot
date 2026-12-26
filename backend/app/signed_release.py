@@ -6,6 +6,9 @@ SOCFortress signs the exact bytes of a manifest with Ed25519 (RFC 8032, no preha
 against public keys shipped in this repository, with a key that has not expired, before it reads anything of the
 manifest. The manifest must then name the key that verified it (each caller checks that, with its own words).
 
+The GET alone (``fetch``) also gets CISA's list of known exploited vulnerabilities, which nobody signs
+(``app/threat_intel/services/kev_list.py``).
+
 Nothing here words a message for an admin: every refusal is an exception with the facts, and each caller says it in
 its own terms (the Sysmon sync's messages are pinned by its tests).
 """

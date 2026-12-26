@@ -72,7 +72,8 @@
 
 <script setup lang="ts">
 // One piece of software that answers on a port (#1468), or why it isn't known: how CoPilot found it, and the
-// vulnerabilities Wazuh lists in it, the likeliest to be exploited first, each linked to its finding on the agent.
+// vulnerabilities Wazuh lists in it, each linked to its finding on the agent, those known to be exploited first and then
+// the likeliest to be.
 import type { ExposedAgent, PortSoftware } from "@/types/attack-surface"
 import { NButton } from "naive-ui"
 import { computed, ref } from "vue"

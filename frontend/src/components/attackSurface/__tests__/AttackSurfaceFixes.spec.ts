@@ -26,7 +26,8 @@ import {
 	fixSoftware,
 	ref,
 	serviceDetail,
-	softwareFix
+	softwareFix,
+	vulnerability
 } from "./fixtures"
 
 const api = vi.hoisted(() => ({
@@ -175,6 +176,32 @@ describe("what to fix first, of one customer", () => {
 		)
 		await open(NGINX)
 		expect(find("attack-surface-fix-detail").exists()).toBe(false)
+	})
+
+	it("says of what attackers are known to exploit that they are, since when CISA lists it, and of ransomware", async () => {
+		const flaws = [
+			vulnerability({ epss: 0.0004, kev: { added: "2026-12-18", ransomware: true } }),
+			vulnerability({ cve: "CVE-2026-1002", epss: null, kev: { added: "2024-01-31", ransomware: false } })
+		]
+		const software = fixSoftware({ kev: 2, listed: flaws, listed_by: "kev" })
+		const known = softwareFix({ id: 8, start: "P1", basis: "kev", epss: 0.0004, change: null, software })
+		api.getFixes.mockResolvedValue({ data: fixList([known, NGINX]) })
+		await render("/attack-surface?customer=ACME")
+		expect(rows()[0].text().replace(/\s+/g, " ")).toMatch(/is vulnerable ?Known exploited ?2 ?high/)
+		expect(rows()[1].text()).not.toContain("Known exploited")
+
+		await open(known)
+		expect(find("attack-surface-fix-reasons").text()).toContain(
+			"Starts at P1: attackers are known to exploit 2 of its vulnerabilities, which are on CISA's list."
+		)
+		expect(said("attack-surface-fix-vulnerabilities")).toMatch(/^Known to be exploited/)
+		const [first, second] = current().findAll("[data-testid=attack-surface-vulnerability]")
+		expect(first.text().replace(/\s+/g, " ")).toMatch(
+			/^High ?CVE-2026-1001 ?Known exploited ?Ransomware ?CVSS 7\.5/
+		)
+		expect(first.find("[title*='since 12/18/2026']").text()).toBe("Known exploited")
+		expect(second.text()).not.toContain("Ransomware")
+		expect(second.find("[title*='since 01/31/2024']").text()).toBe("Known exploited")
 	})
 
 	it("says when it shows the worst of them, or those that were searched for", async () => {
@@ -401,7 +428,8 @@ describe("the list itself", () => {
 		await render("/attack-surface?customer=ACME")
 		expect(find("attack-surface-fixes-notes").exists()).toBe(false)
 		wrapper?.unmount()
-		api.getFixes.mockResolvedValue({ data: fixList([], { unknown_ports: 5, unscanned_ports: 3, has_epss: false }) })
+		const unsure = { unknown_ports: 5, unscanned_ports: 3, has_epss: false, has_kev: false }
+		api.getFixes.mockResolvedValue({ data: fixList([], unsure) })
 		await render("/attack-surface?customer=ACME")
 		expect(said("attack-surface-fixes")).toContain("Nothing to fix that CoPilot knows of")
 		expect(
@@ -411,7 +439,8 @@ describe("the list itself", () => {
 		).toEqual([
 			"CoPilot can't tell whether the software behind 5 of the 12 open ports is vulnerable: no agent is confirmed there, it isn't known what answers, or Wazuh lists nothing at all for its agent.",
 			"No scan has looked at 3 more open ports for weeks, so what is there isn't in this list.",
-			"CoPilot has no EPSS scores for the vulnerable software here, so it is ranked by its severity alone."
+			"CoPilot has no recent copy of CISA's list of known exploited vulnerabilities, so what is on it may not be marked here.",
+			"CoPilot has no EPSS scores for the vulnerable software here, so it is ranked by its severity alone, unless attackers are known to exploit it."
 		])
 		await find("attack-surface-fixes-P2").trigger("click")
 		await flushPromises()

@@ -33,6 +33,13 @@ export function asksForKnown(filter: VulnerableFilter | "all", search: string): 
 /** What an EPSS score is, where one is shown. */
 export const EPSS_HINT = "How likely it is that a vulnerability is exploited in the next 30 days (EPSS)"
 
+/** What says that attackers are known to exploit a vulnerability. That doesn't say that they did here. */
+export const KEV_LABEL = "Known exploited"
+
+/** What to say when CoPilot has no recent copy of CISA's list: without the label, a vulnerability can be on it all the same. */
+export const NO_KEV =
+	"CoPilot has no recent copy of CISA's list of known exploited vulnerabilities, so what is on it may not be marked here."
+
 /** How many of a piece of software's vulnerabilities show at first. */
 export const FIRST_LISTED = 5
 
@@ -76,8 +83,8 @@ export function noAgentText(agents: AgentMatch[]): string {
 // --- what to look at first --------------------------------------------------------------------------------
 
 /**
- * Sorts what answers on a port: what is likeliest to be exploited first, then the worst, what isn't known, and what has
- * nothing listed. Null is an agent that CoPilot hasn't looked at yet.
+ * Sorts what answers on a port: what is known to be exploited first, then the likeliest to be, then the worst, what isn't
+ * known, and what has nothing listed. Null is an agent that CoPilot hasn't looked at yet.
  */
 export function byUrgency(a: PortSoftware | null, b: PortSoftware | null): number {
 	const [first, second] = [urgency(a), urgency(b)]
@@ -88,17 +95,21 @@ export function byUrgency(a: PortSoftware | null, b: PortSoftware | null): numbe
 function urgency(software: PortSoftware | null): number[] {
 	const worst = severityEntries(software?.vulnerabilities)[0]
 	if (!software || !worst) return [!software || software.problem ? 1 : 2]
+	const known = software.listed?.some(one => one.kev)
 	// Without a score isn't the same as with a score of 0.
-	return [0, software.epss === null ? 1 : 0, -(software.epss ?? 0), WORST_FIRST.indexOf(worst.severity)]
+	const score = [software.epss === null ? 1 : 0, -(software.epss ?? 0)]
+	return [0, known ? 0 : 1, ...score, WORST_FIRST.indexOf(worst.severity)]
 }
 
-/** The worst of the vulnerabilities that a short list leaves out. "" when none is high or worse. */
+/** The worst of the vulnerabilities that a short list leaves out, each counted once. "" when none is high or worse. */
 export function hiddenText(vulnerabilities: PortVulnerability[]): string {
-	const severe = (["critical", "high"] as const).flatMap(severity => {
-		const count = vulnerabilities.filter(one => one.severity === severity).length
-		return count ? [`${count} ${severity}`] : []
-	})
-	return severe.length ? `${severe.join(" and ")} not shown` : ""
+	const others = vulnerabilities.filter(one => !one.kev)
+	const counts = [
+		{ count: vulnerabilities.length - others.length, what: "known to be exploited" },
+		...["critical", "high"].map(what => ({ count: others.filter(one => one.severity === what).length, what }))
+	]
+	const hidden = listOf(counts.filter(({ count }) => count).map(({ count, what }) => `${count} ${what}`))
+	return hidden.length ? `${hidden.map(({ text }) => text).join("")} not shown` : ""
 }
 
 // --- one piece of software --------------------------------------------------------------------------------

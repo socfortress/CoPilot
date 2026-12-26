@@ -3,13 +3,22 @@
  * do, and how long a job took or when it ended.
  */
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { jobTime, zonedTime, zoneParts } from "../format"
+import { dateText, jobTime, zonedTime, zoneParts } from "../format"
 
 const FORMAT = "MM/DD/YYYY HH:mm"
 
 afterEach(() => {
 	vi.useRealTimers()
 	vi.unstubAllEnvs()
+})
+
+describe("a day", () => {
+	it("is the same wherever the reader is", () => {
+		for (const zone of ["Pacific/Honolulu", "UTC", "Pacific/Auckland"]) {
+			vi.stubEnv("TZ", zone)
+			expect(dateText("2026-12-18", "MM/DD/YYYY")).toBe("12/18/2026")
+		}
+	})
 })
 
 describe("a time by a customer's clocks", () => {

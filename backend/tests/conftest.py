@@ -51,15 +51,21 @@ def notifications_stay_off_the_configured_database(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
-def epss_scores_stay_off_the_configured_minio(monkeypatch):
-    """CoPilot's EPSS scores are read from the MinIO `.env` names: a unit test must never reach it.
-    Here none are stored. A test that wants some sets `epss_scores.current`, or stores its own."""
+def kept_files_stay_off_the_configured_minio(monkeypatch):
+    """CoPilot's EPSS scores and CISA's list are read from the MinIO `.env` names: a unit test must never reach it.
+    Here none are stored. A test that wants some sets `epss_scores.current` or `kev_list.current`, or stores its own."""
     from app.threat_intel.services import epss_scores
+    from app.threat_intel.services import kept_file
+    from app.threat_intel.services import kev_list
 
-    async def none_stored(etag):
+    async def none_stored(kept):
         return None
 
-    monkeypatch.setattr(epss_scores, "_read_if_changed", none_stored)
-    epss_scores.forget()
+    def forget():
+        epss_scores.forget()
+        kev_list.forget()
+
+    monkeypatch.setattr(kept_file.KeptFile, "_read_if_changed", none_stored)
+    forget()
     yield
-    epss_scores.forget()
+    forget()
