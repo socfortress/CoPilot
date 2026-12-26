@@ -14,6 +14,15 @@
 					<AttackSurfaceSegments :segments="titleSegments(fix)" />
 				</span>
 				<template v-if="fix.software">
+					<n-tag
+						v-if="fix.software.kev"
+						type="error"
+						size="tiny"
+						round
+						title="On CISA's list of known exploited vulnerabilities"
+					>
+						{{ KEV_LABEL }}
+					</n-tag>
 					<AttackSurfaceSeverityTags :counts="fix.software.vulnerabilities" of="vulnerabilities" :room="2" />
 					<span
 						v-if="fix.epss !== null"
@@ -101,7 +110,7 @@ import AttackSurfaceSegments from "./AttackSurfaceSegments.vue"
 import AttackSurfaceSeverityTags from "./AttackSurfaceSeverityTags.vue"
 import AttackSurfaceText from "./AttackSurfaceText.vue"
 import { assignees, fixKey, titleSegments, triageTags } from "./fixes"
-import { EPSS_HINT, epssText } from "./software"
+import { EPSS_HINT, epssText, KEV_LABEL } from "./software"
 
 const { fix, withCustomer = false } = defineProps<{
 	fix: AttackSurfaceFix

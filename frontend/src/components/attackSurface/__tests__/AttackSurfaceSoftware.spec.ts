@@ -4,7 +4,7 @@ import type { VueWrapper } from "@vue/test-utils"
  * Wazuh lists in it, what isn't known said so, the port read again once someone names its agent, and the filter, the
  * order and the search that the services' list asks CoPilot for.
  */
-import type { AgentMatch, AttackSurfaceService } from "@/types/attack-surface"
+import type { AgentMatch, AttackSurfaceServiceDetail } from "@/types/attack-surface"
 import { flushPromises, mount } from "@vue/test-utils"
 import { NMessageProvider, NPagination, NSelect } from "naive-ui"
 import { createPinia, setActivePinia } from "pinia"
@@ -95,7 +95,7 @@ async function render(component: object, props: object) {
 }
 
 /** A port with these agents, and what CoPilot says of it as a whole. */
-function port(agents: AgentMatch[], over: Partial<AttackSurfaceService> = {}) {
+function port(agents: AgentMatch[], over: Partial<AttackSurfaceServiceDetail> = {}) {
 	return render(AttackSurfaceSoftware, { service: serviceDetail({ agents, ...over }) })
 }
 
@@ -209,6 +209,36 @@ describe("what is vulnerable behind a port", () => {
 			"Not known",
 			"NGINX 1.24.0-2ubuntu7"
 		])
+	})
+
+	it("starts with what attackers are known to exploit, and says so of it and of what it doesn't show", async () => {
+		const known = (cve: string) => vulnerability({ cve, kev: { added: "2026-12-18", ransomware: false } })
+		const one = nginx(6)
+		one.listed?.unshift(known("CVE-2026-2000"))
+		await port([agentMatch({ software: [one] })], { vulnerable: "listed" })
+		expect(current().text()).toContain("Those known to be exploited first, then the likeliest to be")
+		const [first, second] = said("attack-surface-vulnerability")
+		expect(first).toMatch(/^High ?CVE-2026-2000 ?Known exploited ?CVSS/)
+		expect(second).not.toContain("Known exploited")
+		expect(current().text()).toContain("2 high not shown")
+		wrapper?.unmount()
+
+		// More of them than it shows at first, and none with a score.
+		const all = Array.from({ length: 6 }, (_, index) => ({ ...known(`CVE-2026-200${index}`), epss: null }))
+		await port([agentMatch({ software: [software({ vulnerabilities: rated({ high: 6 }), listed: all })] })])
+		expect(current().text()).toContain("Those known to be exploited first, then the worst")
+		expect(current().text()).toContain("1 known to be exploited not shown")
+	})
+
+	it("says when CoPilot can't tell what is on CISA's list", async () => {
+		const agents = [agentMatch({ software: [nginx(1)] })]
+		await port(agents, { vulnerable: "listed", has_kev: false })
+		expect(said("attack-surface-software-kev")).toEqual([
+			"CoPilot has no recent copy of CISA's list of known exploited vulnerabilities, so what is on it may not be marked here."
+		])
+		wrapper?.unmount()
+		await port(agents, { vulnerable: "listed" })
+		expect(said("attack-surface-software-kev")).toEqual([])
 	})
 
 	it("claims no order by likelihood when no vulnerability has a score", async () => {

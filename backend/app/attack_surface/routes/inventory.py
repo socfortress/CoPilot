@@ -177,6 +177,7 @@ async def get_fixes(
         unknown_ports=found.ports.unknown,
         unscanned_ports=found.ports.unscanned,
         has_epss=found.has_epss,
+        has_kev=found.has_kev,
     )
 
 
@@ -389,4 +390,4 @@ async def get_service(
     code: str = Depends(stored_customer_code),
     session: AsyncSession = Depends(get_db),
 ) -> ServiceResponse:
-    return ServiceResponse(message="Service", service=await inventory.read_service(session, code, service_id))
+    return ServiceResponse(message="Service", service=await inventory.read_service(session, code, service_id, naive_now()))

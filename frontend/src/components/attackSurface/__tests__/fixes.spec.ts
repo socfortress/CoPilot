@@ -3,6 +3,7 @@
  * know. What a host or a person wrote stays apart from CoPilot's words.
  */
 import type { Segment } from "../attackSurface"
+import type { FixSoftware } from "@/types/attack-surface"
 import { describe, expect, it } from "vitest"
 import { assignees, byEvidence, notes, nothingText, reasons, restText, titleSegments, triageTags } from "../fixes"
 import { exposedAgent, fix, fixList, fixPlace, fixSoftware, rated, ref, softwareFix, vulnerability } from "./fixtures"
@@ -48,7 +49,19 @@ describe("why it is that urgent", () => {
 		)
 	})
 
-	it("starts software by how likely it is to be exploited", () => {
+	it("starts software that attackers are known to exploit at P1, whatever its score, and says how much of it", () => {
+		const known = (kev: number, over: Partial<FixSoftware> = {}) =>
+			whySoftware({ start: "P1", basis: "kev", epss: 0.0004, software: fixSoftware({ kev, ...over }) })[0]
+		expect(known(1)).toBe(
+			"Starts at P1: attackers are known to exploit one of its vulnerabilities, which is on CISA's list."
+		)
+		expect(known(3)).toBe(
+			"Starts at P1: attackers are known to exploit 3 of its vulnerabilities, which are on CISA's list."
+		)
+		expect(known(3, { names: ["HTTP.sys", "IIS"], packages: null })).toContain("3 of their vulnerabilities")
+	})
+
+	it("starts other software by how likely it is to be exploited", () => {
 		expect(whySoftware({ start: "P1", epss: 0.91 })[0]).toBe(
 			"Starts at P1: one of its vulnerabilities is among the likeliest to be exploited in the next 30 days (EPSS 91.0%)."
 		)
@@ -215,8 +228,15 @@ describe("the list", () => {
 		expect(noted(11, { unknown_ports: 2, unscanned_ports: 3, has_epss: false })).toEqual([
 			expect.stringContaining("2 of the 11"),
 			expect.stringContaining("3 more"),
-			"CoPilot has no EPSS scores for the vulnerable software here, so it is ranked by its severity alone."
+			"CoPilot has no EPSS scores for the vulnerable software here, so it is ranked by its severity alone, unless attackers are known to exploit it."
 		])
+	})
+
+	it("says that it has no recent copy of CISA's list, which isn't that nothing here is on it", () => {
+		const old =
+			"CoPilot has no recent copy of CISA's list of known exploited vulnerabilities, so what is on it may not be marked here."
+		expect(noted(11, { has_kev: false })).toEqual([old])
+		expect(noted(11, { has_kev: false, has_epss: false })).toEqual([old, expect.stringContaining("EPSS")])
 	})
 
 	it("says why there is nothing in it, which isn't always that all is well", () => {
