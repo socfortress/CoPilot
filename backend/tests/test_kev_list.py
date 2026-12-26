@@ -327,6 +327,18 @@ def test_a_stored_file_that_isn_t_the_list_is_none(minio, content):
     assert run(svc.current()) is None
 
 
+def test_a_stored_list_dated_in_the_future_doesn_t_keep_out_cisa_s(cisa, minio):
+    minio.files[svc.OBJECT] = json.dumps(published("2062-12-23T17:48:01Z", entry("CVE-2026-0001"))).encode()
+
+    async def scenario():
+        assert await svc.current() is None
+        assert (await svc.refresh()).released.day == 21
+        return await svc.current()
+
+    assert "CVE-2026-0001" not in run(scenario()).entries
+    assert minio.files == {svc.OBJECT: cisa.content}
+
+
 def test_switched_off_asks_nobody(cisa, minio, monkeypatch):
     assert refreshed() == 21
     cisa.asked.clear()

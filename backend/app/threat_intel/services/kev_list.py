@@ -81,7 +81,8 @@ def _entry(said: Any) -> Optional[Tuple[str, KevEntry]]:
 
 
 def read_list(content: bytes) -> KevList:
-    """The list from CISA's file. Raises ``ValueError`` for anything else, and for one that is far too short."""
+    """The list from CISA's file, just downloaded or stored. Raises ``ValueError`` for anything else, for one that is far too short,
+    and for one dated in the future, which would keep out every later one."""
     said = json.loads(content)
     try:
         released, listed = to_naive_utc(datetime.fromisoformat(said["dateReleased"])), said["vulnerabilities"]
@@ -90,6 +91,8 @@ def read_list(content: bytes) -> KevList:
         raise ValueError(f"it isn't laid out as CISA's list: {type(e).__name__}") from e
     if len(entries) < MIN_ENTRIES:
         raise ValueError(f"it has only {len(entries)} vulnerabilities that can be read")
+    if released > to_naive_utc(now_utc()) + timedelta(days=1):
+        raise ValueError(f"it is dated {released:%Y-%m-%d}")
     return KevList(released, entries)
 
 
@@ -140,8 +143,6 @@ async def refresh() -> Optional[KevList]:
             return None
         try:
             newest = await asyncio.to_thread(read_list, content)
-            if newest.released > to_naive_utc(now_utc()) + timedelta(days=1):
-                raise ValueError(f"it is dated {newest.released:%Y-%m-%d}")  # and would keep out every later one
         except ValueError as e:
             raise KevPullError(f"CISA's answer isn't its list: {e}") from e
         _released, _changed = newest.released, changed
