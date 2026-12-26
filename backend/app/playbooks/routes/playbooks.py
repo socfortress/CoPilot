@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import asyncio
 import math
+import re
 from typing import Any
 from typing import Dict
 from typing import List
@@ -176,6 +177,11 @@ from app.playbooks.schema.playbooks import ShuffleWorkflowsResponse
 from app.playbooks.schema.playbooks import ShuffleWorkflowStep
 from app.playbooks.schema.playbooks import ShuffleWorkflowStepKey
 from app.playbooks.schema.playbooks import SummaryRefusalOut
+from app.playbooks.schema.playbooks import TemplateExportChangeOut
+from app.playbooks.schema.playbooks import TemplateExportRequest
+from app.playbooks.schema.playbooks import TemplateExportResponse
+from app.playbooks.schema.playbooks import TemplateRepoRequest
+from app.playbooks.schema.playbooks import TemplateRepoTestRequest
 from app.playbooks.schema.playbooks import ValidateRequest
 from app.playbooks.schema.playbooks import ValidateResponse
 from app.playbooks.schema.playbooks import WithdrawRequest
@@ -224,6 +230,7 @@ from app.playbooks.services.expand import join_result_reads
 from app.playbooks.services.launch import expand_for_checks
 from app.playbooks.services.launch import prepare_launch
 from app.playbooks.services.library import ANY_SCOPE
+from app.playbooks.services.library import STARTER_TEMPLATES
 from app.playbooks.services.library import PlaybookInUse
 from app.playbooks.services.library import delete_playbook
 from app.playbooks.services.library import get_library_detail
@@ -283,6 +290,18 @@ from app.playbooks.services.shuffle_files import read_files
 from app.playbooks.services.shuffle_notifications import read_notifications
 from app.playbooks.services.shuffle_outcome import check_shuffle_outcome
 from app.playbooks.services.shuffle_usecases import read_usecases
+from app.playbooks.services.template_files import export_for_deployment
+from app.playbooks.services.template_repos import BRANCH_RE
+from app.playbooks.services.template_repos import REPO_RE
+from app.playbooks.services.template_repos import FetchProblem
+from app.playbooks.services.template_repos import canonical_repo
+from app.playbooks.services.template_repos import delete_pointer
+from app.playbooks.services.template_repos import fetch_repo_templates
+from app.playbooks.services.template_repos import get_pointer
+from app.playbooks.services.template_repos import list_pointers
+from app.playbooks.services.template_repos import redact_pointer
+from app.playbooks.services.template_repos import save_pointer
+from app.playbooks.services.template_repos import template_repo_cache
 from app.playbooks.services.velociraptor_catalog import list_collect_artifacts
 from app.time_utils import now_utc
 
@@ -1417,6 +1436,183 @@ async def delete_playbook_route(
     except PlaybookInUse as exc:
         return _in_use_response(exc)
     return {"success": True, "message": "Playbook deleted"}
+
+
+# --- #1473: export a playbook as a template file, and the template repos ---------------------------------------------
+
+_CUSTOMER_CODE_RE = re.compile(r"^[A-Za-z0-9_.-]{1,50}$")
+
+
+def _require_admin_role(user: User) -> None:
+    """Admin by the database role too, not only the token's scope (a demoted admin's old token is refused)."""
+    if getattr(user, "role_id", None) != RoleEnum.admin.value:
+        raise HTTPException(status_code=403, detail="Only an admin can change the template repos")
+
+
+@playbooks_router.post(
+    "/export",
+    response_model=TemplateExportResponse,
+    description=(
+        "Export a playbook as a template file (#1473): the save's checks (400 graph_invalid otherwise), then everything "
+        "that belongs to this deployment or a customer removed: the canvas meta, people, Shuffle ids, saved playbooks, a "
+        "host typed in place of the alert's, secret-looking values, and any customer code or agent host name of this "
+        "deployment written into a value. Never a customer code. Answers the file and what was changed (never a value)."
+    ),
+    dependencies=[Security(_scope), Depends(refuse_talon_service_account_dependency)],
+)
+async def export_playbook_template(
+    body: TemplateExportRequest,
+    current_user: User = Depends(AuthHandler().get_current_user),
+    session: AsyncSession = Depends(get_db),
+):
+    try:
+        template, changes = await export_for_deployment(session, body.name, body.description, body.tags, body.graph)
+    except GraphValidationError as exc:
+        return _graph_invalid_response(exc)
+    return TemplateExportResponse(
+        template=template,
+        changes=[TemplateExportChangeOut(node_id=c.node_id, input=c.input, reason=c.reason) for c in changes],
+        message="Template exported",
+    )
+
+
+@playbooks_router.get(
+    "/template-sources",
+    description=(
+        "The template repos and what each gave at its last read (#1473): SOCFortress's, and the customer repos of the "
+        "customers the caller can see; per repo its templates count, the files skipped (path and reason) and any error. "
+        "Never a token. Starts a refresh in the background when the repos are stale."
+    ),
+    dependencies=[Security(_scope)],
+)
+async def template_sources(
+    current_user: User = Depends(AuthHandler().get_current_user),
+    session: AsyncSession = Depends(get_db),
+):
+    cache = template_repo_cache
+    await cache.ensure_fresh_nonblocking()
+    out = []
+    for status in cache.statuses():
+        code = status.get("customer_code")
+        if code is None or await _library_can_see(current_user, code, session):
+            out.append(status)
+    canon = canonical_repo()
+    return {
+        "success": True,
+        "message": "Template sources",
+        "sources": out,
+        "loading": cache.is_loading,
+        "socfortress_repo": canon["repo"] if canon else None,
+        "builtin_count": len(STARTER_TEMPLATES),
+    }
+
+
+@playbooks_router.post(
+    "/template-sources/refresh",
+    description="Read every template repo again now (#1473; admin): waits for the read, at most 60 seconds.",
+    dependencies=[Security(_admin_scope), Depends(refuse_talon_service_account_dependency)],
+)
+async def refresh_template_sources(current_user: User = Depends(AuthHandler().get_current_user)):
+    _require_admin_role(current_user)
+    try:
+        await asyncio.wait_for(template_repo_cache.refresh(), timeout=60)
+    except asyncio.TimeoutError:
+        return {"success": True, "message": "Still reading the repos: check again in a minute", "sources": template_repo_cache.statuses()}
+    return {"success": True, "message": "Template repos read", "sources": template_repo_cache.statuses()}
+
+
+@playbooks_router.get(
+    "/template-repos",
+    description="Every customer's template repo (#1473; admin): repo, branch, enabled and whether a token is set, never the token.",
+    dependencies=[Security(_admin_scope)],
+)
+async def list_template_repos(current_user: User = Depends(AuthHandler().get_current_user)):
+    _require_admin_role(current_user)
+    return {"success": True, "message": "Template repos", "repos": [redact_pointer(p) for p in await list_pointers()]}
+
+
+@playbooks_router.post(
+    "/template-repos/test",
+    description=(
+        "Try a template repo before saving it (#1473; admin): can it be read, how many templates it holds and which files "
+        "would be skipped. Without a token, the stored token of customer_code's repo is used, if any."
+    ),
+    dependencies=[Security(_admin_scope), Depends(refuse_talon_service_account_dependency)],
+)
+async def test_template_repo(body: TemplateRepoTestRequest, current_user: User = Depends(AuthHandler().get_current_user)):
+    _require_admin_role(current_user)
+    token = (body.token or "").strip() or None
+    if token is None and body.customer_code:
+        stored = await get_pointer(body.customer_code)
+        token = stored.get("token") if stored else None
+    try:
+        got = await fetch_repo_templates(body.repo.strip(), (body.branch or "main").strip(), token)
+    except FetchProblem as exc:
+        return {"success": False, "message": str(exc), "template_count": 0, "skipped": []}
+    return {
+        "success": True,
+        "message": f"Read {len(got['templates'])} template(s)",
+        "template_count": len(got["templates"]),
+        "templates": [{"slug": t["slug"], "name": t["name"], "path": t["path"]} for t in got["templates"]],
+        "skipped": got["skipped"],
+        "truncated": got["truncated"],
+    }
+
+
+@playbooks_router.put(
+    "/template-repos/{customer_code}",
+    description=(
+        "Set a customer's template repo (#1473; admin). Its templates are offered only to people who can see the "
+        "customer. The token is write-only: left out or empty, the stored one is kept. The repos are read again at once."
+    ),
+    dependencies=[Security(_admin_scope), Depends(refuse_talon_service_account_dependency)],
+)
+async def set_template_repo(
+    customer_code: str,
+    body: TemplateRepoRequest,
+    current_user: User = Depends(AuthHandler().get_current_user),
+    session: AsyncSession = Depends(get_db),
+):
+    _require_admin_role(current_user)
+    if not _CUSTOMER_CODE_RE.match(customer_code) or not await _customer_exists(session, customer_code):
+        raise HTTPException(status_code=404, detail="Customer not found")
+    repo, branch = body.repo.strip(), (body.branch or "main").strip()
+    if not REPO_RE.match(repo) or not BRANCH_RE.match(branch):
+        raise HTTPException(status_code=400, detail="Give the repo as owner/name, and a branch name")
+    token = (body.token or "").strip() or None
+    if token is None:
+        stored = await get_pointer(customer_code)
+        token = stored.get("token") if stored else None
+    record = await save_pointer(customer_code, {"repo": repo, "branch": branch, "token": token, "enabled": body.enabled})
+    template_repo_cache.schedule_background_refresh()
+    return {"success": True, "message": "Template repo saved", "repo": redact_pointer(record)}
+
+
+@playbooks_router.delete(
+    "/template-repos/{customer_code}",
+    description="Remove a customer's template repo (#1473; admin). Its templates leave the Library; the GitHub repo is untouched.",
+    dependencies=[Security(_admin_scope), Depends(refuse_talon_service_account_dependency)],
+)
+async def delete_template_repo(customer_code: str, current_user: User = Depends(AuthHandler().get_current_user)):
+    _require_admin_role(current_user)
+    if not _CUSTOMER_CODE_RE.match(customer_code):
+        raise HTTPException(status_code=404, detail="Customer not found")
+    await delete_pointer(customer_code)
+    template_repo_cache.schedule_background_refresh()
+    return {"success": True, "message": "Template repo removed"}
+
+
+async def _customer_exists(session: AsyncSession, customer_code: str) -> bool:
+    from sqlalchemy import text as _text
+
+    row = (await session.execute(_text("SELECT 1 FROM customers WHERE customer_code = :c"), {"c": customer_code})).first()
+    return row is not None
+
+
+async def _library_can_see(user: User, customer_code: str, session: AsyncSession) -> bool:
+    from app.playbooks.services.library import _can_see
+
+    return await _can_see(user, customer_code, session)
 
 
 @playbooks_router.get(

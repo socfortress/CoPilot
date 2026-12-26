@@ -34,6 +34,11 @@ const api = vi.hoisted(() => ({
 	runStatus: vi.fn(),
 	updateLibrary: vi.fn(),
 	saveLibrary: vi.fn(),
+	exportTemplate: vi.fn((payload: { name: string; graph: unknown }) =>
+		Promise.resolve({
+			data: { success: true, message: "ok", template: { schema_version: 1, slug: "x", name: payload.name, description: "", tags: [], graph: payload.graph }, changes: [] }
+		})
+	),
 	deleteLibrary: vi.fn(),
 	alertContext: vi.fn(),
 	shuffleStatus: vi.fn(),
@@ -388,7 +393,7 @@ describe("the Start → roots and leaves → End spine on the canvas (DE-6)", ()
 		await b.saveAsCopy("Spine check")
 		expect(api.saveLibrary).toHaveBeenCalledTimes(1)
 		const saved = api.saveLibrary.mock.calls[0][0].graph
-		// the export is the same saved graph, written into a file
+		// the export (#1473: a template file the server checked) carries the same saved graph, written into a file
 		const parts: string[] = []
 		const realBlob = globalThis.Blob
 		const realUrl = globalThis.URL
@@ -403,14 +408,15 @@ describe("the Start → roots and leaves → End spine on the canvas (DE-6)", ()
 		vi.stubGlobal("URL", { createObjectURL: () => "blob:x", revokeObjectURL: () => {} })
 		const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {})
 		try {
-			b.exportJson()
+			await b.exportJson()
 		} finally {
 			click.mockRestore()
 			vi.stubGlobal("Blob", realBlob)
 			vi.stubGlobal("URL", realUrl)
 		}
 		expect(parts).toHaveLength(1)
-		for (const g of [saved, JSON.parse(parts[0])]) {
+		expect(api.exportTemplate.mock.calls[0][0].graph).toEqual(saved)
+		for (const g of [saved, JSON.parse(parts[0]).graph]) {
 			const text = JSON.stringify(g)
 			expect(text).not.toContain("spine:")
 			expect(text).not.toContain(b.START_ID)

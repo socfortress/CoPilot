@@ -1616,6 +1616,12 @@ class PlaybookSummary(BaseModel):
     description: str = ""
     tags: List[str] = Field(default_factory=list)
     customer_code: Optional[str] = None
+    #: #1473: where a template comes from: ``builtin``, ``socfortress`` (SOCFortress's template repo) or ``customer``
+    #: (the customer's own repo, ``customer_code`` naming it); null for a saved playbook.
+    source: Optional[str] = None
+    #: #1473: a repo template's repo (``owner/name``) and its folder in it; null otherwise.
+    source_repo: Optional[str] = None
+    source_path: Optional[str] = None
     enabled: bool = True
     is_template: bool = False
     node_count: int = 0
@@ -1858,3 +1864,48 @@ class ShuffleUsecasesResponse(BaseModel):
     #: The field -> the most characters CoPilot keeps of it (``name``, ``group``, ``description``, ``type``, ``last``): where a
     #: field flagged ``*_cut`` was cut.
     text_limits: Dict[str, int] = Field(default_factory=dict)
+
+
+# --- #1473: template export and template repos ---------------------------------------------------------------------
+
+
+class TemplateExportRequest(BaseModel):
+    """A playbook to export as a template file: what the editor holds (name, description, tags and the saved-graph shape)."""
+
+    name: str = Field(default="", max_length=255)
+    description: str = Field(default="", max_length=20000)
+    tags: List[str] = Field(default_factory=list)
+    graph: Dict[str, Any]
+
+
+class TemplateExportChangeOut(BaseModel):
+    node_id: Optional[str] = None
+    input: str
+    reason: str
+
+
+class TemplateExportResponse(BaseModel):
+    success: bool = True
+    message: str = ""
+    #: The template file to download as ``<slug>.json`` (``services.template_files``).
+    template: Dict[str, Any]
+    #: What the export removed or replaced (block, input, a fixed reason), never the value.
+    changes: List[TemplateExportChangeOut] = Field(default_factory=list)
+
+
+class TemplateRepoRequest(BaseModel):
+    """A customer's template repo. ``token`` is write-only: left out or empty, the stored one is kept."""
+
+    repo: str = Field(max_length=201)
+    branch: str = Field(default="main", max_length=200)
+    token: Optional[str] = Field(default=None, max_length=500)
+    enabled: bool = True
+
+
+class TemplateRepoTestRequest(BaseModel):
+    """Test a repo before saving it. Without ``token``, the stored token of ``customer_code``'s repo is used, if any."""
+
+    repo: str = Field(max_length=201)
+    branch: str = Field(default="main", max_length=200)
+    token: Optional[str] = Field(default=None, max_length=500)
+    customer_code: Optional[str] = Field(default=None, max_length=50)

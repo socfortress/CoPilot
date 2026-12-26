@@ -6,7 +6,7 @@
  */
 import type { Rect } from "../overlap"
 import { describe, expect, it } from "vitest"
-import { mergeBoxes, OVERLAP_MARGIN, overlappingPairs, rectsOverlap, resolveMode, sameViewport, spreadMeasured } from "../overlap"
+import { cardZoomFor, mergeBoxes, OVERLAP_MARGIN, overlappingPairs, OVERVIEW_ZOOM, overviewNameScale, rectsOverlap, resolveMode, sameViewport, spreadMeasured } from "../overlap"
 
 function apply(rects: Rect[], positions: Map<string, { x: number; y: number }>): Rect[] {
 	return rects.map(r => {
@@ -232,5 +232,36 @@ describe("sameViewport", () => {
 		expect(sameViewport({ x: 60, y: 20, zoom: 0.9 }, fit)).toBe(false)
 		expect(sameViewport({ x: 10, y: 20, zoom: 1.1 }, fit)).toBe(false)
 		expect(sameViewport({ x: 10, y: 20, zoom: 0.9 }, null)).toBe(false)
+	})
+})
+
+describe("cardZoomFor (#1473: a zoom re-renders the cards only when a card can tell)", () => {
+	it("gives every zoom at or above the overview 1, so zooming a full canvas re-renders nothing", () => {
+		const zooms = [0.6, 0.61, 0.75, 0.9, 1, 1.37, 1.8]
+		expect(new Set(zooms.map(cardZoomFor))).toEqual(new Set([1]))
+	})
+
+	it("never takes a card out of overview early, and keeps the name's scale within one step", () => {
+		for (let z = 0.3; z < OVERVIEW_ZOOM; z += 0.001) {
+			const card = cardZoomFor(z)
+			expect(card).toBeLessThan(OVERVIEW_ZOOM)
+			expect(Math.abs(overviewNameScale(card) - overviewNameScale(z))).toBeLessThan(0.35)
+		}
+	})
+
+	it("gives the overview at most three name sizes, so zooming out re-renders the cards at most three times", () => {
+		const seen = new Set<number>()
+		for (let z = 0.3; z < OVERVIEW_ZOOM; z += 0.001) seen.add(cardZoomFor(z))
+		expect(seen.size).toBeLessThanOrEqual(3)
+	})
+
+	it("turns a whole wheel zoom from 0.3 to 1.8 into a few distinct values", () => {
+		const seen = new Set<number>()
+		for (let z = 0.3; z <= 1.8; z += 0.001) seen.add(cardZoomFor(z))
+		expect(seen.size).toBeLessThanOrEqual(10)
+	})
+
+	it("reads a missing or broken zoom as 1", () => {
+		expect([undefined, null, Number.NaN, 0, -1].map(z => cardZoomFor(z as number))).toEqual([1, 1, 1, 1, 1])
 	})
 })

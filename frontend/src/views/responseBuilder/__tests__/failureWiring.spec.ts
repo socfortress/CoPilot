@@ -36,6 +36,11 @@ const api = vi.hoisted(() => ({
 	withdrawNode: vi.fn(),
 	updateLibrary: vi.fn(),
 	saveLibrary: vi.fn(),
+	exportTemplate: vi.fn((payload: { name: string; graph: unknown }) =>
+		Promise.resolve({
+			data: { success: true, message: "ok", template: { schema_version: 1, slug: "x", name: payload.name, description: "", tags: [], graph: payload.graph }, changes: [] }
+		})
+	),
 	alertContext: vi.fn()
 }))
 const ui = vi.hoisted(() => ({
@@ -482,7 +487,7 @@ describe("dE-4: the run's path on the edges (edgeRunStates)", () => {
 				blobs.length = 0
 				await b.validateNow()
 				await b.saveInPlace()
-				b.exportJson()
+				await b.exportJson()
 				const edgesJson = JSON.stringify(b.edges.value)
 				const exported = await blobs[0].text()
 				return {

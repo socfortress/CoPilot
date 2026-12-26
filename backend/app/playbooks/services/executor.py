@@ -1480,6 +1480,60 @@ def _resolve_inputs(
     return resolved
 
 
+#: #1473: the blocks whose list input reads a source's whole list (``NodeResult.full_lists``), and that input's name.
+_FULL_LIST_READERS = {"filter": "source"}
+
+
+def _full_merge_sources(graph_node, results: Dict[str, NodeResult], defaulted: Optional[Set[str]] = None) -> Dict[str, List[Any]]:
+    """#1473: a Merge block's ``sourceN`` inputs whose block kept its whole list in memory, by input name, so the Merge
+    (and a Filter after it) works on every item, not the first 200 each source stored."""
+    if getattr(graph_node, "type", "") != "merge":
+        return {}
+    found: Dict[str, List[Any]] = {}
+    for i in range(1, 5):
+        name = f"source{i}"
+        if name in (defaulted or set()):
+            continue
+        binding = (graph_node.inputs or {}).get(name)
+        if not isinstance(binding, NodeRef) or not binding.path:
+            continue
+        upstream = results.get(binding.node)
+        whole = (upstream.full_lists or {}).get(binding.path) if upstream is not None else None
+        if isinstance(whole, list):
+            found[name] = whole
+    return found
+
+
+def _full_list_source(
+    graph_node,
+    results: Dict[str, NodeResult],
+    defaulted: Optional[Set[str]] = None,
+) -> Tuple[Optional[List[Any]], Optional[Tuple[int, int]]]:
+    """#1473: what a Filter's list source really holds. ``(whole list, None)`` when the block it reads kept its whole
+    list in memory; ``(None, (kept, total))`` when that list was cut and its whole is gone (a run resumed from the
+    database, a block that keeps none); ``(None, None)`` otherwise (not a Filter, not a block's list, nothing cut).
+    Without this a Filter searched the first 100 of a collection's 10,490 rows and its count read as the answer."""
+    name = _FULL_LIST_READERS.get(getattr(graph_node, "type", ""))
+    if name is None or name in (defaulted or set()):
+        return None, None
+    binding = (graph_node.inputs or {}).get(name)
+    if not isinstance(binding, NodeRef) or not binding.path:
+        return None, None
+    upstream = results.get(binding.node)
+    if upstream is None:
+        return None, None
+    whole = (upstream.full_lists or {}).get(binding.path)
+    if isinstance(whole, list):
+        return whole, None
+    data = upstream.data if isinstance(upstream.data, dict) else {}
+    cut = data.get("truncated")
+    if isinstance(cut, dict) and cut.get("field") == binding.path:
+        kept, total = cut.get("kept"), cut.get("total")
+        if isinstance(kept, int) and isinstance(total, int) and not isinstance(kept, bool) and not isinstance(total, bool):
+            return None, (kept, total)
+    return None, None
+
+
 def _node_io(
     graph,
     node_id: str,
@@ -3604,6 +3658,15 @@ async def execute_run(
             where = f"run {run_uuid} node {graph_node.id}"
             run_cases_now = run_created_case_ids(results)
 
+            # #1473: a Filter searches its source's whole list (held in memory for this run, never stored), recorded inputs
+            # unchanged; when the whole list is gone, it is told how much it searched.
+            whole, source_cut = _full_list_source(graph_node, results, defaulted)
+            if whole is not None:
+                resolved = {**resolved, _FULL_LIST_READERS[graph_node.type]: whole}
+            merge_whole = _full_merge_sources(graph_node, results, defaulted)
+            if merge_whole:
+                resolved = {**resolved, **merge_whole}
+
             def inline_ctx(session) -> NodeContext:
                 return NodeContext(
                     user=user,
@@ -3614,6 +3677,7 @@ async def execute_run(
                     run_case_ids=run_cases_now,
                     node_ref=(run_uuid, graph_node.id),  # SB-3: a Shuffle block records its run on this row as it starts
                     file_id_from=file_from,  # SB-26B: the Shuffle block that gave a file read its id, recorded on its result
+                    source_cut=source_cut,
                 )
 
             try:

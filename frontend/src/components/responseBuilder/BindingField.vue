@@ -348,10 +348,18 @@ function defaultEntity(): string {
 function pickSource(s: Source) {
 	if (!sourceEnabled(s)) return
 	if (s === source.value) return
-	if (s === "entity") onBindSelect(props.node, props.input.name, defaultEntity())
-	else if (s === "node") onBindSelect(props.node, props.input.name, nodeOptions.value[0]?.value ?? "__literal__")
-	else if (s === "item") onBindSelect(props.node, props.input.name, ITEM_BINDING)
-	else onBindSelect(props.node, props.input.name, "__literal__")
+	if (s === "entity") {
+		onBindSelect(props.node, props.input.name, defaultEntity())
+	} else if (s === "node") {
+		// #1473: the nearest block above (bindingOptions lists them nearest first), and straight on to its fields: left
+		// at the block alone, the input read the whole block, and a Format wrote its JSON ({"ioc":…}) into a comment.
+		onBindSelect(props.node, props.input.name, nodeOptions.value[0]?.value ?? "__literal__")
+		if (nodeOptions.value.length) datapathPickerOpen.value = true
+	} else if (s === "item") {
+		onBindSelect(props.node, props.input.name, ITEM_BINDING)
+	} else {
+		onBindSelect(props.node, props.input.name, "__literal__")
+	}
 }
 // CF-8: an optional binding also says what it reads when its block didn't run, whole
 const readsText = computed(() => {

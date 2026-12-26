@@ -351,6 +351,14 @@ OUTPUT_SCHEMA: Dict[str, Tuple[OutputField, ...]] = {
         _out("items", "list", "The items that matched, at most 200."),
         _out("count", "number", "How many items matched."),
         *_TRUNCATED,
+        _out(
+            "source_truncated",
+            "object",
+            "Present only when the list searched was cut before it reached this block: how many items were searched of how many.",
+            optional=True,
+        ),
+        _out("source_truncated.searched", "number", "How many items of the list were searched."),
+        _out("source_truncated.total", "number", "How many items the list had."),
     ),
     "merge": (
         _out("items", "list", "The merged items, at most 200."),

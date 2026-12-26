@@ -50,9 +50,13 @@
 						@connect-start="onConnectStart"
 						@connect-end="onConnectEnd"
 					>
+						<!-- #1473: only the props a card declares. Vue Flow's whole nodeProps (position, measured size, z-index,
+						     drag state) changes whenever it measures or moves a node, and a changed prop re-renders the card
+						     (about 19 ms each): loading a 79-block playbook re-rendered every card 3 more times. -->
 						<template #node-playbook="nodeProps">
 							<PlaybookNode
-								v-bind="nodeProps"
+								:id="nodeProps.id"
+								:data="nodeProps.data"
 								:selected="nodeProps.id === selectedId || !!nodeProps.selected"
 								:node-labels
 								:entities
@@ -69,7 +73,8 @@
 						</template>
 						<template #node-terminal="nodeProps">
 							<TerminalNode
-								v-bind="nodeProps"
+								:id="nodeProps.id"
+								:data="nodeProps.data"
 								:selected="nodeProps.id === selectedId"
 								:view="terminalViews[nodeProps.id]"
 								:direction="layoutDirection"
@@ -77,7 +82,23 @@
 							/>
 						</template>
 						<template #edge-playbook="edgeProps">
-							<PlaybookEdge v-bind="edgeProps" :run-state="edgeRunStates[edgeProps.id] ?? null" :on-delete="removeEdgeById" :on-insert="openEdgeMenu" />
+							<!-- #1473: only the props an edge declares (as for the cards): Vue Flow's sourceNode and targetNode
+							     change whenever a node is measured or moved, and the rest made Vue warn on every render. -->
+							<PlaybookEdge
+								:id="edgeProps.id"
+								:source="edgeProps.source"
+								:target="edgeProps.target"
+								:source-x="edgeProps.sourceX"
+								:source-y="edgeProps.sourceY"
+								:target-x="edgeProps.targetX"
+								:target-y="edgeProps.targetY"
+								:source-position="edgeProps.sourcePosition"
+								:target-position="edgeProps.targetPosition"
+								:data="edgeProps.data"
+								:selected="edgeProps.selected"
+								:marker-end="edgeProps.markerEnd"
+								:run-state="edgeRunStates[edgeProps.id] ?? null" :on-delete="removeEdgeById" :on-insert="openEdgeMenu"
+							/>
 						</template>
 						<Background :gap="16" />
 						<CanvasToolbar />

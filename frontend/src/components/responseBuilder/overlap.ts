@@ -42,6 +42,19 @@ export function overviewNameScale(zoom: number | null | undefined, nameLength = 
 	return Math.max(1, Math.floor(s * 1000) / 1000)
 }
 
+/**
+ * The zoom the cards are given (#1473: scrolling a big playbook lagged). Every card re-renders when its zoom changes,
+ * and a wheel or pinch zoom changes the canvas's every frame, so only what changes a card is passed: 1 at or above
+ * OVERVIEW_ZOOM (a full card looks the same at any zoom), else the zoom in steps of 0.05, rounded down so a card never
+ * leaves overview early, and no lower than where the name's scale stops growing (1 / OVERVIEW_NAME_MAX_SCALE): three
+ * name sizes between 0.6 and 0.45. Each step re-renders and measures every card (about 4 ms each), so finer steps lagged.
+ */
+export function cardZoomFor(zoom: number | null | undefined): number {
+	const z = typeof zoom === "number" && Number.isFinite(zoom) && zoom > 0 ? zoom : 1
+	if (z >= OVERVIEW_ZOOM) return 1
+	return Math.max(1 / OVERVIEW_NAME_MAX_SCALE, Math.floor(z * 20) / 20)
+}
+
 /** A fitted scale this close to 1 is 1: the chips go back inline and the head reads as on the full card. */
 export const OVERVIEW_FIT_FLOOR = 1.05
 /** Each fitting step lowers the scale by at least this much, so the fit always ends. */
