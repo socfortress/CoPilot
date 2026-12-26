@@ -18,6 +18,8 @@ const LABELS: Record<string, string> = {
 	identified: "Recognised",
 	host_name: "Computer",
 	accepts: "Accepts",
+	answered: "Answered without a password",
+	// What it was called before that was an exposure of its own.
 	without_authentication: "Without a password",
 	smb1: "SMB version 1",
 	dialects: "SMB dialects",

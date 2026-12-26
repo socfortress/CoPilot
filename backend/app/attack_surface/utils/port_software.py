@@ -132,7 +132,7 @@ PRODUCTS: Tuple[Product, ...] = (
         runs_in=r"javaw?(\.exe)?",
     ),
     Product("Elasticsearch", "elasticsearch", "elasticsearch", "elasticsearch.*", runs_in=r"javaw?(\.exe)?"),
-    Product("OpenSearch", "opensearch", "opensearch|wazuh-indexer", "opensearch.*|elasticsearch.*", runs_in=r"javaw?(\.exe)?"),
+    Product("OpenSearch", "opensearch", "opensearch|wazuh-indexer", "(amazon )?opensearch.*|elasticsearch.*", runs_in=r"javaw?(\.exe)?"),
     Product(
         "Microsoft SQL Server",
         r"sqlservr(\.exe)?",
@@ -298,7 +298,7 @@ PARTS: Tuple[Part, ...] = (
         "RPC",
         "rpcss|rpceptmapper",
         (135, 593),
-        "remote procedure call|rpc (runtime|endpoint mapper)",
+        "remote procedure call|rpc (api|runtime|endpoint mapper)",
         recognised="microsoft windows rpc.*|msrpc",
     ),
     Part("IKE", "ikeext", (500, 4500), "internet key exchange|ike", recognised="isakmp"),

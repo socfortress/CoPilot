@@ -525,6 +525,14 @@ def test_java_runs_only_what_runs_on_java():
     assert trace(seen(8080, "http", "nginx"), java) == Traced((), "interpreter", {"process": "java"})
 
 
+@pytest.mark.parametrize("product", ["OpenSearch", "Amazon OpenSearch REST API", "Elasticsearch REST API"])
+def test_whatever_the_scan_calls_the_indexer_it_is_opensearch(product: str):
+    indexer = host((9200, "java", 700), packages=[("wazuh-indexer", "4.14.11-1"), ("openjdk-17-jre-headless", "17.0.13+11-2")])
+    traced = trace(seen(9200, "http", product), indexer)
+    assert found(traced) == {"OpenSearch": "scan"}
+    assert [package.name for package in traced.software[0].packages] == ["wazuh-indexer"]
+
+
 def test_a_port_that_a_firewall_sends_to_another_one():
     behind = host((443, "nginx", 5), packages=[("nginx", "1.22")], elsewhere=[("nginx", ("tcp", 8080)), ("nginx", ("tcp", 443))])
     traced = trace(seen(8443, "http", "nginx"), behind)
@@ -603,6 +611,7 @@ DESCRIPTIONS = [
     ("Windows Routing and Remote Access Service (RRAS) Remote Code Execution Vulnerability", {"Routing and Remote Access"}),
     ("Microsoft OpenSSH for Windows Remote Code Execution Vulnerability", {"OpenSSH for Windows"}),
     ("Remote Procedure Call Runtime Remote Code Execution Vulnerability", {"RPC"}),
+    ("Improper authentication in Windows RPC API allows an unauthorized attacker to elevate privileges over an adjacent network.", {"RPC"}),
     ("Windows Internet Key Exchange (IKE) Protocol Extensions Remote Code Execution Vulnerability", {"IKE"}),
     ("Windows Kernel Elevation of Privilege Vulnerability", set()),
     ("Win32k Elevation of Privilege Vulnerability", set()),

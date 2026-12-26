@@ -23,7 +23,7 @@ Attack surface scanning is part of CoPilot: no licence or add-on is needed.
 - **Services**: every open port, with the product and version Nmap recognised, what its scripts saw, the web server's title and headers, and the certificate it shows.
 - **Agents behind the ports**: which of the customer's Wazuh agents answers on each open port, and which agents the internet reaches ([below](#the-agent-behind-a-port)).
 - **Vulnerabilities behind the ports**: the software that answers on a port of such an agent, and what Wazuh lists as vulnerable in it ([below](#what-is-vulnerable-behind-a-port)).
-- **Exposures**: 16 rules on what the scans saw ([below](#the-exposures)). Each one opens a finding with its evidence and what to do, and resolves it by itself once a later scan sees it fixed.
+- **Exposures**: 18 rules on what the scans saw ([below](#the-exposures)). Each one opens a finding with its evidence and what to do, and resolves it by itself once a later scan sees it fixed.
 - **Changes**: a new address, name or port, a changed version, a port that closed, a certificate that changed, and every finding that opened or resolved.
 - **Notifications** to your SOC when a scan finds new services or exposures ([below](#notifications)).
 - **Scans**: every job of every run, what it was asked to scan and what it came to.
@@ -34,7 +34,7 @@ Attack surface scanning is part of CoPilot: no licence or add-on is needed.
 - **It scans only what the customer declares**, and what its names lead to. Anything else a scan comes across, such as a name outside the declared domains or an address outside the declared ranges, is listed as a *candidate* and never scanned until you add it as a seed.
 - **It never port-scans a CDN, a web application firewall or a vendor's platform.** A name on Cloudflare, Azure App Service, GitHub Pages, Shopify, Microsoft 365 or Amazon S3, for example, is looked at over HTTP and TLS only, by name, as a browser would: those addresses answer for many customers, and none of them can approve a scan of the vendor's hosts.
 - **It never scans a private address**, whatever a name resolves to.
-- **It doesn't exploit anything or guess passwords.** Nmap runs only version detection and a fixed list of safe scripts: nothing from Nmap's intrusive, brute-force, denial-of-service, exploit or fuzzing categories, unless an admin asks for a customer's list of TLS ciphers ([below](#windows-and-options)). Some scripts read what a service tells anyone without a password: the FTP check signs in as `anonymous` and lists the top folder when the server allows it, and SMB, LDAP, Redis and MongoDB are asked what they answer to anyone. It isn't a penetration test or a web application scan.
+- **It doesn't exploit anything or guess passwords.** Nmap runs only version detection and a fixed list of safe scripts: nothing from Nmap's intrusive, brute-force, denial-of-service, exploit or fuzzing categories, unless an admin asks for a customer's list of TLS ciphers ([below](#windows-and-options)). Some scripts read what a service tells anyone without a password: the FTP check signs in as `anonymous` and lists the top folder when the server allows it, and SMB, LDAP and databases such as Redis and MongoDB are asked what they answer to anyone. It isn't a penetration test or a web application scan.
 
 ---
 
@@ -257,13 +257,13 @@ An admin can **dismiss** an asset that isn't the customer's: it is never scanned
 
 **Fix first** puts the open [exposures](#the-exposures) and the [vulnerable software behind the open ports](#what-is-vulnerable-behind-a-port) in one list, the most urgent first. It is the tab a customer opens with. For every customer you see, it is beside **Customers** at the top of the page.
 
-A row is one thing to fix on one server, not one port. A web server that answers for twenty websites is updated once, so it is one row, with every port it is on. An expired certificate is one row wherever it shows. And everything vulnerable in a server's Windows itself is one row, since one update fixes it.
+A row is one thing to fix on one server, not one port. A web server that answers for twenty websites is updated once, so it is one row, with every port it is on. An expired certificate is one row wherever it shows. And everything vulnerable in a server's Windows itself is one row, since one update fixes it. A database that lets anyone in without a password is one row too: it isn't listed a second time for being open to the internet.
 
 Each row has a priority, from **P1** (act first) to **P5**. It starts where the problem itself puts it:
 
 | Starts at | An exposure | Vulnerable software |
 |---|---|---|
-| **P1** | — | A vulnerability with an EPSS score of 10% or more |
+| **P1** | Critical | A vulnerability with an EPSS score of 10% or more |
 | **P2** | High | An EPSS score of 1% or more, or a critical vulnerability |
 | **P3** | Medium | A high vulnerability |
 | **P4** | Low | A medium vulnerability |
@@ -288,12 +288,14 @@ Then the [criticality](/user/ui/agents#set-the-criticality-by-rule) of what it i
 | Remote Desktop is open to the internet | High | RDP answers |
 | Remote Desktop accepts connections without Network Level Authentication | High | RDP offers its older sign-in. Not seen for now: Nmap 7.993's check fails, and the service's page says so |
 | VNC is open to the internet | High | VNC answers |
+| VNC lets anyone in without a password | Critical | VNC offers to connect without one |
 | Windows file sharing (SMB) is open to the internet | High | SMB answers |
 | SMB accepts messages that aren't signed | Medium | SMB doesn't require signing |
 | Telnet is open to the internet | High | Telnet answers |
 | The FTP server lets anyone in | Medium | Anonymous FTP login works |
 | A database is open to the internet | High | MySQL, PostgreSQL, Microsoft SQL Server, Oracle, Redis, MongoDB, Memcached, Elasticsearch, OpenSearch, Cassandra, CouchDB or InfluxDB answers |
-| Docker's API is open to the internet | High | Docker's API answers |
+| A database lets anyone in without a password | Critical | Redis, Memcached, MongoDB (up to version 5.0), Elasticsearch or OpenSearch answers a question that it should only answer after signing in |
+| Docker's API is open to the internet | Critical | Docker's API answers without a client certificate: whoever reaches it controls the host |
 | The DNS server answers anyone's questions | Medium | The DNS server resolves names for anyone (seen by the UDP run) |
 | The service gives away internal computer and domain names | Low | Windows sign-in over HTTP or RDP gives away the computer's and domain's names. Over HTTP only for now: Nmap 7.993's RDP check fails too |
 | The certificate has expired | Medium | |
@@ -304,7 +306,15 @@ Then the [criticality](/user/ui/agents#set-the-criticality-by-rule) of what it i
 
 A service *open to the internet* is told by what Nmap recognises, whatever its port. When Nmap can't tell what answers on a port such a service usually has, the port's number decides: the finding is Medium, and its evidence says the service is named only by its port's number.
 
-Each finding carries its evidence and what to do. It resolves by itself when a later scan sees the service fixed, or once its port is gone (below), and opens again if it comes back. A check that fails neither opens nor resolves anything.
+**Critical** is what answered the scan without a password, as it would answer anybody. Close that port first, and assume that others have found it. CoPilot never guesses a password, so there are things it can't tell:
+
+- **Whether some databases have one at all**: MySQL, PostgreSQL, Microsoft SQL Server, Oracle, Cassandra, CouchDB, InfluxDB, and MongoDB from version 5.1 on. Nothing they say to a visitor gives it away, so they stay High. Check those yourself.
+- **Whether a password is any good.** A service that asks for one is still open to the internet, and still an exposure.
+- **How much a visitor may do.** Some databases can show anyone their status and still keep the data behind a password. That is Critical here too, so look at what yours gives away.
+
+Memcached can answer over UDP too, which only the UDP scan sees.
+
+Each finding carries its evidence and what to do. It resolves by itself when a later scan sees the service fixed, or once its port is gone (below), and opens again if it comes back. A check that fails neither opens nor resolves anything. What a scan recognised on a port counts for a week when the next ones can't tell what answers there, so a service that stops talking to strangers altogether, such as Docker's API once it asks for client certificates, can keep its finding that long.
 
 ### The agent behind a port
 
@@ -382,7 +392,7 @@ Two **internal** triggers tell your SOC what a scan found new. They are offered 
 | **An external scan finds new services** (`attack_surface_new_services`) | Ports that answer now and didn't when a scan last looked | Medium |
 | **An external scan finds new exposures** (`attack_surface_new_exposures`) | [Exposures](#the-exposures) that opened | As severe as the worst of them |
 
-- **At most one message of each per run**, sent when all of the run's jobs are over, with everything new in it: 20 by name (for exposures, the most severe), and how many more there are. A new service that is also an exposure is in both, so for only what needs attention, add a route for exposures alone.
+- **At most one message of each per run**, sent when all of the run's jobs are over, with everything new in it: 20 by name (for exposures, the most severe), and how many more there are. A new service that is also an exposure is in both, so for only what needs attention, add a route for exposures alone. For only the worst, such as a database that lets anyone in, set that route's **Minimum severity** to Critical.
 - **What a first look finds isn't sent**: a customer's first scans, and the first scan of a range you add later, are what CoPilot compares with from then on. It is all on the pages.
 - **What came back is sent again**, a port or an exposure that was gone, and marked *open again*.
 - **A scan someone starts is told too**, with who started it: **Scan now** and **Check again now**. A run that fails or is cancelled tells what it had stored by then.

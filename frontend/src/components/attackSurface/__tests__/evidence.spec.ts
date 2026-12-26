@@ -15,6 +15,7 @@ describe("an exposure's evidence", () => {
 	})
 
 	it("labels a key CoPilot names, and shows one it doesn't as it is", () => {
+		expect(labelOf("answered")).toBe("Answered without a password")
 		expect(labelOf("without_authentication")).toBe("Without a password")
 		expect(labelOf("tls_versions_seen")).toBe("Tls versions seen")
 	})
