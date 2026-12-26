@@ -44,7 +44,7 @@ from tests.attack_surface_scan_support import seed
 from tests.attack_surface_scan_support import service
 from tests.attack_surface_scan_support import settings
 
-LISTS = ("/overview", "/scans", "/assets", "/services", "/findings", "/events")
+LISTS = ("/overview", "/scans", "/assets", "/services", "/findings", "/fixes", "/events")
 READS = {("GET", path) for path in ("/runner", *LISTS)} | {
     ("GET", f"/{{customer_code}}/{thing}") for thing in ("scans/{scan_id}", "assets/{asset_id}", "services/{service_id}")
 }
@@ -95,7 +95,7 @@ async def stock(sky: Sky) -> Dict[str, int]:
         name("old.example.com", gone_at=NOW - DAY),
         asset("partner.example.net", scopes.UNDECLARED_DOMAIN),
         asset("203.0.113.9", scopes.Verdict("dismissed", "outside_ranges", 40), dismissed_reason="a neighbour's"),
-        asset("198.51.100.77", code="GLOBEX"),
+        asset("198.51.100.77", code="GLOBEX", last_checked_at=NOW),
     ]
     for row in rows:
         await sky.db.add(row)
@@ -214,7 +214,7 @@ def test_a_list_holds_only_customers_the_caller_may_see(monkeypatch):
     run_scans(scenario, monkeypatch)
 
 
-@pytest.mark.parametrize("path", ["/assets", "/services", "/findings", "/events", "/scans"])
+@pytest.mark.parametrize("path", ["/assets", "/services", "/findings", "/fixes", "/events", "/scans"])
 def test_a_parameter_a_list_doesn_t_know_is_refused(path, monkeypatch):
     async def scenario(sky):
         assert (await sky.world.get(f"{path}?severty=high")).status_code == 422

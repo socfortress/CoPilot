@@ -6,6 +6,7 @@ import {
 	assetDetail,
 	counts,
 	customer,
+	fixList,
 	rated,
 	service,
 	serviceDetail,
@@ -98,6 +99,7 @@ async function installBackend(context: BrowserContext) {
 				const vulnerable_ports = rated({ critical: services.filter(one => one.vulnerable === "listed").length })
 				return json(route, { customers: [customer({ vulnerable_ports })], changes_days: 7 })
 			}
+			if (path === "/attack_surface/fixes") return json(route, fixList())
 			if (path === "/attack_surface/assets") return json(route, { assets: [asset()], total: 1 })
 			if (path === "/attack_surface/services") {
 				asked.push(url.searchParams)

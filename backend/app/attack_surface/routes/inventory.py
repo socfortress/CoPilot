@@ -32,6 +32,8 @@ from app.attack_surface.schema.inventory import EventListResponse
 from app.attack_surface.schema.inventory import EventQuery
 from app.attack_surface.schema.inventory import FindingListResponse
 from app.attack_surface.schema.inventory import FindingQuery
+from app.attack_surface.schema.inventory import FixListResponse
+from app.attack_surface.schema.inventory import FixQuery
 from app.attack_surface.schema.inventory import OverviewResponse
 from app.attack_surface.schema.inventory import RunListResponse
 from app.attack_surface.schema.inventory import RunnerResponse
@@ -43,6 +45,7 @@ from app.attack_surface.schema.inventory import ServiceQuery
 from app.attack_surface.schema.inventory import ServiceResponse
 from app.attack_surface.schema.inventory import TriageUpdate
 from app.attack_surface.services import decisions
+from app.attack_surface.services import fixes
 from app.attack_surface.services import inventory
 from app.attack_surface.services import scans
 from app.attack_surface.services.common import naive_now
@@ -150,6 +153,31 @@ async def get_findings(
     codes = await inventory.visible_codes(session, current_user, query.customer_codes)
     found, total, severities, rules = await inventory.list_findings(session, codes, query)
     return FindingListResponse(message=f"{total} finding(s)", findings=found, total=total, severities=severities, rules=rules)
+
+
+@inventory_router.get(
+    "/fixes",
+    response_model=FixListResponse,
+    description="What to fix first: exposures and vulnerable software in one list, by how bad each is and how critical what it is on.",
+    dependencies=READ,
+)
+async def get_fixes(
+    query: Annotated[FixQuery, Query()],
+    session: AsyncSession = Depends(get_db),
+    current_user: User = Depends(AuthHandler().get_current_user),
+) -> FixListResponse:
+    codes = await inventory.visible_codes(session, current_user, query.customer_codes)
+    found = await fixes.list_fixes(session, codes, query, naive_now())
+    return FixListResponse(
+        message=f"{found.total} thing(s) to fix",
+        fixes=found.fixes,
+        total=found.total,
+        priorities=found.priorities,
+        open_ports=found.ports.total,
+        unknown_ports=found.ports.unknown,
+        unscanned_ports=found.ports.unscanned,
+        has_epss=found.has_epss,
+    )
 
 
 @inventory_router.get(

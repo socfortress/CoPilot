@@ -83,6 +83,8 @@ class Rule(NamedTuple):
     title: str
     remediation: str
     check: Callable[[Port], Outcome]
+    #: What has to be fixed is the certificate, wherever it shows, and not the server.
+    of_certificate: bool = False
 
 
 # --- what speaks on a port ----------------------------------------------------------------------------
@@ -425,21 +427,25 @@ RULES: Dict[str, Rule] = {
         "The certificate has expired",
         "Replace it, and have it renewed automatically.",
         _certificate_expired,
+        of_certificate=True,
     ),
     "certificate_expiring": Rule(
         "The certificate is about to expire",
         "Renew it. If its renewal is automatic, find out why it hasn't happened yet.",
         _certificate_expiring,
+        of_certificate=True,
     ),
     "certificate_self_signed": Rule(
         "The certificate is self-signed",
         "Use one from a public certificate authority, so that a visitor can tell the service from an impostor.",
         _certificate_self_signed,
+        of_certificate=True,
     ),
     "certificate_weak": Rule(
         "The certificate is weak",
         f"Replace it with one that has an RSA key of at least {MIN_RSA_BITS} bits, or an elliptic-curve key, signed with SHA-256 or better.",
         _certificate_weak,
+        of_certificate=True,
     ),
     "weak_tls": Rule(
         "The service offers outdated encryption",

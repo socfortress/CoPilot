@@ -718,7 +718,8 @@ def a_new_database(right):
 
 
 def run(migration, right, parts):
-    """The migration on every server, then these parts, or those that were named."""
+    """The migration on every server, then these parts, or those that were named. ``right`` says whether the database has what
+    the migration adds, for one that adds something."""
     wanted = sys.argv[1:] or list(parts)
     for image, platform in mysql.SERVERS:
         print(f"\n{image}{' (emulated)' if platform else ''}")
@@ -730,7 +731,8 @@ def run(migration, right, parts):
                 begun = time.monotonic()
                 parts[part]()
                 print(f"  ({part}: {time.monotonic() - begun:.0f} s)")
-            a_new_database(right)
+            if right:
+                a_new_database(right)
         finally:
             mysql.stop()
     failed = [label for label, passed in mysql.results if not passed]

@@ -103,11 +103,17 @@ export function hiddenText(vulnerabilities: PortVulnerability[]): string {
 
 // --- one piece of software --------------------------------------------------------------------------------
 
+type Installed = Pick<PortSoftware, "version" | "packages">
+
 /** "NGINX 1.24.0", or "Remote Desktop (Windows 10.0.20348.2762)" for a part of Windows. */
-export function softwareSegments({ name, version, packages }: PortSoftware): Segment[] {
-	if (!name) return sentence("Not known")
-	if (!packages) return sentence({ said: name }, " (Windows", ...(version ? [" ", { said: version }] : []), ")")
-	return version ? sentence({ said: name }, " ", { said: version }) : sentence({ said: name })
+export function softwareSegments({ name, ...its }: Installed & Pick<PortSoftware, "name">): Segment[] {
+	return name ? calledSegments([name], its) : sentence("Not known")
+}
+
+/** The same of several parts of Windows: "HTTP.sys and IIS (Windows 10.0.20348.2762)". */
+export function calledSegments(names: string[], { version, packages }: Installed): Segment[] {
+	const its = version ? [" ", { said: version }] : []
+	return [...listOf(names), ...(packages ? sentence(...its) : sentence(" (Windows", ...its, ")"))]
 }
 
 function recognisedBy({ evidence }: PortSoftware): Segment[] {

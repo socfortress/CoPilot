@@ -9,6 +9,8 @@ import {
 	event,
 	exclusion,
 	finding,
+	fix,
+	fixList,
 	HOSTILE_TITLE,
 	ref,
 	seed,
@@ -90,6 +92,7 @@ async function installAttackSurfaceMock(context: BrowserContext): Promise<Mock> 
 				const customers = [ACME, GLOBEX].filter(item => !codes.length || codes.includes(item.customer_code))
 				return json(route, { ...ok, customers, changes_days: 7 })
 			}
+			if (path === "/attack_surface/fixes") return json(route, fixList([fix()]))
 			if (path === "/attack_surface/assets") {
 				const names = asset({ id: 7, kind: "dns_domain", value: "www.example.com", open_ports: 1, open_findings: counts() })
 				return json(route, { ...ok, assets: [asset(), names], total: 2 })
@@ -169,9 +172,12 @@ test.describe("Attack Surface", () => {
 		await page.getByTestId("attack-surface-row-ACME").click()
 		await expect(page).toHaveURL(/customer=ACME/)
 		await expect(page.getByTestId("attack-surface-customer-next")).toContainText("12/22/2026 01:00")
-		await expect(page.getByTestId("attack-surface-asset-1")).toContainText("192.0.2.10")
+		await expect(page.getByTestId("attack-surface-fixes")).toContainText("Remote Desktop is open to the internet")
 
-		await page.getByTestId("attack-surface-tabs").getByText("Services", { exact: true }).click()
+		const tabs = page.getByTestId("attack-surface-tabs")
+		await tabs.getByText("Assets", { exact: true }).click()
+		await expect(page.getByTestId("attack-surface-asset-1")).toContainText("192.0.2.10")
+		await tabs.getByText("Services", { exact: true }).click()
 		await expect(page).toHaveURL(/tab=services/)
 		await page.getByTestId("attack-surface-service-2").click()
 		await expect(page).toHaveURL(/service=2/)

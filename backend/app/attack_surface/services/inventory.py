@@ -76,6 +76,7 @@ from app.attack_surface.services.behind import still_theirs
 from app.attack_surface.services.behind import worst_by_port
 from app.attack_surface.services.changes import GONE
 from app.attack_surface.services.changes import OPEN
+from app.attack_surface.services.common import joined_as_written
 from app.attack_surface.services.exposure import RULES
 from app.attack_surface.services.exposure import SEVERITIES
 from app.attack_surface.services.notices import notices
@@ -245,7 +246,8 @@ async def read_overview(session: AsyncSession, codes: List[str], now: datetime) 
         .group_by(service.customer_code),
     )
     # Of each port, "matched" when there is one: it comes before "suggested".
-    known = select(service.customer_code, func.min(AttackSurfaceAgentMatch.state).label("state")).join(asset, asset.id == service.asset_id)
+    known = joined_as_written(select(service.customer_code, func.min(AttackSurfaceAgentMatch.state).label("state")))
+    known = known.join(asset, asset.id == service.asset_id)
     known = known.join(AttackSurfaceAgentMatch, AttackSurfaceAgentMatch.service_id == service.id).join(Agents, still_theirs())
     known = known.where(service.customer_code.in_(set_up), service.state == OPEN, asset.scope == IN_SCOPE)
     ports_known = known.group_by(service.customer_code, service.id).subquery()

@@ -116,8 +116,14 @@
 					@update:value="selectTab"
 				>
 					<n-tab-pane v-for="name of TABS" :key="name" :name :tab="tabLabel(name)">
+						<AttackSurfaceFixes
+							v-if="name === 'fixes'"
+							:customer-code
+							:reload-key
+							@open-service="open('service', $event)"
+						/>
 						<AttackSurfaceAssets
-							v-if="name === 'assets'"
+							v-else-if="name === 'assets'"
 							:customer-code
 							:reload-key
 							@open-asset="open('asset', $event)"
@@ -201,6 +207,7 @@ import AttackSurfaceAssetDrawer from "./AttackSurfaceAssetDrawer.vue"
 import AttackSurfaceAssets from "./AttackSurfaceAssets.vue"
 import AttackSurfaceChanges from "./AttackSurfaceChanges.vue"
 import AttackSurfaceFindings from "./AttackSurfaceFindings.vue"
+import AttackSurfaceFixes from "./AttackSurfaceFixes.vue"
 import AttackSurfaceScanDrawer from "./AttackSurfaceScanDrawer.vue"
 import AttackSurfaceScans from "./AttackSurfaceScans.vue"
 import AttackSurfaceServiceDrawer from "./AttackSurfaceServiceDrawer.vue"

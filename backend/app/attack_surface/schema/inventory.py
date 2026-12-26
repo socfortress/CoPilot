@@ -45,6 +45,7 @@ AssetKind = Literal["ip", "dns_domain"]
 AssetScope = Literal["in_scope", "candidate", "dismissed"]
 TriageStatus = Literal["untriaged", "investigating", "expected", "accepted_risk", "not_ours"]
 Severity = Literal["critical", "high", "medium", "low", "informational"]
+Priority = Literal["P1", "P2", "P3", "P4", "P5"]
 Transport = Literal["tcp", "udp"]
 Port = Annotated[int, Field(ge=0, le=65535)]
 EventKind = Literal[
@@ -138,6 +139,15 @@ class FindingQuery(Search):
     status: Literal["open", "resolved"] = "open"
     severity: List[Severity] = []
     rule: List[str] = Field(default_factory=list, max_length=MAX_NAMED)
+
+
+class FixQuery(Search):
+    """What to fix, the most urgent first."""
+
+    priority: List[Priority] = []
+    kind: Optional[Literal["exposure", "software"]] = None
+    #: What is on an address or a name with one of these.
+    triage: List[TriageStatus] = []
 
 
 class EventQuery(Query):
@@ -556,6 +566,93 @@ class FindingListResponse(Answer):
     #: What there is to filter by, whichever severity and rule are picked.
     severities: Dict[str, int]
     rules: List[RuleCount]
+
+
+class FixPlace(BaseModel):
+    """An open port on which something is to be fixed."""
+
+    service_id: int
+    transport: str
+    port: int
+    asset: AssetRef
+    triage_status: str
+    triage_assignee: Optional[str]
+    #: The exposure there. Null when it is the software that has to be fixed.
+    severity: Optional[str] = None
+    evidence: Optional[Dict[str, Any]] = None
+    opened_at: Optional[Moment] = None
+
+
+class FixAgent(BaseModel):
+    agent: AgentRef
+    #: ``matched`` counts. ``suggested``, when no agent counts, waits for a person.
+    state: str
+
+
+class FixSoftware(BaseModel):
+    #: Several for the parts of Windows, which one update fixes together.
+    names: List[str]
+    version: Optional[str]
+    #: Null for parts of Windows, whose version is Windows' own.
+    packages: Optional[List[Dict[str, Any]]]
+    #: How much Wazuh lists in it. And the first of that: what was searched for, or else the likeliest to be exploited or the
+    #: worst, whichever the row's start goes by. The worst, too, while no score can be read.
+    vulnerabilities: Dict[str, int]
+    listed: List[VulnerabilityOut]
+    listed_by: Literal["epss", "severity", "search"]
+
+
+class FixOut(BaseModel):
+    """One thing to fix on one server, and why it is this urgent (``utils/fixes.py``)."""
+
+    #: With the kind, it says which row this is, until the first of what it is about is fixed.
+    id: int
+    kind: Literal["exposure", "software"]
+    customer_code: str
+    customer_name: Optional[str]
+    priority: Priority
+    #: Where it started, and what that goes by: the severity, or the EPSS score.
+    start: Priority
+    basis: Literal["severity", "epss"]
+    #: That of an exposure, or the worst in the software.
+    severity: str
+    #: The highest in the software, as last stored. Null for an exposure, and when nothing in it has a score.
+    epss: Optional[float]
+    #: Whether what it is on is so critical, or so little, that it moved a step: ``raised`` or ``lowered``.
+    change: Optional[str]
+    #: The highest level of what it is on. Not set is null, and comes between Medium and Low. And the address or the name that
+    #: has it: null when that is the first of its agents.
+    criticality: Optional[str]
+    criticality_of: Optional[str]
+    #: An agent whose level doesn't count here, since a rule gave it for facing the internet: everything here does.
+    facing: Optional[AgentRef]
+    #: The rule of an exposure, and its words.
+    rule: Optional[str]
+    title: Optional[str]
+    software: Optional[FixSoftware]
+    remediation: str
+    #: The most critical one, then those that were searched for. And how many there are.
+    agents: List[FixAgent]
+    agents_total: int
+    #: Those that the filters ask for first, then addresses before names. And how many open ports there are.
+    places: List[FixPlace]
+    places_total: int
+    #: How many of its ports are on an address or a name with each triage status. It moves nothing.
+    triage: Dict[str, int]
+
+
+class FixListResponse(Answer):
+    fixes: List[FixOut]
+    total: int
+    #: How many of each priority there are to pick from, whichever is picked.
+    priorities: Dict[str, int]
+    #: The open ports of these customers, and those of which CoPilot can't tell whether they are vulnerable. Beside them there
+    #: are those that no scan has looked at for long: what is there isn't in the list.
+    open_ports: int
+    unknown_ports: int
+    unscanned_ports: int
+    #: Whether any of the vulnerable software has an EPSS score. Without one, all of it goes by its severity alone.
+    has_epss: bool
 
 
 class EventListResponse(Answer):

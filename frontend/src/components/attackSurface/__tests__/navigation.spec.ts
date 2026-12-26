@@ -3,10 +3,23 @@
  * certificate filter kept only on the services.
  */
 import { describe, expect, it } from "vitest"
-import { CUSTOMER_KEYS, isTab, positiveId, withDrawer, withoutDrawers, withTab } from "../navigation"
+import {
+	CUSTOMER_KEYS,
+	isTab,
+	isView,
+	positiveId,
+	TABS,
+	VIEWS,
+	withDrawer,
+	withoutDrawers,
+	withTab,
+	withView
+} from "../navigation"
 
 describe("the page's URL", () => {
-	it("knows its tabs", () => {
+	it("knows its tabs and views, and begins with what to fix first for one customer", () => {
+		expect([TABS[0], VIEWS[0]]).toEqual(["fixes", "customers"])
+		expect([isView("fixes"), isView("assets"), isView(["fixes"])]).toEqual([true, false, false])
 		expect(isTab("exposures")).toBe(true)
 		expect(isTab("settings")).toBe(false)
 		expect(isTab(["assets"])).toBe(false)
@@ -27,7 +40,8 @@ describe("the page's URL", () => {
 
 	it("leaves the default tab out, and the certificate filter off every tab but the services", () => {
 		const query = { customer: "ACME", tab: "services", certificate: "abc", service: "9" }
-		expect(withTab(query, "assets")).toEqual({ customer: "ACME" })
+		expect(withTab(query, "fixes")).toEqual({ customer: "ACME" })
+		expect(withTab(query, "assets")).toEqual({ customer: "ACME", tab: "assets" })
 		expect(withTab(query, "exposures", { q: "rdp" })).toEqual({ customer: "ACME", tab: "exposures", q: "rdp" })
 		expect(withTab({ customer: "ACME" }, "services", { certificate: "def" })).toEqual({
 			customer: "ACME",
@@ -38,5 +52,12 @@ describe("the page's URL", () => {
 
 	it("drops every key of the customer's view on the way back to every customer", () => {
 		expect(CUSTOMER_KEYS).toEqual(expect.arrayContaining(["customer", "tab", "certificate", "asset", "service", "scan"]))
+		// But not which view of every customer that was.
+		expect(CUSTOMER_KEYS).not.toContain("view")
+	})
+
+	it("leaves the default view out", () => {
+		expect(withView({ customer: "ACME" }, "fixes")).toEqual({ customer: "ACME", view: "fixes" })
+		expect(withView({ view: "fixes" }, "customers")).toEqual({})
 	})
 })
