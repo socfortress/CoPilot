@@ -23,6 +23,7 @@ import {
 	counts,
 	customer,
 	finding,
+	fixList,
 	HOSTILE_TITLE,
 	rated,
 	ref,
@@ -41,6 +42,7 @@ const api = vi.hoisted(() => ({
 	getServices: vi.fn(),
 	getFindings: vi.fn(),
 	getEvents: vi.fn(),
+	getFixes: vi.fn(),
 	startScan: vi.fn(),
 	getScan: vi.fn(),
 	cancelScan: vi.fn(),
@@ -158,6 +160,7 @@ beforeEach(() => {
 		data: { success: true, message: "", findings: [], total: 0, severities: counts(), rules: [] }
 	})
 	api.getEvents.mockResolvedValue({ data: { success: true, message: "", events: [], more: false } })
+	api.getFixes.mockResolvedValue({ data: fixList() })
 })
 
 afterEach(() => {
@@ -194,7 +197,7 @@ describe("the Attack Surface page", () => {
 				changes_days: 7
 			}
 		})
-		await render("/attack-surface")
+		const router = await render("/attack-surface")
 		const paused = current().find("[data-testid=attack-surface-row-PAUSED] .n-tag")
 		expect(paused.text()).toBe("Paused")
 		expect(paused.attributes("title")).toBe("External scanning is switched off for this CoPilot.")
@@ -206,7 +209,7 @@ describe("the Attack Surface page", () => {
 		expect(acme).toMatch(/5 ?changes in 7 days/)
 		expect(acme).toContain("Next window")
 
-		await current().find("[data-testid=attack-surface-row-ACME]").trigger("click")
+		await router.push({ query: { customer: "ACME", tab: "assets" } })
 		await flushPromises()
 		const row = current().find("[data-testid=attack-surface-asset-1]").text().replace(/\s+/g, " ")
 		expect(row).toMatch(/Criticality.*2 ?open ports.*Seen /)
@@ -218,8 +221,9 @@ describe("the Attack Surface page", () => {
 		await flushPromises()
 		expect(router.currentRoute.value.query).toEqual({ customer: "ACME" })
 		expect(api.getOverview).toHaveBeenLastCalledWith(["ACME"])
-		expect(api.getAssets.mock.calls[0][0]).toMatchObject({ customer_codes: ["ACME"] })
-		expect(current().find("[data-testid=attack-surface-asset-1]").text()).toContain("192.0.2.10")
+		// What to fix first is what a customer opens with.
+		expect(api.getFixes.mock.calls[0][0]).toMatchObject({ customer_codes: ["ACME"] })
+		expect(api.getAssets).not.toHaveBeenCalled()
 
 		await router.push({ query: { customer: "ACME", tab: "services", service: "2" } })
 		await flushPromises()

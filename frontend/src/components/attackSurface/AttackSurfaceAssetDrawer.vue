@@ -354,8 +354,7 @@ import {
 	SEVERITY_TAGS,
 	SOURCES,
 	stepLabel,
-	TRIAGE_LABELS,
-	TRIAGE_STATUSES
+	TRIAGE_OPTIONS
 } from "./attackSurface"
 import AttackSurfaceAgentChooser from "./AttackSurfaceAgentChooser.vue"
 import AttackSurfaceAgentDecisions from "./AttackSurfaceAgentDecisions.vue"
@@ -380,7 +379,6 @@ const WIDTH = "min(760px, 100vw)"
 const RecheckIcon = "carbon:renew"
 const StepIcon = "carbon:arrow-right"
 const EVENTS_PAGE = 25
-const TRIAGE_OPTIONS = TRIAGE_STATUSES.map(status => ({ label: TRIAGE_LABELS[status], value: status }))
 
 const message = useMessage()
 const dFormats = useSettingsStore().dateFormat

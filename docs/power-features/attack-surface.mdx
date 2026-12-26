@@ -18,6 +18,7 @@ Attack surface scanning is part of CoPilot: no licence or add-on is needed.
 ## What you get
 
 - **Every customer's attack surface in one list**: its state, its last scan, its exposures by severity, and when it is scanned next. The list follows the sidebar's customer filter.
+- **What to fix first**: the exposures and the vulnerable software behind the open ports in one list, for one customer or for all, the most urgent first, each with why it is there and what to do ([below](#what-to-fix-first)).
 - **Assets**: each address and name CoPilot found, why it counts as the customer's (a declared range, a declared name or domain, or a name that leads there), what it answers on, and when it was first and last seen. Assets you mark as not the customer's are dismissed, and never scanned again.
 - **Services**: every open port, with the product and version Nmap recognised, what its scripts saw, the web server's title and headers, and the certificate it shows.
 - **Agents behind the ports**: which of the customer's Wazuh agents answers on each open port, and which agents the internet reaches ([below](#the-agent-behind-a-port)).
@@ -248,9 +249,37 @@ When a public source listed a name, the asset's page says which one, with a link
 | **Needs approval** | Switched on, but nobody has confirmed that the end customer approved scanning. |
 | **Paused** | The deployment's switch is off. |
 
-Open a customer for its **Assets**, **Services**, **Exposures**, **Changes** and **Scans**. Everything a scanned host sent (titles, banners, certificate names, script output) is shown as text, never as a link or markup, and hidden characters are shown, not applied.
+Open a customer for what to **Fix first**, and its **Assets**, **Services**, **Exposures**, **Changes** and **Scans**. Everything a scanned host sent (titles, banners, certificate names, script output) is shown as text, never as a link or markup, and hidden characters are shown, not applied.
 
 An admin can **dismiss** an asset that isn't the customer's: it is never scanned again, and its findings resolve. **Restore** brings it back. Admins, analysts and responders can **triage** an asset (status, assignee, note) and set its **criticality**.
+
+### What to fix first
+
+**Fix first** puts the open [exposures](#the-exposures) and the [vulnerable software behind the open ports](#what-is-vulnerable-behind-a-port) in one list, the most urgent first. It is the tab a customer opens with. For every customer you see, it is beside **Customers** at the top of the page.
+
+A row is one thing to fix on one server, not one port. A web server that answers for twenty websites is updated once, so it is one row, with every port it is on. An expired certificate is one row wherever it shows. And everything vulnerable in a server's Windows itself is one row, since one update fixes it.
+
+Each row has a priority, from **P1** (act first) to **P5**. It starts where the problem itself puts it:
+
+| Starts at | An exposure | Vulnerable software |
+|---|---|---|
+| **P1** | — | A vulnerability with an EPSS score of 10% or more |
+| **P2** | High | An EPSS score of 1% or more, or a critical vulnerability |
+| **P3** | Medium | A high vulnerability |
+| **P4** | Low | A medium vulnerability |
+| **P5** | — | A low vulnerability, or one that isn't rated yet |
+
+The [EPSS score](/user/ui/agents-vulnerability-overview) says how likely a vulnerability is to be exploited in the next 30 days. Few have a high one: 4% of all CVEs reach 10%, and about a third reach 1%. So a critical vulnerability that is unlikely to be exploited starts at P2, and a medium one that is among the likeliest starts at P1.
+
+Then the [criticality](/user/ui/agents#set-the-criticality-by-rule) of what it is on moves it one step at most, the way it moves an [alert's priority](/user/ui/incident-alerts#priority-what-to-act-on-first): up when a server there, or an address or name, is **Critical**, and down when all of it is **Low**. A server nobody has rated counts as neither.
+
+- **A level a server has only for facing the internet doesn't count.** Everything in this list faces it, so the [Internet-facing servers](/user/ui/agents#set-the-criticality-by-rule) rule would raise it all, and put nothing before anything else. For the servers that matter most, set the level by hand, or with a rule that goes by what they are, such as **Database servers**.
+- **Open a row** for why it is where it is, what to do, the vulnerabilities that put it there (or the one you searched for), and the addresses and names it is on with what the scan saw there. Click one to open the port.
+- **Within a priority**, what started higher comes first, and exposures come before software. Software that is likely to be exploited goes by how likely that is. Everything else goes by how critical the server is.
+- **Triage is shown, and doesn't change the order.** It is about an address or a name, not about each problem there: one you marked **Expected** months ago can have a new vulnerability today. To see only what is on addresses and names you haven't dealt with, filter by **Untriaged** and **Investigating**.
+- **It says what it can't tell.** Under the list is the number of open ports where CoPilot can't tell whether the software is vulnerable: no agent counts there, it isn't known what answers, or Wazuh lists nothing at all for the agent.
+- **It leaves out what is no longer scanned**, since CoPilot would never see that it was fixed. Three weeks after scanning is switched off for a customer, its list is empty, and says how many open ports it leaves out.
+- **It follows what changes.** Nothing about the order is stored, so a new scan, a confirmed agent or a changed criticality counts the next time you open it, and new EPSS scores within half an hour. Without EPSS scores, as in a CoPilot that can't reach the internet, software goes by severity alone, and the list says so.
 
 ### The exposures
 

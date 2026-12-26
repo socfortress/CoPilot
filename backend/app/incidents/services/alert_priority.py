@@ -43,6 +43,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
 from app.agents.asset_context.utils.criticality import normalize_criticality
+from app.agents.asset_context.utils.priority import PRIORITIES
+from app.agents.asset_context.utils.priority import WEIGHT_CRITICAL
+from app.agents.asset_context.utils.priority import WEIGHT_LOW
+from app.agents.asset_context.utils.priority import WEIGHT_NONE
+from app.agents.asset_context.utils.priority import WEIGHTS
+from app.agents.asset_context.utils.priority import criticality_weight
+from app.agents.asset_context.utils.priority import direction
+from app.agents.asset_context.utils.priority import moved
 from app.db.universal_models import Agents
 from app.incidents.models import Alert
 from app.incidents.models import Asset
@@ -53,27 +61,8 @@ from app.incidents.services.alert_severity import SEVERITY_LEVELS
 from app.incidents.services.alert_severity import default_severity
 from app.incidents.services.alert_severity import severity_rank
 
-PRIORITIES = ("P1", "P2", "P3", "P4", "P5")
-RAISED = "raised"
-LOWERED = "lowered"
-
-#: How much one asset's agent counts when an alert has several: the highest decides. Not set and no
-#: agent sit above Low, so they never let an alert be lowered.
-WEIGHT_LOW = 0
-WEIGHT_NONE = 1
-WEIGHT_MEDIUM = 2
-WEIGHT_HIGH = 3
-WEIGHT_CRITICAL = 4
-_WEIGHTS = {"Low": WEIGHT_LOW, "Medium": WEIGHT_MEDIUM, "High": WEIGHT_HIGH, "Critical": WEIGHT_CRITICAL}
-
 #: Alert ids per query when reading their assets.
 _CHUNK = 500
-
-
-def criticality_weight(criticality: Optional[str]) -> int:
-    """An agent's weight by its level; Not set (or anything that isn't a level) is ``WEIGHT_NONE``."""
-    level = normalize_criticality(criticality)
-    return _WEIGHTS[level] if level is not None else WEIGHT_NONE
 
 
 def starting_number(severity: Optional[str]) -> int:
@@ -86,13 +75,8 @@ def starting_number(severity: Optional[str]) -> int:
 
 
 def priority_number(severity: Optional[str], weight: int) -> int:
-    """The rule: one step up for a Critical asset, one down for a Low one, within P1 to P5."""
-    start = starting_number(severity)
-    if weight == WEIGHT_CRITICAL:
-        return max(1, start - 1)
-    if weight == WEIGHT_LOW:
-        return min(len(PRIORITIES), start + 1)
-    return start
+    """The rule: where the severity starts, moved by the heaviest of the alert's assets."""
+    return moved(starting_number(severity), weight)
 
 
 def same_customer(agent_customer: Optional[str], alert_customer: Optional[str]) -> bool:
@@ -149,7 +133,7 @@ def decide(severity: Optional[str], assets: Sequence[AssetFact]) -> Priority:
     start = starting_number(level)
     top = max((asset.weight for asset in assets), default=WEIGHT_NONE)
     number = priority_number(level, top)
-    change = RAISED if number < start else LOWERED if number > start else None
+    change = direction(start, number)
     deciding = next((asset for asset in assets if asset.has_agent and asset.weight == top), None) if top != WEIGHT_NONE else None
     criticality = normalize_criticality(deciding.criticality) if deciding else None
     return Priority(
@@ -201,7 +185,7 @@ def priority_number_sql(alert=Alert):
     agent = aliased(Agents)
     counts = and_(agent.id.is_not(None), _same_customer_sql(agent.customer_code, alert.customer_code))
     by_level = case(
-        {level.lower(): weight for level, weight in _WEIGHTS.items()},
+        {level.lower(): weight for level, weight in WEIGHTS.items()},
         value=func.lower(func.trim(agent.criticality)),
         else_=WEIGHT_NONE,
     )

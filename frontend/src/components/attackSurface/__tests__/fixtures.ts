@@ -12,6 +12,7 @@ import type {
 	AttackSurfaceEvent,
 	AttackSurfaceExclusion,
 	AttackSurfaceFinding,
+	AttackSurfaceFix,
 	AttackSurfaceScan,
 	AttackSurfaceScanDetail,
 	AttackSurfaceSeed,
@@ -21,6 +22,9 @@ import type {
 	AttackSurfaceSettingsResponse,
 	AttackSurfaceWindows,
 	ExposedAgent,
+	FixListResponse,
+	FixPlace,
+	FixSoftware,
 	PortSoftware,
 	PortVulnerability,
 	SeverityCounts,
@@ -315,6 +319,113 @@ export function finding(over: Partial<AttackSurfaceFinding> = {}): AttackSurface
 		last_seen_at: "2026-12-20T19:10:00Z",
 		resolved_at: null,
 		agents: [],
+		...over
+	}
+}
+
+export function fixPlace(over: Partial<FixPlace> = {}): FixPlace {
+	return {
+		service_id: 3,
+		transport: "tcp",
+		port: 3389,
+		asset: ref(),
+		triage_status: "untriaged",
+		triage_assignee: null,
+		severity: "high",
+		evidence: { port: 3389 },
+		opened_at: "2026-12-18T20:05:00Z",
+		...over
+	}
+}
+
+/** An exposure on one server that nobody has given a level. */
+export function fix(over: Partial<AttackSurfaceFix> = {}): AttackSurfaceFix {
+	return {
+		id: 5,
+		kind: "exposure",
+		customer_code: "ACME",
+		customer_name: "Acme Corp",
+		priority: "P2",
+		start: "P2",
+		basis: "severity",
+		severity: "high",
+		epss: null,
+		change: null,
+		criticality: null,
+		criticality_of: null,
+		facing: null,
+		rule: "exposed_rdp",
+		title: "Remote Desktop is open to the internet",
+		software: null,
+		remediation: "Put it behind a VPN.",
+		agents: [{ agent: exposedAgent({ criticality: null }), state: "matched" }],
+		agents_total: 1,
+		places: [fixPlace()],
+		places_total: 1,
+		triage: { untriaged: 1 },
+		...over
+	}
+}
+
+export function fixSoftware(over: Partial<FixSoftware> = {}): FixSoftware {
+	return {
+		names: ["NGINX"],
+		version: "1.24.0",
+		packages: [{ name: "nginx", version: "1.24.0" }],
+		vulnerabilities: rated({ high: 2, medium: 3 }),
+		listed: [vulnerability({ epss: 0.042 })],
+		listed_by: "epss",
+		...over
+	}
+}
+
+/** Vulnerable software on a Critical server. */
+export function softwareFix(over: Partial<AttackSurfaceFix> = {}): AttackSurfaceFix {
+	return fix({
+		id: 7,
+		kind: "software",
+		priority: "P1",
+		start: "P2",
+		basis: "epss",
+		severity: "high",
+		epss: 0.042,
+		change: "raised",
+		criticality: "Critical",
+		rule: null,
+		title: null,
+		software: fixSoftware(),
+		remediation: "Update it to a version that no longer has these vulnerabilities.",
+		agents: [{ agent: exposedAgent({ criticality: "Critical" }), state: "matched" }],
+		places: [
+			fixPlace({ service_id: 2, port: 443, severity: null, evidence: null, opened_at: null }),
+			fixPlace({
+				service_id: 4,
+				port: 443,
+				asset: ref({ id: 7, kind: "dns_domain", value: "www.example.com" }),
+				severity: null,
+				evidence: null,
+				opened_at: null
+			})
+		],
+		places_total: 2,
+		triage: { untriaged: 2 },
+		...over
+	})
+}
+
+export function fixList(fixes: AttackSurfaceFix[] = [], over: Partial<FixListResponse> = {}): FixListResponse {
+	const priorities = { P1: 0, P2: 0, P3: 0, P4: 0, P5: 0 }
+	for (const one of fixes) priorities[one.priority]++
+	return {
+		success: true,
+		message: "",
+		fixes,
+		total: fixes.length,
+		priorities,
+		open_ports: 12,
+		unknown_ports: 0,
+		unscanned_ports: 0,
+		has_epss: true,
 		...over
 	}
 }

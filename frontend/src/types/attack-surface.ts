@@ -428,6 +428,8 @@ export interface AgentMatchEvidence {
 
 /** How bad Wazuh rates a vulnerability. `unrated`: it has no rating for it yet. */
 export type VulnerabilityRating = "critical" | "high" | "medium" | "low" | "unrated"
+/** An exposure's or a vulnerability's: only an exposure can be informational, only a vulnerability unrated. */
+export type Severity = ExposureSeverity | VulnerabilityRating
 export type VulnerabilityRatingCounts = Record<VulnerabilityRating, number>
 
 /** How CoPilot knows which software answers. */
@@ -662,6 +664,89 @@ export interface EventListResponse extends FlaskBaseResponse {
 	more: boolean
 }
 
+// --- what to fix first -------------------------------------------------------------------------------------
+
+/** P1 is the most urgent. As an alert's. */
+export type FixPriority = "P1" | "P2" | "P3" | "P4" | "P5"
+export type FixKind = "exposure" | "software"
+
+/** An open port on which something is to be fixed. */
+export interface FixPlace {
+	service_id: number
+	transport: Transport
+	port: number
+	asset: AssetRef
+	triage_status: TriageStatus
+	triage_assignee: string | null
+	/** The exposure there. Null when it is the software that has to be fixed. */
+	severity: ExposureSeverity | null
+	evidence: Record<string, unknown> | null
+	opened_at: string | null
+}
+
+export interface FixSoftware {
+	/** Several for the parts of Windows, which one update fixes together. */
+	names: string[]
+	version: string | null
+	/** Null for parts of Windows, whose version is Windows' own. */
+	packages: { name: string; version: string }[] | null
+	vulnerabilities: VulnerabilityRatingCounts
+	/** The first of them: what was searched for, or else the likeliest to be exploited or the worst, as the row starts. */
+	listed: PortVulnerability[]
+	listed_by: "epss" | "severity" | "search"
+}
+
+/** One thing to fix on one server, or one certificate, and why it is this urgent. */
+export interface AttackSurfaceFix {
+	/** With the kind, it says which row this is. */
+	id: number
+	kind: FixKind
+	customer_code: string
+	customer_name: string | null
+	priority: FixPriority
+	/** Where it started, and what that goes by. */
+	start: FixPriority
+	basis: "severity" | "epss"
+	/** That of an exposure, or the worst in the software. */
+	severity: Severity
+	/** The highest in the software, as last stored. Null for an exposure, and when nothing in it has a score. */
+	epss: number | null
+	/** Whether the criticality of what it is on moved it a step. */
+	change: "raised" | "lowered" | null
+	/** The highest level of what it is on, null for Not set. And the address or name that has it: null when its first agent does. */
+	criticality: string | null
+	criticality_of: string | null
+	/** An agent whose level doesn't count here, since a rule gave it for facing the internet: everything here does. */
+	facing: ExposedAgent | null
+	/** Those of an exposure. */
+	rule: string | null
+	title: string | null
+	software: FixSoftware | null
+	remediation: string
+	/** The most critical one, then those that were searched for. Suggested ones only when none counts. */
+	agents: Pick<AgentMatch, "agent" | "state">[]
+	agents_total: number
+	/** Those that the filters ask for first, then addresses before names. */
+	places: FixPlace[]
+	places_total: number
+	/** How many of its ports are on an address or a name with each triage status. It moves nothing. */
+	triage: Partial<Record<TriageStatus, number>>
+}
+
+export interface FixListResponse extends FlaskBaseResponse {
+	fixes: AttackSurfaceFix[]
+	total: number
+	/** How many of each priority there are to pick from, whichever is picked. */
+	priorities: Record<FixPriority, number>
+	/** The open ports of these customers, and those of which CoPilot can't tell whether they are vulnerable. */
+	open_ports: number
+	unknown_ports: number
+	/** Beside them, those that no scan has looked at for weeks. What is there isn't in the list. */
+	unscanned_ports: number
+	/** Whether any of the vulnerable software has an EPSS score. Without one, all of it goes by its severity alone. */
+	has_epss: boolean
+}
+
 // --- queries -------------------------------------------------------------------------------------------
 
 interface ListQuery {
@@ -711,6 +796,13 @@ export interface FindingQuery extends SearchQuery {
 	status?: FindingStatus
 	severity?: ExposureSeverity[]
 	rule?: string[]
+}
+
+export interface FixQuery extends SearchQuery {
+	priority?: FixPriority[]
+	kind?: FixKind
+	/** What is on an address or a name with one of these. */
+	triage?: TriageStatus[]
 }
 
 export interface EventQuery extends ListQuery {

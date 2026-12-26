@@ -526,6 +526,34 @@ def test_another_customer_s_machine_starts_without_the_rule_s_level():
 # --- the job --------------------------------------------------------------------------------------
 
 
+def test_what_the_rules_would_give_without_some_tags(monkeypatch):
+    """``levels_without``: only for agents that have their level from a rule, and only where it would be another one. However many
+    are asked about at a time."""
+    monkeypatch.setattr(svc, "CHUNK", 1)
+
+    async def scenario(world):
+        await world.rule("Internet-facing", "Critical", "public-ip", "Internet-Exposed")
+        await world.rule("Databases", "High", "database")
+        await world.rule("Certified", "Critical", "pci")
+        await world.found("web-01", "public-ip")
+        await world.found("sql-02", "database=MySQL", "internet-exposed")
+        await world.found("dc01", "pci", "public-ip")
+        await world.run()
+        # The job hasn't been there since this one got its tag.
+        await world.found("db-eu", "database=PostgreSQL", customer="GLOBEX")
+        async with world.db.factory() as s:
+            facing, others = {"public-ip", "internet-exposed"}, {"nothing-has-this"}
+            return await world.levels(), [await svc.levels_without(keys, list(ROW.values()), s) for keys in (facing, others)]
+
+    levels, (without, unchanged) = call(scenario)
+    assert levels == {
+        "web-01": ("Critical", "Internet-facing"),
+        "sql-02": ("Critical", "Internet-facing"),
+        "dc01": ("Critical", "Internet-facing"),
+    }
+    assert (without, unchanged) == ({ROW["web-01"]: None, ROW["sql-02"]: "High"}, {})
+
+
 def test_the_job_follows_the_inventory_and_stops_when_it_can_t_be_read():
     iis = host("001", "web-01", running=["W3SVC"])
     without = host("001", "web-01", stopped=["W3SVC"])

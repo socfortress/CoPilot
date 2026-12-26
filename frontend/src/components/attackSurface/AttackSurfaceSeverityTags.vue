@@ -21,7 +21,8 @@
 </template>
 
 <script setup lang="ts">
-import type { Counts, Severity } from "./attackSurface"
+import type { Counts } from "./attackSurface"
+import type { Severity } from "@/types/attack-surface"
 import { NTag } from "naive-ui"
 import { computed } from "vue"
 import { SEVERITY_LABELS, SEVERITY_TAGS, severityEntries } from "./attackSurface"

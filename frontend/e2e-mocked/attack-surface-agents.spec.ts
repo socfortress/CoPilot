@@ -9,6 +9,7 @@ import {
 	customer,
 	exposedAgent,
 	finding,
+	fixList,
 	service,
 	serviceDetail
 } from "../src/components/attackSurface/__tests__/fixtures"
@@ -95,6 +96,7 @@ async function installBackend(context: BrowserContext) {
 					changes_days: 7
 				})
 			}
+			if (path === "/attack_surface/fixes") return json(route, fixList())
 			if (path === "/attack_surface/assets") return json(route, { assets: [stored], total: 1 })
 			if (path === "/attack_surface/services") {
 				const hostname = url.searchParams.get("hostname")

@@ -15,6 +15,8 @@ import type {
 	ExclusionListResponse,
 	FindingListResponse,
 	FindingQuery,
+	FixListResponse,
+	FixQuery,
 	OverviewResponse,
 	RunListResponse,
 	RunQuery,
@@ -81,6 +83,10 @@ export default {
 	},
 	getFindings(query: FindingQuery, signal?: AbortSignal) {
 		return HttpClient.get<FindingListResponse>(`${BASE}/findings`, { params: params(query), signal, ...repeated })
+	},
+	/** What to fix, the most urgent first. */
+	getFixes(query: FixQuery, signal?: AbortSignal) {
+		return HttpClient.get<FixListResponse>(`${BASE}/fixes`, { params: params(query), signal, ...repeated })
 	},
 	getEvents(query: EventQuery, signal?: AbortSignal) {
 		return HttpClient.get<EventListResponse>(`${BASE}/events`, { params: params(query), signal, ...repeated })

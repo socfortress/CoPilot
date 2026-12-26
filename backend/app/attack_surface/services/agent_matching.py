@@ -477,15 +477,20 @@ async def follow(matching: Matching, names: Sequence[str], agents: Set[int]) -> 
 # --- the tag ----------------------------------------------------------------------------------------
 
 
+def scanned_lately(now: datetime) -> Tuple[Any, ...]:
+    """The ports that scans still tell something of. One stays open in CoPilot while nothing looks at it, as with scanning
+    switched off, so its address has to be scanned still."""
+    return AttackSurfaceAsset.last_checked_at >= now - KEPT, AttackSurfaceService.last_seen_at >= now - SEEN_OPEN
+
+
 async def read_exposed(
     session: AsyncSession,
     among: Optional[Collection[int]] = None,
     now: Optional[datetime] = None,
 ) -> Dict[int, Reached]:
-    """Where external scans reach each agent, by ``agents.id``: what counts, on the ports that are open. A port stays
-    open in CoPilot while nothing looks at it, as with scanning switched off, so the address has to be scanned still. A
-    website is named only when a person said who answers it: otherwise its address says as much. ``among``: of these
-    agents only."""
+    """Where external scans reach each agent, by ``agents.id``: what counts, on the ports that are open as far as scans
+    still tell. A website is named only when a person said who answers it: otherwise its address says as much. ``among``: of
+    these agents only."""
     asset, service, match, now = AttackSurfaceAsset, AttackSurfaceService, AttackSurfaceAgentMatch, now or naive_now()
     query = (
         select(match.agent_row_id, match.evidence, AgentRow.customer_code, asset.value, service.transport, service.port)
@@ -497,8 +502,7 @@ async def read_exposed(
             match.state == MATCHED,
             or_(asset.kind == IP, match.method == MANUAL),
             service.state == OPEN,
-            asset.last_checked_at >= now - KEPT,
-            service.last_seen_at >= now - SEEN_OPEN,
+            *scanned_lately(now),
             *_there(),
             AgentRow.customer_code == match.customer_code,
         )

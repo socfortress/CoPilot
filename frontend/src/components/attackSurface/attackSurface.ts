@@ -23,10 +23,10 @@ import type {
 	ScanStatus,
 	ScanTrigger,
 	SeedKind,
+	Severity,
 	SeverityCounts,
 	StartableProfile,
 	TriageStatus,
-	VulnerabilityRating,
 	VulnerabilityRatingCounts
 } from "@/types/attack-surface"
 import { criticalityLabel } from "@/components/agents/assetContext/criticality"
@@ -165,8 +165,6 @@ export function customerState(customer: Pick<AttackSurfaceCustomer, "set_up" | "
 /** An exposure's. */
 export const SEVERITIES: ExposureSeverity[] = ["critical", "high", "medium", "low", "informational"]
 
-/** An exposure's or a vulnerability's: only an exposure can be informational, only a vulnerability unrated. */
-export type Severity = ExposureSeverity | VulnerabilityRating
 export type Counts = Partial<SeverityCounts & VulnerabilityRatingCounts> | null | undefined
 
 export const SEVERITY_LABELS: Record<Severity, string> = {
@@ -236,6 +234,8 @@ export const TRIAGE_LABELS: Record<TriageStatus, string> = {
 	accepted_risk: "Accepted risk",
 	not_ours: "Not the customer's"
 }
+
+export const TRIAGE_OPTIONS = TRIAGE_STATUSES.map(status => ({ label: TRIAGE_LABELS[status], value: status }))
 
 export const TRIAGE_TAGS: Record<TriageStatus, TagType> = {
 	untriaged: "default",

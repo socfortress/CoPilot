@@ -9,6 +9,7 @@
 				<AttackSurfaceText :text="agent.hostname" />
 			</RouterLink>
 			<AttackSurfaceText v-else :text="agent.hostname" />
+			<slot v-if="!index" name="first" />
 			<template v-if="index < shown.agents.length - 1">,</template>
 		</span>
 		<span v-if="shown.more" class="text-tertiary text-xs">and {{ shown.more }} more</span>
@@ -28,11 +29,25 @@ import { RouterLink } from "vue-router"
 import { agentKey, shownAgents } from "./agents"
 import AttackSurfaceText from "./AttackSurfaceText.vue"
 
-const { matches, linked = false } = defineProps<{
-	matches: AgentMatch[]
+const {
+	matches,
+	linked = false,
+	room = 2,
+	total = undefined
+} = defineProps<{
+	matches: Pick<AgentMatch, "agent" | "state">[]
 	/** Link each to its page. Not in a row that is a button itself. */
 	linked?: boolean
+	/** How many to name. */
+	room?: number
+	/** How many there are, when not all of them are given. */
+	total?: number
 }>()
 
-const shown = computed(() => shownAgents(matches))
+defineSlots<{
+	/** What is said of the first one only, beside its name. */
+	first?: () => unknown
+}>()
+
+const shown = computed(() => shownAgents(matches, room, total))
 </script>

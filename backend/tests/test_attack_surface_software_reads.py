@@ -88,21 +88,23 @@ async def answers(sky: Sky, match_id: int, *software_ids: Optional[int], method:
         await sky.db.add(AttackSurfaceMatchSoftware(match_id=match_id, software_id=software_id, **{**said, **more}))
 
 
-@pytest.fixture
-def run(monkeypatch):
-    """Run a scenario, with today's EPSS scores."""
+def with_scores(monkeypatch):
+    """What runs a scenario: with today's EPSS scores, or with none."""
 
-    async def current():
-        scores = {epss_scores.cve_key(cve): (score, 0.5) for cve, (_, _, score) in FLAWS.items() if score is not None}
-        return epss_scores.EpssScores("2026-12-21", scores) if run.scores else None
+    def run(scenario, scores=True):
+        async def current():
+            known = {epss_scores.cve_key(cve): (score, 0.5) for cve, (_, _, score) in FLAWS.items() if score is not None}
+            return epss_scores.EpssScores("2026-12-21", known) if scores else None
 
-    def _run(scenario, scores=True):
-        run.scores = scores
         monkeypatch.setattr(epss_scores, "current", current)
         return run_scans(scenario, monkeypatch)
 
-    run = _run
-    return _run
+    return run
+
+
+@pytest.fixture
+def run(monkeypatch):
+    return with_scores(monkeypatch)
 
 
 async def web_server(sky: Sky) -> None:

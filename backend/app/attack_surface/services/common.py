@@ -74,6 +74,18 @@ async def lock_one(session: AsyncSession, model: Any, *where: Any) -> Optional[A
     return (await session.execute(select(model).where(model.id == row_id).with_for_update())).scalar_one_or_none()
 
 
+def joined_as_written(query: Any, by: Optional[Dict[Any, str]] = None) -> Any:
+    """For a query over large tables: MySQL joins them in the order in which it names them, so each has to go with one before
+    it. ``by``: the index by which it finds the rows of some of them.
+
+    Left to choose, it can take a table that a job has just filled for an empty one. Then it compares each row of two others
+    with each other, or reads all of the table for each row before it: minutes instead of a second."""
+    query = query.prefix_with("STRAIGHT_JOIN", dialect="mysql")
+    for table, index in (by or {}).items():
+        query = query.with_hint(table, f"FORCE INDEX ({index})", "mysql")
+    return query
+
+
 def locked_by_id(query: Any, model: Any, ids: Iterable[int], *, read: bool = False, skip_locked: bool = False) -> Any:
     """``query`` narrowed to the rows with these ids, which it locks: only those, and in the order of their ids, as every
     transaction here does. ``read``: shared. ``skip_locked``: without those that another transaction has. MySQL reads a table

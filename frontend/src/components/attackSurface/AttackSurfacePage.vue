@@ -69,7 +69,20 @@
 			:scanning-enabled="global?.scanning_enabled ?? null"
 			@back="showOverview()"
 		/>
-		<AttackSurfaceOverview v-else :scanning-enabled="global?.scanning_enabled ?? null" @open="openCustomer" />
+		<template v-else>
+			<n-tabs :value="view" type="line" data-testid="attack-surface-views" @update:value="selectView">
+				<n-tab v-for="name of VIEWS" :key="name" :name>{{ VIEW_LABELS[name] }}</n-tab>
+			</n-tabs>
+			<AttackSurfaceOverview
+				v-if="view === 'customers'"
+				:scanning-enabled="global?.scanning_enabled ?? null"
+				@open="openCustomer"
+			/>
+		</template>
+		<!-- Kept while one of its ports is open: Back then leads to the row that led there. -->
+		<KeepAlive>
+			<AttackSurfaceFixes v-if="!customerCode && view === 'fixes'" @open-service="openPort" />
+		</KeepAlive>
 
 		<footer class="text-tertiary border-default mt-2 border-t pt-3 text-xs" data-testid="attack-surface-nmap-notice">
 			Port scanning by the Nmap Security Scanner,
@@ -81,9 +94,10 @@
 </template>
 
 <script setup lang="ts">
+import type { EveryoneView } from "./navigation"
 import type { AttackSurfaceGlobalResponse, AttackSurfaceRunnerResponse } from "@/types/attack-surface"
 import type { ApiError } from "@/types/common"
-import { NAlert, NButton, NPopconfirm, NTag, useMessage } from "naive-ui"
+import { NAlert, NButton, NPopconfirm, NTab, NTabs, NTag, useMessage } from "naive-ui"
 import { computed, onBeforeMount, ref } from "vue"
 import { useRoute, useRouter } from "vue-router"
 import Api from "@/api"
@@ -92,8 +106,9 @@ import { useRouteQueryParam } from "@/composables/useNavigation"
 import { useAuthStore } from "@/stores/auth"
 import { getApiErrorMessage } from "@/utils"
 import AttackSurfaceCustomerView from "./AttackSurfaceCustomerView.vue"
+import AttackSurfaceFixes from "./AttackSurfaceFixes.vue"
 import AttackSurfaceOverview from "./AttackSurfaceOverview.vue"
-import { CUSTOMER_KEYS } from "./navigation"
+import { CUSTOMER_KEYS, DEFAULT_VIEW, isView, VIEW_LABELS, VIEWS, withDrawer, withView } from "./navigation"
 
 const OnIcon = "carbon:checkmark-filled"
 const OffIcon = "carbon:pause-outline"
@@ -107,6 +122,7 @@ const isAdmin = computed(() => useAuthStore().isAdmin)
 // reload. Opening the customer is a new place (push); the button back to the list replaces it.
 const customerQuery = useRouteQueryParam("customer")
 const customerCode = computed(() => customerQuery.value || null)
+const view = computed<EveryoneView>(() => (isView(route.query.view) ? route.query.view : DEFAULT_VIEW))
 
 const runner = ref<AttackSurfaceRunnerResponse | null>(null)
 const global = ref<AttackSurfaceGlobalResponse | null>(null)
@@ -124,6 +140,15 @@ const versions = computed(() => {
 
 function openCustomer(code: string) {
 	router.push({ query: { customer: code } })
+}
+
+function selectView(name: EveryoneView) {
+	router.replace({ query: withView(route.query, name) })
+}
+
+/** A port from the list of every customer: over its customer, and Back leads to the list again. */
+function openPort(serviceId: number, code: string) {
+	router.push({ query: { ...withDrawer(route.query, "service", serviceId), customer: code } })
 }
 
 function showOverview() {

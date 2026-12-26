@@ -152,7 +152,7 @@ import {
 	scopeReasonText,
 	totalOf,
 	TRIAGE_LABELS,
-	TRIAGE_STATUSES,
+	TRIAGE_OPTIONS,
 	TRIAGE_TAGS
 } from "./attackSurface"
 import AttackSurfaceSegments from "./AttackSurfaceSegments.vue"
@@ -180,7 +180,6 @@ const KIND_OPTIONS: { label: string; value: AssetKind | "any" }[] = [
 	{ label: "Addresses", value: "ip" },
 	{ label: "Names", value: "dns_domain" }
 ]
-const TRIAGE_OPTIONS = TRIAGE_STATUSES.map(status => ({ label: TRIAGE_LABELS[status], value: status }))
 const SORT_OPTIONS: { label: string; value: NonNullable<AssetQuery["sort"]> }[] = [
 	{ label: "Most exposed first", value: "exposure" },
 	{ label: "Most critical first", value: "criticality" },

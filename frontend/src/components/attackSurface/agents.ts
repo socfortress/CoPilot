@@ -45,14 +45,16 @@ export function agentKey(agent: Named): string {
 	return `${agent.agent_id} ${agent.hostname}`
 }
 
-/** What a row has room for: the agents that count, or else those suggested. */
+/** What a row has room for: the agents that count, or else those suggested. `total`: how many there are, if not all are given. */
 export function shownAgents(
-	matches: AgentMatch[],
-	room = 2
+	matches: Pick<AgentMatch, "agent" | "state">[],
+	room = 2,
+	total?: number
 ): { agents: ExposedAgent[]; more: number; suggested: boolean } {
 	const counting = matches.filter(match => match.state === "matched")
 	const listed = (counting.length ? counting : matches).map(match => match.agent)
-	return { agents: listed.slice(0, room), more: Math.max(0, listed.length - room), suggested: !counting.length }
+	const more = Math.max(0, (total ?? listed.length) - room)
+	return { agents: listed.slice(0, room), more, suggested: !counting.length }
 }
 
 // --- why ------------------------------------------------------------------------------------------------

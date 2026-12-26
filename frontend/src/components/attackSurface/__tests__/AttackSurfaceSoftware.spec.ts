@@ -485,6 +485,8 @@ describe("the lists", () => {
 		expect(current().text()).toContain("No port matches the filters")
 		await search.setValue(" cve-2026-1001")
 		expect(current().text()).toContain(CANT_TELL)
+		// What was typed is asked for a moment later: not in the next test's time.
+		await vi.waitFor(() => expect(api.getServices.mock.lastCall?.[0].q).toBe("cve-2026-1001"))
 	})
 
 	it("goes back to the last page when the one it shows is gone, as the assets' list does", async () => {

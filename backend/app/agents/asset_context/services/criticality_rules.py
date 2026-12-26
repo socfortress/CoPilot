@@ -18,11 +18,13 @@ Locks (MySQL, REPEATABLE READ), always in this order:
   waited for.
 """
 
+import asyncio
 from collections import Counter
 from collections import defaultdict
 from dataclasses import dataclass
 from dataclasses import replace
 from functools import cached_property
+from typing import AbstractSet
 from typing import Any
 from typing import Dict
 from typing import Iterable
@@ -172,7 +174,9 @@ async def _agents(rules: Sequence[Rule], session: AsyncSession, row_ids: Optiona
     if len(wanted) <= MANY:
         query = query.where(Agents.id.in_(wanted))
     agents = []
-    for row in (await session.execute(query)).all():
+    for number, row in enumerate((await session.execute(query)).all(), start=1):
+        if number % CHUNK == 0:
+            await asyncio.sleep(0)  # tens of thousands of agents: the event loop gets a turn now and then
         if row.id in wanted:
             level, stored = normalize_criticality(row.criticality), given.get(row.id)
             agents.append(
@@ -190,6 +194,22 @@ async def _agents(rules: Sequence[Rule], session: AsyncSession, row_ids: Optiona
                 ),
             )
     return agents
+
+
+async def levels_without(keys: AbstractSet[str], row_ids: Sequence[int], session: AsyncSession) -> Dict[int, Optional[str]]:
+    """What the rules would give these agents if none went by a tag with one of these keys, by ``agents.id``: of those whose
+    level a rule gave, the ones that would have another. ``keys`` are in lower case."""
+    rules = _switched_on(await _rules(session))
+    others = [replace(rule, tags=tuple(pair for pair in rule.tags if pair[0].lower() not in keys)) for rule in rules]
+    if others == rules:
+        return {}
+    found = {}
+    for chunk in _chunks(await _agents(others, session, row_ids)):
+        # An agent without a level isn't one of them: the job may be about to give it one.
+        given = (outcome for outcome in outcomes(others, chunk) if outcome.agent.level is not None)
+        found.update({outcome.agent.row_id: outcome.level for outcome in given if outcome.new_level})
+        await asyncio.sleep(0)
+    return found
 
 
 async def _lock(row_ids: Sequence[int], session: AsyncSession) -> None:
