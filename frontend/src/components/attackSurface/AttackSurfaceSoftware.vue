@@ -13,6 +13,9 @@
 		<p v-if="!behind.length" class="text-secondary m-0 text-sm" data-testid="attack-surface-software-suggested">
 			Once someone confirms which agent answers, this says what Wazuh lists in its software.
 		</p>
+		<p v-if="!service.has_kev" class="text-secondary m-0 text-sm" data-testid="attack-surface-software-kev">
+			{{ NO_KEV }}
+		</p>
 		<p v-if="windows" class="text-secondary m-0 text-sm" data-testid="attack-surface-software-windows">
 			<AttackSurfaceSegments :segments="windows" />
 		</p>
@@ -37,7 +40,7 @@ import { agentKey } from "./agents"
 import AttackSurfaceSegments from "./AttackSurfaceSegments.vue"
 import AttackSurfaceSeverityTags from "./AttackSurfaceSeverityTags.vue"
 import AttackSurfaceSoftwareCard from "./AttackSurfaceSoftwareCard.vue"
-import { byUrgency, windowsSegments } from "./software"
+import { byUrgency, NO_KEV, windowsSegments } from "./software"
 
 const { service } = defineProps<{ service: AttackSurfaceServiceDetail }>()
 
@@ -49,7 +52,11 @@ const windows = computed(() => windowsSegments(software.value))
 const order = computed(() => {
 	const listed = software.value.flatMap(one => one.listed ?? [])
 	if (!listed.length) return ""
-	return listed.some(one => one.epss !== null) ? "The likeliest to be exploited first" : "The worst first"
+	const scored = listed.some(one => one.epss !== null)
+	if (listed.some(one => one.kev)) {
+		return `Those known to be exploited first, then the ${scored ? "likeliest to be" : "worst"}`
+	}
+	return scored ? "The likeliest to be exploited first" : "The worst first"
 })
 /** Each agent with each piece of its software, or without any while CoPilot hasn't looked yet. */
 const behind = computed(() =>

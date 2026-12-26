@@ -18,11 +18,9 @@ Run with: cd backend && python -m pytest tests/test_epss_scores.py
 import asyncio
 import os
 from datetime import date
-from types import SimpleNamespace
 
 import httpx
 import pytest
-from miniopy_async.error import S3Error
 
 os.environ.setdefault("JWT_SECRET", "test-only-secret-not-the-compromised-default")
 
@@ -32,8 +30,9 @@ from app.schedulers.services.refresh_epss_scores import (  # noqa: E402
 from app.threat_intel.schema.epss import EpssThreatIntelRequest  # noqa: E402
 from app.threat_intel.services import epss  # noqa: E402
 from app.threat_intel.services import epss_scores as svc  # noqa: E402
+from app.threat_intel.services import kept_file  # noqa: E402
+from tests.kept_file_support import fake_minio  # noqa: E402
 
-READ_IF_CHANGED = svc._read_if_changed  # conftest replaces it: here MinIO is fake, so the real one runs
 TODAY = date(2026, 12, 6)
 
 
@@ -63,59 +62,14 @@ class First:
         return answer if isinstance(answer, httpx.Response) else httpx.Response(200, json=body)
 
 
-class Minio:
-    """The one file CoPilot keeps, behind miniopy_async's client."""
-
-    def __init__(self):
-        self.files = {}
-        self.reads = 0
-        self.down = False
-
-    async def session(self):
-        if self.down:
-            raise ConnectionRefusedError("minio:9000")
-        return self
-
-    async def __aenter__(self):
-        return self
-
-    async def __aexit__(self, *exc):
-        return False
-
-    async def bucket(self, name):
-        await self.session()
-
-    async def stat_object(self, bucket, name):
-        if name not in self.files:
-            raise S3Error("NoSuchBucket", "The specified bucket does not exist", name, "r", "h", SimpleNamespace())
-        return SimpleNamespace(etag=str(len(self.files[name])) + self.files[name][-8:].hex())
-
-    async def get_object(self, bucket, name):
-        self.reads += 1
-
-        async def read():
-            return self.files[name]
-
-        return SimpleNamespace(read=read, close=lambda: None)
-
-    async def put_object(self, bucket, name, data, length, content_type):
-        self.files[name] = data.read()
-        assert len(self.files[name]) == length
-        return await self.stat_object(bucket, name)
-
-
 @pytest.fixture
 def minio(monkeypatch):
-    store = Minio()
-    monkeypatch.setattr(svc, "_read_if_changed", READ_IF_CHANGED)
-    monkeypatch.setattr(svc, "create_session", store.session)
-    monkeypatch.setattr(svc, "create_bucket_if_not_exists", store.bucket)
     monkeypatch.setattr(svc, "PAGE_SIZE", 10)
     monkeypatch.setattr(svc, "MIN_SCORES", 20)
     monkeypatch.setattr(svc, "RETRY_WAITS", (0, 0))
     monkeypatch.setattr(svc, "_today", lambda: TODAY)
     monkeypatch.delenv(svc.ENABLED_ENV, raising=False)
-    return store
+    return fake_minio(monkeypatch)
 
 
 @pytest.fixture
@@ -291,16 +245,18 @@ def test_a_restart_reads_minio_and_asks_first_nothing(first, minio):
 
 def test_another_replicas_newer_file_is_taken_and_the_same_one_isnt_read_again(first, minio, monkeypatch):
     clock = [1000.0]
-    monkeypatch.setattr(svc, "_clock", lambda: clock[0])
+    monkeypatch.setattr(kept_file, "_clock", lambda: clock[0])
 
     async def scenario():
         await svc.refresh()
-        clock[0] += svc.CHECK_SECONDS + 1
+        clock[0] += kept_file.CHECK_SECONDS + 1
         assert len(await svc.current()) == 25 and minio.reads == 0  # the file this process wrote
         newer = svc.EpssScores("2026-12-07", {svc.cve_key(cve): (e, p) for cve, e, p in scores_of(30)})
         minio.files[svc.OBJECT] = newer.to_file()
         assert len(await svc.current()) == 25  # looked a moment ago
-        clock[0] += svc.CHECK_SECONDS + 1
+        clock[0] += kept_file.CHECK_SECONDS + 1
+        assert (await svc.current()).day == "2026-12-07"
+        clock[0] += kept_file.CHECK_SECONDS + 1
         return await svc.current()
 
     assert (run(scenario()).day, minio.reads) == ("2026-12-07", 1)
@@ -308,15 +264,26 @@ def test_another_replicas_newer_file_is_taken_and_the_same_one_isnt_read_again(f
 
 def test_minio_down_keeps_the_scores_in_memory(first, minio, monkeypatch):
     clock = [1000.0]
-    monkeypatch.setattr(svc, "_clock", lambda: clock[0])
+    monkeypatch.setattr(kept_file, "_clock", lambda: clock[0])
 
     async def scenario():
         minio.down = True
         assert await svc.refresh() == "2026-12-06"  # used, though it couldn't be stored
-        clock[0] += svc.CHECK_SECONDS + 1
+        clock[0] += kept_file.CHECK_SECONDS + 1
+        assert len(await svc.current()) == 25 and minio.files == {}
+        minio.down = False
+        minio.files[svc.OBJECT] = svc.EpssScores("2026-12-07", {svc.cve_key(cve): (e, p) for cve, e, p in scores_of(30)}).to_file()
+        assert len(await svc.current()) == 25
+        clock[0] += kept_file.RETRY_SECONDS + 1
         return await svc.current()
 
-    assert len(run(scenario())) == 25 and minio.files == {}
+    assert len(run(scenario())) == 30
+
+
+def test_a_minio_that_hangs_holds_nobody_up_for_long(first, minio, monkeypatch):
+    monkeypatch.setattr(kept_file, "MINIO_TIMEOUT_SECONDS", 0.01)
+    minio.hangs = True
+    assert run(asyncio.wait_for(svc.current(), 5)) is None
 
 
 @pytest.mark.parametrize("content", [b"not gzip", b""])

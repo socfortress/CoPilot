@@ -1,7 +1,8 @@
 """How what external scans found is put in order (#1468): ``utils/fixes.py``, without a database.
 
 Pinned here:
-- where each row starts, and what that goes by. A score of exactly 10 % or 1 % counts;
+- where each row starts, and what that goes by. A score of exactly 10 % or 1 % counts, and what attackers are known to exploit
+  starts at P1 whatever its score;
 - the criticality of what a row is on moves it a step at most, and nothing is lowered while anything it is on hasn't been
   assessed;
 - one thing to fix is one row: on one server, or one certificate wherever it shows. All that is Windows' own on a server is one;
@@ -75,6 +76,16 @@ def test_vulnerable_software_starts_by_its_score_or_its_severity(epss, expected)
 def test_a_critical_vulnerability_with_no_chance_of_being_exploited_isn_t_p1():
     (row,) = fixes.vulnerable([software(1, "critical", 0.0004)], {})
     assert (row.priority, row.basis, row.change) == ("P2", "severity", None)
+
+
+@pytest.mark.parametrize("severity", RATINGS)
+@pytest.mark.parametrize("epss", [None, 0.0004, 0.05, 0.9])
+def test_what_attackers_are_known_to_exploit_starts_at_p1(severity, epss):
+    """However severe it is, and however likely. A server that is Low still lowers it."""
+    on_each = [software(at, severity, epss, kev=True, agent_row_id=at) for at in range(len(LEVELS))]
+    rows = fixes.vulnerable(on_each, dict(enumerate(LEVELS)))
+    assert {(row.start, row.basis, row.epss) for row in rows} == {(1, "kev", epss)}
+    assert [(row.priority, row.change) for row in rows] == [("P1", None), ("P2", "lowered"), *[("P1", None)] * 3]
 
 
 # --- how critical what it is on is ------------------------------------------------------------------------
@@ -201,6 +212,9 @@ def test_what_is_windows_own_on_a_server_is_one_row():
     # Without any score and without a level of any address.
     (row,) = fixes.vulnerable([one._replace(epss=None, weight=None, hit=False) for one in parts], {1: "Low"})
     assert (row.epss, row.basis, row.start, row.priority, row.hit) == (None, "severity", 2, "P3", False)
+    # Attackers are known to exploit one part of it.
+    (row,) = fixes.vulnerable([one._replace(kev=one.id == 4) for one in parts], {})
+    assert (row.id, row.epss, row.basis, row.start) == (3, 0.2, "kev", 1)
 
 
 def test_the_worst_of_several_is_in_the_order_that_wazuh_rates_by():
@@ -237,7 +251,13 @@ def test_the_most_urgent_first():
     levels = {1: None, 2: "High", 3: "Critical", 4: "Low"}
     rows = [
         # P1
-        software(12, "high", 0.9, agent_row_id=1),  # the likeliest to be exploited, on a server nobody assessed
+        place(6, "192.0.2.6", severity="critical"),
+        software(62, "medium", 0.3, kev=True, agent_row_id=1),  # known to be exploited, which isn't an exposure
+        software(63, "low", 0.02, kev=True, agent_row_id=3),  # as is this, which is less likely to be again
+        software(64, "critical", 0.02, kev=True, agent_row_id=2),  # not on a Critical server, but on one that is High
+        software(65, "high", 0.02, kev=True, agent_row_id=2),  # and not as bad
+        software(66, "critical", None, kev=True, agent_row_id=3),  # nor is it known how likely this is
+        software(12, "high", 0.9, agent_row_id=1),  # the likeliest to be exploited of what isn't known to be
         software(13, "high", 0.4, agent_row_id=3),  # as likely as the next, on a Critical server
         software(14, "critical", 0.4, agent_row_id=2),  # on one that is only High
         software(19, "high", 0.4, agent_row_id=2),  # and not as bad
@@ -247,7 +267,8 @@ def test_the_most_urgent_first():
         software(16, "critical", 0.002, agent_row_id=3),  # and isn't likely to be exploited
         software(17, "critical", None, agent_row_id=3),  # nor is it known whether this is
         # P2
-        software(21, "low", 0.5, agent_row_id=4),  # started at P1, on a Low server
+        software(67, "low", 0.001, kev=True, agent_row_id=4),  # started at P1, on a Low server
+        software(21, "low", 0.5, agent_row_id=4),  # as did this, which isn't known to be exploited
         place(2, "192.0.2.2", severity="high"),
         software(24, "high", 0.011),
         software(22, "low", 0.011),  # as likely, and not as bad
@@ -266,7 +287,7 @@ def test_the_most_urgent_first():
     found = [*exposed(*reversed(places)), *fixes.vulnerable(reversed(installed), levels)]
     ordered, counts = fixes.ranked(found)
     assert [row.id for row in ordered] == [getattr(row, "finding_id", None) or row.id for row in rows]
-    assert counts == {"P1": 9, "P2": 6, "P3": 3, "P4": 2, "P5": 1}
+    assert counts == {"P1": 15, "P2": 7, "P3": 3, "P4": 2, "P5": 1}
 
 
 def test_what_people_made_of_an_address_moves_nothing():

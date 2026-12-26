@@ -24,13 +24,14 @@ import { installMockBackend, signIn } from "./mock-backend"
 
 const LONG = "A crafted request can crash a worker process of the example web server. ".repeat(4)
 
-/** The first is the worst, and by far the likeliest to be exploited. */
+/** The first is the worst, by far the likeliest to be exploited, and on CISA's list already. */
 function flaw(index: number) {
 	const severity = index === 0 ? "critical" : index === 6 ? "medium" : "high"
 	return vulnerability({
 		cve: `CVE-2026-100${index}`,
 		severity,
 		epss: index ? 0.1 / index : 0.94421,
+		kev: index ? null : { added: "2026-12-18", ransomware: true },
 		description: LONG
 	})
 }
@@ -197,6 +198,9 @@ test.describe("the vulnerabilities behind the open ports", () => {
 		await expect(section.getByTestId("attack-surface-software-name")).toHaveText("NGINX 1.24.0-2ubuntu7")
 		const listed = section.getByTestId("attack-surface-vulnerability")
 		await expect(listed).toHaveCount(5)
+		await expect(listed.getByText("Known exploited", { exact: true })).toHaveCount(1)
+		await expect(listed.first()).toContainText("Known exploited")
+		await expect(section).toContainText("Those known to be exploited first, then the likeliest to be")
 		await section.getByTestId("attack-surface-software-more").click()
 		await expect(listed).toHaveCount(7)
 

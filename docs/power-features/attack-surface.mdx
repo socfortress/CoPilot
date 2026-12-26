@@ -263,23 +263,25 @@ Each row has a priority, from **P1** (act first) to **P5**. It starts where the 
 
 | Starts at | An exposure | Vulnerable software |
 |---|---|---|
-| **P1** | Critical | A vulnerability with an EPSS score of 10% or more |
+| **P1** | Critical | A vulnerability that attackers are known to exploit, or one with an EPSS score of 10% or more |
 | **P2** | High | An EPSS score of 1% or more, or a critical vulnerability |
 | **P3** | Medium | A high vulnerability |
 | **P4** | Low | A medium vulnerability |
 | **P5** | — | A low vulnerability, or one that isn't rated yet |
 
-The [EPSS score](/user/ui/agents-vulnerability-overview) says how likely a vulnerability is to be exploited in the next 30 days. Few have a high one: 4% of all CVEs reach 10%, and about a third reach 1%. So a critical vulnerability that is unlikely to be exploited starts at P2, and a medium one that is among the likeliest starts at P1.
+**Known exploited** is what CISA, the US cybersecurity agency, has on its [list](https://www.cisa.gov/known-exploited-vulnerabilities-catalog): there is evidence that attackers exploit it, and something to do about it. Software with one of these starts at P1 whatever its score. The row says **Known exploited**. Open it to see which vulnerabilities those are, and whether **ransomware** has used them. It doesn't say that it happened to this server, so look for signs of that when you fix it.
+
+The [EPSS score](/user/ui/agents-vulnerability-overview) says how likely a vulnerability is to be exploited in the next 30 days. Few have a high one: 4% of all CVEs reach 10%, and about a third reach 1%. So a critical vulnerability that nobody is known or likely to exploit starts at P2, and a medium one that is among the likeliest starts at P1.
 
 Then the [criticality](/user/ui/agents#set-the-criticality-by-rule) of what it is on moves it one step at most, the way it moves an [alert's priority](/user/ui/incident-alerts#priority-what-to-act-on-first): up when a server there, or an address or name, is **Critical**, and down when all of it is **Low**. A server nobody has rated counts as neither.
 
 - **A level a server has only for facing the internet doesn't count.** Everything in this list faces it, so the [Internet-facing servers](/user/ui/agents#set-the-criticality-by-rule) rule would raise it all, and put nothing before anything else. For the servers that matter most, set the level by hand, or with a rule that goes by what they are, such as **Database servers**.
 - **Open a row** for why it is where it is, what to do, the vulnerabilities that put it there (or the one you searched for), and the addresses and names it is on with what the scan saw there. Click one to open the port.
-- **Within a priority**, what started higher comes first, and exposures come before software. Software that is likely to be exploited goes by how likely that is. Everything else goes by how critical the server is.
+- **Within a priority**, what started higher comes first, and exposures come before software. Of software, what attackers are known to exploit comes before what they are likely to, each by its EPSS score. Everything else goes by how critical the server is.
 - **Triage is shown, and doesn't change the order.** It is about an address or a name, not about each problem there: one you marked **Expected** months ago can have a new vulnerability today. To see only what is on addresses and names you haven't dealt with, filter by **Untriaged** and **Investigating**.
 - **It says what it can't tell.** Under the list is the number of open ports where CoPilot can't tell whether the software is vulnerable: no agent counts there, it isn't known what answers, or Wazuh lists nothing at all for the agent.
 - **It leaves out what is no longer scanned**, since CoPilot would never see that it was fixed. Three weeks after scanning is switched off for a customer, its list is empty, and says how many open ports it leaves out.
-- **It follows what changes.** Nothing about the order is stored, so a new scan, a confirmed agent or a changed criticality counts the next time you open it, and new EPSS scores within half an hour. Without EPSS scores, as in a CoPilot that can't reach the internet, software goes by severity alone, and the list says so.
+- **It follows what changes.** Nothing about the order is stored, so a new scan, a confirmed agent or a changed criticality counts the next time you open it, and new EPSS scores within half an hour. CoPilot looks for changes to CISA's list every hour. Without the scores and that list, as in a CoPilot that can't reach the internet, software goes by severity alone, and the page says what is missing.
 
 ### The exposures
 
@@ -344,7 +346,7 @@ An agent that counts gets the automatic tag `internet-exposed`, so the [Internet
 
 ### What is vulnerable behind a port
 
-A server can have hundreds of vulnerabilities, and few of them are in what it shows to the internet. Where the agent behind a port counts, CoPilot finds the software that answers there, and shows what Wazuh lists as vulnerable in that software alone. The likeliest to be exploited come first, by [EPSS score](/user/ui/agents-vulnerability-overview), each with its CVSS score, the version that fixes it, and a link to the agent's finding.
+A server can have hundreds of vulnerabilities, and few of them are in what it shows to the internet. Where the agent behind a port counts, CoPilot finds the software that answers there, and shows what Wazuh lists as vulnerable in that software alone. What attackers are [known to exploit](#what-to-fix-first) comes first, then the likeliest to be exploited, by [EPSS score](/user/ui/agents-vulnerability-overview). Each has its CVSS score, the version that fixes it, and a link to the agent's finding.
 
 You see it on the port's page, in the **Services** list, on the asset's page, and on the agent's own page under **Exposed to the internet**. The list of customers counts the ports with any, by the worst of them.
 
@@ -369,7 +371,7 @@ CoPilot goes by what Wazuh's inventory says of the agent, and the port's page sa
 - **Not known isn't none.** When CoPilot can't tell what answers, the port says **Not known** and why. A container answers, for one: Wazuh's inventory of the host doesn't cover what is in it. Or Wazuh lists no vulnerability at all for the agent, so its detection may be switched off. When it can tell only a part, the port shows what is listed in that part, and **Rest not known**. **None listed** means that all of the software is known, and that Wazuh lists nothing in it.
 - **Parts of Windows are less sure.** Wazuh lists what it finds in Windows for the system as a whole. CoPilot shows the vulnerabilities whose description names the part, so one can be missing, or be about something else.
 - **Only what answers counts**: not the libraries it uses, such as OpenSSL, nor an application behind a web server. Exchange and SharePoint are the exceptions: they show with the IIS in front of them. The agent's **Vulnerabilities** tab has everything.
-- **Listed doesn't mean exploitable from the internet.** A vulnerability can need a setting that is off, or someone who is signed in. It says what to patch first.
+- **Listed doesn't mean exploitable from the internet.** A vulnerability can need a setting that is off, or someone who is signed in, and so can one that attackers are known to exploit. It says what to patch first.
 - **An agent that is only suggested** shows nothing until someone confirms it.
 - **It is looked up every 30 minutes**, and at once when someone says which agent answers. After an update, Wazuh's own inventory has to catch up first: agents send it hourly by default.
 - **It needs Wazuh's vulnerability detection**, and its inventory of the agent's ports, processes and packages. On Windows it goes by the services too, which Wazuh reports from 4.14 on (agent and manager). Without them, CoPilot goes by the process's name, the port, and what Nmap recognised, and more ports say **Not known**.

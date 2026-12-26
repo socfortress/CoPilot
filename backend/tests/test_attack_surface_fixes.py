@@ -4,11 +4,13 @@ has the order itself.
 Pinned here:
 - exposures and vulnerable software are in one list, a row for each thing to fix on a server, with where it is, whose agent that
   is and why it is that urgent;
+- what is on CISA's list of known exploited vulnerabilities counts at once, and is what a row names then. An old list still
+  does, and the page says so;
 - a server that is Critical only because it faces the internet isn't raised for it: everything here does;
 - a search finds a server only where the row then names it, and shows it with its port first;
 - what CoPilot can't tell about is counted, and is the same ports that the list of services calls unknown;
 - nobody sees anything of another customer's, or of what isn't there any more, before the jobs have run again too;
-- a longer list takes no more queries, and nothing is held while MinIO is asked for the scores;
+- a longer list takes no more queries, and nothing is held while MinIO is asked for the scores and the list;
 - MySQL is told in which order to read the tables, for this list and those of the ports and findings.
 """
 
@@ -180,7 +182,7 @@ def test_what_vulnerable_software_shows(run):
             ("CVE-2026-0002", 0.91, "1.1"),
             ("CVE-2026-0004", 0.02, "1.1"),
         ]
-        assert installed["listed_by"] == "epss"
+        assert (installed["listed_by"], installed["kev"], {one["kev"] for one in installed["listed"]}) == ("epss", 0, {None})
         assert (where(row), row["places_total"]) == ([(HERE, 443), (HERE_V6, 443), ("www.example.com", 443)], 3)
         assert {(place["severity"], place["evidence"], place["opened_at"]) for place in row["places"]} == {(None, None, None)}
         assert [one["agent"]["hostname"] for one in row["agents"]] == ["web-01"]
@@ -218,6 +220,40 @@ def test_the_vulnerabilities_that_put_it_there_are_named(run):
         assert row["software"]["listed_by"] == "severity"
 
     run(scenario)
+
+
+def test_what_attackers_are_known_to_exploit_comes_first(run, monkeypatch):
+    """Whatever its score. The row then names what is on CISA's list, and only that."""
+    monkeypatch.setattr(fixes, "MAX_LISTED", 2)
+
+    async def scenario(sky):
+        await office(sky)
+        windows = await software(sky, 3, "IIS", *FLAWS, code="GLOBEX", packages=None)
+        await answers(sky, 5, windows)
+        rows = await listed(sky, "kind=software")
+        assert [(row["priority"], row["start"], row["basis"], called(row), row["customer_code"]) for row in rows] == [
+            ("P1", "P1", "kev", "NGINX", "ACME"),
+            ("P1", "P1", "kev", "IIS", "GLOBEX"),
+            ("P2", "P2", "epss", "NGINX", "GLOBEX"),
+        ]
+        nginx, iis, other = (row["software"] for row in rows)
+        assert (rows[0]["epss"], rows[0]["severity"], nginx["vulnerabilities"]) == (0.91, "high", count(high=1, medium=1))
+        assert [(one["listed_by"], one["kev"]) for one in (nginx, iis, other)] == [("kev", 1), ("kev", 3), ("epss", 0)]
+        known, used = {"added": "2026-12-01", "ransomware": False}, {"added": "2026-12-01", "ransomware": True}
+        assert [(one["cve"], one["epss"], one["kev"]) for one in nginx["listed"]] == [("CVE-2026-0004", 0.02, used)]
+        # The first of three, by their scores and then by how bad they are.
+        assert [(one["cve"], one["kev"]) for one in iis["listed"]] == [("CVE-2026-0004", used), ("CVE-2026-0003", known)]
+        assert [row["remediation"] for row in rows] == [
+            f"{fixes.UPDATE} {fixes.LOOK}",
+            f"{fixes.UPDATE_WINDOWS} {fixes.LOOK}",
+            fixes.UPDATE,
+        ]
+        # What is searched for is named, and it is where it was.
+        (row,) = await listed(sky, "q=CVE-2026-0002&customer_codes=ACME")
+        assert (row["priority"], row["basis"], row["software"]["listed_by"], row["software"]["kev"]) == ("P1", "kev", "search", 1)
+        assert [(one["cve"], one["kev"]) for one in row["software"]["listed"]] == [("CVE-2026-0002", None)]
+
+    run(scenario, exploited={"CVE-2026-0003": False, "CVE-2026-0004": True, "CVE-2026-0005": False, "CVE-2019-0708": True})
 
 
 def test_what_is_windows_own_on_a_server_is_one_row(run):
@@ -868,13 +904,56 @@ def test_scores_that_can_t_be_read_now_still_count_as_the_job_stored_them(run):
     run(scenario, scores=False)
 
 
+def test_cisa_s_list_counts_as_soon_as_copilot_has_it(run):
+    """It isn't stored with the software, so no job has to run first."""
+    exploited: Dict[str, bool] = {}
+
+    async def scenario(sky):
+        await office(sky)
+        theirs = "kind=software&customer_codes=GLOBEX"
+        assert [(row["priority"], row["basis"]) for row in await listed(sky, theirs)] == [("P2", "epss")]
+        exploited["CVE-2026-0001"] = False
+        assert [(row["priority"], row["basis"]) for row in await listed(sky, theirs)] == [("P1", "kev")]
+        exploited.clear()
+        assert [(row["priority"], row["basis"]) for row in await listed(sky, theirs)] == [("P2", "epss")]
+
+    run(scenario, exploited=exploited)
+
+
+@pytest.mark.parametrize("days, recent", [(0, True), (29, True), (30, False), (400, False)])
+def test_an_old_list_still_counts_and_that_is_said(run, days, recent):
+    async def scenario(sky):
+        await sky.db.add(settings(), settings("GLOBEX"))
+        # Nothing here could be on it.
+        assert (await sky.world.ok("GET", "/fixes"))["has_kev"] is True
+        its = await port(sky, await sky.db.add(asset(HERE)), 443, await sky.db.add(agent(1, "web-01")))
+        await answers(sky, its, await software(sky, 1, "NGINX", "CVE-2026-0004"))
+        answer = await sky.world.ok("GET", "/fixes")
+        assert (answer["has_kev"], [row["basis"] for row in answer["fixes"]]) == (recent, ["kev"])
+
+    run(scenario, exploited={"CVE-2026-0004": False}, released=NOW - days * DAY)
+
+
+def test_without_cisa_s_list_the_score_ranks_and_that_is_said(run):
+    async def scenario(sky):
+        await office(sky)
+        answer = await sky.world.ok("GET", "/fixes?kind=software")
+        assert (answer["has_kev"], answer["has_epss"]) == (False, True)
+        assert [(row["priority"], row["basis"], row["software"]["kev"]) for row in answer["fixes"]] == [
+            ("P1", "epss", 0),
+            ("P2", "epss", 0),
+        ]
+
+    run(scenario, exploited=None)
+
+
 def test_nothing_to_fix(run):
     async def scenario(sky):
         answer = await sky.world.ok("GET", "/fixes", who="ana")
         assert (answer["fixes"], answer["total"], answer["open_ports"], answer["unknown_ports"]) == ([], 0, 0, 0)
         assert answer["priorities"] == dict.fromkeys(["P1", "P2", "P3", "P4", "P5"], 0)
         # There is nothing that goes by its severity for want of a score.
-        assert (answer["unscanned_ports"], answer["has_epss"]) == (0, True)
+        assert (answer["unscanned_ports"], answer["has_epss"], answer["has_kev"]) == (0, True, True)
         await sky.db.add(settings())
         await expose(sky, await port(sky, await sky.db.add(asset(HERE)), 443), "weak_tls", "medium")
         assert (await sky.world.ok("GET", "/fixes", who="ana"))["has_epss"] is True
@@ -1047,6 +1126,7 @@ def test_everyone_sees_their_own_customers_only(run):
             assert "GLOBEX" not in str(answer) and "their-01" not in str(answer)
             nothing = await sky.world.ok("GET", "/fixes?customer_codes=GLOBEX", who=who)
             assert (nothing["fixes"], nothing["open_ports"], sum(nothing["priorities"].values())) == ([], 0, 0)
+            assert (nothing["has_epss"], nothing["has_kev"]) == (True, True)
         assert len(await listed(sky, who="talon-analyst")) == 5
         assert (await sky.world.get("/fixes", who="portal")).status_code == 403
         assert (await sky.world.call("GET", "/fixes", who=None)).status_code == 401
@@ -1098,17 +1178,10 @@ def test_what_isn_t_there_any_more(run):
 # --- how much is read -------------------------------------------------------------------------------------
 
 
-def test_a_long_list_takes_no_more_queries_than_a_short_one(run, monkeypatch):
+def test_a_long_list_takes_no_more_queries_than_a_short_one(run):
     async def scenario(sky):
         await office(sky)
         await rule(sky, "Internet-facing servers", "Critical", "internet-exposed")
-        current = fixes.epss_scores.current
-
-        async def when_idle() -> Any:
-            sky.db.check_idle()
-            return await current()
-
-        monkeypatch.setattr(fixes.epss_scores, "current", when_idle)
 
         async def queries() -> int:
             sent: List[str] = []
@@ -1167,8 +1240,9 @@ def test_mysql_is_told_how_to_read_more_than_two_tables(run):
         for text in for_each:
             assert all(text.count(join) == text.count(f"{join}FORCE INDEX") for join in through)
         # MySQL refuses a query that names an index which isn't there.
-        named = set(re.findall(r"JOIN (\w+) FORCE INDEX \((\w+)\)", " ".join(for_each)))
-        assert len(named) == len(through)
+        every = " ".join(str(statement.compile(dialect=mysql.dialect())) for statement in sent)
+        named = set(re.findall(r"JOIN (\w+) FORCE INDEX \((\w+)\)", every))
+        assert {table for table, _ in named} == {*(join.split()[1] for join in through), "attack_surface_agent_vulnerability"}
         for table, index in named:
             its = SQLModel.metadata.tables[table]
             assert index in {"PRIMARY", *(one.name for one in (*its.indexes, *its.constraints))}

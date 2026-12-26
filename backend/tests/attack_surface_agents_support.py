@@ -7,6 +7,7 @@ automatic tags job.
 """
 
 import contextlib
+from datetime import date
 from datetime import datetime
 from typing import Any
 from typing import Awaitable
@@ -38,6 +39,7 @@ from app.attack_surface.services import port_software
 from app.db.universal_models import AgentAutomaticTag
 from app.db.universal_models import Agents
 from app.threat_intel.services import epss_scores
+from app.threat_intel.services import kev_list
 from tests import attack_surface_scan_support as scans
 from tests.attack_surface_runner import Net
 from tests.attack_surface_scan_support import NOW
@@ -71,6 +73,13 @@ def listening(*ports: int, process: str = "nginx") -> List[Tuple[str, str, int]]
     return [(process, "0.0.0.0", port) for port in ports]
 
 
+def cisa_lists(exploited: Optional[Dict[str, bool]], released: datetime) -> Optional[kev_list.KevList]:
+    """CISA's list with these CVEs, each with whether ransomware used it. None is a CoPilot without the list."""
+    if exploited is None:
+        return None
+    return kev_list.KevList(released, {cve: kev_list.KevEntry(date(2026, 12, 1), used) for cve, used in exploited.items()})
+
+
 class Fleet:
     def __init__(self, sky: Sky) -> None:
         self.sky = sky
@@ -87,6 +96,8 @@ class Fleet:
         self.patience: Optional[int] = None
         #: CVE -> its EPSS score. CoPilot has none while this is empty.
         self.scores: Dict[str, float] = {}
+        #: What is on CISA's list, as ``cisa_lists`` takes it.
+        self.exploited: Optional[Dict[str, bool]] = {}
 
     # --- agents
 
@@ -137,6 +148,10 @@ class Fleet:
         self.db.check_idle()
         scores = {epss_scores.cve_key(cve): (score, 0.5) for cve, score in self.scores.items()}
         return epss_scores.EpssScores(f"{self.clock.now:%Y-%m-%d}", scores) if scores else None
+
+    async def kev(self) -> Optional[kev_list.KevList]:
+        self.db.check_idle()
+        return cisa_lists(self.exploited, self.clock.now)
 
     async def match(self) -> agent_matching.Matched:
         async with self.db.session() as session:
@@ -267,6 +282,7 @@ def run_fleet(scenario: Callable[[Fleet], Awaitable[Any]], monkeypatch: Any, net
         monkeypatch.setattr(agent_facts, "is_velociraptor_verified", is_verified)
         monkeypatch.setattr(agent_facts, "UniversalService", fleet)
         monkeypatch.setattr(epss_scores, "current", fleet.epss)
+        monkeypatch.setattr(kev_list, "current", fleet.kev)
         return await scenario(fleet)
 
     return run_scans(with_agents, monkeypatch, net)

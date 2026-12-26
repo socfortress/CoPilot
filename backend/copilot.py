@@ -134,6 +134,7 @@ from app.schedulers.scheduler import init_scheduler
 from app.schedulers.services.refresh_automatic_tags import refresh_automatic_tags
 from app.schedulers.services.refresh_catalog_caches import warm_catalog_caches
 from app.schedulers.services.refresh_epss_scores import refresh_epss_scores
+from app.schedulers.services.refresh_kev_list import refresh_kev_list
 from app.schedulers.services.sync_wazuh_rule_packs import (
     sync_wazuh_rule_packs_at_startup,
 )
@@ -199,6 +200,9 @@ async def lifespan(_app: FastAPI):
     # The EPSS scores (#1424): read from MinIO, and from FIRST on the first start (about 2 minutes)
     # or when a new day is out. The job runs hourly, but first an hour after startup. Never fatal.
     asyncio.create_task(refresh_epss_scores())
+
+    # CISA's list of known exploited vulnerabilities (#1468): read from MinIO, then once more in full from CISA. Never fatal.
+    asyncio.create_task(refresh_kev_list())
 
     # Automatic tags (#1434): the job runs every 30 minutes, but first 30 minutes after startup. Never fatal.
     asyncio.create_task(refresh_automatic_tags())
