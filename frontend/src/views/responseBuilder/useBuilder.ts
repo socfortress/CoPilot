@@ -14,7 +14,7 @@ import type { CatalogEntry } from "@/components/responseBuilder/catalog"
 import type { DetachedBlock, DroppedBlock } from "@/components/responseBuilder/droppedBlocks"
 import type { A11yAttrs } from "@/components/responseBuilder/edgeRouting"
 import type { DerivedEdge, LayoutDirection, SpineEdge, TerminalView } from "@/components/responseBuilder/graphView"
-import type { Box } from "@/components/responseBuilder/overlap"
+import type { Box, Rect } from "@/components/responseBuilder/overlap"
 import type { RunSnapshot } from "@/components/responseBuilder/runLog"
 import type { RunUnavailableNotice } from "@/components/responseBuilder/runState"
 import type { InnerRow } from "@/components/responseBuilder/subplaybookRuns"
@@ -106,7 +106,7 @@ import InUseNotice from "@/components/responseBuilder/InUseNotice.vue"
 import { arrange } from "@/components/responseBuilder/layout"
 import { deleteConfirmText, inUseFromError } from "@/components/responseBuilder/libraryErrors"
 import { optionalKeys, withDefault, withOptional } from "@/components/responseBuilder/optionalBindings"
-import { COMPACT_ZOOM, MAX_RESOLVE_PASSES, mergeBoxes, OVERLAP_MARGIN, resolveMode, sameViewport, spreadMeasured } from "@/components/responseBuilder/overlap"
+import { clearGrown, COMPACT_ZOOM, MAX_RESOLVE_PASSES, mergeBoxes, OVERLAP_MARGIN, overlapDepths, resolveMode, sameViewport, spreadMeasured } from "@/components/responseBuilder/overlap"
 import { buildClipboard, clearClipboard, effectiveSelection, getClipboard, remapClipboard, setClipboard } from "@/components/responseBuilder/paste"
 import {
 	builderSnapshot,
@@ -360,6 +360,9 @@ export function createBuilder({ bodyRef }: { bodyRef: Ref<HTMLElement | null> })
 	// A pass the burst cap refused is asked for again when the burst ends, so the last growth is never left painted.
 	let capRefused = false
 	let lastFit: { x: number; y: number; zoom: number } | null = null
+	// Where the blocks were at the last zoom change, and which of them the analyst had left one over the other: the
+	// overlaps a zoom makes after that are not theirs (clearZoomOverlaps).
+	let zoomedFrom: { key: string; kept: Map<string, number> } | null = null
 	// Vue Flow keeps a reused node id's GraphNode (and its `dimensions`) across a nodes write, and a reused
 	// wrapper's ResizeObserver reports again only when its size changes: after a reset, those sizes are another
 	// canvas's. So the memo reads Vue Flow's sizes only for ids that reported one since the reset
@@ -800,7 +803,15 @@ export function createBuilder({ bodyRef }: { bodyRef: Ref<HTMLElement | null> })
 	function onPaneReady(instance: VueFlowStore) {
 		flow = instance
 		// Track the live zoom so the toolbar's % readout and the cards' overview mode follow pan/zoom.
-		watch(() => instance.viewport.value.zoom, z => (canvasZoom.value = z), { immediate: true })
+		watch(
+			() => instance.viewport.value.zoom,
+			z => {
+				// before the cards take the new zoom's size
+				notePlacement()
+				canvasZoom.value = z
+			},
+			{ immediate: true }
+		)
 		// DE-2: a resolver pass that waited for a drag runs once the drag ends.
 		instance.onNodeDragStop?.(() => {
 			if (resolveWanted) {
@@ -4680,13 +4691,40 @@ export function createBuilder({ bodyRef }: { bodyRef: Ref<HTMLElement | null> })
 	// - a clean saved playbook whose stored layout overlaps today's measured cards ("saved", once, at load): the
 	//   cards move, the playbook is left dirty and a toast says how many moved; Save keeps the fix. A saved
 	//   playbook whose cards don't overlap is never moved.
-	// - plain editing ("none"): no block ever moves; only Start / End are re-placed.
+	// - plain editing ("none"): Start / End are re-placed, and a block moves only when the zoom put another one over it
+	//   (a card is taller at a closer level of detail): the lower one goes down. An overlap the analyst made stays
+	//   as deep as they left it, and nothing moves while the zoom doesn't change.
 	// A run on the canvas outranks an armed "saved" check (a launch also disarms it): result growth is always a view
 	// correction, never a stored-layout fix. Sizes are trusted only once measured on this canvas: after every reset
 	// the settle measurement re-measures every card (at full size, even in overview), so neither a previous canvas's
 	// sizes left on reused node ids nor an overview zoom ever decides whether a saved playbook moves.
 	// No resolver move is an undo step (editHistory.replaceCurrent): undoing into an overlap would only be resolved
 	// again. Passes are coalesced to one per frame, wait for a drag to end, and are capped per burst.
+
+	/** Every block where it is, at the size it paints now (blocks not measured yet are left out). */
+	function paintedRects(): Rect[] {
+		const dims = new Map((flow?.nodes?.value ?? []).map(n => [n.id, n.dimensions]))
+		return nodes.value.flatMap(n => {
+			const d = seenSinceReset.has(n.id) ? dims.get(n.id) : undefined
+			return d && d.width > 0 && d.height > 0 ? [{ id: n.id, x: n.position.x, y: n.position.y, w: d.width, h: d.height }] : []
+		})
+	}
+	function placementKey(): string {
+		return JSON.stringify(nodes.value.map(n => [n.id, n.position.x, n.position.y]))
+	}
+	/** Before a zoom change: when a block was added or moved since the last one, note the overlaps that are the analyst's. */
+	function notePlacement() {
+		const key = placementKey()
+		if (settling || zoomedFrom?.key === key) return
+		const rects = paintedRects()
+		// a block just added has no size yet: the next zoom change notes it
+		if (rects.length === nodes.value.length) zoomedFrom = { key, kept: overlapDepths(rects) }
+	}
+	/** Plain editing: the moves that clear what the zoom laid one over the other; none if a block moved since the zoom. */
+	function clearZoomOverlaps() {
+		if (!zoomedFrom || zoomedFrom.key !== placementKey()) return { positions: new Map<string, { x: number; y: number }>(), moved: [] }
+		return clearGrown(paintedRects(), zoomedFrom.kept)
+	}
 
 	/** requestAnimationFrame where there is one, else a 16ms timer. */
 	function frame(cb: () => void): number {
@@ -4730,6 +4768,7 @@ export function createBuilder({ bodyRef }: { bodyRef: Ref<HTMLElement | null> })
 	/** Forget every measurement (a new canvas, or a run's results cleared) and re-measure once the new cards render. */
 	function resetMeasurements() {
 		boxMemo.clear()
+		zoomedFrom = null
 		fullMeasured.clear()
 		seenSinceReset.clear()
 		passesInBurst = 0
@@ -4853,15 +4892,16 @@ export function createBuilder({ bodyRef }: { bodyRef: Ref<HTMLElement | null> })
 		// rather than left armed: a stored layout never jumps long after its load.
 		if (mode === "saved" && !allFull) {
 			loadPass = null
-		} else if (mode !== "none") {
+		} else {
 			const rects = nodes.value.flatMap(n => {
 				const box = boxMemo.get(n.id)
 				return box ? [{ id: n.id, x: n.position.x, y: n.position.y, w: box.w, h: box.h }] : []
 			})
-			const out = spreadMeasured(rects, { direction: layoutDirection.value, margin: OVERLAP_MARGIN })
+			const out = mode === "none" ? clearZoomOverlaps() : spreadMeasured(rects, { direction: layoutDirection.value, margin: OVERLAP_MARGIN })
 			if (out.moved.length) {
 				moved = true
-				applyResolved(out.positions, out.moved.length, mode)
+				applyResolved(out.positions, out.moved.length, mode === "saved" ? "saved" : "view")
+				if (mode === "none" && zoomedFrom) zoomedFrom.key = placementKey()
 				passesInBurst++
 				if (burstTimer) clearTimeout(burstTimer)
 				burstTimer = setTimeout(() => {

@@ -6,7 +6,7 @@
  */
 import type { Rect } from "../overlap"
 import { describe, expect, it } from "vitest"
-import { mergeBoxes, OVERLAP_MARGIN, overlappingPairs, rectsOverlap, resolveMode, sameViewport, spreadMeasured } from "../overlap"
+import { clearGrown, mergeBoxes, OVERLAP_MARGIN, overlapDepths, overlappingPairs, rectsOverlap, resolveMode, sameViewport, spreadMeasured } from "../overlap"
 
 function apply(rects: Rect[], positions: Map<string, { x: number; y: number }>): Rect[] {
 	return rects.map(r => {
@@ -192,6 +192,49 @@ describe("spreadMeasured: fuzz", () => {
 		const out = spreadMeasured(rects, { direction: "TB" })
 		expect(performance.now() - t0).toBeLessThan(2000)
 		expect(overlappingPairs(apply(rects, out.positions))).toEqual([])
+	})
+})
+
+describe("clearGrown: the cards a zoom laid one over the other", () => {
+	const at = (id: string, x: number, y: number, h: number): Rect => ({ id, x, y, w: 304, h })
+	const none = new Map<string, number>()
+
+	it("moves the lower card down, clear of the one that grew over it, and what is under it in turn", () => {
+		const out = clearGrown([at("a", 0, 0, 275), at("b", 200, 100, 160), at("c", 200, 300, 100), at("far", 900, 100, 160)], none)
+		expect(out.moved).toEqual(["b", "c"])
+		expect(out.positions.get("a")).toEqual({ x: 0, y: 0 })
+		expect(out.positions.get("b")).toEqual({ x: 200, y: 275 + OVERLAP_MARGIN })
+		expect(out.positions.get("c")).toEqual({ x: 200, y: 275 + OVERLAP_MARGIN + 160 + OVERLAP_MARGIN })
+		expect(out.positions.get("far")).toEqual({ x: 900, y: 100 })
+	})
+
+	it("leaves cards that only come close, and never deepens an overlap the analyst made", () => {
+		expect(clearGrown([at("a", 0, 0, 100), at("b", 0, 101, 100)], none).moved).toEqual([])
+		const small = [at("a", 0, 0, 80), at("b", 100, 40, 80), at("c", 100, 130, 80)]
+		const kept = overlapDepths(small)
+		expect([...kept.values()]).toEqual([40])
+		const grown = small.map(r => ({ ...r, h: 200 }))
+		const out = clearGrown(grown, kept)
+		expect(out.positions.get("b")).toEqual({ x: 100, y: 200 - 40 })
+		expect(out.positions.get("c")).toEqual({ x: 100, y: 160 + 200 + OVERLAP_MARGIN })
+		const after = grown.map(r => ({ ...r, ...out.positions.get(r.id) }))
+		expect(clearGrown(after, kept).moved).toEqual([])
+	})
+
+	it("any layout: nothing overlaps after it, no card goes up or sideways, and a second pass moves nothing", () => {
+		let seed = 7
+		const rnd = (n: number) => (seed = (seed * 48271) % 2147483647) % n
+		for (let round = 0; round < 200; round++) {
+			const rects = Array.from({ length: 12 }, (_, i) => at(`n${i}`, rnd(1200), rnd(900), 80 + rnd(300)))
+			const out = clearGrown(rects, none)
+			const after = rects.map(r => ({ ...r, ...out.positions.get(r.id) }))
+			expect(overlappingPairs(after, 0)).toEqual([])
+			for (const [i, r] of after.entries()) {
+				expect(r.x).toBe(rects[i].x)
+				expect(r.y).toBeGreaterThanOrEqual(rects[i].y)
+			}
+			expect(clearGrown(after, none).moved).toEqual([])
+		}
 	})
 })
 

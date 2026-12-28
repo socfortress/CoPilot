@@ -147,6 +147,64 @@ export function overlappingPairs(rects: readonly Rect[], margin = OVERLAP_MARGIN
 	return out
 }
 
+/** One key for a pair of ids, whichever comes first. */
+function pairKey(a: string, b: string): string {
+	return JSON.stringify(a < b ? [a, b] : [b, a])
+}
+
+/** How far two cards run into each other along y: 0 when they are apart, or only side by side. */
+function depthOf(a: Rect, b: Rect): number {
+	return rectsOverlap(a, b, 0) ? Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y) : 0
+}
+
+/** The pairs of cards painted one over the other right now, each with how far (`clearGrown` never lets a zoom add to it). */
+export function overlapDepths(rects: readonly Rect[]): Map<string, number> {
+	const out = new Map<string, number>()
+	for (const [i, a] of rects.entries()) {
+		for (const b of rects.slice(i + 1)) {
+			const depth = depthOf(a, b)
+			if (depth > 0) out.set(pairKey(a.id, b.id), depth)
+		}
+	}
+	return out
+}
+
+/**
+ * Clears the overlaps the zoom made. A card keeps its width at every level of detail but not its height, so a card that
+ * grows can only run into one below it: that one moves down, `margin` clear, and so on under it. `kept` holds the
+ * overlaps there were when the analyst last placed a block (overlapDepths): theirs, so they stay, but a zoom never
+ * makes them deeper. A card nothing runs into doesn't move, however close it is. Terminates: a card is placed once and
+ * only ever goes down.
+ */
+export function clearGrown(
+	rects: readonly Rect[],
+	kept: ReadonlyMap<string, number>,
+	margin = OVERLAP_MARGIN
+): { positions: Map<string, { x: number; y: number }>; moved: string[] } {
+	const positions = new Map<string, { x: number; y: number }>()
+	for (const r of rects) positions.set(r.id, { x: r.x, y: r.y })
+	const moved: string[] = []
+	const placed: Rect[] = []
+	for (const r of [...rects].sort((a, b) => a.y - b.y || a.x - b.x || (a.id < b.id ? -1 : 1))) {
+		const card = { ...r }
+		const allowed = (p: Rect) => kept.get(pairKey(p.id, card.id)) ?? 0
+		for (let guard = 0; guard <= placed.length; guard++) {
+			// (a pixel over is a rounded size, not a zoom's doing)
+			const hit = placed.find(p => depthOf(p, card) > (allowed(p) ? allowed(p) + 1 : 0))
+			if (!hit) break
+			const y = Math.ceil(hit.y + hit.h + (allowed(hit) ? -allowed(hit) : margin))
+			if (y <= card.y) break
+			card.y = y
+		}
+		placed.push(card)
+		if (card.y !== r.y) {
+			positions.set(card.id, { x: card.x, y: card.y })
+			moved.push(card.id)
+		}
+	}
+	return { positions, moved }
+}
+
 /** A rectangle in flow terms: `main` runs along the graph direction (y top-down, x left-right), `cross` across it. */
 interface Work {
 	id: string
@@ -281,7 +339,7 @@ export type ResolveMode = "saved" | "view" | "none"
 /**
  * When the resolver may move blocks: with a run on the canvas, on a template load or a pristine template ("view":
  * never an edit), on a saved playbook's load pass ("saved": it may mark it dirty and says so), else never ("none":
- * plain editing never moves a block). A run outranks an armed "saved" check: what its results grew is a view
+ * plain editing: only what the zoom laid one over the other is cleared, clearGrown). A run outranks an armed "saved" check: what its results grew is a view
  * correction, never a fix to the stored layout.
  */
 export function resolveMode(s: { loadPass: "saved" | "view" | null; runOnCanvas: boolean; kind: string; dirty: boolean }): ResolveMode {

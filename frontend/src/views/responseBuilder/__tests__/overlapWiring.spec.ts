@@ -689,6 +689,69 @@ describe("a saved playbook", () => {
 	})
 })
 
+describe("zooming in while editing", () => {
+	const SMALL: Sizes = { a: [304, 80], b: [304, 80], c: [304, 80] }
+	const BIG: Sizes = { a: [304, 275], b: [304, 160], c: [304, 160] }
+	async function zoom(b: Builder, flow: FakeFlow, z: number, paint: Sizes) {
+		flow.viewport.value = { ...flow.viewport.value, zoom: z }
+		await settle()
+		measure(b, paint)
+		await flushFrames()
+	}
+	/** A saved playbook read zoomed out, whose block b the analyst then drags to `y`. */
+	async function dragged(y: number) {
+		const { b, flow } = await makeBuilder()
+		await load(b, playbook("z1", false, [
+			{ id: "a", type: "virustotal_ioc", position: { x: 0, y: 0 } },
+			{ id: "b", type: "virustotal_ioc", position: { x: 0, y: 600 } },
+			{ id: "c", type: "format", position: { x: 900, y: 0 } }
+		]))
+		measure(b, BIG)
+		await flushFrames()
+		await zoom(b, flow, 0.67, SMALL)
+		b.nodes.value = b.nodes.value.map(n => (n.id === "b" ? { ...n, position: { x: 100, y } } : n))
+		await settle()
+		return { b, flow }
+	}
+
+	it("a card that grows over the one below it pushes that one down, once, with no undo step and no toast", async () => {
+		const { b, flow } = await dragged(120)
+		await zoom(b, flow, 1.08, BIG)
+		const clear = { a: { x: 0, y: 0 }, b: { x: 100, y: 275 + OVERLAP_MARGIN }, c: { x: 900, y: 0 } }
+		expect(positions(b)).toEqual(clear)
+		expect(b.isDirty.value).toBe(true)
+		expect(overlapToasts()).toEqual([])
+		await zoom(b, flow, 0.67, SMALL)
+		await zoom(b, flow, 1.08, BIG)
+		expect(positions(b)).toEqual(clear)
+		// Undo is the drag's, not the correction's
+		key("z")
+		await flushFrames()
+		expect(pos(b, "b")).toEqual({ x: 0, y: 600 })
+	})
+
+	it("an overlap the analyst made stays as deep as they left it", async () => {
+		const { b, flow } = await dragged(40)
+		await zoom(b, flow, 1.08, BIG)
+		// 40px of the zoomed-out card were covered: still 40, not the 160 the grown card would cover
+		expect(pos(b, "b")).toEqual({ x: 100, y: 275 - 40 })
+		await zoom(b, flow, 0.67, SMALL)
+		await zoom(b, flow, 1.08, BIG)
+		expect(pos(b, "b")).toEqual({ x: 100, y: 275 - 40 })
+	})
+
+	it("a block dropped over another at a close zoom is not moved, then or at the next zoom", async () => {
+		const { b, flow } = await dragged(600)
+		await zoom(b, flow, 1, BIG)
+		b.nodes.value = b.nodes.value.map(n => (n.id === "b" ? { ...n, position: { x: 100, y: 200 } } : n))
+		await settle()
+		measure(b, BIG)
+		await flushFrames()
+		await zoom(b, flow, 1.2, BIG)
+		expect(pos(b, "b")).toEqual({ x: 100, y: 200 })
+	})
+})
+
 describe("sizes left on reused node ids by another canvas", () => {
 	/** Two cards side by side, clear of each other at 300px wide; they would overlap at the run's 360px. */
 	const SIDE = [
