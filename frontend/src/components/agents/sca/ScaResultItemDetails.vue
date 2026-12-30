@@ -31,11 +31,8 @@
 			</n-card>
 
 			<n-card content-class="p-0!" embedded class="overflow-hidden">
-				<div
-					v-shiki="{ lang: 'shell', decode: true }"
-					class="scrollbar-styled code-bg-transparent overflow-hidden"
-				>
-					<pre v-html="data.command"></pre>
+				<div v-shiki="{ lang: 'shell' }" class="scrollbar-styled code-bg-transparent overflow-hidden">
+					<pre>{{ data.command }}</pre>
 				</div>
 			</n-card>
 

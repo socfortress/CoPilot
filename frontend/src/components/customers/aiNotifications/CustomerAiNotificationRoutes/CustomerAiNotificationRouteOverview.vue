@@ -146,11 +146,11 @@ function handleDelete() {
 	dialog.warning({
 		title: "Confirm",
 		content: () =>
-			h("div", {
-				innerHTML:
-					`Delete the route <strong>${resolvedEntity.value?.name}</strong>? ` +
-					`Dispatch log entries will be retained.`
-			}),
+			h("div", [
+				"Delete the route ",
+				h("strong", resolvedEntity.value?.name),
+				"? Dispatch log entries will be retained."
+			]),
 		positiveText: "Yes I'm sure",
 		negativeText: "Cancel",
 		onPositiveClick: () => {

@@ -4,15 +4,14 @@
 			<!-- Keyed on "Show all": the highlighter reads the block once, when it is created. -->
 			<div
 				:key="showAll ? 'all' : 'start'"
-				v-shiki="{ lang, decode: decode || text }"
+				v-shiki="{ lang }"
 				class="scrollbar-styled code-bg-transparent overflow-auto"
 				:class="[codeClass, { '[&_pre]:wrap-anywhere [&_pre]:whitespace-pre-wrap': wrap }]"
 				:style="codeBlockStyle"
 			>
-				<!-- `text`: the code is plain text, so it is never parsed as HTML (a `<placeholder>` stays one).
+				<!-- Always text, never HTML: much of it is somebody else's (a log line, an attacker's script).
 				     Until it is highlighted, or when it is too large to be, it looks like highlighted code. -->
-				<pre v-if="text" class="p-3 text-[13px]">{{ shown.text }}</pre>
-				<pre v-else class="p-3 text-[13px]" v-html="shown.text"></pre>
+				<pre class="p-3 text-[13px]">{{ shown.text }}</pre>
 			</div>
 		</n-card>
 
@@ -70,21 +69,14 @@ import { shownCode } from "@/utils/code-highlight"
 const {
 	code,
 	lang,
-	decode,
-	text = false,
 	showToggleButton = true,
 	maxHeight,
 	codeClass,
 	wrap = false
 } = defineProps<{
+	/** Shown as the text it is, and copied as written; anything but text and numbers as JSON. */
 	code: string | object | number
 	lang?: string
-	decode?: boolean
-	/**
-	 * The code is plain text (a shell command with `<placeholders>`, a log line): shown as text, never
-	 * parsed as HTML, and copied as written. Without it the code is rendered as HTML, as before.
-	 */
-	text?: boolean
 	showToggleButton?: boolean
 	maxHeight?: string | number
 	codeClass?: HTMLAttributes["class"]

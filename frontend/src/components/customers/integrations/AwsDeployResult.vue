@@ -17,7 +17,7 @@
 
 			<div class="flex flex-col gap-1">
 				<span class="text-secondary text-sm">Section to add to {{ awsConfig.file_path }}</span>
-				<CodeSource :code="awsConfig.contents" lang="ini" text />
+				<CodeSource :code="awsConfig.contents" lang="ini" />
 			</div>
 		</div>
 	</div>

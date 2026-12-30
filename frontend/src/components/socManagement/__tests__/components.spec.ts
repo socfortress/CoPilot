@@ -288,6 +288,14 @@ describe("loadBars", () => {
 		expect(lastOption().yAxis[0].axisLabel.formatter("bob", 1)).toBe("{name|bob}")
 	})
 
+	it("names a row in the tooltip as text", () => {
+		mount(LoadBars, { props: { rows: [{ ...rows[0], label: "<img src=x onerror=alert(1)>" }] } })
+		const tooltip = document.createElement("div")
+		tooltip.innerHTML = lastOption().tooltip.formatter([{ dataIndex: 0 }])
+		expect(tooltip.querySelector("img")).toBeNull()
+		expect(tooltip.textContent).toContain("<img src=x onerror=alert(1)>")
+	})
+
 	it("says so when nothing is open", () => {
 		const wrapper = mount(LoadBars, { props: { rows: [], emptyText: "Nothing open is assigned" } })
 		expect(wrapper.text()).toContain("Nothing open is assigned")

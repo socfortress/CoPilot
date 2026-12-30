@@ -156,9 +156,7 @@ function handleDelete() {
 	dialog.warning({
 		title: "Confirm",
 		content: () =>
-			h("div", {
-				innerHTML: `Are you sure you want to delete the source configuration for <strong>${source}</strong>?`
-			}),
+			h("div", ["Are you sure you want to delete the source configuration for ", h("strong", source), "?"]),
 		positiveText: "Yes I'm sure",
 		negativeText: "Cancel",
 		onPositiveClick: () => {

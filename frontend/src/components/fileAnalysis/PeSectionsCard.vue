@@ -156,7 +156,7 @@ const chartOption = computed((): ChartOption => {
 					marker: params.marker,
 					color: params.color,
 					title: params.name ?? "",
-					lines: [
+					linesHtml: [
 						`<strong>${formatBytes(value)}</strong> on disk (${pct.toFixed(1)}%)`,
 						`entropy ${section?.entropy?.toFixed(2) ?? "—"}`
 					]

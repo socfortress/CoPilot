@@ -4,8 +4,6 @@ import { createJavaScriptRegexEngine } from "shiki/engine/javascript"
 
 const THEME_LIGHT = "slack-ochin"
 const THEME_DARK = "aurora-x"
-const LEADING_WHITESPACE_REGEX = /^\s+/
-const TAB_REGEX = /\t/g
 
 /** Anything outside the languages below renders as plain text rather than failing. */
 export const FALLBACK_LANGUAGE = "text"
@@ -118,31 +116,4 @@ export function supportedLanguage(highlighter: HighlighterCore, lang: string): s
 export const codeThemes = {
 	light: THEME_LIGHT,
 	dark: THEME_DARK
-}
-
-export function resetIndent(el: HTMLElement) {
-	if (el) {
-		let lines: string[] = el.innerHTML?.split("\n")
-
-		if (lines?.length) {
-			if (lines[0] === "") {
-				lines.shift()
-			}
-
-			const firstLine = lines[0]
-
-			if (!firstLine) return
-
-			const matches = LEADING_WHITESPACE_REGEX.exec(firstLine)
-			const indentation = matches !== null ? matches[0] : null
-			if (indentation) {
-				lines = lines.map(line => {
-					line = line.replace(indentation, "")
-					return line.replace(TAB_REGEX, "    ")
-				})
-
-				el.innerHTML = lines.join("\n").trim()
-			}
-		}
-	}
 }

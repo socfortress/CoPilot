@@ -1,18 +1,21 @@
 import flourite from "flourite"
-import { decode } from "html-entities"
 import { detectionSample, highlightable, MAX_HIGHLIGHT_LINE } from "@/utils/code-highlight"
 import { codeThemes, getHighlighter } from "@/utils/highlighter"
 
+/**
+ * Highlights the code an element holds: `<div v-shiki="{ lang }"><pre>{{ code }}</pre></div>`.
+ *
+ * The code is often somebody else's (a log line, an attacker's script). It is read as the text the
+ * block shows, never as its HTML, and what goes back into the page is Shiki's, which escapes it. So
+ * the block must hold it as text too: `{{ code }}`, never `v-html`.
+ */
 const vShiki = {
-	created: async (
-		el: HTMLElement,
-		binding: { value: { lang?: string; fallbackLang?: string; decode?: boolean } }
-	) => {
-		const children = el.children[0]
+	created: async (el: HTMLElement, binding: { value: { lang?: string; fallbackLang?: string } }) => {
+		const block = el.children[0]
 
-		if (!children) return
+		if (!block) return
 
-		const code = binding?.value?.decode ? decode(children.innerHTML) : children.innerHTML
+		const code = block.textContent ?? ""
 
 		// Too large to highlight without holding the page up: it stays as it was rendered (#1360).
 		if (!highlightable(code)) return

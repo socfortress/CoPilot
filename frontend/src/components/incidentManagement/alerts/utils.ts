@@ -49,10 +49,14 @@ export function handleDeleteAlert({
 }: DeleteAlertParams) {
 	dialog.warning({
 		title: "Confirm",
+		// The name comes from an event: text, never HTML.
 		content: () =>
-			h("div", {
-				innerHTML: `Are you sure you want to delete the Alert:<br/><strong>${alert.id} - ${alert.alert_name}</strong> ?`
-			}),
+			h("div", [
+				"Are you sure you want to delete the Alert:",
+				h("br"),
+				h("strong", `${alert.id} - ${alert.alert_name}`),
+				" ?"
+			]),
 		positiveText: "Yes I'm sure",
 		negativeText: "Cancel",
 		onPositiveClick: () => {

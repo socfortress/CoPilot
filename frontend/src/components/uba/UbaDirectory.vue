@@ -48,12 +48,7 @@
 								<span class="text-secondary text-xs leading-relaxed">
 									Add it on the UBA host. The client secret is read from stdin and stored encrypted:
 								</span>
-								<CodeSource
-									text
-									:code="addCommand"
-									lang="shellscript"
-									data-testid="uba-directory-command"
-								/>
+								<CodeSource :code="addCommand" lang="shellscript" data-testid="uba-directory-command" />
 							</div>
 						</li>
 					</ol>

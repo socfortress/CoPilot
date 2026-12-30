@@ -137,11 +137,11 @@ function handleDelete() {
 	dialog.warning({
 		title: "Confirm",
 		content: () =>
-			h("div", {
-				innerHTML:
-					`Delete the template <strong>${resolvedEntity.value?.name}</strong>? ` +
-					`Any route using it keeps working — it falls back to its own template or the channel default.`
-			}),
+			h("div", [
+				"Delete the template ",
+				h("strong", resolvedEntity.value?.name),
+				"? Any route using it keeps working — it falls back to its own template or the channel default."
+			]),
 		positiveText: "Yes I'm sure",
 		negativeText: "Cancel",
 		onPositiveClick: () => {

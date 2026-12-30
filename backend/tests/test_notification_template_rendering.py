@@ -15,7 +15,10 @@ hold, in order of how badly they'd hurt:
 Run with: cd backend && python -m pytest tests/test_notification_template_rendering.py
 """
 
+import json
 import os
+import pickle
+from datetime import datetime
 
 import pytest
 
@@ -82,6 +85,66 @@ def test_a_template_cannot_reach_os():
         _render("{{ ''.__class__.__mro__[1].__subclasses__()[0].__init__.__globals__['os'].system('id') }}")
 
 
+# Two ways out that ordinary, public names opened: a template gets plain data now, never the event itself.
+
+LOADED = []
+
+
+class _Pickled:
+    """What a pickle can do when it is loaded: call something. Here, only note that it was."""
+
+    def __reduce__(self):
+        return LOADED.append, ("loaded",)
+
+
+@pytest.mark.parametrize(
+    "way",
+    [
+        "{{ event.parse_raw(DATA, content_type='pickle', allow_pickle=True) }}",
+        "{{ event['parse_raw'](DATA, content_type='pickle', allow_pickle=True) }}",
+        "{{ (event | attr('parse_raw'))(DATA, content_type='pickle', allow_pickle=True) }}",
+        "{{ ([event] | map(attribute='parse_raw') | first)(DATA, content_type='pickle', allow_pickle=True) }}",
+        "{{ extra.parse_raw(DATA, content_type='pickle', allow_pickle=True) }}",
+    ],
+    ids=["attribute", "item", "attr filter", "map filter", "an extra"],
+)
+def test_a_template_cannot_load_a_pickle(way):
+    LOADED.clear()
+    source = way.replace("DATA", json.dumps(pickle.dumps(_Pickled(), protocol=0).decode()))
+
+    with pytest.raises(TemplateError):
+        _render(source, extra_context={"extra": _event()})
+    assert LOADED == []
+
+
+@pytest.mark.parametrize(
+    "way",
+    [
+        "{{ context.default_factory.format('PATH', event) }}",
+        "{{ context.default_factory.format('PATH', lipsum) }}",
+        "{{ dict.format('PATH', event) }}",
+        "{{ '{0.__class__}'.format(event) }}",
+        "{{ event.context.default_factory.format('PATH', cycler) }}",
+    ],
+)
+def test_a_template_cannot_read_the_environment(way, monkeypatch):
+    """`str.format` taken from the class `str` reads through underscores, which the sandbox guards on a text only."""
+    monkeypatch.setenv("TEMPLATE_TEST_SECRET", "not-for-templates")
+    for path in ("{0.__globals__[os].environ}", "{0.__class__.__init__.__globals__[sys].modules[os].environ}", "{0.__init__.__globals__}"):
+        try:
+            out = _render(way.replace("PATH", path))
+        except Exception:  # noqa: BLE001 - refused is as good as empty
+            continue
+        assert out == "", out
+
+
+def test_a_template_cannot_change_what_the_next_route_renders():
+    """Every route of a dispatch renders the same event."""
+    event = _event()
+    _render("{{ context.iocs.clear() }}{{ event.context.iocs.append('192.0.2.1') }}{{ context.update(alert_name='x') }}", event)
+    assert event.context == {"alert_name": "Mimikatz signature", "iocs": ["1.2.3.4", "evil.example"]}
+
+
 # ── backward compatibility ────────────────────────────────────────────────
 
 
@@ -126,6 +189,20 @@ def test_filters_work():
 
 def test_the_whole_envelope_is_reachable():
     assert _render("{{ event.trigger.value }}") == "investigation_complete"
+
+
+def test_every_field_of_the_envelope_reads_as_it_did_on_the_event_itself():
+    event = _event(assignee_username="bob", context={"when": datetime(2026, 12, 30, 8, 15), "iocs": ["1.2.3.4"]})
+    names = [*NotificationEvent.model_fields, "alert_id"]
+    source = "|".join("{{ event.NAME }}".replace("NAME", name) for name in names)
+    assert _render(source, event) == "|".join(str(getattr(event, name)) for name in names)
+    assert _render("{{ event.context.when.strftime('%d.%m.%Y') }} {{ event.severity.value }}", event) == "30.12.2026 Critical"
+
+
+def test_a_key_the_context_does_not_have_reads_as_empty():
+    assert _render("[{{ context.asset_name }}]{% if context.asset_name %}x{% endif %}{{ context['asset_name'] }}") == "[]"
+    with pytest.raises(TemplateError):
+        _render("{{ event.context.asset_name }}")
 
 
 # ── failure handling ──────────────────────────────────────────────────────

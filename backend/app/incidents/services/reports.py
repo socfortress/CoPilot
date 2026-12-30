@@ -5,9 +5,9 @@ from typing import Optional
 
 from docxtpl import DocxTemplate
 from fastapi.responses import FileResponse
-from jinja2.sandbox import SandboxedEnvironment
 
 from app.data_store.data_store_operations import download_data_store
+from app.template_sandbox import TemplateSandbox
 
 
 async def download_template(template_name: str) -> bytes:
@@ -83,14 +83,14 @@ def render_document_with_context(template_path: str, context: Dict[str, Dict[str
     """Load and render the document template with the given context.
 
     The template body is attacker-controllable (case-report templates can be
-    uploaded by privileged users and rendered later). Render through a
-    Jinja2 ``SandboxedEnvironment`` so that template expressions cannot reach
-    Python internals / ``os`` and achieve remote code execution
+    uploaded by privileged users and rendered later). Render through the
+    sandbox (``app/template_sandbox.py``) so that template expressions cannot
+    reach Python internals / ``os`` and achieve remote code execution
     (GHSA-7q83-228r-wfh5). ``autoescape`` is enabled because docxtpl inserts
     rendered values into the document's XML.
     """
     doc = DocxTemplate(template_path)
-    jinja_env = SandboxedEnvironment(autoescape=True)
+    jinja_env = TemplateSandbox(autoescape=True)
     doc.render(context, jinja_env=jinja_env)
     with NamedTemporaryFile(delete=False, suffix=".docx") as tmp:
         doc.save(tmp.name)

@@ -75,7 +75,7 @@
 					display-directive="show"
 				>
 					<div class="p-6 pt-3">
-						<CodeSource :code="analysisResponse.base64_decoded" decode />
+						<CodeSource :code="analysisResponse.base64_decoded" />
 					</div>
 				</n-tab-pane>
 				<n-tab-pane

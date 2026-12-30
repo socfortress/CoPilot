@@ -113,7 +113,7 @@
 				</n-tab-pane>
 				<n-tab-pane name="Details" tab="Details" display-directive="show">
 					<div class="p-6 pt-3">
-						<CodeSource :code="properties" decode />
+						<CodeSource :code="properties" />
 					</div>
 				</n-tab-pane>
 				<n-tab-pane
@@ -433,7 +433,6 @@
 							<template #value>
 								<CodeSource
 									:code="virusTotalDataResponse.attributes.last_https_certificate.public_key"
-									decode
 								/>
 							</template>
 						</CardKV>

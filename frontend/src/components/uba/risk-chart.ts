@@ -157,7 +157,7 @@ export function buildRiskChartOption(
 					})
 				}
 				return formatChartTooltipAxisMultiSeries({
-					title: `${dayjs(point.time).format("ddd D MMM, HH:mm")} · risk <b style="color:${ink}">${riskLabel(point.risk)}</b>`,
+					titleHtml: `${dayjs(point.time).format("ddd D MMM, HH:mm")} · risk <b style="color:${ink}">${riskLabel(point.risk)}</b>`,
 					rows
 				})
 			}

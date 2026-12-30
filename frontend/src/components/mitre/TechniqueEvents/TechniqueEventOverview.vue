@@ -69,7 +69,7 @@
 						<CardKV v-if="resolvedAlert.data_dns_answers">
 							<template #key>data_dns_answers</template>
 							<template #value>
-								<CodeSource :code="resolvedAlert.data_dns_answers" :decode="false" />
+								<CodeSource :code="resolvedAlert.data_dns_answers" />
 							</template>
 						</CardKV>
 					</div>
@@ -116,13 +116,13 @@
 
 				<n-tab-pane v-if="resolvedAlert.message" name="Message" tab="Message" display-directive="show">
 					<div :class="fullWidth ? 'p-0' : 'p-6 pt-3'">
-						<CodeSource :code="resolvedAlert.message" :decode="false" />
+						<CodeSource :code="resolvedAlert.message" />
 					</div>
 				</n-tab-pane>
 
 				<n-tab-pane v-if="resolvedAlert.location" name="Location" tab="Location" display-directive="show">
 					<div :class="fullWidth ? 'p-0' : 'p-6 pt-3'">
-						<CodeSource :code="resolvedAlert.location" :decode="false" />
+						<CodeSource :code="resolvedAlert.location" />
 					</div>
 				</n-tab-pane>
 
@@ -139,7 +139,7 @@
 
 			<n-tab-pane name="Details" tab="Details" display-directive="show:lazy">
 				<div :class="fullWidth ? 'p-0' : 'p-6 pt-3'">
-					<CodeSource :code="resolvedAlert" lang="json" :decode="false" />
+					<CodeSource :code="resolvedAlert" lang="json" />
 				</div>
 			</n-tab-pane>
 		</n-tabs>

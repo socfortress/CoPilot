@@ -12,10 +12,7 @@
 			<span v-else class="cursor-help underline">{{ truncate(text) }}</span>
 		</template>
 
-		<div
-			v-shiki="{ fallbackLang: 'json', decode: true }"
-			class="expandable-text-popover-container scrollbar-styled"
-		>
+		<div v-shiki="{ fallbackLang: 'json' }" class="expandable-text-popover-container scrollbar-styled">
 			<pre> {{ text }} </pre>
 		</div>
 	</n-popover>

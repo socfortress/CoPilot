@@ -1,3 +1,4 @@
+import re
 from typing import List
 from typing import Optional
 
@@ -5,6 +6,9 @@ from fastapi import HTTPException
 from pydantic import BaseModel
 from pydantic import Field
 from pydantic import field_validator
+
+#: An image inside the text itself, as the report form sends its logo.
+EMBEDDED_IMAGE = re.compile(r"data:image/[a-z0-9.+-]+;base64,[A-Za-z0-9+/]+={0,2}")
 
 
 class GrafanaOrganizations(BaseModel):
@@ -271,6 +275,14 @@ class GenerateReportRequest(BaseModel):
             ],
         ],
     )
+
+    @field_validator("logo_base64")
+    @classmethod
+    def _logo_is_in_the_request(cls, value: str) -> str:
+        """The backend's own browser loads the logo: an address would have it ask that, a path read that file."""
+        if value and not EMBEDDED_IMAGE.fullmatch(value):
+            raise ValueError("Expected the image itself, as a data:image/...;base64,... text")
+        return value
 
 
 class GenerateReportCreation(BaseModel):

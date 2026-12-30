@@ -12,6 +12,9 @@ Python internals and, from there, arbitrary code execution — see
 GHSA-7q83-228r-wfh5. The same reasoning already governs `reports_pdf.py` and
 `customer_report.py`; this follows their pattern.
 
+**A sandbox is as safe as what it is given.** A template reads plain data only,
+never the event object itself: see `app/template_sandbox.py`.
+
 Two rails matter as much as the rendering:
 
 **Validate at save time.** `compile_template` is called when a route is written,
@@ -28,7 +31,6 @@ from __future__ import annotations
 
 import json
 import re
-from collections import defaultdict
 from typing import Any
 from typing import Dict
 from typing import Optional
@@ -36,10 +38,11 @@ from typing import Tuple
 
 from jinja2 import StrictUndefined
 from jinja2 import TemplateError
-from jinja2.sandbox import SandboxedEnvironment
 from loguru import logger
 
 from app.notifications.schema.events import NotificationEvent
+from app.template_sandbox import TemplateSandbox
+from app.template_sandbox import plain_data
 
 #: Rendered bodies feed chat messages and emails. Teams rejects over 28 KB and
 #: no channel benefits from more; a runaway loop is the realistic way to exceed
@@ -68,7 +71,7 @@ class TemplateTooLargeError(TemplateError):
     """Raised when a template's output exceeds MAX_RENDERED_BYTES."""
 
 
-def _build_environment() -> SandboxedEnvironment:
+def _build_environment() -> TemplateSandbox:
     """A sandboxed environment with autoescaping off by default.
 
     Autoescape is deliberately per-format rather than global: a notification
@@ -81,13 +84,23 @@ def _build_environment() -> SandboxedEnvironment:
     referencing `{{ summry }}` is rejected when written rather than quietly
     producing a message with a hole in it.
     """
-    env = SandboxedEnvironment(undefined=StrictUndefined, autoescape=False)
+    env = TemplateSandbox(undefined=StrictUndefined, autoescape=False)
     env.policies["json.dumps_kwargs"] = {"sort_keys": True}
     return env
 
 
 _ENV = _build_environment()
-_ENV_AUTOESCAPE = SandboxedEnvironment(undefined=StrictUndefined, autoescape=True)
+_ENV_AUTOESCAPE = TemplateSandbox(undefined=StrictUndefined, autoescape=True)
+
+
+class _ContextBag(dict):
+    """`event.context` as a template reads it: a missing key is "", not an error.
+
+    Not a `defaultdict(str)`: its `default_factory` hands a template the class `str`.
+    """
+
+    def __missing__(self, key: str) -> str:
+        return ""
 
 
 def build_context(event: NotificationEvent) -> Dict[str, Any]:
@@ -97,8 +110,8 @@ def build_context(event: NotificationEvent) -> Dict[str, Any]:
     before Jinja, so every stored template keeps rendering identically. Anything
     added since is additive.
 
-    `event` is also exposed whole, so a template can reach parts of the envelope
-    that have no flat alias — `{{ event.context.iocs }}`, for instance.
+    `event` is also exposed whole, as plain data, so a template can reach parts of
+    the envelope that have no flat alias — `{{ event.context.iocs }}`, for instance.
     """
     # `context` is the one place StrictUndefined is wrong, so missing keys read
     # as "" instead of raising. The top-level names above are a fixed contract
@@ -110,9 +123,10 @@ def build_context(event: NotificationEvent) -> Dict[str, Any]:
     # sparse real event. Preview passing while production silently degrades is
     # the worst failure mode available here.
     #
-    # A copy, because defaultdict inserts on read and the event's own dict must
-    # not accumulate keys as a side effect of rendering.
-    ctx = defaultdict(str, event.context or {})
+    # Copies, so nothing a template does to them reaches the event, which the
+    # other routes render too.
+    data = plain_data(event)
+    ctx = _ContextBag(data["context"] or {})
     return {
         # Original tokens — unchanged semantics.
         "customer_code": event.customer_code or "",
@@ -131,7 +145,7 @@ def build_context(event: NotificationEvent) -> Dict[str, Any]:
         "trigger": event.trigger.value,
         "link_url": event.link_url or "",
         "context": ctx,
-        "event": event,
+        "event": {**data, "alert_id": event.alert_id},
     }
 
 
@@ -164,7 +178,7 @@ def render(
     """
     env = _ENV_AUTOESCAPE if autoescape else _ENV
     template = env.from_string(source)
-    context = {**(extra_context or {}), **build_context(event)}
+    context = {**plain_data(extra_context or {}), **build_context(event)}
     output = template.render(**context)
 
     if len(output.encode("utf-8")) > MAX_RENDERED_BYTES:

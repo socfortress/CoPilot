@@ -16,7 +16,8 @@
 				})()
 			"
 		>
-			<CustomerDefaultSettingsButton />
+			<!-- Every customer's agent install command is built from them, so changing them is an admin's. -->
+			<CustomerDefaultSettingsButton v-if="authStore.isAdmin" />
 			<CustomerCreationButton
 				v-model:open-form="openForm"
 				:customers-count
@@ -37,8 +38,10 @@ import CustomerDefaultSettingsButton from "@/components/customers/provision/Cust
 import { useGlobalCustomerFilter } from "@/composables/useGlobalCustomerFilter"
 import { useNavigation } from "@/composables/useNavigation"
 import { useSearchDialog } from "@/composables/useSearchDialog"
+import { useAuthStore } from "@/stores/auth"
 
 const route = useRoute()
+const authStore = useAuthStore()
 const { routeCustomer } = useNavigation()
 // The sidebar filter narrows other views; this one is the source of truth for *access*, so it
 // deliberately ignores it. Saying so only when a selection exists keeps the page quiet the rest
