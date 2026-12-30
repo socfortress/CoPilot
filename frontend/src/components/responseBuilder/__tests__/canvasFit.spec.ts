@@ -5,7 +5,7 @@
  * readable zoom when asked, and shows a graph too large from its start rather than centred off both edges.
  */
 import { describe, expect, it } from "vitest"
-import { boundsOf, FIT_EDGE, fitViewport, visibleInsets } from "../canvasFit"
+import { boundsOf, FIT_EDGE, fitViewport, LOAD_START_TOP, LOAD_START_ZOOM, visibleInsets } from "../canvasFit"
 import { CANVAS_MIN, OVERLAY_GAP, RAIL_WIDTH } from "../workspace"
 
 describe("visibleInsets", () => {
@@ -56,6 +56,33 @@ describe("boundsOf", () => {
 		).toEqual({ x: 10, y: 20, w: 240, h: 140 })
 		expect(boundsOf([{ x: 0, y: 0, w: 0, h: 10 }])).toBeNull()
 		expect(boundsOf([])).toBeNull()
+	})
+})
+
+describe("fitViewport opening a large playbook on its Start block (#1473)", () => {
+	const base = { width: 1000, height: 700, padding: 0.15, minZoom: 0.3, maxZoom: 1, insets: { left: 0, right: 0 } }
+	const anchor = { x: 2000, y: 0, w: 260, h: 90 }
+
+	it("opens a tree too wide and too tall at 70%, the Start block centred across and at the top", () => {
+		const vp = fitViewport({ ...base, bounds: { x: 0, y: 0, w: 4500, h: 3000 }, readableZoom: LOAD_START_ZOOM, anchor })
+		expect(vp?.zoom).toBe(0.7)
+		if (!vp) return
+		expect(vp.x + (anchor.x + anchor.w / 2) * vp.zoom).toBeCloseTo(500)
+		expect(vp.y + anchor.y * vp.zoom).toBeCloseTo(LOAD_START_TOP)
+	})
+
+	it("keeps a playbook that fits readably fitted and centred, whatever its Start block", () => {
+		const vp = fitViewport({ ...base, bounds: { x: 0, y: 0, w: 600, h: 400 }, readableZoom: LOAD_START_ZOOM, anchor: { x: 170, y: 0, w: 260, h: 90 } })
+		expect(vp?.zoom).toBe(1)
+		if (!vp) return
+		expect(vp.x + 300 * vp.zoom).toBeCloseTo(500)
+	})
+
+	it("in a left-to-right layout puts the Start block at the left edge, centred vertically", () => {
+		const vp = fitViewport({ ...base, bounds: { x: 0, y: 0, w: 5000, h: 3000 }, readableZoom: LOAD_START_ZOOM, anchor: { x: 0, y: 1400, w: 260, h: 90 }, direction: "LR" })
+		if (!vp) throw new Error("no viewport")
+		expect(vp.x).toBeCloseTo(LOAD_START_TOP)
+		expect(vp.y + 1445 * vp.zoom).toBeCloseTo(350)
 	})
 })
 

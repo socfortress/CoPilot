@@ -172,6 +172,13 @@ DETECTION_MATCH_SCORE = 200
 #: launcher of most Windows detections): still above a vendor match plus an OS match plus every entity type, but below a
 #: specific template the same title names, so the specific one ranks first.
 DETECTION_GENERIC_MATCH_SCORE = 175
+#: #1473: a template built for exactly the attack the title names (its file's own ``detections``): above a broader
+#: template the same title names, so the per-attack playbook ranks first and the broader one stays suggested beside it.
+DETECTION_ATTACK_MATCH_SCORE = 225
+#: #1473: added to a per-attack playbook whose event ID the alert's title also names ("Sysmon - Event 1: Mimikatz"):
+#: between two attack playbooks the same title names, the one reading that event comes first. Less than the gap to the
+#: next tier, so it orders attack playbooks among themselves only.
+DETECTION_EVENT_ID_SCORE = 10
 #: Words of an OS name that say Linux (an unknown name never counts as a match).
 LINUX_OS_WORDS: Tuple[str, ...] = (
     "linux",
@@ -296,6 +303,7 @@ def template_fit_score(
     *,
     detection_match: bool = False,
     detection_generic: bool = False,
+    detection_attack: bool = False,
 ) -> Optional[int]:
     """How well a starter template fits an alert, or ``None`` when it doesn't (it isn't suggested).
 
@@ -310,7 +318,8 @@ def template_fit_score(
     "reads at least one entity type the alert carries" condition and adds ``DETECTION_MATCH_SCORE``. It never makes an
     unfitting template fit: the vendor, OS, ``needs`` and host rules hold, and PB-4's off-endpoint template stays at 0
     (no bonus). ``detection_generic`` (the template is one a title names in passing) makes the bonus
-    ``DETECTION_GENERIC_MATCH_SCORE`` instead. Pure."""
+    ``DETECTION_GENERIC_MATCH_SCORE`` instead, and ``detection_attack`` (a playbook built for exactly that attack)
+    ``DETECTION_ATTACK_MATCH_SCORE``. Pure."""
     tags = list(tags or ())
     if not template_fits_alert(tags, source, host_os):
         return None
@@ -329,7 +338,12 @@ def template_fit_score(
         return 0 if _endpoint_os_known(scenario, _os_list(host_os)) else None
     score = len(shared)
     if detection_match:
-        score += DETECTION_GENERIC_MATCH_SCORE if detection_generic else DETECTION_MATCH_SCORE
+        if detection_generic:
+            score += DETECTION_GENERIC_MATCH_SCORE
+        elif detection_attack:
+            score += DETECTION_ATTACK_MATCH_SCORE
+        else:
+            score += DETECTION_MATCH_SCORE
     if vendor_match:
         score += VENDOR_MATCH_SCORE
     if _os_matches(scenario, _os_list(host_os)):

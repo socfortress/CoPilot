@@ -21,6 +21,14 @@ export const FIT_EDGE = 24
 export const FIT_DEADLINE_MS = 2500
 /** The lowest zoom a fit after a load uses when it can: the zoom at which a card shows its full layout. */
 export const READABLE_FIT_ZOOM = OVERVIEW_ZOOM
+/**
+ * #1473: the zoom a playbook too large to fit readably opens at, its Start block centred at the top (it used to open
+ * at the readable floor on the graph's top-left corner, which a wide tree leaves empty, so the analyst had to look for
+ * the blocks).
+ */
+export const LOAD_START_ZOOM = 0.7
+/** The gap above the Start block when a large playbook opens on it. */
+export const LOAD_START_TOP = 48
 
 export interface Insets {
 	left: number
@@ -88,6 +96,11 @@ export function fitViewport(o: {
 	maxZoom: number
 	readableZoom?: number
 	direction?: "TB" | "LR"
+	/**
+	 * The Start block: a graph too large to fit is opened on it (centred across the flow, at its start along it), not
+	 * on the graph's corner.
+	 */
+	anchor?: Rect | null
 }): Viewport | null {
 	const { bounds, width, height, insets } = o
 	if (!bounds || !(width > 0) || !(height > 0)) return null
@@ -99,7 +112,17 @@ export function fitViewport(o: {
 	const fit = Math.min(availW / (bw * pad), height / (bh * pad))
 	let zoom = Math.min(Math.max(fit, o.minZoom), o.maxZoom)
 	if (o.readableZoom !== undefined && zoom < o.readableZoom) zoom = Math.min(o.readableZoom, o.maxZoom)
-	const x = bounds.w * zoom <= availW ? insets.left + (availW - bounds.w * zoom) / 2 - bounds.x * zoom : insets.left + FIT_EDGE - bounds.x * zoom
-	const y = bounds.h * zoom <= height ? (height - bounds.h * zoom) / 2 - bounds.y * zoom : FIT_EDGE - bounds.y * zoom
+	const a = o.anchor
+	const lr = o.direction === "LR"
+	let x: number
+	if (bounds.w * zoom <= availW) x = insets.left + (availW - bounds.w * zoom) / 2 - bounds.x * zoom
+	else if (a && !lr) x = insets.left + availW / 2 - (a.x + a.w / 2) * zoom
+	else if (a) x = insets.left + LOAD_START_TOP - a.x * zoom
+	else x = insets.left + FIT_EDGE - bounds.x * zoom
+	let y: number
+	if (bounds.h * zoom <= height) y = (height - bounds.h * zoom) / 2 - bounds.y * zoom
+	else if (a && !lr) y = LOAD_START_TOP - a.y * zoom
+	else if (a) y = height / 2 - (a.y + a.h / 2) * zoom
+	else y = FIT_EDGE - bounds.y * zoom
 	return { x, y, zoom }
 }

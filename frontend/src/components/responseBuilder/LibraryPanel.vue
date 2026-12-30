@@ -6,6 +6,13 @@
 
 				<n-tabs type="line" size="small" animated @update:value="scheduleMeasure">
 					<n-tab-pane name="templates" tab="Templates">
+						<!-- #1473: where the templates come from (built-in, SOCFortress's repo, customer repos); an admin manages them -->
+						<div class="rb-lib-repos">
+							<button type="button" class="rb-lib-repos-btn" data-test="lib-template-repos" @click="reposOpen = true">
+								<Icon name="carbon:catalog" :size="13" />
+								Template repos
+							</button>
+						</div>
 						<!-- RB-31: a failed read says so with Retry, never "No starter templates."; a stale list says it couldn't refresh.
 						     The failure comes first so a Retry in flight keeps its note (and its focus) until the read settles. -->
 						<LibraryLoadNote v-if="libraryShown.error" :view="libraryShown" @retry="retryLibrary" />
@@ -74,7 +81,19 @@
 													Matches this alert's detection
 												</n-tag>
 												<n-tag v-if="shuffleViews.get(t.id)" size="tiny" :bordered="false" data-test="lib-shuffle-tag">Shuffle</n-tag>
+												<!-- #1473: a repo template says which repo it comes from (a built-in one says nothing) -->
+												<n-tag
+													v-if="t.source === 'socfortress' || t.source === 'customer'"
+													size="tiny"
+													:type="t.source === 'customer' ? 'warning' : 'default'"
+													:bordered="false"
+													data-test="lib-source-tag"
+													:title="sourceTitle(t)"
+												>
+													{{ t.source === "customer" ? `${visibleText(t.customer_code || "")} repo` : "SOCFortress repo" }}
+												</n-tag>
 											</span>
+											<span v-if="t.source_path" class="rb-lib-path" data-test="lib-source-path">{{ visibleText(t.source_path) }}</span>
 											<span
 												v-if="t.description"
 												:data-pb-id="t.id"
@@ -310,6 +329,7 @@
 					</n-tab-pane>
 				</n-tabs>
 			</div>
+			<TemplateReposModal v-if="reposOpen" v-model:show="reposOpen" :is-admin="!!isAdmin" @changed="cat.reload('library')" />
 		</n-drawer-content>
 	</n-drawer>
 </template>
@@ -343,6 +363,7 @@ import { DETECTION_NEEDS_SHUFFLE } from "./shuffleLibrary"
 import ShuffleUsecases from "./ShuffleUsecases.vue"
 import StatusChip from "./StatusChip.vue"
 import { groupTemplates, tagLabel } from "./templateGroups"
+import TemplateReposModal from "./TemplateReposModal.vue"
 import { visibleText } from "./untrustedText"
 import { drawerWidth } from "./workspace"
 
@@ -365,8 +386,16 @@ const {
 	openRun,
 	runAge,
 	cat,
-	alertSummary
+	alertSummary,
+	isAdmin
 } = useBuilderContext()
+
+// #1473: the template repos window, and a repo template's origin for its tag's title
+const reposOpen = ref(false)
+function sourceTitle(t: { source?: string | null; source_repo?: string | null; source_path?: string | null }): string {
+	const where = [t.source_repo, t.source_path].filter(Boolean).join(" / ")
+	return `From the template repo ${where}`
+}
 
 /**
  * PB-1: the Templates tab grouped by scenario (templateGroups.ts): Suggested first and open, the scenarios closed until
@@ -688,6 +717,22 @@ async function copyRunId(id: string) {
 	&:focus-visible { outline: 2px solid var(--primary-color); outline-offset: 2px; }
 }
 .rb-lib-tags { display: flex; flex-wrap: wrap; gap: 4px; }
+/* #1473: the template repos button, and a repo template's folder */
+.rb-lib-repos { display: flex; justify-content: flex-end; margin: 2px 0 6px; }
+.rb-lib-repos-btn {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	padding: 2px 6px;
+	border: 1px solid var(--rb-line);
+	border-radius: 6px;
+	background: transparent;
+	color: var(--rb-fg-2);
+	font-size: 11.5px;
+	cursor: pointer;
+	&:hover { color: var(--primary-color); border-color: var(--primary-color); }
+}
+.rb-lib-path { display: block; margin-top: 2px; font-family: var(--rb-mono); font-size: 11px; color: var(--rb-fg-3); overflow-wrap: anywhere; }
 .rb-lib-tag {
 	font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 999px;
 	color: var(--rb-fg-2); background: var(--rb-sunken);

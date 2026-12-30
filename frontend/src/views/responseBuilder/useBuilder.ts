@@ -80,7 +80,7 @@ import {
 	paramEntries,
 	sameRecord
 } from "@/components/responseBuilder/blockView"
-import { boundsOf, FIT_DEADLINE_MS, FIT_MAX_ZOOM, FIT_PADDING, fitViewport, READABLE_FIT_ZOOM, visibleInsets } from "@/components/responseBuilder/canvasFit"
+import { boundsOf, FIT_DEADLINE_MS, FIT_MAX_ZOOM, FIT_PADDING, fitViewport, LOAD_START_ZOOM, visibleInsets } from "@/components/responseBuilder/canvasFit"
 import { actionDefaultParams, actionParamsJson, applyPreset, veloParamsJson } from "@/components/responseBuilder/catalog"
 import { descendantsOf } from "@/components/responseBuilder/datapaths"
 import { detachFromDropped, droppedLoadToast, droppedRunToast, droppedSaveConfirm, splitLoadable, unloadedRefusal } from "@/components/responseBuilder/droppedBlocks"
@@ -106,7 +106,7 @@ import InUseNotice from "@/components/responseBuilder/InUseNotice.vue"
 import { arrange } from "@/components/responseBuilder/layout"
 import { deleteConfirmText, inUseFromError } from "@/components/responseBuilder/libraryErrors"
 import { optionalKeys, withDefault, withOptional } from "@/components/responseBuilder/optionalBindings"
-import { MAX_RESOLVE_PASSES, mergeBoxes, OVERLAP_MARGIN, OVERVIEW_ZOOM, resolveMode, sameViewport, spreadMeasured } from "@/components/responseBuilder/overlap"
+import { cardZoomFor, MAX_RESOLVE_PASSES, mergeBoxes, OVERLAP_MARGIN, OVERVIEW_ZOOM, resolveMode, sameViewport, spreadMeasured } from "@/components/responseBuilder/overlap"
 import { buildClipboard, clearClipboard, effectiveSelection, getClipboard, remapClipboard, setClipboard } from "@/components/responseBuilder/paste"
 import {
 	builderSnapshot,
@@ -364,8 +364,11 @@ export function createBuilder({ bodyRef }: { bodyRef: Ref<HTMLElement | null> })
 	// True only inside the settle measurement made in overview: the cards lay out at full size for that one
 	// synchronous measure (never painted: it is set and cleared inside one frame's microtasks).
 	const measuringFull = ref(false)
-	/** The zoom the cards lay out for (PlaybookNode's overview switch): the canvas's, or 1 while measuring full size. */
-	const cardZoom = computed(() => (measuringFull.value ? 1 : canvasZoom.value))
+	/**
+	 * The zoom the cards lay out for (PlaybookNode's overview switch): the canvas's in the steps a card can tell apart
+	 *  (`cardZoomFor`), or 1 while measuring full size.
+	 */
+	const cardZoom = computed(() => (measuringFull.value ? 1 : cardZoomFor(canvasZoom.value)))
 	function relayoutTerminals() {
 		const m = refreshMemo()
 		terminalLayout.value = m.size
@@ -911,9 +914,12 @@ export function createBuilder({ bodyRef }: { bodyRef: Ref<HTMLElement | null> })
 		const canvasWidth = store.dimensions?.value?.width ?? 0
 		const canvasHeight = store.dimensions?.value?.height ?? 0
 		if (typeof store.setViewport !== "function" || !(canvasWidth > 0)) return Promise.resolve(store.fitView?.({ padding: FIT_PADDING }))
+		let anchor: { x: number; y: number; w: number; h: number } | null = null
 		const rects = (store.nodes?.value ?? []).map(n => {
 			const p = n.computedPosition ?? n.position
-			return { x: p.x, y: p.y, w: n.dimensions?.width ?? 0, h: n.dimensions?.height ?? 0 }
+			const rect = { x: p.x, y: p.y, w: n.dimensions?.width ?? 0, h: n.dimensions?.height ?? 0 }
+			if (n.id === START_ID) anchor = rect
+			return rect
 		})
 		const insets = visibleInsets({
 			leftState: ws.leftState.value,
@@ -932,8 +938,10 @@ export function createBuilder({ bodyRef }: { bodyRef: Ref<HTMLElement | null> })
 			padding: FIT_PADDING,
 			minZoom,
 			maxZoom,
-			readableZoom: readable ? READABLE_FIT_ZOOM : undefined,
-			direction: layoutDirection.value
+			readableZoom: readable ? LOAD_START_ZOOM : undefined,
+			direction: layoutDirection.value,
+			// #1473: a playbook too large to fit opens on its Start block (a load's fit only; Fit shows every block)
+			anchor: readable ? anchor : null
 		})
 		if (!vp) return Promise.resolve(store.fitView?.({ padding: FIT_PADDING }))
 		return Promise.resolve(store.setViewport(vp))
@@ -1066,8 +1074,31 @@ export function createBuilder({ bodyRef }: { bodyRef: Ref<HTMLElement | null> })
 		const below = descendantsOf(node.id, nodes.value, edges.value)
 		return nodes.value.filter(n => n.id !== node.id && !below.has(n.id))
 	}
+	// #1473: nearest first — the blocks connected into `node`, then theirs, and so on; blocks not above it last, each group
+	// in canvas order. Picking "Block output" binds the first one: it used to take the first block ever added (in the lab,
+	// a VirusTotal lookup), so a Filter under a Netstat collection, or a Comment under a Format, read the wrong block.
+	function nearestFirst(node: FlowNode, candidates: FlowNode[]): FlowNode[] {
+		const distance = new Map<string, number>()
+		let frontier = [node.id]
+		for (let d = 1; frontier.length; d++) {
+			const next: string[] = []
+			for (const id of frontier) {
+				for (const e of edges.value) {
+					if (e.target !== id || distance.has(e.source) || e.source === node.id) continue
+					distance.set(e.source, d)
+					next.push(e.source)
+				}
+			}
+			frontier = next
+		}
+		const rank = (n: FlowNode) => distance.get(n.id) ?? Number.POSITIVE_INFINITY
+		return candidates
+			.map((n, i) => ({ n, i }))
+			.sort((a, b) => rank(a.n) - rank(b.n) || a.i - b.i)
+			.map(x => x.n)
+	}
 	function bindingOptions(node: FlowNode | null) {
-		const others = (node ? upstreamCandidates(node) : []).map(n => ({
+		const others = (node ? nearestFirst(node, upstreamCandidates(node)) : []).map(n => ({
 			label: `Output of ${blockRef(n.id)}`,
 			value: `${NODE_PREFIX}${n.id}`
 		}))
@@ -3902,13 +3933,47 @@ export function createBuilder({ bodyRef }: { bodyRef: Ref<HTMLElement | null> })
 		else openSaveAs()
 	}
 
-	// Export JSON: download the saved-graph shape (names + meta, Start/End already stripped) as a file.
-	function exportJson() {
-		const json = JSON.stringify(buildSavedGraph(), null, 2)
-		const base = (pbName.value || "playbook").replace(/[^\w.-]+/g, "_")
-		const filename = `${base || "playbook"}.json`
+	// #1473: Export JSON: the playbook as a template file (name, description, tags and graph), ready to add to a template
+	// repo. The server checks it as a save would and removes what belongs to this deployment or a customer (people,
+	// Shuffle ids, saved playbooks, a typed host, secrets, customer codes and host names); it is downloaded as
+	// <slug>.json, and what was removed is said (never the value). A graph a save would refuse shows its issues.
+	const exporting = ref(false)
+	async function exportJson() {
+		if (exporting.value) return
+		exporting.value = true
+		const basis = currentBasis()
+		const seq = ++issueSeq
+		try {
+			const res = await Api.playbooks.exportTemplate({
+				name: pbName.value.trim() || "Playbook",
+				description: pbDescription.value,
+				tags: [...pbTags.value],
+				graph: buildSavedGraph()
+			})
+			const template = res.data.template
+			downloadText(`${JSON.stringify(template, null, 2)}\n`, `${template.slug}.json`)
+			const changes = res.data.changes || []
+			if (!changes.length) {
+				message.success(`Exported “${visibleText(template.name)}” as ${template.slug}.json`)
+				return
+			}
+			const shown = changes.map(c => `${c.node_id ? `${blockRef(c.node_id)} · ` : ""}${c.input}: ${c.reason}`)
+			message.warning(
+				`Exported “${visibleText(template.name)}” as ${template.slug}.json. Removed or replaced because they belong to this deployment or a customer: ${shown.join("; ")}.`,
+				{ closable: true, duration: 15000 }
+			)
+		} catch (err: unknown) {
+			message.error(apiErrorText(err, "Couldn't export the playbook"))
+			const found = issuesFromError(err)
+			if (found && recordServer(seq, { source: "validate", issues: found, basis }, true)) openIssues()
+		} finally {
+			exporting.value = false
+		}
+	}
+
+	function downloadText(text: string, filename: string) {
 		if (typeof document === "undefined") return
-		const blob = new Blob([json], { type: "application/json" })
+		const blob = new Blob([text], { type: "application/json" })
 		const url = URL.createObjectURL(blob)
 		const a = document.createElement("a")
 		a.href = url
@@ -4904,7 +4969,9 @@ export function createBuilder({ bodyRef }: { bodyRef: Ref<HTMLElement | null> })
 			// still where the last fit left it: a poll never moves a view the analyst panned.
 			if (pendingFit || sameViewport(flow?.viewport?.value, lastFit)) fitAfterSync()
 		} else if (pendingFit) {
-			fitNow()
+			// #1473: after the store holds the terminals relayoutTerminals just placed: a fit now read the Start block where
+			// the previous canvas left it, and a playbook opened on another one opened with Start above the canvas.
+			nextTick(() => fitNow())
 		}
 	}
 	/** Move the resolved cards as a layout correction, never an edit (see the block comment above). */

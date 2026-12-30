@@ -229,6 +229,10 @@ def lay_out(graph: Dict[str, Any]) -> Dict[str, Any]:
         lanes[r] = lane + 1
         placed = {"id": n["id"], "type": n["type"], "position": {"x": X0 + r * X_STEP, "y": Y0 + lane * Y_STEP}}
         placed["inputs"] = dict(n.get("inputs") or {})
+        # A block's for-each list, display name and notes travel with it (#1473: the layout used to drop them).
+        for key in ("foreach", "name", "notes"):
+            if n.get(key):
+                placed[key] = n[key] if not isinstance(n[key], dict) else dict(n[key])
         nodes.append(placed)
     return {"nodes": nodes, "edges": [dict(e) for e in graph.get("edges") or []]}
 

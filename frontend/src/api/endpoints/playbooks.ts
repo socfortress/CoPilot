@@ -33,7 +33,11 @@ import type {
 	ShuffleNotificationsResponse,
 	ShuffleStatusResponse,
 	ShuffleUsecasesResponse,
-	ShuffleWorkflowsResponse
+	ShuffleWorkflowsResponse,
+	TemplateExportResponse,
+	TemplateRepoPointer,
+	TemplateRepoTestResponse,
+	TemplateSourcesResponse
 } from "@/types/playbooks.d"
 import { HttpClient } from "../http-client"
 
@@ -235,6 +239,37 @@ export default {
 		return HttpClient.get<PlaybookLibraryResponse>(`${BASE}/library`, { params, ...config })
 	},
 	/** One saved playbook or template, with its graph. */
+	/** #1473: the playbook as a template file, everything of this deployment or a customer removed. */
+	exportTemplate(payload: { name: string; description: string; tags: string[]; graph: unknown }) {
+		return HttpClient.post<TemplateExportResponse>(`${BASE}/export`, payload)
+	},
+	/** #1473: the template repos and what each gave at its last read. */
+	templateSources() {
+		return HttpClient.get<TemplateSourcesResponse>(`${BASE}/template-sources`)
+	},
+	/** #1473 (admin): read every template repo again now. */
+	refreshTemplateSources() {
+		return HttpClient.post<TemplateSourcesResponse>(`${BASE}/template-sources/refresh`)
+	},
+	/** #1473 (admin): every customer's template repo, never its token. */
+	templateRepos() {
+		return HttpClient.get<{ success: boolean; message: string; repos: TemplateRepoPointer[] }>(`${BASE}/template-repos`)
+	},
+	/** #1473 (admin): try a repo before saving it. */
+	testTemplateRepo(payload: { repo: string; branch: string; token?: string | null; customer_code?: string | null }) {
+		return HttpClient.post<TemplateRepoTestResponse>(`${BASE}/template-repos/test`, payload)
+	},
+	/** #1473 (admin): set a customer's template repo; an empty token keeps the stored one. */
+	setTemplateRepo(customerCode: string, payload: { repo: string; branch: string; token?: string | null; enabled: boolean }) {
+		return HttpClient.put<{ success: boolean; message: string; repo: TemplateRepoPointer }>(
+			`${BASE}/template-repos/${encodeURIComponent(customerCode)}`,
+			payload
+		)
+	},
+	/** #1473 (admin): remove a customer's template repo. */
+	deleteTemplateRepo(customerCode: string) {
+		return HttpClient.delete<{ success: boolean; message: string }>(`${BASE}/template-repos/${encodeURIComponent(customerCode)}`)
+	},
 	libraryItem(id: string) {
 		return HttpClient.get<PlaybookDetailResponse>(`${BASE}/library/${encodeURIComponent(id)}`)
 	},

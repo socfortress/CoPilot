@@ -491,12 +491,23 @@ export interface PlaybookSavedGraph {
 }
 
 export interface PlaybookSummary {
-	/** "<int>" for a saved playbook, "template:<slug>" for a built-in template. */
+	/**
+	 * "<int>" for a saved playbook, "template:<slug>" for a built-in or SOCFortress repo template,
+	 * "template:custom:<customer>:<slug>" for a customer repo's (#1473).
+	 */
 	id: string
 	name: string
 	description: string
 	tags: string[]
 	customer_code?: string | null
+	/**
+	 * #1473: where a template comes from ("builtin", "socfortress" or "customer"); null for a saved playbook. A Shuffle
+	 * use case's template carries its own ("shuffle_usecase").
+	 */
+	source?: string | null
+	/** #1473: a repo template's repo (owner/name) and its folder in it. */
+	source_repo?: string | null
+	source_path?: string | null
 	enabled: boolean
 	is_template: boolean
 	node_count: number
@@ -1892,4 +1903,70 @@ export interface ShuffleUsecasesResponse {
 	checked_at: string | null
 	/** The field -> the most characters CoPilot keeps of it: where a field flagged `*_cut` was cut. */
 	text_limits: Record<string, number>
+}
+
+/** #1473: a playbook exported as a template file (`backend/app/playbooks/services/template_files.py`). */
+export interface PlaybookTemplateFile {
+	schema_version: number
+	slug: string
+	name: string
+	description: string
+	tags: string[]
+	graph: Record<string, unknown>
+}
+
+/** #1473: one value the export removed or replaced: never the value itself. */
+export interface TemplateExportChange {
+	node_id: string | null
+	input: string
+	reason: string
+}
+
+export interface TemplateExportResponse {
+	success: boolean
+	message: string
+	template: PlaybookTemplateFile
+	changes: TemplateExportChange[]
+}
+
+/** #1473: one template repo at its last read. */
+export interface TemplateSourceStatus {
+	key: string
+	kind: "socfortress" | "customer"
+	repo: string
+	branch: string
+	customer_code: string | null
+	ok: boolean
+	error: string | null
+	fetched_at: string | null
+	template_count: number
+	skipped: { path: string; reason: string }[]
+	truncated: boolean
+}
+
+export interface TemplateSourcesResponse {
+	success: boolean
+	message: string
+	sources: TemplateSourceStatus[]
+	loading?: boolean
+	socfortress_repo?: string | null
+	builtin_count?: number
+}
+
+/** #1473: a customer's template repo, as an admin sees it (never the token). */
+export interface TemplateRepoPointer {
+	customer_code: string
+	repo: string
+	branch: string
+	enabled: boolean
+	has_token: boolean
+}
+
+export interface TemplateRepoTestResponse {
+	success: boolean
+	message: string
+	template_count: number
+	templates?: { slug: string; name: string; path: string }[]
+	skipped: { path: string; reason: string }[]
+	truncated?: boolean
 }

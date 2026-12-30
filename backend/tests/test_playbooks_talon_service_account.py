@@ -40,6 +40,13 @@ REFUSED = {
     ("DELETE", "/library/{item_id}"),
     ("POST", "/shuffle/library/{library_id}/activate"),
     ("POST", "/shuffle/library/{library_id}/deactivate"),
+    # #1473: the template repos (a customer's repo pointer and its token, a test with that token, a refresh), and the
+    # export, which stores nothing but reads every customer code and agent host name to clean the file: Talon needs none
+    ("POST", "/export"),
+    ("POST", "/template-sources/refresh"),
+    ("POST", "/template-repos/test"),
+    ("PUT", "/template-repos/{customer_code}"),
+    ("DELETE", "/template-repos/{customer_code}"),
 }
 
 # POSTs that change nothing in CoPilot or on an endpoint: /validate creates no run and no audit row, and the

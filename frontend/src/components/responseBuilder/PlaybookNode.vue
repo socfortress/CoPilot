@@ -1149,10 +1149,11 @@ function toggle(key: string) {
 
 /* the "+" under the card: hidden until the card is hovered, selected or keyboard-focused */
 .pb-add {
+	/* Beside the source handle, never over it (#1473): centred on the handle it covered the dot, so a hovered block
+	   showed the + where you grab to drag a connection, and two existing blocks couldn't be joined from the bottom. */
 	position: absolute;
-	left: 50%;
+	left: calc(50% + 14px);
 	bottom: -11px;
-	transform: translateX(-50%);
 	display: flex;
 	align-items: center;
 	justify-content: center;
@@ -1185,8 +1186,7 @@ function toggle(key: string) {
 	left: auto;
 	bottom: auto;
 	right: -11px;
-	top: 50%;
-	transform: translateY(-50%);
+	top: calc(50% + 14px);
 }
 .pb-node:hover .pb-add,
 .pb-node.selected .pb-add {

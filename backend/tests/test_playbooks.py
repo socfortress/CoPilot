@@ -49,6 +49,20 @@ def _user(role_id=2, username="tester"):
 _KEEP = object()
 
 
+@pytest.fixture(autouse=True)
+def _no_template_repos(monkeypatch):
+    """#1473: these tests never read a template repo (GitHub, MinIO): the Library offers the built-in templates only."""
+    from app.playbooks.services import template_repos
+
+    async def _no_refresh():
+        return None
+
+    template_repos.template_repo_cache.reset()
+    monkeypatch.setattr(template_repos.template_repo_cache, "ensure_fresh_nonblocking", _no_refresh)
+    yield
+    template_repos.template_repo_cache.reset()
+
+
 def _run(coro):
     return asyncio.run(coro)
 
@@ -628,6 +642,15 @@ def test_decision_evaluator_is_safe_and_correct():
     assert _evaluate("x", "is_present", "") is True
     assert _evaluate("a", "equals", "a") is True
     assert _evaluate("a", "not_equals", "b") is True
+    # A contains phrase keeps its spaces: ' nc ' is netcat, never 'rsync'; ' use ' never matches 'users'.
+    assert _evaluate("/usr/bin/rsync", "contains", "nc ") is False
+    assert _evaluate("bash -c nc 10.0.0.1 4444", "contains", " nc ") is True
+    assert _evaluate("net users", "contains", " use ") is False
+    assert _evaluate("net use \\\\host\\c$", "contains", " use ") is True
+    assert _evaluate("manage-bde -protectors -get C: -id x", "not_contains", " -id ") is False
+    assert _evaluate("manage-bde -lock C: -idx", "not_contains", " -id ") is True
+    assert _evaluate("anything", "contains", "   ") is True
+    assert _evaluate("  padded value  ", "equals", "padded value") is True
     assert _evaluate("notanumber", "greater_than", "3") is False  # non-numeric compares never throw
 
 
@@ -712,6 +735,176 @@ def test_decision_node_outputs_a_boolean():
     # a false decision "blocks" so downstream can be skipped
     blocked = _run(_run_decision(ctx, {"value": "", "operator": "is_present", "compare": ""}))
     assert blocked.status == "blocked" and blocked.data["result"] is False
+
+
+def test_an_empty_list_or_object_is_empty_not_present():
+    # Issue #1473: a collection that found nothing hands on `[]` (a bound list is compact JSON), and "is present" said
+    # yes, so a playbook asked to quarantine a host for a process that wasn't running.
+    from app.playbooks.domain.nodes import NodeContext
+    from app.playbooks.domain.nodes import _evaluate
+    from app.playbooks.domain.nodes import _run_decision
+    from app.playbooks.services.executor import _scalar_str
+
+    for empty in (_scalar_str([]), _scalar_str({}), " [] ", "{}"):
+        assert _evaluate(empty, "is_present", "") is False, empty
+        assert _evaluate(empty, "is_empty", "") is True, empty
+    for full in (_scalar_str([{"Pid": 6740}]), _scalar_str({"a": 1}), "[x]", "0"):
+        assert _evaluate(full, "is_present", "") is True, full
+        assert _evaluate(full, "is_empty", "") is False, full
+    ctx = NodeContext(user=_user(2), session=None)
+    none_running = _run(_run_decision(ctx, {"value": _scalar_str([]), "operator": "is_present", "compare": ""}))
+    assert none_running.status == "blocked" and none_running.data["result"] is False
+
+
+def _rows_block(name: str, rows: list, keep_whole: bool) -> None:
+    """A fake collection that keeps 100 of ``rows`` in its data (as a Velociraptor block does) and, with
+    ``keep_whole``, the whole list in memory."""
+    from app.playbooks.domain.nodes import whole_list
+    from app.playbooks.domain.outputs import truncation
+
+    async def collect(ctx, inputs):
+        kept = rows[:100]
+        res = NodeResult("", "", "ok", data={"results": kept, **truncation("results", len(kept), len(rows))})
+        if keep_whole:
+            res.full_lists = whole_list(rows, kept)
+        return res
+
+    REGISTRY[name] = NodeType(name, "Rows", "action", "", collect)
+
+
+def _lsass_graph(source_type: str) -> PlaybookGraph:
+    return PlaybookGraph(
+        nodes=[
+            GraphNode(id="c", type=source_type),
+            GraphNode(
+                id="f",
+                type="filter",
+                inputs={"source": NodeRef(node="c", path="results"), "field": "", "operator": "contains", "compare": "lsass.exe"},
+            ),
+        ],
+        edges=[GraphEdge(source="c", target="f")],
+    )
+
+
+def test_a_filter_searches_every_row_of_a_collection_not_its_first_100(monkeypatch):
+    # Issue #1473: an event-log collection returned 10,490 rows, the playbook got the first 100, its Filter found nothing
+    # and the alert was commented "0 accesses to lsass.exe". The match here is row 140 of 150.
+    _mute_persistence(monkeypatch)
+    from app.playbooks.services.executor import execute_run
+
+    rows = [{"TargetImage": "C:\\Windows\\System32\\svchost.exe"} for _ in range(150)]
+    rows[140] = {"TargetImage": "C:\\Windows\\System32\\lsass.exe"}
+    _rows_block("t_rows_whole", rows, keep_whole=True)
+    res = _run(execute_run("rw", _lsass_graph("t_rows_whole"), {}, _user(2), None, dry_run=False, session_factory=_null_session))
+    assert res["c"].data["results"] == rows[:100]  # what is stored and shown stays the cut list
+    assert res["f"].status == "ok" and res["f"].data["count"] == 1
+    assert res["f"].data["items"] == [rows[140]]
+    assert "source_truncated" not in res["f"].data and "searched only" not in res["f"].summary
+
+
+def test_a_filter_reading_a_filter_searches_every_match_not_its_first_200(monkeypatch):
+    # Issue #1473: a forged Kerberos logon was missed on a busy server. "4624" kept 300 rows, the next Filter
+    # ("Kerberos") saw only the first 200 the first Filter kept. The match here is match 250 of 300.
+    _mute_persistence(monkeypatch)
+    from app.playbooks.services.executor import execute_run
+
+    rows = [{"EventID": 4624, "Auth": "NTLM"} for _ in range(300)]
+    rows[250] = {"EventID": 4624, "Auth": "Kerberos"}
+    _rows_block("t_rows_chain", rows, keep_whole=True)
+    graph = PlaybookGraph(
+        nodes=[
+            GraphNode(id="c", type="t_rows_chain"),
+            GraphNode(
+                id="f1",
+                type="filter",
+                inputs={"source": NodeRef(node="c", path="results"), "field": "EventID", "operator": "equals", "compare": "4624"},
+            ),
+            GraphNode(
+                id="f2",
+                type="filter",
+                inputs={"source": NodeRef(node="f1", path="items"), "field": "Auth", "operator": "equals", "compare": "Kerberos"},
+            ),
+        ],
+        edges=[GraphEdge(source="c", target="f1"), GraphEdge(source="f1", target="f2")],
+    )
+    res = _run(execute_run("rch", graph, {}, _user(2), None, dry_run=False, session_factory=_null_session))
+    assert res["f1"].data["count"] == 300 and len(res["f1"].data["items"]) == 200  # what is stored stays the cut list
+    assert res["f2"].status == "ok" and res["f2"].data["count"] == 1
+    assert res["f2"].data["items"] == [rows[250]]
+    assert "source_truncated" not in res["f2"].data and "searched only" not in res["f2"].summary
+
+
+def test_a_filter_after_a_merge_searches_every_item_of_every_source(monkeypatch):
+    # Issue #1473: a Merge kept the first 200 of each source's stored rows and 200 of its own result, so a Filter after
+    # it missed what lay further. Two collections of 150 rows each: the match is row 140 of the second one.
+    _mute_persistence(monkeypatch)
+    from app.playbooks.services.executor import execute_run
+
+    first = [{"Image": "svchost.exe"} for _ in range(150)]
+    second = [{"Image": "svchost.exe"} for _ in range(150)]
+    second[140] = {"Image": "lsass.exe"}
+    _rows_block("t_rows_m1", first, keep_whole=True)
+    _rows_block("t_rows_m2", second, keep_whole=True)
+    graph = PlaybookGraph(
+        nodes=[
+            GraphNode(id="c1", type="t_rows_m1"),
+            GraphNode(id="c2", type="t_rows_m2"),
+            GraphNode(
+                id="m",
+                type="merge",
+                inputs={"source1": NodeRef(node="c1", path="results"), "source2": NodeRef(node="c2", path="results")},
+            ),
+            GraphNode(
+                id="f",
+                type="filter",
+                inputs={"source": NodeRef(node="m", path="items"), "field": "Image", "operator": "equals", "compare": "lsass.exe"},
+            ),
+        ],
+        edges=[GraphEdge(source="c1", target="m"), GraphEdge(source="c2", target="m"), GraphEdge(source="m", target="f")],
+    )
+    res = _run(execute_run("rmg", graph, {}, _user(2), None, dry_run=False, session_factory=_null_session))
+    assert res["m"].data["count"] == 300 and len(res["m"].data["items"]) == 200
+    assert res["f"].status == "ok" and res["f"].data["count"] == 1
+    assert res["f"].data["items"] == [second[140]]
+
+
+def test_a_filter_says_when_it_could_search_only_part_of_its_list(monkeypatch):
+    # Issue #1473: when the whole list is gone (a run resumed from the database keeps only the stored 100), the Filter
+    # says how much it searched instead of a bare "0 matched".
+    _mute_persistence(monkeypatch)
+    from app.playbooks.services.executor import execute_run
+
+    rows = [{"TargetImage": "svchost.exe"} for _ in range(150)]
+    _rows_block("t_rows_cut", rows, keep_whole=False)
+    res = _run(execute_run("rc2", _lsass_graph("t_rows_cut"), {}, _user(2), None, dry_run=False, session_factory=_null_session))
+    f = res["f"]
+    assert f.data["count"] == 0
+    assert f.data["source_truncated"] == {"searched": 100, "total": 150}
+    assert "searched only the first 100 of 150" in f.summary
+
+
+def test_a_block_keeps_its_whole_list_only_when_it_cut_it():
+    from app.playbooks.domain.nodes import FULL_LIST_MAX
+    from app.playbooks.domain.nodes import whole_list
+
+    assert whole_list([1, 2], [1, 2]) is None
+    assert whole_list([1, 2, 3], [1]) == {"results": [1, 2, 3]}
+    big = list(range(FULL_LIST_MAX + 5))
+    assert len(whole_list(big, big[:100])["results"]) == FULL_LIST_MAX
+
+
+def test_format_writes_its_empty_value_text_for_an_empty_list():
+    # Issue #1473: an empty list printed as "PID []" in the summary instead of the empty-value text.
+    from app.playbooks.domain.nodes import NodeContext
+    from app.playbooks.domain.nodes import _run_format
+
+    ctx = NodeContext(user=_user(2), session=None)
+    res = _run(_run_format(ctx, {"template": "PID {{1}}, rows {{2}}", "value1": "[]", "value2": "{}", "blank": "none"}))
+    assert res.status == "ok" and res.data["text"] == "PID none, rows none"
+    bare = _run(_run_format(ctx, {"template": "PID {{1}}.", "value1": "[]"}))
+    assert bare.data["text"] == "PID ."
+    kept = _run(_run_format(ctx, {"template": "{{1}}", "value1": '[{"Pid":1}]', "blank": "none"}))
+    assert kept.data["text"] == '[{"Pid":1}]'
 
 
 def test_false_decision_skips_its_downstream_branch(monkeypatch):
@@ -7348,6 +7541,8 @@ def test_d13_faked_runners_conform(monkeypatch):
     expected = {**_D13_LIVE_ONLY_CHANGE_KEYS, **{t: {"truncated"} for t in _D13_UNDER_CAP_FAKES}}
     # PB-13: how the flow ended and its named sources are read from Velociraptor after the run (the PB-13 tests cover them).
     expected["velociraptor_collect"] = expected.get("velociraptor_collect", set()) | {"flow_state", "sources", "sources_unread"}
+    # #1473: a Filter says its source was cut only when the engine tells it (test_a_filter_says_when_it_could_search_only_part_of_its_list).
+    expected["filter"] = expected.get("filter", set()) | {"source_truncated"}
     assert uncovered == expected
 
 
@@ -42615,7 +42810,9 @@ def test_sb27_ids_not_resolvable_and_library_unchanged(sh1, monkeypatch, playboo
     issues = _run(lib.subplaybook_reference_issues(_r20_sub("shuffle-usecase:case"), _user(2), None))
     assert [(i.code, i.message) for i in issues] == [("subplaybook_unavailable", lib.SUBPLAYBOOK_UNAVAILABLE)]
     assert lib._library_key("shuffle-usecase:case") is None
-    assert "source" not in PlaybookSummary.model_fields
+    # #1473: a summary's ``source`` says where a template comes from, never a Shuffle use case (those stay out of the Library)
+    assert "source" in PlaybookSummary.model_fields
+    assert {lib._template_summary(t).source for t in lib.deployment_templates()} <= {"builtin", "socfortress", "customer"}
     calls = _sb27(sh1, monkeypatch, lambda org: _sb27_ok())
 
     async def customer(alert_id, code, user, session):
@@ -57357,6 +57554,140 @@ _PB7_EVERY_HINT = [
     (("hash", "url"), "mimecast", [], "Mimecast: held message", "mimecast-phishing-with-case"),
     (("host", "ip"), "wazuh", _PB7_WIN, "Suspicious outbound connection", "windows-suspicious-connection"),
 ]
+
+
+def _repo_template(slug, *titles, event_ids=()):
+    """#1473: a Windows template as SOCFortress's template repo gives it, with its file's own alert title rules."""
+    from app.playbooks.domain.detection_hints import compile_title_rule
+
+    base = next(t for t in STARTER_TEMPLATES if t["slug"] == "windows-credential-access-lsass")
+    out = {**base, "slug": slug, "source": "socfortress"}
+    if titles:
+        out["detections"] = {"title_patterns": tuple(compile_title_rule(t) for t in titles), "event_ids": frozenset(event_ids)}
+    return out
+
+
+def _with_repo_templates(monkeypatch, *templates):
+    from app.playbooks.services import library as lib
+
+    monkeypatch.setattr(lib.template_repos.template_repo_cache, "socfortress_templates", lambda: list(templates))
+
+
+def test_a_repo_template_is_suggested_only_for_the_alert_titles_its_file_names(monkeypatch, playbook_db):
+    """#1473: a per-attack playbook's file says which alert titles it is about (``detections``): it is suggested for those,
+    above the broader template the title also names, the one reading the event the title names first. On any other alert
+    it is listed, never suggested on the host and its OS alone. A repo template without title rules is ranked as before."""
+    listed = _pb7_lister(monkeypatch, playbook_db)
+
+    def on_windows(name):
+        return listed(("host", "ip"), "wazuh", ("Microsoft Windows 11 Pro",), name)
+
+    _with_repo_templates(
+        monkeypatch,
+        _repo_template("attack-access", r"\bmimikatz\b", event_ids=("10",)),
+        _repo_template("attack-process", r"\bmimikatz\b", event_ids=("1",)),
+        _repo_template("broad-one"),
+    )
+    generic = {_pb7_slug(t): t for t in on_windows("Generic alert")}
+    assert not generic["attack-access"].suggested and not generic["attack-process"].suggested
+    assert generic["broad-one"].suggested
+    named = _pb7_suggested(on_windows("Sysmon - Event 1: Mimikatz command line detected"))
+    order = [_pb7_slug(t) for t in named]
+    assert order[:2] == ["attack-process", "attack-access"] and "windows-credential-access-lsass" in order[2:]
+    assert named[0].detection_match is True
+
+
+@pytest.mark.parametrize("cap", [200, 2], ids=["every saved playbook listed", "more saved playbooks than are listed"])
+def test_an_attack_template_is_suggested_whatever_the_number_of_saved_playbooks(monkeypatch, approval_store, cap):
+    """#1473: with more than ``MAX_LIBRARY_ROWS`` saved playbooks the listing also looks for older ones that fit the alert,
+    and its list of SQL conditions took the name of the set of templates the title names: no attack template was suggested."""
+    from app.playbooks.services import library as lib
+
+    db = approval_store.db
+    for i in range(3):
+        _rb36_set_updated(db.factory, _r20_seed(db.factory, f"Saved {i}", _R20_FORMAT), datetime(2026, 11, i + 1))
+    monkeypatch.setattr(lib, "MAX_LIBRARY_ROWS", cap)
+    _with_repo_templates(monkeypatch, _repo_template("attack-mimikatz", r"\bmimikatz\b"))
+    title = "Sysmon - Event 1: Mimikatz command line detected"
+    templates = _pb7_lister(monkeypatch, db)(("host", "ip"), "wazuh", ("Microsoft Windows 11 Pro",), title)
+    assert [_pb7_slug(t) for t in _pb7_suggested(templates)][0] == "attack-mimikatz"
+
+
+def test_a_slow_title_rule_never_holds_the_library_up(monkeypatch, playbook_db):
+    """#1473: the rules come from GitHub repos, a customer's own among them, and ran on the event loop without a limit: one
+    slow rule stopped CoPilot for everyone. It is stopped, its template is listed unsuggested, and the others are suggested."""
+    listed = _pb7_lister(monkeypatch, playbook_db)
+    _with_repo_templates(monkeypatch, _repo_template("slow", "(a|a)" * 30 + "b"), _repo_template("attack-mimikatz", r"\bmimikatz\b"))
+    templates = {_pb7_slug(t): t for t in listed(("host", "ip"), "wazuh", ("Microsoft Windows 11 Pro",), "Mimikatz " + "a" * 400)}
+    assert templates["attack-mimikatz"].suggested and not templates["slow"].suggested
+
+
+def test_an_export_looks_only_for_the_names_its_caller_may_see(monkeypatch, approval_store):
+    """#1473: the export replaces customer codes and host names. Looking for every customer's told an analyst with one
+    customer which of the words they typed are other customers' codes and hosts."""
+    from sqlalchemy import insert
+
+    from app.db.universal_models import Agents
+    from app.db.universal_models import Customers
+    from app.playbooks.routes import playbooks as pr
+    from app.playbooks.schema.playbooks import TemplateExportRequest
+
+    db = approval_store.db
+    db.create_tables(Customers.__table__)
+    seen = datetime(2026, 12, 1)
+
+    async def seed(s):
+        for code in ("acme", "betabank"):
+            await s.execute(insert(Customers).values(customer_code=code, customer_name=code, contact_first_name="x", contact_last_name="x"))
+            await s.execute(
+                insert(Agents).values(
+                    agent_id="001",
+                    hostname=f"{code}-dc01",
+                    ip_address="10.0.0.1",
+                    os="Windows",
+                    label="x",
+                    customer_code=code,
+                    wazuh_last_seen=seen,
+                    velociraptor_last_seen=seen,
+                    wazuh_agent_version="4",
+                    velociraptor_agent_version="0",
+                ),
+            )
+        await s.commit()
+
+    _r20_call(db.factory, seed)
+    text = "acme acme-dc01 betabank betabank-dc01 gammalaw"
+    body = TemplateExportRequest(
+        name="Guess",
+        tags=["acme", "betabank"],
+        graph={"nodes": [{"id": "c", "type": "alert_comment", "inputs": {"body": text}}], "edges": []},
+    )
+
+    def export(user):
+        res = _r20_call(db.factory, lambda s: pr.export_playbook_template(body, current_user=user, session=s))
+        return res.template["graph"]["nodes"][0]["inputs"]["body"], res.template["tags"]
+
+    alice = _r20_user(approval_store, "alice", 2, ["acme"])
+    assert export(alice) == ("[CUSTOMER] [HOST] betabank betabank-dc01 gammalaw", ["betabank"])
+    nobody = _r20_user(approval_store, "nobody", 2)
+    assert export(nobody) == (text, ["acme", "betabank"])
+    root = _r20_user(approval_store, "root", 1)
+    assert export(root) == ("[CUSTOMER] [HOST] [CUSTOMER] [HOST] gammalaw", [])
+    bad = TemplateExportRequest(name="Bad", graph={"nodes": [{"id": "x", "type": "no_such_block", "inputs": {}}], "edges": []})
+    assert _r20_call(db.factory, lambda s: pr.export_playbook_template(bad, current_user=root, session=s)).status_code == 400
+
+    # without the names to look for, no file is written: it would hold them and say nothing
+    async def down(user, session):
+        raise ConnectionError("the database is gone")
+
+    from fastapi import HTTPException
+
+    from app.middleware.customer_access import customer_access_handler
+
+    monkeypatch.setattr(customer_access_handler, "get_user_accessible_customers", down)
+    with pytest.raises(HTTPException) as refused:
+        export(alice)
+    assert refused.value.status_code == 503 and "database is gone" not in str(refused.value.detail)
 
 
 def test_pb7_every_hint_ranks_its_own_template_first_through_the_library(monkeypatch, playbook_db):

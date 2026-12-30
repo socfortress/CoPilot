@@ -1,0 +1,2349 @@
+{
+  "schema_version": 1,
+  "slug": "linux-ssh-compromise",
+  "name": "SSH account takeover after brute force (sshd, PAM and Tetragon)",
+  "description": "Use it on an sshd or PAM brute-force alert, a success after failures, or SSH credential stuffing on a Linux host. It searches the host's last 24 hours in Wazuh for sshd and PAM failures, logins (as root or from a public address), Wazuh's success-after-failures correlation and what login sessions ran next in Tetragon (programs from /dev/shm or /var/tmp, history wiped, /dev/tcp shells), leaving out daemons and the Wazuh agent's own checks; when the alert names a source address, its failures and logins on every host; reads the host's sshd log, its SSH sessions now, its processes, its accounts and its shell histories; looks up programs running from staging folders in VirusTotal; and lists the host's earlier cases. It posts the findings and what to do next, then: any evidence tags the alert, moves it to In progress and asks you to contain the host and open a case, open a case only, or close it as benign; none tags it reviewed. Containing the host asks you first, then waits for an approval and runs as the approver. Rename the Search events blocks' source if this customer's Wazuh event source has another name.",
+  "tags": [
+    "endpoint",
+    "hunt",
+    "enrichment",
+    "response",
+    "containment",
+    "prompt",
+    "case",
+    "scenario:linux"
+  ],
+  "graph": {
+    "nodes": [
+      {
+        "id": "has_host",
+        "type": "decision",
+        "position": {
+          "x": 80,
+          "y": 60
+        },
+        "inputs": {
+          "value": {
+            "entity": "host"
+          },
+          "operator": "is_present",
+          "compare": ""
+        }
+      },
+      {
+        "id": "host_info",
+        "type": "agent_info",
+        "position": {
+          "x": 480,
+          "y": 60
+        },
+        "inputs": {
+          "hostname": {
+            "entity": "host"
+          }
+        }
+      },
+      {
+        "id": "not_windows",
+        "type": "decision",
+        "position": {
+          "x": 880,
+          "y": 60
+        },
+        "inputs": {
+          "value": {
+            "node": "host_info",
+            "path": "os"
+          },
+          "operator": "not_contains",
+          "compare": "Windows"
+        }
+      },
+      {
+        "id": "is_windows",
+        "type": "decision",
+        "position": {
+          "x": 880,
+          "y": 230
+        },
+        "inputs": {
+          "value": {
+            "node": "host_info",
+            "path": "os"
+          },
+          "operator": "contains",
+          "compare": "Windows"
+        }
+      },
+      {
+        "id": "is_linux",
+        "type": "decision",
+        "position": {
+          "x": 1280,
+          "y": 60
+        },
+        "inputs": {
+          "value": {
+            "node": "host_info",
+            "path": "os"
+          },
+          "operator": "not_contains",
+          "compare": "mac"
+        }
+      },
+      {
+        "id": "is_mac",
+        "type": "decision",
+        "position": {
+          "x": 1280,
+          "y": 230
+        },
+        "inputs": {
+          "value": {
+            "node": "host_info",
+            "path": "os"
+          },
+          "operator": "contains",
+          "compare": "mac"
+        }
+      },
+      {
+        "id": "not_linux",
+        "type": "join",
+        "position": {
+          "x": 1680,
+          "y": 60
+        },
+        "inputs": {}
+      },
+      {
+        "id": "not_linux_note",
+        "type": "alert_comment",
+        "position": {
+          "x": 2080,
+          "y": 60
+        },
+        "inputs": {
+          "body": "The alert's host isn't a Linux host, so this playbook read nothing from it: it reads Linux events and artifacts (posted via a playbook)."
+        }
+      },
+      {
+        "id": "failures",
+        "type": "event_search",
+        "position": {
+          "x": 1680,
+          "y": 230
+        },
+        "inputs": {
+          "source_name": "Wazuh",
+          "query": "predecoder_program_name:(sshd OR sshd\\-session) AND rule_groups:(*authentication_failed* OR *authentication_failures* OR *invalid_login*)",
+          "timerange": "24h",
+          "phrase": {
+            "entity": "host"
+          }
+        }
+      },
+      {
+        "id": "logins",
+        "type": "event_search",
+        "position": {
+          "x": 1680,
+          "y": 400
+        },
+        "inputs": {
+          "source_name": "Wazuh",
+          "query": "predecoder_program_name:(sshd OR sshd\\-session) AND decoder_name:sshd AND rule_groups:*authentication_success*",
+          "timerange": "24h",
+          "phrase": {
+            "entity": "host"
+          }
+        }
+      },
+      {
+        "id": "logins_unusual",
+        "type": "event_search",
+        "position": {
+          "x": 1680,
+          "y": 570
+        },
+        "inputs": {
+          "source_name": "Wazuh",
+          "query": "predecoder_program_name:(sshd OR sshd\\-session) AND decoder_name:sshd AND rule_groups:*authentication_success* AND (data_dstuser:root OR (data_srcip:* AND NOT data_srcip:(10.* OR 192.168.* OR 127.* OR \\:\\:1 OR fe80* OR 172.16.* OR 172.17.* OR 172.18.* OR 172.19.* OR 172.20.* OR 172.21.* OR 172.22.* OR 172.23.* OR 172.24.* OR 172.25.* OR 172.26.* OR 172.27.* OR 172.28.* OR 172.29.* OR 172.30.* OR 172.31.*)))",
+          "timerange": "24h",
+          "phrase": {
+            "entity": "host"
+          }
+        }
+      },
+      {
+        "id": "brute_success",
+        "type": "event_search",
+        "position": {
+          "x": 1680,
+          "y": 740
+        },
+        "inputs": {
+          "source_name": "Wazuh",
+          "query": "rule_id:40112",
+          "timerange": "24h",
+          "phrase": {
+            "entity": "host"
+          }
+        }
+      },
+      {
+        "id": "session_attack",
+        "type": "event_search",
+        "position": {
+          "x": 1680,
+          "y": 910
+        },
+        "inputs": {
+          "source_name": "Wazuh",
+          "query": "rule_groups:*tetragon* AND NOT data_process_exec_process_auid:4294967295* AND NOT data_process_exec_process_cwd:\\/var\\/ossec* AND ((data_process_exec_process_binary:(\\/dev\\/shm\\/* OR \\/var\\/tmp\\/* OR \\/tmp\\/.*) AND NOT data_process_exec_process_binary:\\/tmp\\/.mount_*) OR data_process_exec_process_arguments:(*unset?HISTFILE* OR *HISTFILE\\=\\/dev\\/null* OR *history?\\-c* OR *\\/dev\\/tcp\\/*) OR (data_process_exec_process_binary:(*\\/rm OR *\\/shred OR *\\/ln OR *\\/truncate) AND data_process_exec_process_arguments:*.bash_history*))",
+          "timerange": "24h",
+          "phrase": {
+            "entity": "host"
+          }
+        }
+      },
+      {
+        "id": "session_activity",
+        "type": "event_search",
+        "position": {
+          "x": 1680,
+          "y": 1080
+        },
+        "inputs": {
+          "source_name": "Wazuh",
+          "query": "rule_groups:*tetragon* AND NOT data_process_exec_process_auid:4294967295* AND NOT data_process_exec_process_cwd:\\/var\\/ossec* AND (data_process_exec_process_binary:(*\\/curl OR *\\/wget OR *\\/useradd OR *\\/usermod OR *\\/passwd OR *\\/chpasswd OR *\\/crontab OR *\\/whoami OR *\\/uname OR *\\/id OR *\\/w OR *\\/last OR *\\/netstat OR *\\/ss OR \\/tmp\\/*) OR data_process_exec_process_arguments:*authorized_keys*)",
+          "timerange": "24h",
+          "phrase": {
+            "entity": "host"
+          }
+        }
+      },
+      {
+        "id": "has_source",
+        "type": "decision",
+        "position": {
+          "x": 1680,
+          "y": 1250
+        },
+        "inputs": {
+          "value": {
+            "entity": "ip"
+          },
+          "operator": "is_present",
+          "compare": ""
+        }
+      },
+      {
+        "id": "src_failures",
+        "type": "event_search",
+        "position": {
+          "x": 2080,
+          "y": 230
+        },
+        "inputs": {
+          "source_name": "Wazuh",
+          "query": "(predecoder_program_name:(sshd OR sshd\\-session) AND decoder_name:sshd AND rule_groups:*sshd* AND rule_groups:*authentication_failed* AND NOT rule_groups:*invalid_login*)",
+          "timerange": "24h",
+          "phrase": {
+            "entity": "ip"
+          }
+        }
+      },
+      {
+        "id": "src_burst",
+        "type": "decision",
+        "position": {
+          "x": 2480,
+          "y": 60
+        },
+        "inputs": {
+          "value": {
+            "node": "src_failures",
+            "path": "total"
+          },
+          "operator": "greater_than",
+          "compare": "7"
+        }
+      },
+      {
+        "id": "src_success",
+        "type": "event_search",
+        "position": {
+          "x": 2880,
+          "y": 60
+        },
+        "inputs": {
+          "source_name": "Wazuh",
+          "query": "(predecoder_program_name:(sshd OR sshd\\-session) AND decoder_name:sshd AND rule_groups:*authentication_success*)",
+          "timerange": "24h",
+          "phrase": {
+            "entity": "ip"
+          }
+        }
+      },
+      {
+        "id": "src_hit",
+        "type": "decision",
+        "position": {
+          "x": 3280,
+          "y": 60
+        },
+        "inputs": {
+          "value": {
+            "node": "src_success",
+            "path": "total"
+          },
+          "operator": "greater_than",
+          "compare": "0"
+        }
+      },
+      {
+        "id": "auth_log",
+        "type": "velociraptor_collect",
+        "position": {
+          "x": 1680,
+          "y": 1420
+        },
+        "inputs": {
+          "hostname": {
+            "entity": "host"
+          },
+          "artifact_name": "Linux.Sys.LogGrep",
+          "parameters": "{\"env\": [{\"key\": \"TargetGlob\", \"value\": \"/var/log/{auth.log,auth.log.1,secure}\"}, {\"key\": \"GrepRegex\", \"value\": \"sshd(-session)?\\\\[[0-9]+\\\\]: (Accepted|Failed password|Invalid user)\"}]}"
+        }
+      },
+      {
+        "id": "log_failed_w1",
+        "type": "filter",
+        "position": {
+          "x": 2080,
+          "y": 400
+        },
+        "inputs": {
+          "source": {
+            "node": "auth_log",
+            "path": "results"
+          },
+          "field": "Line",
+          "operator": "contains",
+          "compare": "Failed password"
+        }
+      },
+      {
+        "id": "log_failed_w2",
+        "type": "filter",
+        "position": {
+          "x": 2080,
+          "y": 570
+        },
+        "inputs": {
+          "source": {
+            "node": "auth_log",
+            "path": "results"
+          },
+          "field": "Line",
+          "operator": "contains",
+          "compare": "Invalid user"
+        }
+      },
+      {
+        "id": "log_failed",
+        "type": "merge",
+        "position": {
+          "x": 2480,
+          "y": 230
+        },
+        "inputs": {
+          "source1": {
+            "node": "log_failed_w1",
+            "path": "items"
+          },
+          "source2": {
+            "node": "log_failed_w2",
+            "path": "items"
+          },
+          "dedup": "on"
+        }
+      },
+      {
+        "id": "log_accepted",
+        "type": "filter",
+        "position": {
+          "x": 2080,
+          "y": 740
+        },
+        "inputs": {
+          "source": {
+            "node": "auth_log",
+            "path": "results"
+          },
+          "field": "Line",
+          "operator": "contains",
+          "compare": "]: Accepted "
+        }
+      },
+      {
+        "id": "log_accepted_x",
+        "type": "extract",
+        "position": {
+          "x": 2480,
+          "y": 400
+        },
+        "inputs": {
+          "value": {
+            "item": "Line"
+          },
+          "kind": "external_ipv4"
+        },
+        "foreach": {
+          "node": "log_accepted",
+          "path": "items"
+        }
+      },
+      {
+        "id": "log_accepted_public",
+        "type": "filter",
+        "position": {
+          "x": 2880,
+          "y": 230
+        },
+        "inputs": {
+          "source": {
+            "node": "log_accepted_x",
+            "path": "items"
+          },
+          "field": "match",
+          "operator": "is_present",
+          "compare": ""
+        }
+      },
+      {
+        "id": "log_root_pw_w1",
+        "type": "filter",
+        "position": {
+          "x": 2480,
+          "y": 570
+        },
+        "inputs": {
+          "source": {
+            "node": "log_accepted",
+            "path": "items"
+          },
+          "field": "Line",
+          "operator": "contains",
+          "compare": "Accepted password for root from"
+        }
+      },
+      {
+        "id": "log_root_pw_w2",
+        "type": "filter",
+        "position": {
+          "x": 2480,
+          "y": 740
+        },
+        "inputs": {
+          "source": {
+            "node": "log_accepted",
+            "path": "items"
+          },
+          "field": "Line",
+          "operator": "contains",
+          "compare": "Accepted keyboard-interactive/pam for root from"
+        }
+      },
+      {
+        "id": "log_root_pw",
+        "type": "merge",
+        "position": {
+          "x": 2880,
+          "y": 400
+        },
+        "inputs": {
+          "source1": {
+            "node": "log_root_pw_w1",
+            "path": "items"
+          },
+          "source2": {
+            "node": "log_root_pw_w2",
+            "path": "items"
+          },
+          "dedup": "on"
+        }
+      },
+      {
+        "id": "log_root_pw_x",
+        "type": "extract",
+        "position": {
+          "x": 3280,
+          "y": 230
+        },
+        "inputs": {
+          "value": {
+            "item": "Line"
+          },
+          "kind": "external_ipv4"
+        },
+        "foreach": {
+          "node": "log_root_pw",
+          "path": "items"
+        }
+      },
+      {
+        "id": "root_pw_public",
+        "type": "filter",
+        "position": {
+          "x": 3680,
+          "y": 60
+        },
+        "inputs": {
+          "source": {
+            "node": "log_root_pw_x",
+            "path": "items"
+          },
+          "field": "match",
+          "operator": "is_present",
+          "compare": ""
+        }
+      },
+      {
+        "id": "sessions",
+        "type": "velociraptor_collect",
+        "position": {
+          "x": 1680,
+          "y": 1590
+        },
+        "inputs": {
+          "hostname": {
+            "entity": "host"
+          },
+          "artifact_name": "Linux.Network.NetstatEnriched",
+          "parameters": "{\"env\": [{\"key\": \"ProcessNameRegex\", \"value\": \"^sshd\"}, {\"key\": \"ConnectionStatusRegex\", \"value\": \"ESTAB\"}]}"
+        }
+      },
+      {
+        "id": "sessions_x",
+        "type": "extract",
+        "position": {
+          "x": 2480,
+          "y": 910
+        },
+        "inputs": {
+          "value": {
+            "item": "Raddr"
+          },
+          "kind": "external_ipv4"
+        },
+        "foreach": {
+          "node": "sessions_listed",
+          "path": "items"
+        }
+      },
+      {
+        "id": "sessions_listed",
+        "type": "filter",
+        "position": {
+          "x": 2080,
+          "y": 910
+        },
+        "inputs": {
+          "source": {
+            "node": "sessions",
+            "path": "results"
+          },
+          "field": "Raddr",
+          "operator": "is_present",
+          "compare": ""
+        }
+      },
+      {
+        "id": "live_public",
+        "type": "filter",
+        "position": {
+          "x": 2880,
+          "y": 570
+        },
+        "inputs": {
+          "source": {
+            "node": "sessions_x",
+            "path": "items"
+          },
+          "field": "match",
+          "operator": "is_present",
+          "compare": ""
+        }
+      },
+      {
+        "id": "procs",
+        "type": "velociraptor_collect",
+        "position": {
+          "x": 1680,
+          "y": 1760
+        },
+        "inputs": {
+          "hostname": {
+            "entity": "host"
+          },
+          "artifact_name": "Linux.Sys.Pslist",
+          "parameters": ""
+        }
+      },
+      {
+        "id": "procs_staging_w1",
+        "type": "filter",
+        "position": {
+          "x": 2080,
+          "y": 1080
+        },
+        "inputs": {
+          "source": {
+            "node": "procs",
+            "path": "results"
+          },
+          "field": "Exe",
+          "operator": "contains",
+          "compare": "/tmp/"
+        }
+      },
+      {
+        "id": "procs_staging_w2",
+        "type": "filter",
+        "position": {
+          "x": 2080,
+          "y": 1250
+        },
+        "inputs": {
+          "source": {
+            "node": "procs",
+            "path": "results"
+          },
+          "field": "Exe",
+          "operator": "contains",
+          "compare": "/dev/shm/"
+        }
+      },
+      {
+        "id": "procs_staging_w3",
+        "type": "filter",
+        "position": {
+          "x": 2080,
+          "y": 1420
+        },
+        "inputs": {
+          "source": {
+            "node": "procs",
+            "path": "results"
+          },
+          "field": "Exe",
+          "operator": "contains",
+          "compare": "/var/tmp/"
+        }
+      },
+      {
+        "id": "procs_staging",
+        "type": "merge",
+        "position": {
+          "x": 2480,
+          "y": 1080
+        },
+        "inputs": {
+          "source1": {
+            "node": "procs_staging_w1",
+            "path": "items"
+          },
+          "source2": {
+            "node": "procs_staging_w2",
+            "path": "items"
+          },
+          "source3": {
+            "node": "procs_staging_w3",
+            "path": "items"
+          },
+          "dedup": "on"
+        }
+      },
+      {
+        "id": "staged_procs",
+        "type": "filter",
+        "position": {
+          "x": 2880,
+          "y": 740
+        },
+        "inputs": {
+          "source": {
+            "node": "procs_staging",
+            "path": "items"
+          },
+          "field": "Exe",
+          "operator": "not_contains",
+          "compare": "/.mount_"
+        }
+      },
+      {
+        "id": "staged_hashes",
+        "type": "filter",
+        "position": {
+          "x": 3280,
+          "y": 400
+        },
+        "inputs": {
+          "source": {
+            "node": "staged_procs",
+            "path": "items"
+          },
+          "field": "Hash.SHA256",
+          "operator": "is_present",
+          "compare": ""
+        }
+      },
+      {
+        "id": "staged_vt",
+        "type": "virustotal_ioc",
+        "position": {
+          "x": 3680,
+          "y": 230
+        },
+        "inputs": {
+          "ioc": {
+            "item": "Hash.SHA256"
+          }
+        },
+        "foreach": {
+          "node": "staged_hashes",
+          "path": "items"
+        }
+      },
+      {
+        "id": "staged_malicious",
+        "type": "filter",
+        "position": {
+          "x": 4080,
+          "y": 60
+        },
+        "inputs": {
+          "source": {
+            "node": "staged_vt",
+            "path": "items"
+          },
+          "field": "last_analysis_stats.malicious",
+          "operator": "greater_than",
+          "compare": "0"
+        }
+      },
+      {
+        "id": "users",
+        "type": "velociraptor_collect",
+        "position": {
+          "x": 1680,
+          "y": 1930
+        },
+        "inputs": {
+          "hostname": {
+            "entity": "host"
+          },
+          "artifact_name": "Linux.Sys.Users",
+          "parameters": ""
+        }
+      },
+      {
+        "id": "uid0_all",
+        "type": "filter",
+        "position": {
+          "x": 2080,
+          "y": 1590
+        },
+        "inputs": {
+          "source": {
+            "node": "users",
+            "path": "results"
+          },
+          "field": "Uid",
+          "operator": "equals",
+          "compare": "0"
+        }
+      },
+      {
+        "id": "uid0",
+        "type": "filter",
+        "position": {
+          "x": 2480,
+          "y": 1250
+        },
+        "inputs": {
+          "source": {
+            "node": "uid0_all",
+            "path": "items"
+          },
+          "field": "User",
+          "operator": "not_equals",
+          "compare": "root"
+        }
+      },
+      {
+        "id": "history",
+        "type": "velociraptor_collect",
+        "position": {
+          "x": 1680,
+          "y": 2100
+        },
+        "inputs": {
+          "hostname": {
+            "entity": "host"
+          },
+          "artifact_name": "Linux.Sys.BashHistory",
+          "parameters": "{\"env\": [{\"key\": \"SearchRegex\", \"value\": \"(?i)(unset\\\\s+HISTFILE|HISTFILE=/dev/null|history\\\\s+-c|/dev/tcp/|\\\\.bash_history|(curl|wget)\\\\s.*\\\\|\\\\s*(sudo\\\\s+)?(ba)?sh|authorized_keys|useradd|usermod|chpasswd|crontab)\"}]}"
+        }
+      },
+      {
+        "id": "hist_wipe_w1",
+        "type": "filter",
+        "position": {
+          "x": 2080,
+          "y": 1760
+        },
+        "inputs": {
+          "source": {
+            "node": "history",
+            "path": "results"
+          },
+          "field": "Line",
+          "operator": "contains",
+          "compare": "unset HISTFILE"
+        }
+      },
+      {
+        "id": "hist_wipe_w2",
+        "type": "filter",
+        "position": {
+          "x": 2080,
+          "y": 1930
+        },
+        "inputs": {
+          "source": {
+            "node": "history",
+            "path": "results"
+          },
+          "field": "Line",
+          "operator": "contains",
+          "compare": "HISTFILE=/dev/null"
+        }
+      },
+      {
+        "id": "hist_wipe_w3",
+        "type": "filter",
+        "position": {
+          "x": 2080,
+          "y": 2100
+        },
+        "inputs": {
+          "source": {
+            "node": "history",
+            "path": "results"
+          },
+          "field": "Line",
+          "operator": "contains",
+          "compare": "history -c"
+        }
+      },
+      {
+        "id": "hist_wipe_w4",
+        "type": "filter",
+        "position": {
+          "x": 2080,
+          "y": 2270
+        },
+        "inputs": {
+          "source": {
+            "node": "history",
+            "path": "results"
+          },
+          "field": "Line",
+          "operator": "contains",
+          "compare": "/dev/tcp/"
+        }
+      },
+      {
+        "id": "hist_wipe",
+        "type": "merge",
+        "position": {
+          "x": 2480,
+          "y": 1420
+        },
+        "inputs": {
+          "source1": {
+            "node": "hist_wipe_w1",
+            "path": "items"
+          },
+          "source2": {
+            "node": "hist_wipe_w2",
+            "path": "items"
+          },
+          "source3": {
+            "node": "hist_wipe_w3",
+            "path": "items"
+          },
+          "source4": {
+            "node": "hist_wipe_w4",
+            "path": "items"
+          },
+          "dedup": "on"
+        }
+      },
+      {
+        "id": "hist_context_w1",
+        "type": "filter",
+        "position": {
+          "x": 2080,
+          "y": 2440
+        },
+        "inputs": {
+          "source": {
+            "node": "history",
+            "path": "results"
+          },
+          "field": "Line",
+          "operator": "contains",
+          "compare": "| sh"
+        }
+      },
+      {
+        "id": "hist_context_w2",
+        "type": "filter",
+        "position": {
+          "x": 2080,
+          "y": 2610
+        },
+        "inputs": {
+          "source": {
+            "node": "history",
+            "path": "results"
+          },
+          "field": "Line",
+          "operator": "contains",
+          "compare": "|sh"
+        }
+      },
+      {
+        "id": "hist_context_w3",
+        "type": "filter",
+        "position": {
+          "x": 2080,
+          "y": 2780
+        },
+        "inputs": {
+          "source": {
+            "node": "history",
+            "path": "results"
+          },
+          "field": "Line",
+          "operator": "contains",
+          "compare": "| bash"
+        }
+      },
+      {
+        "id": "hist_context_w4",
+        "type": "filter",
+        "position": {
+          "x": 2080,
+          "y": 2950
+        },
+        "inputs": {
+          "source": {
+            "node": "history",
+            "path": "results"
+          },
+          "field": "Line",
+          "operator": "contains",
+          "compare": "|bash"
+        }
+      },
+      {
+        "id": "hist_context_w5",
+        "type": "filter",
+        "position": {
+          "x": 2080,
+          "y": 3120
+        },
+        "inputs": {
+          "source": {
+            "node": "history",
+            "path": "results"
+          },
+          "field": "Line",
+          "operator": "contains",
+          "compare": "| sudo"
+        }
+      },
+      {
+        "id": "hist_context_w6",
+        "type": "filter",
+        "position": {
+          "x": 2080,
+          "y": 3290
+        },
+        "inputs": {
+          "source": {
+            "node": "history",
+            "path": "results"
+          },
+          "field": "Line",
+          "operator": "contains",
+          "compare": "authorized_keys"
+        }
+      },
+      {
+        "id": "hist_context_w7",
+        "type": "filter",
+        "position": {
+          "x": 2080,
+          "y": 3460
+        },
+        "inputs": {
+          "source": {
+            "node": "history",
+            "path": "results"
+          },
+          "field": "Line",
+          "operator": "contains",
+          "compare": "useradd"
+        }
+      },
+      {
+        "id": "hist_context_w8",
+        "type": "filter",
+        "position": {
+          "x": 2080,
+          "y": 3630
+        },
+        "inputs": {
+          "source": {
+            "node": "history",
+            "path": "results"
+          },
+          "field": "Line",
+          "operator": "contains",
+          "compare": "usermod"
+        }
+      },
+      {
+        "id": "hist_context_w9",
+        "type": "filter",
+        "position": {
+          "x": 2080,
+          "y": 3800
+        },
+        "inputs": {
+          "source": {
+            "node": "history",
+            "path": "results"
+          },
+          "field": "Line",
+          "operator": "contains",
+          "compare": "chpasswd"
+        }
+      },
+      {
+        "id": "hist_context_w10",
+        "type": "filter",
+        "position": {
+          "x": 2080,
+          "y": 3970
+        },
+        "inputs": {
+          "source": {
+            "node": "history",
+            "path": "results"
+          },
+          "field": "Line",
+          "operator": "contains",
+          "compare": "crontab"
+        }
+      },
+      {
+        "id": "hist_context_m1_1",
+        "type": "merge",
+        "position": {
+          "x": 2480,
+          "y": 1590
+        },
+        "inputs": {
+          "source1": {
+            "node": "hist_context_w1",
+            "path": "items"
+          },
+          "source2": {
+            "node": "hist_context_w2",
+            "path": "items"
+          },
+          "source3": {
+            "node": "hist_context_w3",
+            "path": "items"
+          },
+          "source4": {
+            "node": "hist_context_w4",
+            "path": "items"
+          },
+          "dedup": "on"
+        }
+      },
+      {
+        "id": "hist_context_m1_2",
+        "type": "merge",
+        "position": {
+          "x": 2480,
+          "y": 1760
+        },
+        "inputs": {
+          "source1": {
+            "node": "hist_context_w5",
+            "path": "items"
+          },
+          "source2": {
+            "node": "hist_context_w6",
+            "path": "items"
+          },
+          "source3": {
+            "node": "hist_context_w7",
+            "path": "items"
+          },
+          "source4": {
+            "node": "hist_context_w8",
+            "path": "items"
+          },
+          "dedup": "on"
+        }
+      },
+      {
+        "id": "hist_context_m1_3",
+        "type": "merge",
+        "position": {
+          "x": 2480,
+          "y": 1930
+        },
+        "inputs": {
+          "source1": {
+            "node": "hist_context_w9",
+            "path": "items"
+          },
+          "source2": {
+            "node": "hist_context_w10",
+            "path": "items"
+          },
+          "dedup": "on"
+        }
+      },
+      {
+        "id": "hist_context",
+        "type": "merge",
+        "position": {
+          "x": 2880,
+          "y": 910
+        },
+        "inputs": {
+          "source1": {
+            "node": "hist_context_m1_1",
+            "path": "items"
+          },
+          "source2": {
+            "node": "hist_context_m1_2",
+            "path": "items"
+          },
+          "source3": {
+            "node": "hist_context_m1_3",
+            "path": "items"
+          },
+          "dedup": "on"
+        }
+      },
+      {
+        "id": "prior_cases",
+        "type": "host_cases",
+        "position": {
+          "x": 1680,
+          "y": 2270
+        },
+        "inputs": {
+          "hostname": {
+            "entity": "host"
+          }
+        }
+      },
+      {
+        "id": "findings_text",
+        "type": "format",
+        "position": {
+          "x": 2080,
+          "y": 4140
+        },
+        "inputs": {
+          "mode": "text",
+          "template": "SSH account takeover review (brute force or password spraying, then a login) on this host, last 24 hours, in Wazuh:\n- sshd and PAM authentication failure events, one wrong password often logged by both (wrong passwords, unknown users): {{1}}\n- A success right after a burst of failures from the same address (Wazuh rule 40112): {{2}}\n- Successful SSH logins: {{3}}\n- Of them, as root or from outside the private ranges (10.x, 172.16.x to 172.31.x, 192.168.x, loopback): {{4}}\n- Login sessions running programs from /dev/shm, /var/tmp or a hidden folder in /tmp, switching shell history off or wiping it, or opening a /dev/tcp reverse shell (Tetragon): {{5}}\n- Login sessions' discovery, downloads, account, password, cron and `authorized_keys` changes, and programs run from /tmp (Tetragon, context): {{6}}\n(Posted via a playbook.)",
+          "blank": "not available",
+          "value1": {
+            "node": "failures",
+            "optional": true,
+            "default": "",
+            "path": "total"
+          },
+          "value2": {
+            "node": "brute_success",
+            "optional": true,
+            "default": "",
+            "path": "total"
+          },
+          "value3": {
+            "node": "logins",
+            "optional": true,
+            "default": "",
+            "path": "total"
+          },
+          "value4": {
+            "node": "logins_unusual",
+            "optional": true,
+            "default": "",
+            "path": "total"
+          },
+          "value5": {
+            "node": "session_attack",
+            "optional": true,
+            "default": "",
+            "path": "total"
+          },
+          "value6": {
+            "node": "session_activity",
+            "optional": true,
+            "default": "",
+            "path": "total"
+          }
+        }
+      },
+      {
+        "id": "findings",
+        "type": "alert_comment",
+        "position": {
+          "x": 2480,
+          "y": 2100
+        },
+        "inputs": {
+          "body": {
+            "node": "findings_text",
+            "path": "text"
+          }
+        }
+      },
+      {
+        "id": "endpoint_text",
+        "type": "format",
+        "position": {
+          "x": 4080,
+          "y": 230
+        },
+        "inputs": {
+          "mode": "text",
+          "template": "SSH account takeover review, what the host itself shows (its sshd log, `auth.log.1` included, and its state now; a host that logs only to the systemd journal has no `auth.log` or `secure`, and its log lines then read 0):\n- Failed passwords and unknown users in the host's sshd log: {{1}}\n- Logins accepted from a public address, in the host's sshd log: {{2}}\n- Password logins as root from a public address (a key login, or one from a private address, is not counted): {{3}}\n- SSH sessions connected right now from a public address: {{4}}\n- Processes running from /tmp, /dev/shm or /var/tmp (AppImage mounts left out): {{5}}\n- Accounts other than root with UID 0 in /etc/passwd (a backdoor root): {{6}}\n(Posted via a playbook.)",
+          "blank": "not available",
+          "value1": {
+            "node": "log_failed",
+            "optional": true,
+            "default": "",
+            "path": "count"
+          },
+          "value2": {
+            "node": "log_accepted_public",
+            "optional": true,
+            "default": "",
+            "path": "count"
+          },
+          "value3": {
+            "node": "root_pw_public",
+            "optional": true,
+            "default": "",
+            "path": "count"
+          },
+          "value4": {
+            "node": "live_public",
+            "optional": true,
+            "default": "",
+            "path": "count"
+          },
+          "value5": {
+            "node": "staged_procs",
+            "optional": true,
+            "default": "",
+            "path": "count"
+          },
+          "value6": {
+            "node": "uid0",
+            "optional": true,
+            "default": "",
+            "path": "count"
+          }
+        }
+      },
+      {
+        "id": "endpoint",
+        "type": "alert_comment",
+        "position": {
+          "x": 4480,
+          "y": 60
+        },
+        "inputs": {
+          "body": {
+            "node": "endpoint_text",
+            "path": "text"
+          }
+        }
+      },
+      {
+        "id": "next_steps_text",
+        "type": "format",
+        "position": {
+          "x": 4480,
+          "y": 230
+        },
+        "inputs": {
+          "mode": "text",
+          "template": "SSH account takeover review, context and next steps:\n- Shell history lines switching history off, wiping it or opening a /dev/tcp reverse shell (root's and the users' `.bash_history` and other shell histories): {{1}}\n- Shell history lines piping a download into a shell, or touching `authorized_keys`, accounts or cron: {{2}}\n- Failed sshd password attempts from the alert's source address on any of this customer's hosts, last 24 hours: {{3}}\n- Successful SSH logins from that address on any host, last 24 hours (read only after 8 failures or more): {{4}}\n- Programs running from /tmp, /dev/shm or /var/tmp that VirusTotal engines flag as malicious: {{5}}\n- Earlier cases involving this host: {{6}}\nIf the login wasn't the account owner's: (1) lock the account and kill its sessions (`pkill -KILL -u <user>`), then reset its password and every password and key used on this host. (2) Read `~/.ssh/authorized_keys` of every account and root, crontabs, systemd units, `/etc/passwd`, `/etc/sudoers` and `/etc/sudoers.d` for what the intruder added, and keep copies of anything found in /tmp, /dev/shm or /var/tmp with its hash. (3) Block the source address and search the other hosts for logins from it and by the same account. (4) Turn off password logins (`PasswordAuthentication no`, `PermitRootLogin prohibit-password`), put sshd behind a VPN or an allowlist, and add fail2ban or an equivalent. An admin's own login that matched here is closed as benign.\n(Posted via a playbook.)",
+          "blank": "not available",
+          "value1": {
+            "node": "hist_wipe",
+            "optional": true,
+            "default": "",
+            "path": "count"
+          },
+          "value2": {
+            "node": "hist_context",
+            "optional": true,
+            "default": "",
+            "path": "count"
+          },
+          "value3": {
+            "node": "src_failures",
+            "optional": true,
+            "default": "(no source address on the alert)",
+            "path": "total"
+          },
+          "value4": {
+            "node": "src_success",
+            "optional": true,
+            "default": "not read (no source address on the alert, or fewer than 8 failures from it)",
+            "path": "total"
+          },
+          "value5": {
+            "node": "staged_malicious",
+            "optional": true,
+            "default": "",
+            "path": "count"
+          },
+          "value6": {
+            "node": "prior_cases",
+            "optional": true,
+            "default": "",
+            "path": "count"
+          }
+        }
+      },
+      {
+        "id": "next_steps",
+        "type": "alert_comment",
+        "position": {
+          "x": 4880,
+          "y": 60
+        },
+        "inputs": {
+          "body": {
+            "node": "next_steps_text",
+            "path": "text"
+          }
+        }
+      },
+      {
+        "id": "v_any",
+        "type": "join",
+        "position": {
+          "x": 4880,
+          "y": 230
+        },
+        "inputs": {}
+      },
+      {
+        "id": "v_signals_1",
+        "type": "merge",
+        "position": {
+          "x": 2080,
+          "y": 4310
+        },
+        "inputs": {
+          "source1": {
+            "node": "brute_success",
+            "path": "events"
+          },
+          "source2": {
+            "node": "session_attack",
+            "path": "events"
+          },
+          "dedup": "on"
+        }
+      },
+      {
+        "id": "v_hit_1",
+        "type": "decision",
+        "position": {
+          "x": 2480,
+          "y": 2270
+        },
+        "inputs": {
+          "value": {
+            "node": "v_signals_1",
+            "path": "count"
+          },
+          "operator": "greater_than",
+          "compare": "0"
+        }
+      },
+      {
+        "id": "v_quiet_1",
+        "type": "decision",
+        "position": {
+          "x": 2480,
+          "y": 2440
+        },
+        "inputs": {
+          "value": {
+            "node": "v_signals_1",
+            "path": "count"
+          },
+          "operator": "less_than",
+          "compare": "1"
+        }
+      },
+      {
+        "id": "v_signals_2",
+        "type": "merge",
+        "position": {
+          "x": 3280,
+          "y": 570
+        },
+        "inputs": {
+          "source1": {
+            "node": "staged_procs",
+            "path": "items"
+          },
+          "source2": {
+            "node": "uid0",
+            "path": "items"
+          },
+          "source3": {
+            "node": "hist_wipe",
+            "path": "items"
+          },
+          "dedup": "on"
+        }
+      },
+      {
+        "id": "v_hit_2",
+        "type": "decision",
+        "position": {
+          "x": 3680,
+          "y": 400
+        },
+        "inputs": {
+          "value": {
+            "node": "v_signals_2",
+            "path": "count"
+          },
+          "operator": "greater_than",
+          "compare": "0"
+        }
+      },
+      {
+        "id": "v_quiet_2",
+        "type": "decision",
+        "position": {
+          "x": 3680,
+          "y": 570
+        },
+        "inputs": {
+          "value": {
+            "node": "v_signals_2",
+            "path": "count"
+          },
+          "operator": "less_than",
+          "compare": "1"
+        }
+      },
+      {
+        "id": "v_signals_3",
+        "type": "merge",
+        "position": {
+          "x": 4080,
+          "y": 400
+        },
+        "inputs": {
+          "source1": {
+            "node": "root_pw_public",
+            "path": "items"
+          },
+          "dedup": "on"
+        }
+      },
+      {
+        "id": "v_hit_3",
+        "type": "decision",
+        "position": {
+          "x": 4480,
+          "y": 400
+        },
+        "inputs": {
+          "value": {
+            "node": "v_signals_3",
+            "path": "count"
+          },
+          "operator": "greater_than",
+          "compare": "0"
+        }
+      },
+      {
+        "id": "v_quiet_3",
+        "type": "decision",
+        "position": {
+          "x": 4480,
+          "y": 570
+        },
+        "inputs": {
+          "value": {
+            "node": "v_signals_3",
+            "path": "count"
+          },
+          "operator": "less_than",
+          "compare": "1"
+        }
+      },
+      {
+        "id": "v_suspicious_tag",
+        "type": "alert_tag",
+        "position": {
+          "x": 5280,
+          "y": 60
+        },
+        "inputs": {
+          "tag": "ssh-account-compromise-suspected"
+        }
+      },
+      {
+        "id": "v_technique_1",
+        "type": "alert_tag",
+        "position": {
+          "x": 5280,
+          "y": 230
+        },
+        "inputs": {
+          "tag": "attack.t1110.001"
+        }
+      },
+      {
+        "id": "v_technique_2",
+        "type": "alert_tag",
+        "position": {
+          "x": 5280,
+          "y": 400
+        },
+        "inputs": {
+          "tag": "attack.t1110.003"
+        }
+      },
+      {
+        "id": "v_technique_3",
+        "type": "alert_tag",
+        "position": {
+          "x": 5280,
+          "y": 570
+        },
+        "inputs": {
+          "tag": "attack.t1078"
+        }
+      },
+      {
+        "id": "v_in_progress",
+        "type": "alert_status",
+        "position": {
+          "x": 5280,
+          "y": 740
+        },
+        "inputs": {
+          "status": "IN_PROGRESS"
+        }
+      },
+      {
+        "id": "v_ask",
+        "type": "prompt",
+        "position": {
+          "x": 5680,
+          "y": 60
+        },
+        "inputs": {
+          "question": "Evidence of an SSH account taken over (a login after a brute force, root password logins from the internet, an intruder's session activity or a backdoor) was found on this Linux host (see the findings comments). What next?",
+          "options": "Contain host and open a case, Open a case only, Benign: close the alert"
+        }
+      },
+      {
+        "id": "v_go_contain",
+        "type": "decision",
+        "position": {
+          "x": 6080,
+          "y": 60
+        },
+        "inputs": {
+          "value": {
+            "node": "v_ask",
+            "path": "answer"
+          },
+          "operator": "equals",
+          "compare": "Contain host and open a case"
+        }
+      },
+      {
+        "id": "v_go_case",
+        "type": "decision",
+        "position": {
+          "x": 6080,
+          "y": 230
+        },
+        "inputs": {
+          "value": {
+            "node": "v_ask",
+            "path": "answer"
+          },
+          "operator": "equals",
+          "compare": "Open a case only"
+        }
+      },
+      {
+        "id": "v_go_benign",
+        "type": "decision",
+        "position": {
+          "x": 6080,
+          "y": 400
+        },
+        "inputs": {
+          "value": {
+            "node": "v_ask",
+            "path": "answer"
+          },
+          "operator": "equals",
+          "compare": "Benign: close the alert"
+        }
+      },
+      {
+        "id": "v_contain",
+        "type": "velociraptor_quarantine",
+        "position": {
+          "x": 6480,
+          "y": 60
+        },
+        "inputs": {
+          "hostname": {
+            "entity": "host"
+          },
+          "action": "quarantine"
+        }
+      },
+      {
+        "id": "v_case_join",
+        "type": "join",
+        "position": {
+          "x": 6880,
+          "y": 60
+        },
+        "inputs": {}
+      },
+      {
+        "id": "v_case",
+        "type": "case_from_alert",
+        "position": {
+          "x": 7280,
+          "y": 60
+        },
+        "inputs": {}
+      },
+      {
+        "id": "v_case_note",
+        "type": "case_comment",
+        "position": {
+          "x": 7680,
+          "y": 60
+        },
+        "inputs": {
+          "case_id": {
+            "node": "v_case",
+            "path": "case_id"
+          },
+          "body": {
+            "node": "findings_text",
+            "path": "text"
+          }
+        }
+      },
+      {
+        "id": "v_benign_tag",
+        "type": "alert_tag",
+        "position": {
+          "x": 6480,
+          "y": 230
+        },
+        "inputs": {
+          "tag": "benign"
+        }
+      },
+      {
+        "id": "v_close",
+        "type": "alert_status",
+        "position": {
+          "x": 6880,
+          "y": 230
+        },
+        "inputs": {
+          "status": "CLOSED"
+        }
+      },
+      {
+        "id": "v_clean_tag",
+        "type": "alert_tag",
+        "position": {
+          "x": 5280,
+          "y": 910
+        },
+        "inputs": {
+          "tag": "ssh-bruteforce-reviewed-no-compromise"
+        }
+      },
+      {
+        "id": "src_clear",
+        "type": "decision",
+        "position": {
+          "x": 4880,
+          "y": 400
+        },
+        "inputs": {
+          "value": {
+            "node": "src_success",
+            "optional": true,
+            "default": "0",
+            "path": "total"
+          },
+          "operator": "less_than",
+          "compare": "1"
+        }
+      },
+      {
+        "id": "unread",
+        "type": "join",
+        "position": {
+          "x": 3280,
+          "y": 740
+        },
+        "inputs": {}
+      },
+      {
+        "id": "unread_note",
+        "type": "alert_comment",
+        "position": {
+          "x": 3680,
+          "y": 740
+        },
+        "inputs": {
+          "body": "Part of the evidence couldn't be read: the host may be offline, a Velociraptor read may have failed, or this customer's Wazuh event source may have another name than the Search events blocks use. Those findings read \"not available\", and the verdict judged only what was read: an alert is never marked clean on evidence that couldn't be read. Posted via a playbook."
+        }
+      }
+    ],
+    "edges": [
+      {
+        "source": "has_host",
+        "target": "host_info",
+        "branch": "true"
+      },
+      {
+        "source": "host_info",
+        "target": "not_windows"
+      },
+      {
+        "source": "host_info",
+        "target": "is_windows"
+      },
+      {
+        "source": "not_windows",
+        "target": "is_linux",
+        "branch": "true"
+      },
+      {
+        "source": "not_windows",
+        "target": "is_mac",
+        "branch": "true"
+      },
+      {
+        "source": "is_windows",
+        "target": "not_linux",
+        "branch": "true"
+      },
+      {
+        "source": "is_mac",
+        "target": "not_linux",
+        "branch": "true"
+      },
+      {
+        "source": "not_linux",
+        "target": "not_linux_note"
+      },
+      {
+        "source": "is_linux",
+        "target": "failures",
+        "branch": "true"
+      },
+      {
+        "source": "is_linux",
+        "target": "logins",
+        "branch": "true"
+      },
+      {
+        "source": "is_linux",
+        "target": "logins_unusual",
+        "branch": "true"
+      },
+      {
+        "source": "is_linux",
+        "target": "brute_success",
+        "branch": "true"
+      },
+      {
+        "source": "is_linux",
+        "target": "session_attack",
+        "branch": "true"
+      },
+      {
+        "source": "is_linux",
+        "target": "session_activity",
+        "branch": "true"
+      },
+      {
+        "source": "is_linux",
+        "target": "auth_log",
+        "branch": "true"
+      },
+      {
+        "source": "is_linux",
+        "target": "sessions",
+        "branch": "true"
+      },
+      {
+        "source": "is_linux",
+        "target": "procs",
+        "branch": "true"
+      },
+      {
+        "source": "is_linux",
+        "target": "users",
+        "branch": "true"
+      },
+      {
+        "source": "is_linux",
+        "target": "history",
+        "branch": "true"
+      },
+      {
+        "source": "is_linux",
+        "target": "prior_cases",
+        "branch": "true"
+      },
+      {
+        "source": "auth_log",
+        "target": "log_failed_w1"
+      },
+      {
+        "source": "auth_log",
+        "target": "log_failed_w2"
+      },
+      {
+        "source": "log_failed_w1",
+        "target": "log_failed"
+      },
+      {
+        "source": "log_failed_w2",
+        "target": "log_failed"
+      },
+      {
+        "source": "log_accepted",
+        "target": "log_root_pw_w1"
+      },
+      {
+        "source": "log_accepted",
+        "target": "log_root_pw_w2"
+      },
+      {
+        "source": "log_root_pw_w1",
+        "target": "log_root_pw"
+      },
+      {
+        "source": "log_root_pw_w2",
+        "target": "log_root_pw"
+      },
+      {
+        "source": "procs",
+        "target": "procs_staging_w1"
+      },
+      {
+        "source": "procs",
+        "target": "procs_staging_w2"
+      },
+      {
+        "source": "procs",
+        "target": "procs_staging_w3"
+      },
+      {
+        "source": "procs_staging_w1",
+        "target": "procs_staging"
+      },
+      {
+        "source": "procs_staging_w2",
+        "target": "procs_staging"
+      },
+      {
+        "source": "procs_staging_w3",
+        "target": "procs_staging"
+      },
+      {
+        "source": "history",
+        "target": "hist_wipe_w1"
+      },
+      {
+        "source": "history",
+        "target": "hist_wipe_w2"
+      },
+      {
+        "source": "history",
+        "target": "hist_wipe_w3"
+      },
+      {
+        "source": "history",
+        "target": "hist_wipe_w4"
+      },
+      {
+        "source": "hist_wipe_w1",
+        "target": "hist_wipe"
+      },
+      {
+        "source": "hist_wipe_w2",
+        "target": "hist_wipe"
+      },
+      {
+        "source": "hist_wipe_w3",
+        "target": "hist_wipe"
+      },
+      {
+        "source": "hist_wipe_w4",
+        "target": "hist_wipe"
+      },
+      {
+        "source": "history",
+        "target": "hist_context_w1"
+      },
+      {
+        "source": "history",
+        "target": "hist_context_w2"
+      },
+      {
+        "source": "history",
+        "target": "hist_context_w3"
+      },
+      {
+        "source": "history",
+        "target": "hist_context_w4"
+      },
+      {
+        "source": "history",
+        "target": "hist_context_w5"
+      },
+      {
+        "source": "history",
+        "target": "hist_context_w6"
+      },
+      {
+        "source": "history",
+        "target": "hist_context_w7"
+      },
+      {
+        "source": "history",
+        "target": "hist_context_w8"
+      },
+      {
+        "source": "history",
+        "target": "hist_context_w9"
+      },
+      {
+        "source": "history",
+        "target": "hist_context_w10"
+      },
+      {
+        "source": "hist_context_w1",
+        "target": "hist_context_m1_1"
+      },
+      {
+        "source": "hist_context_w2",
+        "target": "hist_context_m1_1"
+      },
+      {
+        "source": "hist_context_w3",
+        "target": "hist_context_m1_1"
+      },
+      {
+        "source": "hist_context_w4",
+        "target": "hist_context_m1_1"
+      },
+      {
+        "source": "hist_context_w5",
+        "target": "hist_context_m1_2"
+      },
+      {
+        "source": "hist_context_w6",
+        "target": "hist_context_m1_2"
+      },
+      {
+        "source": "hist_context_w7",
+        "target": "hist_context_m1_2"
+      },
+      {
+        "source": "hist_context_w8",
+        "target": "hist_context_m1_2"
+      },
+      {
+        "source": "hist_context_w9",
+        "target": "hist_context_m1_3"
+      },
+      {
+        "source": "hist_context_w10",
+        "target": "hist_context_m1_3"
+      },
+      {
+        "source": "hist_context_m1_1",
+        "target": "hist_context"
+      },
+      {
+        "source": "hist_context_m1_2",
+        "target": "hist_context"
+      },
+      {
+        "source": "hist_context_m1_3",
+        "target": "hist_context"
+      },
+      {
+        "source": "is_linux",
+        "target": "has_source",
+        "branch": "true"
+      },
+      {
+        "source": "has_source",
+        "target": "src_failures",
+        "branch": "true"
+      },
+      {
+        "source": "src_failures",
+        "target": "src_burst"
+      },
+      {
+        "source": "src_burst",
+        "target": "src_success",
+        "branch": "true"
+      },
+      {
+        "source": "src_success",
+        "target": "src_hit"
+      },
+      {
+        "source": "auth_log",
+        "target": "log_accepted"
+      },
+      {
+        "source": "log_accepted",
+        "target": "log_accepted_x"
+      },
+      {
+        "source": "log_accepted_x",
+        "target": "log_accepted_public"
+      },
+      {
+        "source": "log_root_pw",
+        "target": "log_root_pw_x"
+      },
+      {
+        "source": "log_root_pw_x",
+        "target": "root_pw_public"
+      },
+      {
+        "source": "sessions",
+        "target": "sessions_listed"
+      },
+      {
+        "source": "sessions_listed",
+        "target": "sessions_x"
+      },
+      {
+        "source": "sessions_x",
+        "target": "live_public"
+      },
+      {
+        "source": "procs_staging",
+        "target": "staged_procs"
+      },
+      {
+        "source": "staged_procs",
+        "target": "staged_hashes"
+      },
+      {
+        "source": "staged_hashes",
+        "target": "staged_vt"
+      },
+      {
+        "source": "staged_vt",
+        "target": "staged_malicious"
+      },
+      {
+        "source": "users",
+        "target": "uid0_all"
+      },
+      {
+        "source": "uid0_all",
+        "target": "uid0"
+      },
+      {
+        "source": "is_linux",
+        "target": "findings_text",
+        "branch": "true"
+      },
+      {
+        "source": "findings_text",
+        "target": "findings"
+      },
+      {
+        "source": "is_linux",
+        "target": "endpoint_text",
+        "branch": "true"
+      },
+      {
+        "source": "endpoint_text",
+        "target": "endpoint"
+      },
+      {
+        "source": "is_linux",
+        "target": "next_steps_text",
+        "branch": "true"
+      },
+      {
+        "source": "next_steps_text",
+        "target": "next_steps"
+      },
+      {
+        "source": "v_signals_1",
+        "target": "v_hit_1"
+      },
+      {
+        "source": "v_signals_1",
+        "target": "v_quiet_1"
+      },
+      {
+        "source": "v_hit_1",
+        "target": "v_any",
+        "branch": "true"
+      },
+      {
+        "source": "v_signals_2",
+        "target": "v_hit_2"
+      },
+      {
+        "source": "v_signals_2",
+        "target": "v_quiet_2"
+      },
+      {
+        "source": "v_hit_2",
+        "target": "v_any",
+        "branch": "true"
+      },
+      {
+        "source": "v_quiet_1",
+        "target": "v_quiet_2",
+        "branch": "true"
+      },
+      {
+        "source": "v_signals_3",
+        "target": "v_hit_3"
+      },
+      {
+        "source": "v_signals_3",
+        "target": "v_quiet_3"
+      },
+      {
+        "source": "v_hit_3",
+        "target": "v_any",
+        "branch": "true"
+      },
+      {
+        "source": "v_quiet_2",
+        "target": "v_quiet_3",
+        "branch": "true"
+      },
+      {
+        "source": "v_any",
+        "target": "v_suspicious_tag"
+      },
+      {
+        "source": "v_any",
+        "target": "v_technique_1"
+      },
+      {
+        "source": "v_any",
+        "target": "v_technique_2"
+      },
+      {
+        "source": "v_any",
+        "target": "v_technique_3"
+      },
+      {
+        "source": "v_any",
+        "target": "v_in_progress"
+      },
+      {
+        "source": "v_in_progress",
+        "target": "v_ask"
+      },
+      {
+        "source": "v_ask",
+        "target": "v_go_contain"
+      },
+      {
+        "source": "v_ask",
+        "target": "v_go_case"
+      },
+      {
+        "source": "v_ask",
+        "target": "v_go_benign"
+      },
+      {
+        "source": "v_go_contain",
+        "target": "v_contain",
+        "branch": "true"
+      },
+      {
+        "source": "v_contain",
+        "target": "v_case_join"
+      },
+      {
+        "source": "v_go_case",
+        "target": "v_case_join",
+        "branch": "true"
+      },
+      {
+        "source": "v_case_join",
+        "target": "v_case"
+      },
+      {
+        "source": "v_case",
+        "target": "v_case_note"
+      },
+      {
+        "source": "v_go_benign",
+        "target": "v_benign_tag",
+        "branch": "true"
+      },
+      {
+        "source": "v_benign_tag",
+        "target": "v_close"
+      },
+      {
+        "source": "v_quiet_3",
+        "target": "src_clear",
+        "branch": "true"
+      },
+      {
+        "source": "src_clear",
+        "target": "v_clean_tag",
+        "branch": "true"
+      },
+      {
+        "source": "src_hit",
+        "target": "v_any",
+        "branch": "true"
+      },
+      {
+        "source": "failures",
+        "target": "unread",
+        "branch": "failure"
+      },
+      {
+        "source": "logins",
+        "target": "unread",
+        "branch": "failure"
+      },
+      {
+        "source": "logins_unusual",
+        "target": "unread",
+        "branch": "failure"
+      },
+      {
+        "source": "brute_success",
+        "target": "unread",
+        "branch": "failure"
+      },
+      {
+        "source": "session_attack",
+        "target": "unread",
+        "branch": "failure"
+      },
+      {
+        "source": "session_activity",
+        "target": "unread",
+        "branch": "failure"
+      },
+      {
+        "source": "src_failures",
+        "target": "unread",
+        "branch": "failure"
+      },
+      {
+        "source": "src_success",
+        "target": "unread",
+        "branch": "failure"
+      },
+      {
+        "source": "auth_log",
+        "target": "unread",
+        "branch": "failure"
+      },
+      {
+        "source": "sessions",
+        "target": "unread",
+        "branch": "failure"
+      },
+      {
+        "source": "procs",
+        "target": "unread",
+        "branch": "failure"
+      },
+      {
+        "source": "users",
+        "target": "unread",
+        "branch": "failure"
+      },
+      {
+        "source": "history",
+        "target": "unread",
+        "branch": "failure"
+      },
+      {
+        "source": "unread",
+        "target": "unread_note"
+      }
+    ]
+  }
+}
