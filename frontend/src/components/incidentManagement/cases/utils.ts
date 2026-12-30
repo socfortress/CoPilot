@@ -27,10 +27,14 @@ export function handleDeleteCase({
 }: DeleteCaseParams) {
 	dialog.warning({
 		title: "Confirm",
+		// A portal user can name a case: text, never HTML.
 		content: () =>
-			h("div", {
-				innerHTML: `Are you sure you want to delete the Case:<br/><strong>${caseData.id} - ${caseData.case_name}</strong> ?`
-			}),
+			h("div", [
+				"Are you sure you want to delete the Case:",
+				h("br"),
+				h("strong", `${caseData.id} - ${caseData.case_name}`),
+				" ?"
+			]),
 		positiveText: "Yes I'm sure",
 		negativeText: "Cancel",
 		onPositiveClick: () => {

@@ -9,9 +9,9 @@ import ContentTab from "../tabs/ContentTab.vue"
  */
 
 // What each code block asked the highlighter for; highlighting itself is Shiki's business.
-const asked = vi.hoisted(() => [] as { lang?: string; decode?: boolean }[])
+const asked = vi.hoisted(() => [] as { lang?: string }[])
 vi.mock("@/directives/v-shiki", () => ({
-	default: { created: (_el: HTMLElement, binding: { value: { lang?: string; decode?: boolean } }) => asked.push(binding.value) }
+	default: { created: (_el: HTMLElement, binding: { value: { lang?: string } }) => asked.push(binding.value) }
 }))
 
 function result(filename: string, content: InspectorResult["content"]): InspectorResult {
@@ -49,7 +49,6 @@ describe("file analysis Content tab", () => {
 			expect(pre.element.children).toHaveLength(0)
 		}
 		expect(wrapper.find("img").exists()).toBe(false)
-		expect(asked.every(binding => binding.decode === true)).toBe(true)
 	})
 
 	it("highlights a script in the language its name says", () => {

@@ -7,6 +7,8 @@ from loguru import logger
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.future import select
 
+from app.auth.models.users import RoleEnum
+from app.auth.models.users import User
 from app.auth.utils import AuthHandler
 from app.customer_provisioning.models.default_settings import (
     CustomerProvisioningDefaultSettings,
@@ -17,6 +19,19 @@ from app.customer_provisioning.schema.default import (
 from app.db.db_session import get_db
 
 customer_provisioning_default_settings_router = APIRouter()
+
+SETTINGS_ADMIN_ONLY = "Only an admin can change the default provisioning settings"
+
+
+async def _admin_only(current_user: User = Depends(AuthHandler().get_current_user)) -> None:
+    """By the role in the database too: a token issued before a demotion still says admin."""
+    if current_user.role_id != RoleEnum.admin:
+        raise HTTPException(status_code=403, detail=SETTINGS_ADMIN_ONLY)
+
+
+#: Every customer's agent install command is built from these settings: whoever changes them decides
+#: what their endpoints download and run. Analysts read them, for the provisioning wizard.
+ADMIN_ONLY = [Security(AuthHandler().require_any_scope("admin")), Depends(_admin_only)]
 
 
 @customer_provisioning_default_settings_router.get(
@@ -36,7 +51,8 @@ async def get_all_customer_provisioning_default_settings(
             status_code=404,
             detail="No customer provisioning default settings found",
         )
-    logger.info(f"Customer Provisioning Default Settings retrieved successfully: {customer_provisioning_default_settings}")
+    # Never the settings themselves: they hold the Wazuh cluster's key and the repository's password.
+    logger.info("Customer Provisioning Default Settings retrieved successfully")
     return CustomerProvisioningDefaultSettingsResponse(
         message="Customer Provisioning Default Settings retrieved successfully",
         success=True,
@@ -48,7 +64,7 @@ async def get_all_customer_provisioning_default_settings(
     "/default_settings",
     response_model=CustomerProvisioningDefaultSettingsResponse,
     description="Create a new default settings for customer provisioning",
-    dependencies=[Security(AuthHandler().require_any_scope("admin", "analyst"))],
+    dependencies=ADMIN_ONLY,
 )
 async def create_customer_provisioning_default_settings(
     customer_provisioning_default_settings: CustomerProvisioningDefaultSettings = Body(...),
@@ -75,7 +91,7 @@ async def create_customer_provisioning_default_settings(
     "/default_settings",
     response_model=CustomerProvisioningDefaultSettingsResponse,
     description="Update default settings for customer provisioning",
-    dependencies=[Security(AuthHandler().require_any_scope("admin", "analyst"))],
+    dependencies=ADMIN_ONLY,
 )
 async def update_customer_provisioning_default_settings(
     customer_provisioning_default_settings: CustomerProvisioningDefaultSettings = Body(...),
@@ -108,7 +124,7 @@ async def update_customer_provisioning_default_settings(
     "/default_settings",
     response_model=CustomerProvisioningDefaultSettingsResponse,
     description="Delete default settings for customer provisioning",
-    dependencies=[Security(AuthHandler().require_any_scope("admin", "analyst"))],
+    dependencies=ADMIN_ONLY,
 )
 async def delete_customer_provisioning_default_settings(
     db: AsyncSession = Depends(get_db),

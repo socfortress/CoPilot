@@ -9,7 +9,7 @@
 		<ol class="flex list-decimal flex-col gap-3 pl-5 text-sm">
 			<li v-if="startCommand" class="flex flex-col gap-1">
 				<span>Start the connector on the CoPilot host</span>
-				<CodeSource :code="startCommand" lang="bash" text />
+				<CodeSource :code="startCommand" lang="bash" />
 			</li>
 			<li v-if="receiverUrl" class="flex flex-col gap-1" data-testid="bitdefender-receiver">
 				<span>

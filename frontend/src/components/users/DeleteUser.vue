@@ -63,10 +63,7 @@ function deleteCustomer() {
 function handleDelete() {
 	dialog.warning({
 		title: "Confirm",
-		content: () =>
-			h("div", {
-				innerHTML: `Are you sure you want to delete the User: <strong>${username.value}</strong> ?`
-			}),
+		content: () => h("div", ["Are you sure you want to delete the User: ", h("strong", username.value), " ?"]),
 		positiveText: "Yes I'm sure",
 		negativeText: "Cancel",
 		onPositiveClick: () => {

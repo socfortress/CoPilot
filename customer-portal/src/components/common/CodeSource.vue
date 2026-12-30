@@ -1,8 +1,9 @@
 <template>
 	<div class="flex flex-col gap-1">
 		<n-card v-if="!showSource" content-class="p-0!" embedded class="overflow-hidden">
-			<div v-shiki="{ lang, decode }" class="scrollbar-styled code-bg-transparent overflow-hidden">
-				<pre v-html="source"></pre>
+			<div v-shiki="{ lang }" class="scrollbar-styled code-bg-transparent overflow-hidden">
+				<!-- Always text, never HTML: it can be somebody else's (a log line, an attacker's script). -->
+				<pre>{{ source }}</pre>
 			</div>
 		</n-card>
 
@@ -42,12 +43,10 @@ import vShiki from "@/directives/v-shiki"
 const {
 	code,
 	lang,
-	decode,
 	showToggleButton = true
 } = defineProps<{
 	code: string | object | number | SafeAny[]
 	lang?: string
-	decode?: boolean
 	showToggleButton?: boolean
 }>()
 

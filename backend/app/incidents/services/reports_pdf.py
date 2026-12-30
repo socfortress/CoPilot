@@ -8,9 +8,9 @@ import pdfkit
 from fastapi.responses import FileResponse
 from jinja2 import FileSystemLoader
 from jinja2 import select_autoescape
-from jinja2.sandbox import SandboxedEnvironment
 
 from app.data_store.data_store_operations import download_data_store
+from app.template_sandbox import TemplateSandbox
 
 
 async def download_template_pdf(template_name: str) -> str:
@@ -82,8 +82,8 @@ def render_html_template(template_path: str, context: Dict[str, Dict[str, str]])
     """Render the Jinja HTML template with the provided context.
 
     The template body is attacker-controllable (case-report templates can be
-    uploaded by privileged users and rendered later). Use a
-    ``SandboxedEnvironment`` so template expressions cannot reach Python
+    uploaded by privileged users and rendered later). Use the sandbox
+    (``app/template_sandbox.py``) so template expressions cannot reach Python
     internals / ``os`` and achieve remote code execution, and enable
     autoescaping so context values cannot inject HTML/script into the
     rendered report (GHSA-7q83-228r-wfh5).
@@ -91,7 +91,7 @@ def render_html_template(template_path: str, context: Dict[str, Dict[str, str]])
     template_dir = os.path.dirname(template_path)
     template_name = os.path.basename(template_path)
 
-    env = SandboxedEnvironment(
+    env = TemplateSandbox(
         loader=FileSystemLoader(template_dir),
         autoescape=select_autoescape(["html", "htm", "xml"], default=True),
     )

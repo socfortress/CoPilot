@@ -364,9 +364,7 @@ function handleDelete() {
 	dialog.warning({
 		title: "Confirm",
 		content: () =>
-			h("div", {
-				innerHTML: `Are you sure you want to delete the Network Connector: <strong>${serviceName.value}</strong> ?`
-			}),
+			h("div", ["Are you sure you want to delete the Network Connector: ", h("strong", serviceName.value), " ?"]),
 		positiveText: "Yes I'm sure",
 		negativeText: "Cancel",
 		onPositiveClick: () => {

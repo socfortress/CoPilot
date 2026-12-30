@@ -22,6 +22,7 @@ import { LineChart } from "echarts/charts"
 import { GridComponent, TooltipComponent } from "echarts/components"
 import { use } from "echarts/core"
 import { SVGRenderer } from "echarts/renderers"
+import _escape from "lodash/escape"
 import { computed } from "vue"
 import VChart from "vue-echarts"
 import { buildChartTooltipGlassBase, chartTooltipThemeFromStyle } from "@/components/common/charts"
@@ -70,7 +71,7 @@ const option = computed((): ComposeOption<LineSeriesOption | GridComponentOption
 						const point = Array.isArray(params) ? params[0] : params
 						const index = point?.dataIndex ?? 0
 						const value = values[index] ?? 0
-						return `<div data-testid="sparkline-tooltip" style="padding:6px 8px;font-size:12px"><div style="color:${style["fg-secondary-color"]};font-size:11px">${labels?.[index] ?? ""}</div><div style="margin-top:2px"><b style="font-variant-numeric:tabular-nums">${value}</b>${unit ? ` ${unit}` : ""}</div></div>`
+						return `<div data-testid="sparkline-tooltip" style="padding:6px 8px;font-size:12px"><div style="color:${style["fg-secondary-color"]};font-size:11px">${_escape(labels?.[index])}</div><div style="margin-top:2px"><b style="font-variant-numeric:tabular-nums">${value}</b>${unit ? ` ${_escape(unit)}` : ""}</div></div>`
 					}
 				}
 			: { show: false },

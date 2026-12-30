@@ -1,5 +1,11 @@
 import type { TooltipComponentOption } from "echarts/components"
 import type { CallbackDataParams, TopLevelFormatterParams } from "echarts/types/dist/shared"
+import _escape from "lodash/escape"
+
+// ECharts puts what a tooltip formatter returns into the page as HTML, and a slice's or a bar's name
+// is often a log's own words (a dashboard's user agents, URLs, file names). So here a `title` and a
+// `label` are text, escaped below; only a name ending in `Html` is HTML, and whoever builds it
+// escapes what isn't ours.
 
 export const CHART_TOOLTIP_GLASS_BLUR_PX = 3
 
@@ -72,15 +78,15 @@ export function formatChartTooltipWithMarker(options: {
 	marker: CallbackDataParams["marker"]
 	color: CallbackDataParams["color"]
 	title: string
-	lines: string[]
+	linesHtml: string[]
 }): string {
 	const dot = resolveChartTooltipMarker(options)
 	return `
 	<div style="display:flex;align-items:center;gap:8px;background-color:var(--bg-default-color);padding: 4px 8px;">
-		${dot} ${options.title}
+		${dot} ${_escape(options.title)}
 	</div>
 	<div style="padding: 4px 8px;">
-		${options.lines.join("<br/>")}
+		${options.linesHtml.join("<br/>")}
 	</div>`
 }
 
@@ -99,7 +105,7 @@ export function formatChartTooltipPieItem(
 		marker: params.marker,
 		color: options?.resolveColor?.(params) ?? params.color,
 		title: params.name ?? "",
-		lines: [`<strong>${val}</strong> (${pct.toFixed(1)}%)`]
+		linesHtml: [`<strong>${val}</strong> (${pct.toFixed(1)}%)`]
 	})
 }
 
@@ -119,7 +125,7 @@ export function formatChartTooltipAxisFirst(
 		marker: p.marker,
 		color: options?.resolveColor?.(p) ?? p.color,
 		title: p.name ?? "",
-		lines: [`<strong>${val}</strong>`]
+		linesHtml: [`<strong>${val}</strong>`]
 	})
 }
 
@@ -136,7 +142,9 @@ export interface ChartTooltipAxisMultiSeriesRow {
 
 export interface ChartTooltipAxisMultiSeriesOptions {
 	/** Riga titolo senza marker (es. timestamp). */
-	title: string
+	title?: string
+	/** The title as HTML instead, when part of it is styled. */
+	titleHtml?: string
 	/** Colore testo titolo; default `var(--fg-secondary-color)`. */
 	titleMutedColor?: string
 	rows: ChartTooltipAxisMultiSeriesRow[]
@@ -148,11 +156,11 @@ export function formatChartTooltipAxisMultiSeries(options: ChartTooltipAxisMulti
 	const rowsHtml = options.rows
 		.map(row => {
 			const marker = resolveChartTooltipMarker({ marker: row.marker, color: row.color })
-			return `<div style="display:flex;align-items:center;gap:4px;line-height:1.5">${marker}<span>${row.label}: <b>${row.valueHtml}</b></span></div>`
+			return `<div style="display:flex;align-items:center;gap:4px;line-height:1.5">${marker}<span>${_escape(row.label)}: <b>${row.valueHtml}</b></span></div>`
 		})
 		.join("")
 	return `
-	<div style="font-size:11px;color:${titleColor};padding:4px 8px;background-color:var(--bg-default-color)">${options.title}</div>
+	<div style="font-size:11px;color:${titleColor};padding:4px 8px;background-color:var(--bg-default-color)">${options.titleHtml ?? _escape(options.title)}</div>
 	<div style="padding:4px 8px">${rowsHtml}</div>`
 }
 
@@ -193,6 +201,6 @@ export function formatChartTooltipTimeAxisFirst(
 		marker: p.marker,
 		color: options?.resolveColor?.(p) ?? p.color,
 		title: timeLabel,
-		lines: [`<strong>${val}</strong>`]
+		linesHtml: [`<strong>${val}</strong>`]
 	})
 }

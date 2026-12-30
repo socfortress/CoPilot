@@ -59,7 +59,7 @@
 						>
 							<span class="text-secondary text-3xs tracking-wider uppercase">Before</span>
 							<span
-								v-shiki="{ fallbackLang: 'json', decode: true }"
+								v-shiki="{ fallbackLang: 'json' }"
 								class="mt-0.5 block font-mono text-xs leading-relaxed wrap-break-word"
 							>
 								<pre> {{ resolvedEntry.old_value }} </pre>
@@ -71,7 +71,7 @@
 						>
 							<span class="text-secondary text-3xs tracking-wider uppercase">After</span>
 							<span
-								v-shiki="{ fallbackLang: 'json', decode: true }"
+								v-shiki="{ fallbackLang: 'json' }"
 								class="mt-0.5 block font-mono text-xs leading-relaxed wrap-break-word"
 							>
 								<pre> {{ resolvedEntry.new_value }} </pre>

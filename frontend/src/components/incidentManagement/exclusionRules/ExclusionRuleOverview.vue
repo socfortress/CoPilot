@@ -121,9 +121,11 @@ function handleDelete() {
 	dialog.warning({
 		title: "Confirm",
 		content: () =>
-			h("div", {
-				innerHTML: `Are you sure you want to delete the Exclusion Rule: <strong>${resolvedEntity.value?.name}</strong> ?`
-			}),
+			h("div", [
+				"Are you sure you want to delete the Exclusion Rule: ",
+				h("strong", resolvedEntity.value?.name),
+				" ?"
+			]),
 		positiveText: "Yes I'm sure",
 		negativeText: "Cancel",
 		onPositiveClick: () => {

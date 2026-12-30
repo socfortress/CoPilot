@@ -244,7 +244,9 @@ def generate_html(panels: List[RequestPanel], request: GenerateReportRequest) ->
     # Load the template
     logger.info(f"Rendering HTML with panels: {len(panels)} panels")
     templates_dir = Path(__file__).parent / "../reporting"
-    env = Environment(loader=FileSystemLoader(templates_dir))
+    # The company and the time range are the caller's text. The backend's own browser opens this page from
+    # disk, so markup in them could put the backend's files into the PDF.
+    env = Environment(loader=FileSystemLoader(templates_dir), autoescape=True)
     logger.info(f"Templates dir: {templates_dir}")
     template = env.get_template("report-template.html")
 

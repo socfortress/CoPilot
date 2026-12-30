@@ -26,7 +26,7 @@ function block(code: string): HTMLElement {
 	return el
 }
 
-async function highlight(el: HTMLElement, value: { lang?: string; decode?: boolean }) {
+async function highlight(el: HTMLElement, value: { lang?: string } = {}) {
 	await vShiki.created(el, { value })
 	await flushPromises()
 }
@@ -39,7 +39,7 @@ beforeEach(() => {
 describe("v-shiki", () => {
 	it("highlights code, never tokenizing a line past the limit", async () => {
 		const el = block("$a = 1")
-		await highlight(el, { decode: true })
+		await highlight(el)
 
 		expect(codeToHtml).toHaveBeenCalledTimes(1)
 		expect(codeToHtml.mock.calls[0][1]).toMatchObject({ tokenizeMaxLineLength: MAX_HIGHLIGHT_LINE })
@@ -48,7 +48,7 @@ describe("v-shiki", () => {
 
 	it("detects the language of a one-line script from its start only", async () => {
 		const script = `powershell -c "iex('${"QUJD".repeat(17_500)}')"`
-		await highlight(block(script), { decode: true })
+		await highlight(block(script))
 
 		expect(detect).toHaveBeenCalledTimes(1)
 		expect(detect.mock.calls[0][0]).toHaveLength(DETECT_SAMPLE_CHARS)
@@ -56,7 +56,7 @@ describe("v-shiki", () => {
 	})
 
 	it("doesn't detect a language it is given", async () => {
-		await highlight(block("$a = 1"), { lang: "powershell", decode: true })
+		await highlight(block("$a = 1"), { lang: "powershell" })
 		expect(detect).not.toHaveBeenCalled()
 		expect(codeToHtml.mock.calls[0][1]).toMatchObject({ lang: "powershell" })
 	})
@@ -64,15 +64,18 @@ describe("v-shiki", () => {
 	it("leaves code too large to highlight as it was rendered", async () => {
 		const code = "x".repeat(MAX_HIGHLIGHT_CHARS + 1)
 		const el = block(code)
-		await highlight(el, { decode: true })
+		await highlight(el)
 
 		expect(detect).not.toHaveBeenCalled()
 		expect(codeToHtml).not.toHaveBeenCalled()
 		expect(el.querySelector("pre")?.textContent).toBe(code)
 	})
 
-	it("highlights plain text as the text it is: markup in it stays text", async () => {
-		await highlight(block("<img src=x onerror=alert(1)>"), { decode: true })
-		expect(codeToHtml.mock.calls[0][0]).toBe("<img src=x onerror=alert(1)>")
-	})
+	it.each(["<img src=x onerror=alert(1)>", "if ($a -lt 1 && $b) { \"&lt;\" }", "&lt;rule&gt; &amp;amp;"])(
+		"highlights exactly the text the block shows: %s",
+		async code => {
+			await highlight(block(code))
+			expect(codeToHtml.mock.calls[0][0]).toBe(code)
+		}
+	)
 })

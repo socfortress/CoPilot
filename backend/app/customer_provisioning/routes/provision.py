@@ -7,6 +7,8 @@ from loguru import logger
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.future import select
 
+from app.auth.models.users import RoleEnum
+from app.auth.models.users import User
 from app.auth.utils import AuthHandler
 from app.connectors.grafana.schema.dashboards import DashboardProvisionRequest
 from app.connectors.grafana.schema.dashboards import WazuhDashboard
@@ -30,6 +32,7 @@ from app.customer_provisioning.services.provision import provision_wazuh_worker
 from app.db.db_session import get_db
 from app.db.universal_models import Customers
 from app.db.universal_models import CustomersMeta
+from app.middleware.customer_access import customer_access_handler
 from app.middleware.customer_access import verify_customer_code_access
 
 customer_provisioning_router = APIRouter()
@@ -106,6 +109,23 @@ async def check_customer_exists(
         )
 
     return customer
+
+
+async def enforce_own_customer(user: User, customer_code: str, customer_name: str, session: AsyncSession) -> None:
+    """
+    Raise 403 unless the customer that is provisioned is one the caller may see.
+
+    The body names it twice, and both count: its metadata goes by the code (a customer's agent install
+    command is built from it), its Wazuh worker by the name. So a caller who doesn't see every customer
+    must give both of the same one.
+    """
+    await customer_access_handler.enforce_customer_access(user, customer_code, session)
+    if user.role_id == RoleEnum.admin:
+        return
+    names = select(Customers.customer_name).where(Customers.customer_code == customer_code)
+    provisioned_as = select(CustomersMeta.customer_name).where(CustomersMeta.customer_code == customer_code)
+    if customer_name not in (await session.execute(names.union(provisioned_as))).scalars().all():
+        raise HTTPException(status_code=403, detail=f"Customer {customer_code} has another name")
 
 
 async def check_unique_ports(request: ProvisionNewCustomer, session: AsyncSession):
@@ -198,6 +218,7 @@ async def update_customer_meta_table(
 async def provision_customer_route(
     request: ProvisionNewCustomer = Body(...),
     _customer: Customers = Depends(check_customer_exists),
+    current_user: User = Depends(AuthHandler().get_current_user),
     session: AsyncSession = Depends(get_db),
 ):
     """
@@ -206,11 +227,13 @@ async def provision_customer_route(
     Args:
         request (ProvisionNewCustomer): The request data for provisioning a new customer.
         _customer (Customers): The existing customer data.
+        current_user (User): The caller, who must have access to the customer.
         session (AsyncSession): The database session.
 
     Returns:
         CustomerProvisionResponse: The response data for the provisioned customer.
     """
+    await enforce_own_customer(current_user, request.customer_code, request.customer_name, session)
     if request.provision_wazuh_worker is True:
         await check_unique_ports(request, session)
     logger.info("Provisioning new customer")
@@ -235,6 +258,7 @@ async def provision_customer_route(
 )
 async def provision_wazuh_worker_route(
     request: ProvisionWorkerRequest = Body(...),
+    current_user: User = Depends(AuthHandler().get_current_user),
     session: AsyncSession = Depends(get_db),
 ):
     """
@@ -242,11 +266,13 @@ async def provision_wazuh_worker_route(
 
     Args:
         request (ProvisionWorkerRequest): The request data for provisioning a new Wazuh worker.
+        current_user (User): The caller, who must have access to the customer.
         session (AsyncSession): The database session.
 
     Returns:
         ProvisionWorkerResponse: The response data for the provisioned Wazuh worker.
     """
+    await enforce_own_customer(current_user, request.customer_code, request.customer_name, session)
     logger.info("Provisioning Wazuh worker")
     return await provision_wazuh_worker(request, session=session)
 

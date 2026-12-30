@@ -24,6 +24,7 @@ import { LineChart } from "echarts/charts"
 import { GridComponent, LegendComponent, TitleComponent, TooltipComponent } from "echarts/components"
 import { use } from "echarts/core"
 import { CanvasRenderer } from "echarts/renderers"
+import _escape from "lodash/escape"
 import { computed, ref, toRefs } from "vue"
 import VChart from "vue-echarts"
 import { useSettingsStore } from "@/stores/settings"
@@ -194,7 +195,7 @@ const chartOption = computed((): ChartOption => {
 							? `${formatBytes(`${raw}`)}`
 							: typeof raw === "number"
 								? raw.toFixed(2)
-								: String(raw ?? "")
+								: _escape(String(raw ?? ""))
 						return { label: p.seriesName ?? "", valueHtml }
 					}
 				})

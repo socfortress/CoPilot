@@ -95,7 +95,7 @@ const chartOption = computed((): ChartOption => {
 					marker: first.marker,
 					color: primary,
 					title: labels.value[first.dataIndex ?? 0] ?? "",
-					lines: [
+					linesHtml: [
 						t("sla.trend.onTargetLine", { rate: `<strong>${formatRate(point.rate)}</strong>` }),
 						t("sla.trend.volumes", { opened: point.opened, resolved: point.resolved })
 					]

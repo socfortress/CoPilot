@@ -90,7 +90,7 @@ const chartOption = computed((): ChartOption => {
 					marker: params.marker,
 					color: params.color,
 					title: params.seriesName ?? "",
-					lines: [`${params.name}: <strong>${value}</strong> (${percent}%)`]
+					linesHtml: [`${_.escape(params.name)}: <strong>${value}</strong> (${percent}%)`]
 				})
 			}
 		},
@@ -140,7 +140,7 @@ const chartOption = computed((): ChartOption => {
 							marker: params.marker,
 							color: params.color,
 							title: params.seriesName ?? "",
-							lines: [`${params.name ?? ""}`, `<strong>${bytes(value)}</strong> (${percent}%)`]
+							linesHtml: [_.escape(params.name), `<strong>${bytes(value)}</strong> (${percent}%)`]
 						})
 					}
 				},

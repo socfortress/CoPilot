@@ -9,7 +9,7 @@
 		<div class="p-3">
 			<!-- A sample's content is its author's: shown as text, never parsed as markup. Long lines
 			     wrap, so a one-line obfuscated script can be read without scrolling sideways. -->
-			<CodeSource :code="code || emptyText" :lang :max-height="400" text wrap />
+			<CodeSource :code="code || emptyText" :lang :max-height="400" wrap />
 		</div>
 	</CollapsibleCard>
 </template>

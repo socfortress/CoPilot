@@ -53,6 +53,7 @@ import { BarChart } from "echarts/charts"
 import { GridComponent, LegendComponent, TooltipComponent } from "echarts/components"
 import { use } from "echarts/core"
 import { CanvasRenderer } from "echarts/renderers"
+import _escape from "lodash/escape"
 import { NEmpty } from "naive-ui"
 import { computed } from "vue"
 import VChart from "vue-echarts"
@@ -182,7 +183,7 @@ const option = computed(
 					const index = (Array.isArray(params) ? params[0] : params)?.dataIndex ?? 0
 					const row = rows[index]
 					if (!row) return ""
-					return `<div style="padding:8px 10px;font-family:monospace;font-size:12px"><div>${row.label}</div>
+					return `<div style="padding:8px 10px;font-family:monospace;font-size:12px"><div>${_escape(row.label)}</div>
 						<div style="color:${muted}">${row.alerts} alerts · ${row.cases} cases</div>
 						<div style="color:${muted}">${row.at_risk} at risk · ${row.breached} past SLA</div></div>`
 				}

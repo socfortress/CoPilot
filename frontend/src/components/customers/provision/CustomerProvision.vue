@@ -152,10 +152,7 @@ function showManualSteps(steps?: string[]) {
 function handleDelete() {
 	dialog.warning({
 		title: "Confirm",
-		content: () =>
-			h("div", {
-				innerHTML: `Are you sure you want to dismiss Customer: <strong>${customerCode.value}</strong> ?`
-			}),
+		content: () => h("div", ["Are you sure you want to dismiss Customer: ", h("strong", customerCode.value), " ?"]),
 		positiveText: "Yes I'm sure",
 		negativeText: "Cancel",
 		onPositiveClick: () => {

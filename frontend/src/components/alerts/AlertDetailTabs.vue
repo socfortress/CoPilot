@@ -52,7 +52,7 @@
 		</n-tab-pane>
 		<n-tab-pane v-if="alert._source.message" name="Message" tab="Message" display-directive="show">
 			<div class="p-6 pt-3">
-				<CodeSource :code="alert._source.message" :decode="false" />
+				<CodeSource :code="alert._source.message" />
 			</div>
 		</n-tab-pane>
 		<n-tab-pane
@@ -74,7 +74,7 @@
 		</n-tab-pane>
 		<n-tab-pane name="Details" tab="Details" display-directive="show:lazy">
 			<div class="p-6 pt-3">
-				<CodeSource :code="alert._source" lang="json" :decode="false" />
+				<CodeSource :code="alert._source" lang="json" />
 			</div>
 		</n-tab-pane>
 	</n-tabs>
