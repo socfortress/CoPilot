@@ -251,11 +251,10 @@ def upload(name="note.txt", content=b"hello", content_type="text/plain"):
     return {"files": {"file": (name, content, content_type)}}
 
 
-#: Routes of each group, as an analyst calls them: list, read, download, upload, delete.
+#: Routes of each group that an analyst can call: list, read, download, upload, delete.
 REPRESENTATIVE = [
     ("GET", "/agent_data_store/agent/021/artifacts", {}),
     ("GET", "/agent_data_store/agent/021/artifacts/1/download", {}),
-    ("POST", "/agent_data_store/upload", {"data": {"bucket_name": "velociraptor-artifacts", "object_name": "021/F.1/x.zip"}, **upload()}),
     ("GET", "/incidents/db_operations/case/data-store", {}),
     ("GET", "/incidents/db_operations/case/data-store/download/1/note.txt", {}),
     ("POST", "/incidents/db_operations/case/data-store/upload", {"params": {"case_id": 1}, **upload()}),
@@ -288,34 +287,28 @@ def test_the_service_account_is_refused_on_each_group_and_no_minio_client_is_ope
 
 
 def test_the_service_account_is_refused_whatever_its_role_and_an_admin_is_not():
-    path = "/agent_data_store/agent/021/artifacts/1"  # deleting a stored file is an admin's
+    # Deleting a stored file and uploading one under any name are an admin's.
+    path = "/agent_data_store/agent/021/artifacts/1"
 
     async def scenario(client, ctx):
-        refused = await client.delete(path, headers=as_user(SERVICE))
+        named = {"bucket_name": "velociraptor-artifacts", "object_name": "021/F.1/x.zip"}
+        refused = [
+            await client.delete(path, headers=as_user(SERVICE)),
+            await client.post("/agent_data_store/upload", data=named, headers=as_user(SERVICE), **upload()),
+        ]
         admin = await client.delete(path, headers=as_user("admin"))
         return refused, admin, ctx.minio.opened
 
     refused, admin, opened = call(scenario, service_as_admin=True)
-    assert refused.status_code == 403 and refused.json()["message"] == FILES_REFUSED
+    assert [(answer.status_code, answer.json()["message"]) for answer in refused] == [(403, FILES_REFUSED)] * 2
     # The admin reaches the route, which finds no such file.
     assert admin.status_code == 404 and admin.json()["message"] == "Artifact 1 not found for agent 021"
     assert opened == 0
 
 
 def test_an_ordinary_analyst_is_not_refused():
-    stored = {
-        "bucket_name": "velociraptor-artifacts",
-        "object_key": "021/F.1/x.zip",
-        "file_name": "note.txt",
-        "file_size": 5,
-        "file_hash": "0" * 64,
-        "content_type": "text/plain",
-    }
-
     async def scenario(client, ctx):
-        store = AsyncMock(return_value=stored)
         with ExitStack() as stack:
-            stack.enter_context(patch.object(data_store_routes, "upload_file_to_datastore", store))
             stack.enter_context(
                 patch.object(db_operations_routes, "list_case_report_template_data_store_files", AsyncMock(return_value=["report.html"])),
             )
@@ -323,29 +316,22 @@ def test_an_ordinary_analyst_is_not_refused():
             h = as_user("ana")
             answers = {
                 "agent data store": await client.get("/agent_data_store/agent/021/artifacts", headers=h),
-                "agent data store upload": await client.post(
-                    "/agent_data_store/upload",
-                    data={"bucket_name": "velociraptor-artifacts", "object_name": "021/F.1/x.zip"},
-                    headers=h,
-                    **upload(),
-                ),
                 "case data store": await client.get("/incidents/db_operations/case/data-store", headers=h),
                 "report templates": await client.get("/incidents/db_operations/case-report-template", headers=h),
                 "customer report": await client.get("/incidents/customer_reports/1/download", headers=h),
                 "file analysis": await client.get("/file-analysis/history", params={"customer_code": ACME}, headers=h),
             }
-        return {what: (response.status_code, response.json()) for what, response in answers.items()}, store.await_count
+        return {what: (response.status_code, response.json()) for what, response in answers.items()}
 
-    answers, stores = call(scenario)
+    answers = call(scenario)
     assert {what: status for what, (status, _) in answers.items()} == {
         "agent data store": 200,
-        "agent data store upload": 200,
         "case data store": 200,
         "report templates": 200,
         "customer report": 404,
         "file analysis": 200,
     }
-    assert answers["agent data store"][1]["data"] == [] and stores == 1
+    assert answers["agent data store"][1]["data"] == []
     assert answers["report templates"][1]["case_report_template_data_store"] == ["report.html"]
     # The route's own answer: there is no such report.
     assert answers["customer report"][1]["message"] == "Report with ID 1 not found"

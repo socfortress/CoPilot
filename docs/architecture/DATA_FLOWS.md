@@ -86,7 +86,7 @@ Flow:
 ## 6) Artifact Upload to MinIO
 
 Two common paths:
-- Generic upload: `/api/agent_data_store/upload` (`backend/app/data_store/data_store_routes.py`)
+- Generic upload, for admins only: `/api/agent_data_store/upload` (`backend/app/data_store/data_store_routes.py`)
 - Velociraptor collection upload: `backend/app/connectors/velociraptor/services/artifacts.py`
 
 Velociraptor-specific flow:
