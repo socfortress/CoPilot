@@ -8,6 +8,7 @@ from fastapi import File
 from fastapi import Form
 from fastapi import HTTPException
 from fastapi import Query
+from fastapi import Request
 from fastapi import UploadFile
 from fastapi import status
 from fastapi.responses import StreamingResponse
@@ -19,6 +20,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agents.services.agent_lookup import require_agents
 from app.agents.services.agent_rows import file_rows
+from app.audit.models.audit import AuditAction
+from app.audit.services.audit import record_audit_event
+from app.auth.models.users import RoleEnum
 from app.auth.models.users import User
 from app.auth.utils import AuthHandler
 from app.connectors.talon.services.talon_service_account import (
@@ -37,6 +41,8 @@ from app.db.universal_models import Agents
 from app.middleware.customer_access import customer_access_handler
 
 agent_data_store_router = APIRouter()
+
+UPLOAD_ADMIN_ONLY = "Only an admin can upload to the data store"
 
 
 # An agent id is unique per Wazuh manager only (#1414), so these routes take it as any of the caller's
@@ -70,25 +76,31 @@ def _file_data(artifact: AgentDataStore, agent_id: str) -> AgentDataStoreData:
     return data
 
 
+async def _admin_only(current_user: User = Depends(AuthHandler().get_current_user)) -> None:
+    """By the role in the database too: a token issued before a demotion still says admin."""
+    if current_user.role_id != RoleEnum.admin:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=UPLOAD_ADMIN_ONLY)
+
+
 @agent_data_store_router.post(
     "/upload",
     response_model=FileUploadResponse,
-    description="Upload a file to the data store",
-    # Restricted to admin/analyst: this route accepts caller-controlled
-    # bucket_name and object_name with no allow-list, tenant prefix, or content
-    # validation, so a customer_user could overwrite any object in any bucket
-    # cross-tenant (GHSA-6j26-wcv6-gp3f). The customer portal uploads case files
-    # via /incidents/db_operations/case/data-store/upload, not this route, so
-    # removing customer_user here does not affect the portal.
+    description="Upload a file to any bucket of the data store, under any name. Admins only.",
+    # An admin's alone (GHSA-6j26-wcv6-gp3f took it from portal users): the caller names the bucket and the
+    # file, so this can write over any customer's files, and CoPilot's own. A feature that stores a file has a
+    # route of its own, which checks whose it is, as the case files' upload does. No page uses this one.
     dependencies=[
-        Depends(AuthHandler().require_any_scope("admin", "analyst")),
+        Depends(AuthHandler().require_any_scope("admin")),
         Depends(refuse_talon_service_account_files_dependency),
+        Depends(_admin_only),
     ],
 )
 async def upload_file(
+    request: Request,
     file: UploadFile = File(...),
     bucket_name: str = Form(...),
     object_name: str = Form(...),
+    current_user: User = Depends(AuthHandler().get_current_user),
 ) -> FileUploadResponse:
     """
     Upload a file to the specified bucket and object path in the data store.
@@ -115,6 +127,15 @@ async def upload_file(
             file=file,
             bucket_name=bucket_name,
             object_name=object_name,
+        )
+        await record_audit_event(
+            action=AuditAction.DATASTORE_FILE_CREATE,
+            actor_user_id=current_user.id,
+            actor_username=current_user.username,
+            entity_type="stored_file",
+            entity_id=object_name[:256],
+            new_value={key: upload_result[key] for key in ("bucket_name", "object_key", "file_name", "file_size", "file_hash")},
+            request=request,
         )
 
         return FileUploadResponse(
