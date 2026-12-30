@@ -60,6 +60,7 @@ from typing import Optional
 from typing import Tuple
 
 from fastapi import HTTPException
+from loguru import logger
 from pydantic import ValidationError
 from sqlalchemy import Text
 from sqlalchemy import case
@@ -76,11 +77,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.auth.models.users import RoleEnum
 from app.auth.models.users import User
 from app.auth.utils import role_scopes
+from app.blocking import run_blocking
 from app.middleware.customer_access import customer_access_handler
 from app.playbooks.domain import shuffle as shuffle_domain
 from app.playbooks.domain.detection_hints import GENERIC_DETECTION_SLUGS
 from app.playbooks.domain.detection_hints import MAX_ALERT_NAME_CHARS
 from app.playbooks.domain.detection_hints import detection_slugs
+from app.playbooks.domain.detection_hints import templates_naming
 from app.playbooks.domain.detection_hints import title_event_ids
 from app.playbooks.domain.graph_limits import graph_bound_location
 from app.playbooks.domain.scenarios import DETECTION_EVENT_ID_SCORE
@@ -1932,7 +1935,10 @@ async def list_library_page(
     all_templates = await visible_templates(user, session)
     # #1473: the templates whose file says which alert titles they are about, and the ones this alert's title names.
     own_detections = {template_id(t): t["detections"] for t in all_templates if t.get("detections")}
-    named = {key for key, d in own_detections.items() if alert_title and any(p.search(alert_title) for p in d["title_patterns"])}
+    title_rules = {key: d["title_patterns"] for key, d in own_detections.items()}
+    named_by_title, unanswered = await run_blocking(templates_naming, alert_title, title_rules)
+    if unanswered:
+        logger.warning(f"Playbook templates: alert title rules stopped, they took too long: {', '.join(sorted(unanswered)[:10])}")
     template_needs = {template_id(t): tuple(t.get("needs_entities") or ()) for t in all_templates}
 
     def _suggest(summary: PlaybookSummary, graph: Dict[str, Any]) -> PlaybookSummary:
@@ -1944,7 +1950,7 @@ async def list_library_page(
                 # first, then a vendor match, then a host OS match, then the entity types shared (``template_fit_score``).
                 slug = summary.id[len(TEMPLATE_PREFIX) :] if summary.id.startswith(TEMPLATE_PREFIX) else None
                 own = own_detections.get(summary.id)
-                hinted = summary.id in named or (slug is not None and slug in alert_detections)
+                hinted = summary.id in named_by_title or (slug is not None and slug in alert_detections)
                 score = template_fit_score(
                     summary.tags,
                     template_needs.get(summary.id, ()),
@@ -1954,14 +1960,14 @@ async def list_library_page(
                     host_os,
                     detection_match=hinted,
                     detection_generic=hinted and own is None and slug in GENERIC_DETECTION_SLUGS,
-                    detection_attack=summary.id in named,
+                    detection_attack=summary.id in named_by_title,
                 )
                 # #1473: a template whose file names its alert titles is about those alerts only: suggested when the title
                 # matches, never on the host's OS and entities alone, or an alert's list would be every attack playbook
                 # there is. It stays listed, unranked, for an analyst who picks it.
                 if own is not None and not hinted:
                     score = None
-                elif score is not None and summary.id in named and own["event_ids"] & alert_event_ids:
+                elif score is not None and summary.id in named_by_title and own["event_ids"] & alert_event_ids:
                     score += DETECTION_EVENT_ID_SCORE
                 summary.suggested = score is not None
                 summary.suggest_score = score

@@ -13,9 +13,11 @@ Two kinds of source, both public or private GitHub repos holding template files 
   under ids ``template:custom:<customer_code>:<slug>`` (no ``/``: the id travels in a URL path).
 
 Every file is checked as a save would check it (``template_files.parse_template_file``); a file that fails is skipped
-and reported on its source's status (path and a fixed reason), never offered. A source that can't be read keeps the
-templates it had (a revoked token doesn't empty the Library), and says why. The cache refreshes in the background
-(``BackgroundRefreshMixin``): a listing never waits on GitHub.
+and reported on its source's status (path and a fixed reason), never offered, and never costs the others. What can't be
+read keeps what it had, and says why: a source (a revoked token doesn't empty the Library) and a single file whose
+download fails (its template would vanish, or fall back to an older built-in one). Such a read is done again after
+``RETRY_TTL`` rather than ``TTL``. The cache refreshes in the background (``BackgroundRefreshMixin``): a listing never
+waits on GitHub.
 """
 from __future__ import annotations
 
@@ -31,8 +33,11 @@ from datetime import timedelta
 from datetime import timezone
 from typing import Any
 from typing import Dict
+from typing import Iterable
 from typing import List
+from typing import NamedTuple
 from typing import Optional
+from urllib.parse import quote
 
 import httpx
 from loguru import logger
@@ -40,6 +45,7 @@ from loguru import logger
 from app.integrations.copilot_searches.services.cache_support import (
     BackgroundRefreshMixin,
 )
+from app.playbooks.services.template_files import PROBLEM_UNREADABLE
 from app.playbooks.services.template_files import parse_template_file
 
 DEFAULT_REPO = "socfortress/CoPilot-Playbook-Templates"
@@ -49,8 +55,14 @@ CUSTOM_PREFIX = "template:custom:"
 #: At most this many template files are read from one repo, and this many at a time.
 MAX_FILES = 500
 FETCH_CONCURRENCY = 8
+FETCH_ATTEMPTS = 2
+#: After this many downloads fail in a row, a read doesn't try the rest: GitHub is limiting CoPilot, or only its API can be
+#: reached (a firewall), and every file would wait for its own timeouts.
+GIVE_UP_AFTER = 16
 TIMEOUT_SECONDS = 20.0
+#: How long a read is good for, and how long one that missed something (a source, a file, the customers' repo pointers).
 TTL = timedelta(hours=1)
+RETRY_TTL = timedelta(minutes=5)
 #: Files a repo holds that aren't templates.
 _NOT_TEMPLATES = re.compile(r"(^|/)(\.|schema/|package(-lock)?\.json$|tsconfig\.json$)")
 
@@ -101,6 +113,8 @@ class SourceState:
     templates: List[Dict[str, Any]] = field(default_factory=list)
     skipped: List[Dict[str, str]] = field(default_factory=list)
     truncated: bool = False
+    #: False when something of it couldn't be read that may be read in a few minutes.
+    complete: bool = False
 
     def status(self) -> Dict[str, Any]:
         return {
@@ -122,9 +136,49 @@ class FetchProblem(Exception):
     """A repo that couldn't be read, with a fixed text for its status."""
 
 
-async def fetch_repo_templates(repo: str, branch: str, token: Optional[str]) -> Dict[str, Any]:
-    """Every template file of ``repo`` at ``branch``: ``{templates, skipped, truncated}``, each template with its
-    ``path`` (the file's folder, ``windows/sysmon/event-10-process-access``). Raises ``FetchProblem``."""
+class _File(NamedTuple):
+    """One file of a read: its template, or why there is none. ``missed``: it couldn't be downloaded. ``again``: asking
+    again in a few minutes may help."""
+
+    path: str
+    template: Optional[Dict[str, Any]] = None
+    problem: Optional[str] = None
+    missed: bool = False
+    again: bool = False
+
+
+def _checked(path: str, raw: bytes) -> _File:
+    """A downloaded file through ``parse_template_file``: a check that raises skips that file, never the repo."""
+    try:
+        return _File(path, *parse_template_file(raw))
+    except Exception as exc:
+        logger.warning(f"Playbook templates: checking {path} failed ({type(exc).__name__})")
+        return _File(path, None, PROBLEM_UNREADABLE)
+
+
+async def _download(client: httpx.AsyncClient, repo: str, branch: str, path: str) -> _File:
+    """One file, tried up to ``FETCH_ATTEMPTS`` times: a refused connection, a timeout or a 5xx is often gone at once.
+    Any other answer is not (a rate limit least of all)."""
+    file = _File(path)
+    for _ in range(FETCH_ATTEMPTS):
+        try:
+            r = await client.get(f"https://raw.githubusercontent.com/{repo}/{branch}/{quote(path)}")
+        except httpx.HTTPError:
+            file = _File(path, None, "could not be downloaded", missed=True, again=True)
+            continue
+        if r.status_code == 200:
+            return _checked(path, r.content)
+        file = _File(path, None, f"could not be downloaded ({r.status_code})", missed=True, again=r.status_code != 404)
+        if r.status_code < 500:
+            break
+    return file
+
+
+async def fetch_repo_templates(repo: str, branch: str, token: Optional[str], before: Iterable[Dict[str, Any]] = ()) -> Dict[str, Any]:
+    """Every template file of ``repo`` at ``branch``: ``{templates, skipped, truncated, complete}``, each template with its
+    ``path`` (the file's folder, ``windows/sysmon/event-10-process-access``). ``before``: the templates an earlier read of
+    the same repo and branch gave. A file still in the repo that can't be downloaded keeps the one it had, and is listed
+    in ``skipped`` with the reason. ``complete``: nothing is worth asking for again soon. Raises ``FetchProblem``."""
     if not REPO_RE.match(repo or "") or not BRANCH_RE.match(branch or ""):
         raise FetchProblem("Not a valid GitHub repo (owner/name) or branch.")
     async with httpx.AsyncClient(timeout=TIMEOUT_SECONDS, headers=_headers(token), transport=_transport, follow_redirects=False) as client:
@@ -139,9 +193,12 @@ async def fetch_repo_templates(repo: str, branch: str, token: Optional[str]) -> 
         if resp.status_code != 200:
             raise FetchProblem(f"GitHub answered {resp.status_code}.")
         try:
-            tree = resp.json().get("tree") or []
+            answer = resp.json()
         except ValueError:
-            raise FetchProblem("GitHub's answer was not readable.") from None
+            answer = None
+        tree = answer.get("tree") if isinstance(answer, dict) else None
+        if not isinstance(tree, list):
+            raise FetchProblem("GitHub's answer was not readable.")
         paths = sorted(
             item["path"]
             for item in tree
@@ -155,22 +212,26 @@ async def fetch_repo_templates(repo: str, branch: str, token: Optional[str]) -> 
         paths = paths[:MAX_FILES]
         sem = asyncio.Semaphore(FETCH_CONCURRENCY)
 
-        async def one(path: str):
-            async with sem:
-                try:
-                    r = await client.get(f"https://raw.githubusercontent.com/{repo}/{branch}/{path}")
-                except httpx.HTTPError:
-                    return path, None, "could not be downloaded"
-                if r.status_code != 200:
-                    return path, None, f"could not be downloaded ({r.status_code})"
-                template, problem = parse_template_file(r.content)
-                return path, template, problem
+        failed_in_a_row = 0
 
-        results = await asyncio.gather(*(one(p) for p in paths))
+        async def one(path: str) -> _File:
+            nonlocal failed_in_a_row
+            async with sem:
+                if failed_in_a_row >= GIVE_UP_AFTER:
+                    return _File(path, None, "could not be downloaded", missed=True, again=True)
+                file = await _download(client, repo, branch, path)
+                failed_in_a_row = failed_in_a_row + 1 if file.again else 0
+                return file
+
+        files = await asyncio.gather(*(one(p) for p in paths))
+    earlier = {t["file"]: t for t in before}
     templates: List[Dict[str, Any]] = []
     skipped: List[Dict[str, str]] = []
     seen: Dict[str, str] = {}
-    for path, template, problem in results:
+    for path, template, problem, missed, _again in files:
+        if missed and path in earlier:
+            template = earlier[path]
+            skipped.append({"path": path, "reason": f"{problem}: the version read before is kept"})
         if template is None:
             skipped.append({"path": path, "reason": problem or "not a template"})
             continue
@@ -180,7 +241,8 @@ async def fetch_repo_templates(repo: str, branch: str, token: Optional[str]) -> 
         seen[template["slug"]] = path
         folder = path.rsplit("/", 1)[0] if "/" in path else ""
         templates.append({**template, "path": folder, "file": path})
-    return {"templates": templates, "skipped": skipped, "truncated": truncated}
+    complete = not any(f.again for f in files)
+    return {"templates": templates, "skipped": skipped, "truncated": truncated, "complete": complete}
 
 
 # --- customer repo pointers (MinIO) ------------------------------------------------------------------------------
@@ -278,28 +340,34 @@ class TemplateRepoCache(BackgroundRefreshMixin):
     def __init__(self) -> None:
         self._sources: Dict[str, SourceState] = {}
         self._last_refresh: Optional[datetime] = None
+        #: Whether the last read got everything: every source, every file, and the customers' repo pointers.
+        self._complete = False
         self._lock = asyncio.Lock()
 
     @property
     def is_stale(self) -> bool:
-        return self._last_refresh is None or _now() - self._last_refresh > TTL
+        return self._last_refresh is None or _now() - self._last_refresh > (TTL if self._complete else RETRY_TTL)
 
     async def _read(self, state: SourceState, token: Optional[str]) -> SourceState:
         old = self._sources.get(state.key)
+        if old is not None and (old.repo, old.branch) != (state.repo, state.branch):
+            old = None  # another repo's templates are never this one's
         try:
-            got = await fetch_repo_templates(state.repo, state.branch, token)
-        except FetchProblem as exc:
-            # Keep what it had: a revoked token or a GitHub outage doesn't empty the Library.
-            state.ok, state.error = False, str(exc)
-            if old is not None and old.repo == state.repo and old.branch == state.branch:
-                state.templates, state.skipped, state.fetched_at = old.templates, old.skipped, old.fetched_at
-            return state
+            got = await fetch_repo_templates(state.repo, state.branch, token, before=old.templates if old else ())
         except Exception as exc:  # never let one source stop the refresh
-            logger.warning(f"Playbook templates: reading {state.key} failed ({type(exc).__name__})")
-            state.ok, state.error = False, "Could not read the repo."
+            # Keep what it had: a revoked token, a GitHub outage or a bug here doesn't empty the Library.
+            if isinstance(exc, FetchProblem):
+                state.error = str(exc)
+            else:
+                logger.warning(f"Playbook templates: reading {state.key} failed ({type(exc).__name__})")
+                state.error = "Could not read the repo."
+            if old is not None:
+                state.templates, state.skipped = old.templates, old.skipped
+                state.fetched_at, state.truncated = old.fetched_at, old.truncated
             return state
         state.ok, state.error = True, None
         state.templates, state.skipped, state.truncated = got["templates"], got["skipped"], got["truncated"]
+        state.complete = got["complete"]
         state.fetched_at = _now().isoformat()
         for t in state.templates:
             t["source"] = state.kind
@@ -332,6 +400,7 @@ class TemplateRepoCache(BackgroundRefreshMixin):
                     )
             for state in await asyncio.gather(*jobs):
                 sources[state.key] = state
+            self._complete = pointers is not None and all(s.complete for s in sources.values())
             self._sources = sources
             self._last_refresh = _now()
             total = sum(len(s.templates) for s in sources.values())
@@ -355,6 +424,7 @@ class TemplateRepoCache(BackgroundRefreshMixin):
         """Tests: forget every source."""
         self._sources = {}
         self._last_refresh = None
+        self._complete = False
 
 
 template_repo_cache = TemplateRepoCache()

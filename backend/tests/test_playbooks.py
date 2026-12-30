@@ -57556,32 +57556,38 @@ _PB7_EVERY_HINT = [
 ]
 
 
+def _repo_template(slug, *titles, event_ids=()):
+    """#1473: a Windows template as SOCFortress's template repo gives it, with its file's own alert title rules."""
+    from app.playbooks.domain.detection_hints import compile_title_rule
+
+    base = next(t for t in STARTER_TEMPLATES if t["slug"] == "windows-credential-access-lsass")
+    out = {**base, "slug": slug, "source": "socfortress"}
+    if titles:
+        out["detections"] = {"title_patterns": tuple(compile_title_rule(t) for t in titles), "event_ids": frozenset(event_ids)}
+    return out
+
+
+def _with_repo_templates(monkeypatch, *templates):
+    from app.playbooks.services import library as lib
+
+    monkeypatch.setattr(lib.template_repos.template_repo_cache, "socfortress_templates", lambda: list(templates))
+
+
 def test_a_repo_template_is_suggested_only_for_the_alert_titles_its_file_names(monkeypatch, playbook_db):
     """#1473: a per-attack playbook's file says which alert titles it is about (``detections``): it is suggested for those,
     above the broader template the title also names, the one reading the event the title names first. On any other alert
     it is listed, never suggested on the host and its OS alone. A repo template without title rules is ranked as before."""
-    import re
-
-    from app.playbooks.services import library as lib
-
     listed = _pb7_lister(monkeypatch, playbook_db)
+
     def on_windows(name):
         return listed(("host", "ip"), "wazuh", ("Microsoft Windows 11 Pro",), name)
 
-    base = next(t for t in lib.STARTER_TEMPLATES if t["slug"] == "windows-credential-access-lsass")
-
-    def repo(slug, *titles, event_ids=()):
-        out = {**base, "slug": slug, "source": "socfortress"}
-        if titles:
-            out["detections"] = {"title_patterns": tuple(re.compile(t, re.IGNORECASE) for t in titles), "event_ids": frozenset(event_ids)}
-        return out
-
-    templates = [
-        repo("attack-access", r"\bmimikatz\b", event_ids=("10",)),
-        repo("attack-process", r"\bmimikatz\b", event_ids=("1",)),
-        repo("broad-one"),
-    ]
-    monkeypatch.setattr(lib.template_repos.template_repo_cache, "socfortress_templates", lambda: templates)
+    _with_repo_templates(
+        monkeypatch,
+        _repo_template("attack-access", r"\bmimikatz\b", event_ids=("10",)),
+        _repo_template("attack-process", r"\bmimikatz\b", event_ids=("1",)),
+        _repo_template("broad-one"),
+    )
     generic = {_pb7_slug(t): t for t in on_windows("Generic alert")}
     assert not generic["attack-access"].suggested and not generic["attack-process"].suggested
     assert generic["broad-one"].suggested
@@ -57589,6 +57595,99 @@ def test_a_repo_template_is_suggested_only_for_the_alert_titles_its_file_names(m
     order = [_pb7_slug(t) for t in named]
     assert order[:2] == ["attack-process", "attack-access"] and "windows-credential-access-lsass" in order[2:]
     assert named[0].detection_match is True
+
+
+@pytest.mark.parametrize("cap", [200, 2], ids=["every saved playbook listed", "more saved playbooks than are listed"])
+def test_an_attack_template_is_suggested_whatever_the_number_of_saved_playbooks(monkeypatch, approval_store, cap):
+    """#1473: with more than ``MAX_LIBRARY_ROWS`` saved playbooks the listing also looks for older ones that fit the alert,
+    and its list of SQL conditions took the name of the set of templates the title names: no attack template was suggested."""
+    from app.playbooks.services import library as lib
+
+    db = approval_store.db
+    for i in range(3):
+        _rb36_set_updated(db.factory, _r20_seed(db.factory, f"Saved {i}", _R20_FORMAT), datetime(2026, 11, i + 1))
+    monkeypatch.setattr(lib, "MAX_LIBRARY_ROWS", cap)
+    _with_repo_templates(monkeypatch, _repo_template("attack-mimikatz", r"\bmimikatz\b"))
+    title = "Sysmon - Event 1: Mimikatz command line detected"
+    templates = _pb7_lister(monkeypatch, db)(("host", "ip"), "wazuh", ("Microsoft Windows 11 Pro",), title)
+    assert [_pb7_slug(t) for t in _pb7_suggested(templates)][0] == "attack-mimikatz"
+
+
+def test_a_slow_title_rule_never_holds_the_library_up(monkeypatch, playbook_db):
+    """#1473: the rules come from GitHub repos, a customer's own among them, and ran on the event loop without a limit: one
+    slow rule stopped CoPilot for everyone. It is stopped, its template is listed unsuggested, and the others are suggested."""
+    listed = _pb7_lister(monkeypatch, playbook_db)
+    _with_repo_templates(monkeypatch, _repo_template("slow", "(a|a)" * 30 + "b"), _repo_template("attack-mimikatz", r"\bmimikatz\b"))
+    templates = {_pb7_slug(t): t for t in listed(("host", "ip"), "wazuh", ("Microsoft Windows 11 Pro",), "Mimikatz " + "a" * 400)}
+    assert templates["attack-mimikatz"].suggested and not templates["slow"].suggested
+
+
+def test_an_export_looks_only_for_the_names_its_caller_may_see(monkeypatch, approval_store):
+    """#1473: the export replaces customer codes and host names. Looking for every customer's told an analyst with one
+    customer which of the words they typed are other customers' codes and hosts."""
+    from sqlalchemy import insert
+
+    from app.db.universal_models import Agents
+    from app.db.universal_models import Customers
+    from app.playbooks.routes import playbooks as pr
+    from app.playbooks.schema.playbooks import TemplateExportRequest
+
+    db = approval_store.db
+    db.create_tables(Customers.__table__)
+    seen = datetime(2026, 12, 1)
+
+    async def seed(s):
+        for code in ("acme", "betabank"):
+            await s.execute(insert(Customers).values(customer_code=code, customer_name=code, contact_first_name="x", contact_last_name="x"))
+            await s.execute(
+                insert(Agents).values(
+                    agent_id="001",
+                    hostname=f"{code}-dc01",
+                    ip_address="10.0.0.1",
+                    os="Windows",
+                    label="x",
+                    customer_code=code,
+                    wazuh_last_seen=seen,
+                    velociraptor_last_seen=seen,
+                    wazuh_agent_version="4",
+                    velociraptor_agent_version="0",
+                ),
+            )
+        await s.commit()
+
+    _r20_call(db.factory, seed)
+    text = "acme acme-dc01 betabank betabank-dc01 gammalaw"
+    body = TemplateExportRequest(
+        name="Guess",
+        tags=["acme", "betabank"],
+        graph={"nodes": [{"id": "c", "type": "alert_comment", "inputs": {"body": text}}], "edges": []},
+    )
+
+    def export(user):
+        res = _r20_call(db.factory, lambda s: pr.export_playbook_template(body, current_user=user, session=s))
+        return res.template["graph"]["nodes"][0]["inputs"]["body"], res.template["tags"]
+
+    alice = _r20_user(approval_store, "alice", 2, ["acme"])
+    assert export(alice) == ("[CUSTOMER] [HOST] betabank betabank-dc01 gammalaw", ["betabank"])
+    nobody = _r20_user(approval_store, "nobody", 2)
+    assert export(nobody) == (text, ["acme", "betabank"])
+    root = _r20_user(approval_store, "root", 1)
+    assert export(root) == ("[CUSTOMER] [HOST] [CUSTOMER] [HOST] gammalaw", [])
+    bad = TemplateExportRequest(name="Bad", graph={"nodes": [{"id": "x", "type": "no_such_block", "inputs": {}}], "edges": []})
+    assert _r20_call(db.factory, lambda s: pr.export_playbook_template(bad, current_user=root, session=s)).status_code == 400
+
+    # without the names to look for, no file is written: it would hold them and say nothing
+    async def down(user, session):
+        raise ConnectionError("the database is gone")
+
+    from fastapi import HTTPException
+
+    from app.middleware.customer_access import customer_access_handler
+
+    monkeypatch.setattr(customer_access_handler, "get_user_accessible_customers", down)
+    with pytest.raises(HTTPException) as refused:
+        export(alice)
+    assert refused.value.status_code == 503 and "database is gone" not in str(refused.value.detail)
 
 
 def test_pb7_every_hint_ranks_its_own_template_first_through_the_library(monkeypatch, playbook_db):

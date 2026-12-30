@@ -3,11 +3,16 @@
 No network (GitHub is an ``httpx.MockTransport``), no database, no MinIO (the customer repo pointers are stubbed)."""
 import asyncio
 import json
+import threading
+import time
+from collections import Counter
+from datetime import timedelta
 from types import SimpleNamespace
 
 import httpx
 import pytest
 
+from app.playbooks.domain import detection_hints
 from app.playbooks.domain.validate import GraphValidationError
 from app.playbooks.services import library
 from app.playbooks.services import template_repos
@@ -23,6 +28,7 @@ from app.playbooks.services.template_files import REASON_CUSTOMER
 from app.playbooks.services.template_files import REASON_HOST
 from app.playbooks.services.template_files import REASON_SAVED_PLAYBOOK
 from app.playbooks.services.template_files import REASON_SECRET
+from app.playbooks.services.template_files import REASON_TAG
 from app.playbooks.services.template_files import REASON_TYPED_HOST
 from app.playbooks.services.template_files import export_template
 from app.playbooks.services.template_files import parse_template_file
@@ -109,6 +115,42 @@ def test_export_clears_a_typed_host_and_keeps_the_alerts():
     assert ("ps", "hostname", REASON_TYPED_HOST) in {(c.node_id, c.input, c.reason) for c in changes}
 
 
+def test_export_takes_names_out_of_tags_block_names_and_domain_names():
+    # They stayed in the file: a tag "acme", a block called "acme_dc01_processes", the code in "acme-dc01.acme.local".
+    g = _graph()
+    for i, name in ((0, "acme_dc01_processes"), (1, "Host_processes"), (4, "acme")):
+        g["nodes"][i]["name"] = name
+    g["nodes"][4]["inputs"]["body"] = "On acme-dc01.acme.local, through \\\\ACME-DC01\\c$"
+    tags = ["masquerading", "acme", "customer-acme", "host:ACME-DC01", "scenario:windows", "vendor:duo", "acmegraph"]
+    template, changes = export_template("T", "", tags, g, customer_codes=["acme", "windows", "duo"], hostnames=["ACME-DC01"])
+    nodes = template["graph"]["nodes"]
+    assert nodes[4]["inputs"]["body"] == "On [HOST].[CUSTOMER].local, through \\\\[HOST]\\c$"
+    # a cleaned block name stays unique, ignoring case; blocks without a name still have none
+    assert [n.get("name") for n in nodes] == ["host_processes_2", "Host_processes", None, None, "customer"]
+    # CoPilot's own tags stay, even for a customer called "windows" or "duo"; a longer word isn't the code
+    assert template["tags"] == ["masquerading", "scenario:windows", "vendor:duo", "acmegraph"]
+    reasons = [(c.node_id, c.input, c.reason) for c in changes]
+    assert reasons.count((None, "tags", REASON_TAG)) == 1
+    assert ("ps", "name", REASON_HOST) in reasons and ("note", "name", REASON_CUSTOMER) in reasons
+    assert parse_template_file(json.dumps(template).encode())[1] is None
+
+
+def test_export_replaces_the_longest_name_and_only_whole_words():
+    text = "acme-eu acme ACME acmex xacme acme_1 acme-1 (acme) jane@acme.example"
+    template, _ = export_template("T", text, [], {"nodes": [], "edges": []}, customer_codes=["acme", "acme-eu", "x"], hostnames=["srv"])
+    assert template["description"] == ("[CUSTOMER] [CUSTOMER] [CUSTOMER] acmex xacme acme_1 acme-1 ([CUSTOMER]) jane@[CUSTOMER].example")
+
+
+def test_export_takes_no_longer_with_many_agents():
+    # A regex per host name was compiled again for every text past Python's 512 cached ones: 27 s on the event loop for a
+    # 103-block playbook with 550 agents. CPU time, so a busy machine doesn't fail it.
+    hosts = [f"ACME-SRV-{i:05d}" for i in range(20_000)]
+    started = time.process_time()
+    template, _ = export_template("T", "On acme-srv-19999", [], _graph(), customer_codes=["acme"], hostnames=hosts)
+    assert time.process_time() - started < 3
+    assert template["description"] == "On [HOST]"
+
+
 def test_export_refuses_a_graph_a_save_would_refuse():
     with pytest.raises(GraphValidationError):
         export_template("T", "", [], {"nodes": [{"id": "x", "type": "no_such_block", "inputs": {}}], "edges": []})
@@ -183,6 +225,11 @@ def test_a_files_title_rules_are_read():
         {"alert_titles": ["a.*b"]},
         {"alert_titles": ["(a+)+b"]},
         {"alert_titles": ["(a{0,9}){0,9}b"]},
+        # a choice or an optional piece inside a repeat: each pass can match the same text in several ways
+        {"alert_titles": ["(a|a){0,64}b"]},
+        {"alert_titles": [r"(?:\w|\w\w){0,40}!"]},
+        {"alert_titles": [r"(?:\w?\w?){0,64}!"]},
+        {"alert_titles": [r"(?:(?:ab|a)c?){0,9}!"]},
         {"alert_titles": ["a.{0,64}b.{0,64}c.{0,64}d"]},
         {"alert_titles": [r"(a)\1"]},
         {"alert_titles": ["a" * 401]},
@@ -194,6 +241,52 @@ def test_a_files_title_rules_are_read():
 def test_a_title_rule_that_could_run_for_long_or_isnt_one_is_refused(detections):
     """The rules are regexes from a GitHub repo, run on every alert's title: only bounded ones are taken."""
     assert parse_template_file(_file(detections=detections)) == (None, PROBLEM_DETECTIONS)
+
+
+def test_a_choice_or_an_optional_piece_outside_a_repeat_is_fine():
+    rules = [r"\b(?:nc|ncat|netcat)\b.{0,64}?\b(?:reverse )?shell\b", r"\bport ?scan(?:ning|s)?\b", "[ab]{1,9}c"]
+    t, problem = parse_template_file(_file(detections={"alert_titles": rules}))
+    assert problem is None
+    assert [bool(p.search("ncat opened a reverse shell")) for p in t["detections"]["title_patterns"]] == [True, False, False]
+
+
+def _slow_rule():
+    """A rule no check of its text refuses (nothing repeats) that has 2**30 ways to match thirty a's."""
+    rule = detection_hints.compile_title_rule("(a|a)" * 30 + "b")
+    assert rule is not None
+    return rule
+
+
+def test_a_title_rule_that_runs_too_long_is_stopped_and_the_others_still_answer():
+    fine = detection_hints.compile_title_rule(r"\bmimikatz\b")
+    rules = {"slow": (_slow_rule(),), "fine": (fine,), "both": (_slow_rule(), fine), "other": (detection_hints.compile_title_rule("sshd"),)}
+    found, unanswered = detection_hints.templates_naming("mimikatz " + "a" * 400, rules)
+    assert found == {"fine", "both"} and unanswered == {"slow"}
+    assert detection_hints.templates_naming("", rules) == (set(), set())
+
+
+def test_all_the_title_rules_together_have_a_time_limit(monkeypatch):
+    # A repo may hold 500 files of 40 rules: one listing never waits for each of them in turn.
+    monkeypatch.setattr(detection_hints, "TITLE_RULES_SECONDS", 0.2)
+    rules = {f"slow-{i}": (_slow_rule(),) for i in range(400)}
+    rules["last"] = (detection_hints.compile_title_rule("a"),)
+    started = time.monotonic()
+    found, unanswered = detection_hints.templates_naming("a" * 400, rules)
+    assert time.monotonic() - started < 2  # 400 rules at 10 ms each would be 4 s
+    assert found == set() and unanswered == set(rules)
+
+
+def test_the_title_rules_all_answer_on_a_busy_backend():
+    # They run in a thread. Letting go of the interpreter in every search took 2.4 s for the real repo's rules while the
+    # event loop had work to do, past the limit: good suggestions would come and go with the load.
+    fine = detection_hints.compile_title_rule(r"\bmimikatz\b.{0,64}?\bdetected\b")
+    rules = {f"t{i}": (fine,) for i in range(3000)}
+    answers = []
+    worker = threading.Thread(target=lambda: answers.append(detection_hints.templates_naming("Mimikatz was detected", rules)))
+    worker.start()
+    while worker.is_alive():  # work that keeps the interpreter until it is asked for it
+        pass
+    assert answers == [(set(rules), set())]
 
 
 def test_every_built_in_template_round_trips_through_a_file():
@@ -346,6 +439,154 @@ def test_a_source_that_fails_keeps_what_it_had(monkeypatch, fake_github, cache):
     status = cache.statuses()[0]
     assert status["ok"] is False and "refused" in status["error"]
     assert any(t["slug"] == "new-one" for t in cache.socfortress_templates())
+
+
+class _Repo:
+    """A GitHub repo whose downloads can fail: ``fail[path]`` holds the statuses (or errors) its next downloads give, the
+    last one again and again. ``tree`` replaces the tree API's answer."""
+
+    def __init__(self, monkeypatch, files):
+        self.files, self.fail, self.tree, self.calls = dict(files), {}, None, Counter()
+        monkeypatch.setattr(template_repos, "_transport", httpx.MockTransport(self._answer))
+
+        async def no_pointers():
+            return []
+
+        monkeypatch.setattr(template_repos, "list_pointers", no_pointers)
+
+    def _answer(self, request):
+        if request.url.host == "api.github.com":
+            tree = {"tree": [{"type": "blob", "path": p} for p in self.files]} if self.tree is None else self.tree
+            return httpx.Response(200, json=tree)
+        path = request.url.path.split("/", 4)[4]
+        self.calls[path] += 1
+        if self.fail.get(path):
+            answer = self.fail[path][0] if len(self.fail[path]) == 1 else self.fail[path].pop(0)
+            if isinstance(answer, Exception):
+                raise answer
+            if answer != 200:
+                return httpx.Response(answer)
+        return httpx.Response(200, content=self.files[path])
+
+
+def _names(cache):
+    return {t["slug"]: t["name"] for t in cache.socfortress_templates()}
+
+
+def test_a_file_that_cant_be_downloaded_keeps_the_version_read_before(monkeypatch, cache):
+    repo = _Repo(
+        monkeypatch,
+        {
+            "general/ioc-triage.json": _file(slug="ioc-triage", name="IOC triage v2"),
+            "windows/new-one.json": _file(slug="new-one", name="One"),
+            "windows/two.json": _file(slug="two", name="Two"),
+        },
+    )
+    _run(cache.refresh())
+    before = _names(cache)
+    # an hour later two downloads fail; the third file changed
+    repo.fail = {"general/ioc-triage.json": [429], "windows/new-one.json": [httpx.ConnectTimeout("slow")]}
+    repo.files["windows/two.json"] = _file(slug="two", name="Two, improved")
+    _run(cache.refresh())
+    assert _names(cache) == {**before, "two": "Two, improved"}
+    by_slug = {t["slug"]: t for t in library.deployment_templates()}
+    assert by_slug["ioc-triage"]["source"] == "socfortress"  # not the older built-in one
+    status = cache.statuses()[0]
+    assert status["ok"] is True and status["template_count"] == 3
+    reasons = {f["path"]: f["reason"] for f in status["skipped"]}
+    assert set(reasons) == set(repo.fail) and "(429)" in reasons["general/ioc-triage.json"]
+    assert all("read before is kept" in r for r in reasons.values())
+    # a file taken out of the repo still goes
+    del repo.files["windows/new-one.json"]
+    repo.fail = {}
+    _run(cache.refresh())
+    assert set(_names(cache)) == {"ioc-triage", "two"} and cache.statuses()[0]["skipped"] == []
+
+
+def test_a_download_that_fails_once_is_tried_again(monkeypatch, cache):
+    repo = _Repo(monkeypatch, {f"windows/{n}.json": _file(slug=n) for n in ("one", "two", "three")})
+    repo.fail = {"windows/one.json": [502, 200], "windows/two.json": [httpx.ReadTimeout("slow"), 200], "windows/three.json": [404]}
+    _run(cache.refresh())
+    assert set(_names(cache)) == {"one", "two"}
+    assert repo.calls == {"windows/one.json": 2, "windows/two.json": 2, "windows/three.json": 1}  # a 404 is an answer
+    assert cache.statuses()[0]["skipped"] == [{"path": "windows/three.json", "reason": "could not be downloaded (404)"}]
+
+
+def test_a_read_gives_up_when_nothing_can_be_downloaded(monkeypatch, cache):
+    # GitHub limiting CoPilot, or a firewall that lets only its API through: not 100 files with their timeouts, every time
+    files = {f"windows/t{i:03d}.json": _file(slug=f"t{i:03d}") for i in range(100)}
+    repo = _Repo(monkeypatch, files)
+    _run(cache.refresh())
+    assert len(_names(cache)) == 100
+    repo.calls.clear()
+    repo.fail = {path: [429] for path in files}
+    _run(cache.refresh())
+    assert sum(repo.calls.values()) < template_repos.GIVE_UP_AFTER + template_repos.FETCH_CONCURRENCY
+    assert len(_names(cache)) == 100 and len(cache.statuses()[0]["skipped"]) == 100
+
+
+def test_a_read_that_missed_something_is_done_again_in_minutes_not_an_hour(monkeypatch, cache):
+    def stale_after(minutes):
+        cache._last_refresh = template_repos._now() - timedelta(minutes=minutes)
+        return cache.is_stale
+
+    repo = _Repo(monkeypatch, {"windows/one.json": _file(slug="one")})
+    _run(cache.refresh())
+    assert not stale_after(59) and stale_after(61)
+    repo.fail = {"windows/one.json": [503]}
+    _run(cache.refresh())
+    assert not stale_after(4) and stale_after(6)
+    repo.fail, repo.tree = {}, {"message": "Server Error"}
+    _run(cache.refresh())
+    assert stale_after(6)
+    repo.tree = None
+    _run(cache.refresh())
+    assert not stale_after(59)
+    # a file GitHub says isn't there won't be in five minutes either
+    repo.fail = {"windows/one.json": [404]}
+    _run(cache.refresh())
+    assert set(_names(cache)) == {"one"} and not stale_after(59)
+
+
+@pytest.mark.parametrize("odd", ["nested", "crash"])
+def test_one_odd_file_never_costs_the_others(monkeypatch, cache, odd):
+    # A file of 60,000 nested objects raised out of the JSON reader, and the whole repo's templates went with it.
+    nested = b'{"schema_version": 1, "slug": "odd", "graph": ' + b'{"a":' * 60_000 + b"1" + b"}" * 60_000 + b"}"
+    _Repo(monkeypatch, {"windows/one.json": _file(slug="one"), "windows/odd.json": nested if odd == "nested" else b"crash"})
+    if odd == "nested":
+        assert parse_template_file(nested) == (None, PROBLEM_NOT_JSON)
+    else:
+        real = template_repos.parse_template_file
+
+        def parse(raw):
+            if raw == b"crash":
+                raise KeyError("a bug in a check")
+            return real(raw)
+
+        monkeypatch.setattr(template_repos, "parse_template_file", parse)
+    _run(cache.refresh())
+    status = cache.statuses()[0]
+    assert set(_names(cache)) == {"one"} and status["ok"] is True
+    assert [f["path"] for f in status["skipped"]] == ["windows/odd.json"]
+
+
+@pytest.mark.parametrize("answer", [[1], {"message": "Server Error"}, {"tree": "none"}])
+def test_an_answer_that_isnt_a_list_of_files_keeps_what_it_had(monkeypatch, cache, answer):
+    repo = _Repo(monkeypatch, {"windows/one.json": _file(slug="one")})
+    _run(cache.refresh())
+    repo.tree = answer
+    _run(cache.refresh())
+    status = cache.statuses()[0]
+    assert set(_names(cache)) == {"one"} and status["ok"] is False and status["template_count"] == 1
+
+
+def test_a_source_pointed_at_another_repo_never_keeps_the_old_repos_templates(monkeypatch, cache):
+    repo = _Repo(monkeypatch, {"windows/one.json": _file(slug="one")})
+    _run(cache.refresh())
+    monkeypatch.setenv("PLAYBOOK_TEMPLATES_REPO", "socfortress/Another-Repo")
+    repo.fail = {"windows/one.json": [503]}
+    _run(cache.refresh())
+    assert _names(cache) == {}
 
 
 def test_reading_the_socfortress_repo_can_be_switched_off(monkeypatch):

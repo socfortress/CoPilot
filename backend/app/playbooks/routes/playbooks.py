@@ -1455,8 +1455,9 @@ def _require_admin_role(user: User) -> None:
     description=(
         "Export a playbook as a template file (#1473): the save's checks (400 graph_invalid otherwise), then everything "
         "that belongs to this deployment or a customer removed: the canvas meta, people, Shuffle ids, saved playbooks, a "
-        "host typed in place of the alert's, secret-looking values, and any customer code or agent host name of this "
-        "deployment written into a value. Never a customer code. Answers the file and what was changed (never a value)."
+        "host typed in place of the alert's, secret-looking values, and any customer code or agent host name written "
+        "into a value, a note, a tag or a name (those of the customers the caller can see). 503 when those can't be read. "
+        "Answers the file and what was changed (never a value)."
     ),
     dependencies=[Security(_scope), Depends(refuse_talon_service_account_dependency)],
 )
@@ -1466,7 +1467,7 @@ async def export_playbook_template(
     session: AsyncSession = Depends(get_db),
 ):
     try:
-        template, changes = await export_for_deployment(session, body.name, body.description, body.tags, body.graph)
+        template, changes = await export_for_deployment(session, current_user, body.name, body.description, body.tags, body.graph)
     except GraphValidationError as exc:
         return _graph_invalid_response(exc)
     return TemplateExportResponse(

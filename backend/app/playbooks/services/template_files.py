@@ -13,9 +13,10 @@ anyone is offered it, so a repo can never add a block type, code, or a graph a s
 The export (``export_template``) is how a playbook built in the editor becomes such a file. A template is meant for
 every customer, so the export keeps the playbook's logic and removes what belongs to this deployment or a customer:
 the canvas ``meta`` (it names this deployment's saved playbook), the people, Shuffle ids and saved playbooks it names,
-a host typed in place of the alert's, secret-looking values, and any customer code or agent host name of this deployment
-written into a value. It never carries a customer code: a saved playbook keeps its customer in its own column, never in
-its graph. What it changed is listed (block, input, a fixed reason), never the value.
+a host typed in place of the alert's, secret-looking values, and any customer code or agent host name written into a
+value, a note, a tag, a block's name or the playbook's own name. Only the names of the customers its caller can see are
+looked for (``export_for_deployment``): what it replaces says which words are names, so an analyst would learn of the
+others. What it changed is listed (block, input, a fixed reason), never the value.
 """
 from __future__ import annotations
 
@@ -24,17 +25,32 @@ import json
 import re
 from dataclasses import dataclass
 from typing import Any
+from typing import Callable
 from typing import Dict
 from typing import Iterable
 from typing import List
 from typing import Optional
+from typing import Set
 from typing import Tuple
 
+from fastapi import HTTPException
+from loguru import logger
+from sqlalchemy import select
+
+from app.blocking import run_blocking
+from app.db.universal_models import Agents
+from app.db.universal_models import Customers
+from app.middleware.customer_access import customer_access_handler
 from app.playbooks.domain import shuffle as shuffle_domain
+from app.playbooks.domain.block_names import unique_block_name
 from app.playbooks.domain.detection_hints import MAX_TITLE_RULES
 from app.playbooks.domain.detection_hints import compile_title_rule
 from app.playbooks.domain.sanitize import normalize_tag
 from app.playbooks.domain.sanitize import redact_secrets
+from app.playbooks.domain.scenarios import SCENARIO_PREFIX
+from app.playbooks.domain.scenarios import SCENARIOS
+from app.playbooks.domain.scenarios import VENDOR_PREFIX
+from app.playbooks.domain.scenarios import VENDORS
 
 SCHEMA_VERSION = 1
 SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,99}$")
@@ -57,10 +73,14 @@ HOST_INPUTS = frozenset({"hostname"})
 REASON_SECRET = "a secret-looking value was redacted"
 REASON_CUSTOMER = "a customer code of this deployment was replaced with [CUSTOMER]"
 REASON_HOST = "a host name of this deployment was replaced with [HOST]"
+REASON_TAG = "a tag naming a customer or a host of this deployment was removed"
 REASON_TYPED_HOST = "a host typed in was cleared: bind it to the alert's host"
 REASON_SAVED_PLAYBOOK = "names a saved playbook of this deployment: pick it again"
 REASON_SHUFFLE_APP = "names a Shuffle app of this deployment"
 REASON_SHUFFLE_WORKFLOW = "names a Shuffle workflow of this deployment"
+
+#: An export that can't read which names to take out writes no file: it would hold them and say nothing.
+EXPORT_NAMES_UNREAD = "CoPilot couldn't read its customers and agents to take their names out of the file. Try again."
 
 
 @dataclass(frozen=True)
@@ -78,41 +98,110 @@ def slugify(name: str) -> str:
     return s or "playbook"
 
 
-def _words(values: Iterable[str], minimum: int) -> List[str]:
-    """Distinct non-empty values, longest first (so ``acme-eu`` is replaced before ``acme``)."""
-    out = {v.strip() for v in values if isinstance(v, str) and len(v.strip()) >= minimum}
-    return sorted(out, key=lambda v: (-len(v), v))
+def _as_label(text: str) -> str:
+    """Text as a tag or a block name spells it: ``ACME-DC01`` is ``acme_dc01``."""
+    return re.sub(r"[^a-z0-9]", "_", text.lower())
 
 
-def _replace_words(text: str, words: List[str], mark: str) -> Tuple[str, bool]:
-    """``text`` with every whole-word occurrence of ``words`` (case-insensitive) replaced by ``mark``."""
-    changed = False
-    for w in words:
-        pattern = re.compile(rf"(?<![A-Za-z0-9_.-]){re.escape(w)}(?![A-Za-z0-9_-])", re.IGNORECASE)
-        text, n = pattern.subn(mark, text)
-        changed = changed or n > 0
-    return text, changed
+class _Names:
+    """Finds many names in a text, as whole words, in one pass: one set lookup per word start and name length, so 20,000
+    host names take no longer than 20. (A regex per name was compiled again for every text past the 512 Python keeps: an
+    export of a 103-block playbook held the event loop for 27 seconds with 550 agents.)
+
+    ``before`` and ``after`` are the characters that make a name part of a longer word when one touches it, and ``key``
+    how two spellings compare."""
+
+    def __init__(self, names: Iterable[str], minimum: int, before: str, after: str, key: Callable[[str], str] = str.lower):
+        self._key = key
+        self._by_length: Dict[int, Set[str]] = {}
+        for name in names:
+            name = name.strip() if isinstance(name, str) else ""
+            if len(name) >= minimum:
+                self._by_length.setdefault(len(name), set()).add(key(name))
+        self._lengths = sorted(self._by_length, reverse=True)  # the longest first: ``acme-eu`` before ``acme``
+        self._firsts = {name[0] for known in self._by_length.values() for name in known}
+        self._start = re.compile(rf"(?<![{before}])\S")
+        self._after = re.compile(rf"[{after}]")
+
+    def _at(self, text: str, at: int) -> int:
+        """The length of the longest name that starts at ``at``, or 0."""
+        if self._key(text[at])[0] in self._firsts:
+            for n in self._lengths:
+                if self._key(text[at : at + n]) in self._by_length[n] and not self._after.match(text, at + n):
+                    return n
+        return 0
+
+    def replace(self, text: str, mark: str) -> Tuple[str, bool]:
+        """``text`` with every name replaced by ``mark``, and whether it held one."""
+        parts: List[str] = []
+        done = 0
+        for m in self._start.finditer(text) if self._lengths else ():
+            length = self._at(text, m.start()) if m.start() >= done else 0
+            if length:
+                parts += [text[done : m.start()], mark]
+                done = m.start() + length
+        return "".join([*parts, text[done:]]), bool(parts)
 
 
 class _Scrubber:
-    """Cleans one text value: secrets, then this deployment's customer codes and host names."""
+    """Cleans the texts of a file: secrets, then the customer codes and host names given. A customer code is found inside
+    a domain name too (``dc01.acme.local``), and both inside a tag's or a block name's words (``customer-acme``,
+    ``acme_dc01_processes``)."""
 
     def __init__(self, customer_codes: Iterable[str], hostnames: Iterable[str]):
-        self.codes = _words(customer_codes, 2)
-        self.hosts = _words(hostnames, 4)
+        codes, hosts = list(customer_codes), list(hostnames)
+        self._codes = _Names(codes, 2, before="A-Za-z0-9_-", after="A-Za-z0-9_-")
+        self._hosts = _Names(hosts, 4, before="A-Za-z0-9_.-", after="A-Za-z0-9_-")
+        self._label_codes = _Names(codes, 2, before="A-Za-z0-9", after="A-Za-z0-9", key=_as_label)
+        self._label_hosts = _Names(hosts, 4, before="A-Za-z0-9", after="A-Za-z0-9", key=_as_label)
 
     def __call__(self, text: str) -> Tuple[str, List[str]]:
+        """A value, a note, a description: the clean text, and why it changed."""
         reasons: List[str] = []
         out = redact_secrets(text)
         if out != text:
             reasons.append(REASON_SECRET)
-        out, hit = _replace_words(out, self.hosts, "[HOST]")
+        out, hit = self._hosts.replace(out, "[HOST]")
         if hit:
             reasons.append(REASON_HOST)
-        out, hit = _replace_words(out, self.codes, "[CUSTOMER]")
+        out, hit = self._codes.replace(out, "[CUSTOMER]")
         if hit:
             reasons.append(REASON_CUSTOMER)
         return out, reasons
+
+    def label(self, text: str) -> Tuple[str, List[str]]:
+        """A tag or a block's name (letters, digits and underscores only, so the marks have no brackets)."""
+        reasons: List[str] = []
+        out, hit = self._label_hosts.replace(text, "host")
+        if hit:
+            reasons.append(REASON_HOST)
+        out, hit = self._label_codes.replace(out, "customer")
+        if hit:
+            reasons.append(REASON_CUSTOMER)
+        return out, reasons
+
+
+def _scrub_block_names(nodes: List[Dict[str, Any]], scrub: _Scrubber, changes: List[ExportChange]) -> None:
+    """The blocks' own names (``acme_dc01_processes`` becomes ``host_processes``), kept unique as a save wants them."""
+    taken = {n["name"].lower() for n in nodes if isinstance(n.get("name"), str)}
+    for node in nodes:
+        name = node.get("name")
+        if not isinstance(name, str) or not name:
+            continue
+        out, reasons = scrub.label(name)
+        if reasons:
+            taken.discard(name.lower())
+            node["name"] = unique_block_name(out, taken)
+            changes.extend(ExportChange(node.get("id"), "name", r) for r in reasons)
+
+
+def _own_tag(tag: str) -> bool:
+    """A tag of CoPilot's own vocabulary (``scenario:windows``, ``vendor:duo``), whatever a customer is called."""
+    text = tag.lower()
+    return any(
+        text.startswith(prefix) and text[len(prefix) :].strip() in known
+        for prefix, known in ((SCENARIO_PREFIX, SCENARIOS), (VENDOR_PREFIX, VENDORS))
+    )
 
 
 def _scrub_inputs(node: Dict[str, Any], scrub: _Scrubber, changes: List[ExportChange]) -> None:
@@ -189,9 +278,9 @@ def export_template(
     g.pop("meta", None)  # the canvas meta names this deployment's saved playbook (playbook_id) and its name
     scrub = _Scrubber(customer_codes, hostnames)
     changes: List[ExportChange] = []
-    for node in g.get("nodes") or []:
-        if not isinstance(node, dict):
-            continue
+    nodes = [n for n in g.get("nodes") or [] if isinstance(n, dict)]
+    _scrub_block_names(nodes, scrub, changes)
+    for node in nodes:
         _scrub_inputs(node, scrub, changes)
         if isinstance(node.get("notes"), str) and node["notes"]:
             out, reasons = scrub(node["notes"])
@@ -202,12 +291,16 @@ def export_template(
     changes.extend(ExportChange(None, "name", r) for r in name_reasons)
     clean_description, reasons = scrub((description or "").strip()[:DESCRIPTION_MAX])
     changes.extend(ExportChange(None, "description", r) for r in reasons)
+    all_tags = clean_tags(tags)
+    kept_tags = [t for t in all_tags if _own_tag(t) or not scrub.label(t)[1]]
+    if len(kept_tags) < len(all_tags):
+        changes.append(ExportChange(None, "tags", REASON_TAG))
     template = {
         "schema_version": SCHEMA_VERSION,
         "slug": slugify(clean_name),
         "name": clean_name,
         "description": clean_description,
-        "tags": clean_tags(tags),
+        "tags": kept_tags,
     }
     needs = _typed_only(needs_entities)
     if needs:
@@ -250,6 +343,7 @@ def graph_requirements(graph: Dict[str, Any]) -> Dict[str, Any]:
 
 PROBLEM_TOO_LARGE = f"larger than {FILE_MAX_BYTES // 1024} KB"
 PROBLEM_NOT_JSON = "not valid JSON"
+PROBLEM_UNREADABLE = "could not be checked"
 PROBLEM_NOT_OBJECT = "not a JSON object"
 PROBLEM_SCHEMA = f"schema_version is not {SCHEMA_VERSION}"
 PROBLEM_SLUG = "slug must be lower-case letters, digits and dashes (at most 100)"
@@ -287,7 +381,7 @@ def parse_template_file(raw: bytes) -> Tuple[Optional[Dict[str, Any]], Optional[
         return None, PROBLEM_TOO_LARGE
     try:
         data = json.loads(raw.decode("utf-8"))
-    except (ValueError, UnicodeDecodeError):
+    except (ValueError, RecursionError):  # a UnicodeDecodeError is a ValueError; nested too deep to read is not JSON either
         return None, PROBLEM_NOT_JSON
     if not isinstance(data, dict):
         return None, PROBLEM_NOT_OBJECT
@@ -338,22 +432,25 @@ def parse_template_file(raw: bytes) -> Tuple[Optional[Dict[str, Any]], Optional[
 
 async def export_for_deployment(
     session,
+    user,
     name: str,
     description: str,
     tags: Any,
     graph: Dict[str, Any],
 ) -> Tuple[Dict[str, Any], List[ExportChange]]:
-    """``export_template`` with this deployment's customer codes and agent host names to look for. They are read only to
-    be replaced, never returned. Plain column reads (``customers.customer_code``, ``agents.hostname``): a database a
-    migration behind still answers them."""
-    from sqlalchemy import text
-
-    codes: List[str] = []
-    hosts: List[str] = []
+    """``export_template`` with the customer codes and agent host names to look for: those of the customers ``user`` can
+    see, every one for an admin. Another customer's name is left as typed, since replacing it would tell an analyst that
+    it is one. Plain column reads: a database a migration behind still answers them. A 503 when they can't be read. The
+    export itself runs in a thread: it is pure work on up to 2 MB of text."""
+    codes_stmt, hosts_stmt = select(Customers.customer_code), select(Agents.hostname)
     try:
-        codes = [r[0] for r in (await session.execute(text("SELECT customer_code FROM customers"))).all() if r[0]]
-        hosts = [r[0] for r in (await session.execute(text("SELECT hostname FROM agents"))).all() if r[0]]
-    except Exception:
-        # Without the lists the export still clears people, Shuffle ids, typed hosts and secrets; it never fails for this.
-        await session.rollback()
-    return export_template(name, description, tags, graph, customer_codes=codes, hostnames=hosts)
+        accessible = await customer_access_handler.get_user_accessible_customers(user, session)
+        if "*" not in accessible:
+            codes_stmt = codes_stmt.where(Customers.customer_code.in_(accessible))
+            hosts_stmt = hosts_stmt.where(Agents.customer_code.in_(accessible))
+        codes = [c for c in (await session.execute(codes_stmt)).scalars() if c]
+        hosts = [h for h in (await session.execute(hosts_stmt)).scalars() if h]
+    except Exception as exc:
+        logger.warning(f"Playbook export: the names to take out could not be read ({type(exc).__name__})")
+        raise HTTPException(status_code=503, detail=EXPORT_NAMES_UNREAD) from None
+    return await run_blocking(export_template, name, description, tags, graph, customer_codes=codes, hostnames=hosts)
