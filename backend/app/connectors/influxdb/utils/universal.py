@@ -1,7 +1,6 @@
 import os
 from typing import Any
 from typing import Dict
-from typing import List
 from typing import Optional
 
 import httpx
@@ -9,8 +8,6 @@ from fastapi import HTTPException
 from influxdb_client.client.influxdb_client_async import InfluxDBClientAsync
 from loguru import logger
 
-from app.connectors.influxdb.schema.alerts import InfluxDBAlert
-from app.connectors.influxdb.schema.alerts import InfluxDBAlertsResponse
 from app.connectors.utils import get_connector_info_from_db
 from app.db.db_session import get_db_session
 
@@ -23,10 +20,11 @@ async def verify_influxdb_credentials(attributes: Dict[str, Any]) -> Dict[str, A
         dict: A dictionary containing 'connectionSuccessful' status and 'authToken' if the connection is successful.
     """
     logger.info(f"Verifying the InfluxDB connection to {attributes['connector_url']}")
+    organization = await get_influxdb_organization()
     influxdb_client = InfluxDBClientAsync(
         url=attributes["connector_url"],
         token=attributes["connector_api_key"],
-        org=await get_influxdb_organization(),
+        org=organization,
         verify_ssl=False,
     )
     try:
@@ -34,9 +32,8 @@ async def verify_influxdb_credentials(attributes: Dict[str, Any]) -> Dict[str, A
         logger.info(f"Response from InfluxDB: {ping}")
         if ping:
             logger.info(f"Connection to {attributes['connector_url']} successful")
-            # Now try to fetch alerts
-            await get_alerts()
-            # logger.info(f"Alerts from InfluxDB: {alerts}")
+            # Now check that the token can read the check statuses
+            await check_status_query(influxdb_client, organization)
             return {
                 "connectionSuccessful": True,
                 "message": "InfluxDB connection successful",
@@ -274,77 +271,31 @@ async def send_delete_request(endpoint: str) -> Any:
     return await _influxdb_request("DELETE", endpoint)
 
 
-# ! RUN A TEST QUERY TO FETCH ALERTS AND VERIFY THE CONNECTION
-# Constants
+# ! RUN A TEST QUERY TO VERIFY THE CONNECTION
+# The bucket InfluxDB writes check statuses to, which the health check alerts are read from.
 BUCKET_NAME = "_monitoring"
 
 
-def construct_query() -> str:
-    """Constructs the InfluxDB query.
-
-    Returns:
-        str: The constructed InfluxDB query.
+async def check_status_query(client: InfluxDBClientAsync, org: str) -> None:
     """
-    return """
-        from(bucket: "{bucket_name}")
-        |> range(start: -1h, stop: now())
-        |> filter(fn: (r) => r._measurement == "statuses" and r._field == "_message")
-        |> filter(fn: (r) => exists r._check_id and exists r._value and exists r._check_name and exists r._level)
-        |> keep(columns: ["_time", "_value", "_check_id", "_check_name", "_level"])
-        |> rename(columns: {{ "_time": "time", "_value": "message", "_check_id": "checkID", "_check_name": "checkName", "_level": "level" }})
-        |> group()
-        |> sort(columns: ["time"], desc: true)
-        |> limit(n: 100, offset: 29)
-    """.format(
-        bucket_name=BUCKET_NAME,
-    )
+    Run a one-row query on the check statuses, to prove that the token can read them.
 
-
-async def process_alert_records(result) -> List[InfluxDBAlert]:
-    """Processes alert records from InfluxDB query result.
+    `ping` needs no credentials, so on its own it would accept a wrong token. The row itself is
+    not looked at: turning statuses into alerts is `services/alerts.py`'s job, and having no
+    statuses yet is a working connection too.
 
     Args:
-        result: The query result from InfluxDB.
-
-    Returns:
-        A list of InfluxDBAlert objects representing the processed alert records.
-    """
-    alerts = []
-    for table in result:
-        for record in table.records:
-            alert = InfluxDBAlert(
-                time=record.values.get("time").isoformat() if record.values.get("time") else None,
-                message=record.values.get("message"),
-                checkID=record.values.get("checkID"),
-                checkName=record.values.get("checkName"),
-                level=record.values.get("level"),
-            )
-            alerts.append(alert)
-    return alerts
-
-
-async def get_alerts() -> InfluxDBAlertsResponse:
-    """Fetches alerts from InfluxDB and returns them.
-
-    Returns:
-        InfluxDBAlertsResponse: The response object containing the fetched alerts.
+        client (InfluxDBClientAsync): The client to verify.
+        org (str): The InfluxDB organization name.
 
     Raises:
-        HTTPException: If there is an error fetching the alerts.
+        Exception: Whatever the client raises if InfluxDB refuses the query.
     """
-    client = await create_influxdb_client("InfluxDB")
-    try:
-        query = construct_query()
-        logger.info(f"Fetching alerts from InfluxDB: {query}")
-        result = await client.query_api().query(org=await get_influxdb_organization(), query=query)
-        logger.info(f"Alerts from InfluxDB: {result}")
-        alerts = await process_alert_records(result)
-        return InfluxDBAlertsResponse(alerts=alerts, success=True, message="Alerts fetched successfully")
-    except Exception as e:
-        raise HTTPException(
-            status_code=500,
-            detail=f"Failed to fetch alerts from InfluxDB: {e}",
-        )
-    finally:
-        # Make sure to close the client session
-        await client.close()
+    query = f"""
+        from(bucket: "{BUCKET_NAME}")
+        |> range(start: -1h)
+        |> filter(fn: (r) => r._measurement == "statuses" and r._field == "_message")
+        |> group()
+        |> limit(n: 1)
+    """
+    await client.query_api().query(org=org, query=query)

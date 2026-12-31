@@ -91,12 +91,6 @@ class InfluxDBAlertResponse(BaseModel):
     )
 
 
-class InfluxDBAlertsResponse(BaseModel):
-    alerts: list[InfluxDBAlert]
-    success: bool
-    message: str
-
-
 class InfluxDBCheckNamesResponse(BaseModel):
     """
     Response for available check names query
