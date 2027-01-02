@@ -1,4 +1,4 @@
-import { fetchEventSource } from "@microsoft/fetch-event-source"
+import { fetchEventSource } from 'fetch-sse-kit'
 import { useAuthStore } from "@/stores/auth"
 import { HttpClient } from "./http-client"
 
